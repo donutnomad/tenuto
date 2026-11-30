@@ -53,7 +53,7 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 	}
 	now := s.clock.Now()
 	propagated := false
-	if txErr := s.runInTx(ctx, "propagate_child_close", func(tx execution.ExecutionTx) error {
+	txErr := s.runInTx(ctx, "propagate_child_close", func(tx execution.ExecutionTx) error {
 		propagated = false // 死锁重放时上一次尝试的结果作废。
 		if err := tx.LockRuns(execution.ChildThenParent(childRunID, parentRunID)); err != nil {
 			return err
@@ -66,15 +66,12 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 			Child: child, ParentTreeID: parentTreeID, ParentBranchID: parentBranchID,
 			Type: typ, Output: output, Reason: reason, Failure: failure, Now: now,
 		})
-		return err
-	}); txErr != nil {
-		return txErr
-	}
-	if !propagated {
-		return nil // 已终态，无新进展
-	}
-	postCommitCtx := context.WithoutCancel(ctx)
-	return s.scheduleWorkflowTask(postCommitCtx, parentRunID)
+		if err != nil || !propagated {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, parentRunID, nil)
+	})
+	return txErr
 }
 
 // enforceParentClosePolicy 对已关闭的父 Run 仍在运行的子 Workflow 执行各自的父关闭策略。子关联读持久化的

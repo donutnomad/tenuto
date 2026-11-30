@@ -51,10 +51,9 @@ func (s *Server) handleWorkflowTaskTimeoutFired(ctx context.Context, runID strin
 	}
 }
 
-// timeoutWorkflowTask 记 WorkflowTaskTimedOut 并立即调度下一个 WFT，Worker 上报的超时与 Server 计时到期
+// timeoutWorkflowTask 记 WorkflowTaskTimedOut 并在同一事务里调度下一个 WFT，Worker 上报的超时与 Server 计时到期
 // 共用这一条路径。调用方持有 workflow 的 keyed lock。两条路径对同一个 WFT 只有一方写入关闭事件。
-// WorkflowTaskTimedOut 让 ActivationPending 保持为 true：提交之后调度失败（或进程退出）时只记日志，
-// 由周期补偿与启动恢复按 NeedsWorkflowTask 补上调度，不把已提交的超时报成失败。
+// WorkflowTaskTimedOut 让 ActivationPending 保持为 true，下一个 WFT 因此随超时一起提交。
 func (s *Server) timeoutWorkflowTask(ctx context.Context, runID string, scheduledEventID int64, message string, serverTimer bool) error {
 	treeID, branchID, err := s.runBranchInfo(runID)
 	if err != nil {
@@ -67,17 +66,13 @@ func (s *Server) timeoutWorkflowTask(ctx context.Context, runID string, schedule
 			RunID: runID, TreeID: treeID, BranchID: branchID, ScheduledEventID: scheduledEventID,
 			Message: message, Now: s.clock.Now(), ServerTimer: serverTimer,
 		})
-		return err
+		if err != nil || !result.Inserted {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); err != nil || !result.Inserted {
 		return err
 	}
 	s.stopWorkflowTaskTimeout(runID, scheduledEventID)
-	if err := s.scheduleWorkflowTask(context.WithoutCancel(ctx), runID); err != nil {
-		s.logger.Error("schedule workflow task after timeout failed; reconcile schedules it",
-			slog.String("run_id", runID),
-			slog.Int64("scheduled_event_id", scheduledEventID),
-			slog.Any("err", err),
-		)
-	}
 	return nil
 }

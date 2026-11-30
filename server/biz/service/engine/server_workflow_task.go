@@ -201,8 +201,10 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 		continuedInserted      bool
 		workflowFailedInserted bool
 	)
-	// 超限走 closeWorkflowForHistoryLimit（保留本次完成事件），不用 s.runInTx 的通用超限关闭。
-	if txErr := s.telemetry.runInTx(ctx, "complete_workflow_task", s.mgr, func(tx execution.ExecutionTx) error {
+	// 本次完成之后需要的下一个 WFT（作废重做、进行期间到达的事实、Marker、Update 完成、立即取消的 Activity）与
+	// continue-as-new 接续 Run 的首个 WFT 在同一事务里调度；它们的投递意图在回执分配 sticky 之后才投递，下一个 WFT
+	// 因此仍交给这个增量 Worker。
+	commitTx, intents := capturingIntents(func(tx execution.ExecutionTx) error {
 		// 死锁重放时上一次尝试的结果作废。
 		run, promoted, result, continuedInserted, workflowFailedInserted = nil, false, execution.WorkflowTaskCompletionResult{}, false, false
 		// 锁下读取 Run：提交用它把 current 提升到本次采用的 Program 版本，终态命令在它上面关闭 Run。
@@ -217,25 +219,23 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 			ChildTargets: prepared.ChildTargets, TraceContext: traceContext,
 			ProgramVersion: programVersion, Now: now,
 		})
-		if err != nil || !result.ClosedInserted {
+		if err != nil {
 			return err
 		}
-		if continued != nil {
-			if continuedInserted, err = continueAsNewInserted(commands, result); err != nil || !continuedInserted {
+		if result.ClosedInserted {
+			if err := s.commitWorkflowTaskTermination(tx, run, result, commands, continued, workflowFailed, retry, &continuedInserted, &workflowFailedInserted); err != nil {
 				return err
 			}
-			return execution.CommitContinuedRun(tx, runID, continued.run, continued.treeID, continued.branchID, continued.started)
 		}
-		if workflowFailed == nil {
-			return nil
+		if continuedInserted {
+			if err := s.ensureWorkflowTask(ctx, tx, continued.run.ID, continued.run); err != nil {
+				return err
+			}
 		}
-		workflowFailedInserted, err = execution.AppendWorkflowFailed(tx, run, treeID, branchID, *workflowFailed)
-		if err != nil || !workflowFailedInserted || retry == nil {
-			return err
-		}
-		_, err = execution.CommitRetryRun(tx, retry.commit)
-		return err
-	}); txErr != nil {
+		return s.ensureWorkflowTask(ctx, tx, runID, run)
+	})
+	// 超限走 closeWorkflowForHistoryLimit（保留本次完成事件），不用 s.runInTx 的通用超限关闭。
+	if txErr := s.telemetry.runInTx(ctx, "complete_workflow_task", s.mgr, commitTx); txErr != nil {
 		var limitErr *history.HistoryLimitExceededError
 		if errors.As(txErr, &limitErr) {
 			return s.closeWorkflowForHistoryLimit(ctx, runID, treeID, branchID, closeEvent, limitErr)
@@ -246,10 +246,19 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 		}
 		return txErr
 	}
+	// 回执失败也投递：完成已提交，下一个 WFT 不能等补偿。
+	delivered := false
+	deliver := func() {
+		if !delivered {
+			delivered = true
+			s.deliverWorkflowTasks(ctx, intents())
+		}
+	}
+	defer deliver()
 	if result.Superseded {
-		// started 之后有新事实：本次完成没有提交，立即重做。调度失败由 reconcileRun 按 ActivationPending 补上。
+		// started 之后有新事实：本次完成没有提交，重做的 WFT 已随作废同事务调度。
 		s.stopWorkflowTaskTimeout(runID, workflowTaskScheduledID)
-		return s.scheduleWorkflowTask(context.WithoutCancel(ctx), runID)
+		return nil
 	}
 	if !result.ClosedInserted {
 		return nil
@@ -277,18 +286,37 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 	if !completionAssignsSticky(ctx) && !hasTerminalCommand(commands) {
 		s.clearStickyAfterFullCompletion(open)
 	}
-	if result.UnseenFacts {
-		// 进行期间到达的事实没有被这次决策看到，留给下一个 WFT。它在回执分配 sticky 之后调度，仍交给这个 Worker；
-		// 完成已提交，调度失败不能报成完成失败（Worker 会因此逐出 session）：记日志，由 reconcileRun 按
-		// ActivationPending 补上。
-		if err := s.scheduleWorkflowTask(context.WithoutCancel(ctx), runID); err != nil {
-			s.logger.Error("post-commit workflow task schedule for unseen facts failed; reconciler will schedule it",
-				slog.String("run_id", runID),
-				slog.Any("err", err),
-			)
-		}
-	}
+	// 下一个 WFT 在回执分配（或全量完成清除）sticky 之后投递。
+	deliver()
 	return nil
+}
+
+// commitWorkflowTaskTermination 在 WFT 完成事务里提交终态命令派生的写入：continue-as-new 的接续 Run
+// （CommitContinuedRun）、FailWorkflow 的 WorkflowFailed 与重试 Run（CommitRetryRun）。重试 Run 的首个 WFT 由退避 timer
+// 到期的事务调度。
+func (s *Server) commitWorkflowTaskTermination(tx execution.ExecutionTx, run *execution.Run, result execution.WorkflowTaskCompletionResult,
+	commands []history.Command, continued *startPlan, workflowFailed *history.Event, retry *retryRunStart,
+	continuedInserted, workflowFailedInserted *bool) error {
+	var err error
+	if continued != nil {
+		if *continuedInserted, err = continueAsNewInserted(commands, result); err != nil || !*continuedInserted {
+			return err
+		}
+		return execution.CommitContinuedRun(tx, run.ID, continued.run, continued.treeID, continued.branchID, continued.started)
+	}
+	if workflowFailed == nil {
+		return nil
+	}
+	treeID, branchID, err := runBranchInfoFromRun(run)
+	if err != nil {
+		return err
+	}
+	*workflowFailedInserted, err = execution.AppendWorkflowFailed(tx, run, treeID, branchID, *workflowFailed)
+	if err != nil || !*workflowFailedInserted || retry == nil {
+		return err
+	}
+	_, err = execution.CommitRetryRun(tx, retry.commit)
+	return err
 }
 
 // clearStickyAfterFullCompletion 在不分配 sticky 的完成（全量路径）之后清除 sticky 绑定，对标 Temporal 完成请求不带
@@ -339,11 +367,9 @@ func (s *Server) runWorkflowTaskPostCommit(
 	if err != nil {
 		return err
 	}
-	scheduleNextWorkflowTask := false
-	// 取消时尚未开始的 Activity 已随提交以 ActivityCancelled 结束：停掉它们的 timer，新的事实需要一次 Workflow Task。
+	// 取消时尚未开始的 Activity 已随提交以 ActivityCancelled 结束：停掉它们的 timer。下一个 WFT 已随提交调度。
 	for _, scheduledEventID := range result.CancelledActivities {
 		s.stopActivityTimers(runID, scheduledEventID)
-		scheduleNextWorkflowTask = true
 	}
 	for _, action := range actions {
 		cmd := action.Command
@@ -408,10 +434,6 @@ func (s *Server) runWorkflowTaskPostCommit(
 					slog.Any("err", err),
 				)
 			}
-		case history.CmdRecordMarker:
-			if eventResult.Inserted {
-				scheduleNextWorkflowTask = true
-			}
 		case history.CmdStartChildWorkflow:
 			if !eventResult.Inserted {
 				continue
@@ -438,12 +460,11 @@ func (s *Server) runWorkflowTaskPostCommit(
 			if !eventResult.Inserted {
 				return nil
 			}
-			err := s.activateStartedRun(postCommitCtx, continued.run)
+			s.armRunTimers(continued.run)
 			s.runClosed(runID)
-			return err
+			return nil
 		case history.CmdCompleteWorkflowUpdate:
 			if eventResult.Inserted {
-				scheduleNextWorkflowTask = true
 				// 事务已提交、completed 事件已落库：唤醒本副本上等待这个 Run 的调用方，它们从 History 读取结果。
 				// 仍在 keyed lock 内，但 Notify 只争 runWatch 自己的锁，不阻塞。
 				s.runWatch.Notify(runID)
@@ -469,9 +490,6 @@ func (s *Server) runWorkflowTaskPostCommit(
 			}
 			return s.workflowCancelledAfterCommit(run)
 		}
-	}
-	if scheduleNextWorkflowTask {
-		return s.scheduleWorkflowTask(postCommitCtx, runID)
 	}
 	return nil
 }
@@ -527,7 +545,11 @@ func (s *Server) recordWorkflowTaskFailure(ctx context.Context, runID string, wo
 			return err
 		}
 		inserted, state, err = execution.RecordWorkflowTaskFailure(tx, run, treeID, branchID, failed)
-		return err
+		if err != nil || !inserted {
+			return err
+		}
+		// 退避为 0 时 blocked 已到期，同事务调度重试的 WFT；否则由退避 timer 到期的事务调度。
+		return s.ensureWorkflowTask(ctx, tx, runID, run)
 	}); err != nil {
 		return err
 	}
@@ -536,19 +558,15 @@ func (s *Server) recordWorkflowTaskFailure(ctx context.Context, runID string, wo
 		return nil
 	}
 	s.stopWorkflowTaskTimeout(runID, workflowTaskScheduledID)
-	s.scheduleWorkflowTaskAfter(ctx, runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
+	s.scheduleWorkflowTaskAfter(runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
 	return nil
 }
 
-// scheduleWorkflowTaskAfter 延迟重调度 WFT（Block 的节流）。每个 run 至多一个待触发的延迟 timer，
-// 由 runClosed / Stop 停掉；到期后 handleWorkflowTaskRetryFired 从 execution state 取 trace 接续。
-// delay 为 0 时同步调度，WithoutCancel 保留调用链的 trace carrier 并脱离请求取消信号。
-// 进程重启丢失的 timer 由 recoverWorkflowActivation 与 FireOverdueTimers 兜底。
-func (s *Server) scheduleWorkflowTaskAfter(ctx context.Context, runID string, delay time.Duration) {
+// scheduleWorkflowTaskAfter 在 delay 之后重调度 WFT（Block 的节流）。每个 run 至多一个待触发的延迟 timer，
+// 由 runClosed / Stop 停掉；到期后 handleWorkflowTaskRetryFired 从 execution state 取 trace 接续。delay 为 0 时
+// WFT 已随失败同事务调度，不挂 timer。进程重启丢失的 timer 由 recoverWorkflowActivation 与 FireOverdueTimers 兜底。
+func (s *Server) scheduleWorkflowTaskAfter(runID string, delay time.Duration) {
 	if delay <= 0 {
-		if err := s.resumeWorkflowTask(context.WithoutCancel(ctx), runID); err != nil {
-			s.logger.Error("reschedule workflow task after workflow task failure failed", "run_id", runID, "err", err)
-		}
 		return
 	}
 	s.timers.Arm(timerRef{Kind: timerWorkflowTaskRetry, RunID: runID}, s.clock.Now().Add(delay))

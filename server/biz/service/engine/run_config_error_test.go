@@ -39,7 +39,7 @@ func TestConfigErrorPausesRun(t *testing.T) {
 		t.Fatalf("pause changed current content to %q", paused.WorkflowConfigVersion)
 	}
 	before := countEvents(t, server, current.ID)
-	if err := server.scheduleWorkflowTask(testContext(), current.ID); err != nil {
+	if err := server.scheduleWorkflowTask(testContext(), current.ID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
 		t.Fatal(err)
 	}
 	if after := countEvents(t, server, current.ID); after != before {
@@ -199,7 +199,7 @@ func TestPollDropsWorkflowTaskWhenSelectionPauses(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.scheduleWorkflowTask(context.Background(), current.ID); err != nil {
+	if err := server.scheduleWorkflowTask(context.Background(), current.ID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
 		t.Fatal(err)
 	}
 	_, matched, err := server.pollWorkflowTaskOnce(context.Background())

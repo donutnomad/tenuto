@@ -45,7 +45,7 @@ func (s *Server) handleUserTimerFired(ctx context.Context, runID string, schedul
 	var spanErr error
 	defer func() { tenutotel.FinishSpan(span, spanErr) }()
 	// timer goroutine 写 TimerFired 事件并调度 WFT，须与并发 WFT/signal 同 workflowID 串行。
-	// 下游 scheduleWorkflowTask 仅异步入队 WFT，不同步回调拿锁函数，同 workflowID 不重入。
+	// WFT 随触发同事务调度，提交后仅异步入队，不同步回调拿锁函数，同 workflowID 不重入。
 	ref, release, err := s.lockRunWorkflow(ctx, runID)
 	if err != nil {
 		spanErr = err
@@ -71,17 +71,18 @@ func (s *Server) handleUserTimerFired(ctx context.Context, runID string, schedul
 			RunID: runID, TreeID: treeID, BranchID: branchID,
 			ScheduledEventID: scheduledEventID, Kind: execution.TimerKindEnums.UserTimer, Now: now,
 		})
-		return err
+		if err != nil || !fired {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); txErr != nil {
 		spanErr = txErr
 		s.logger.Error("fire durable timer failed", "run_id", runID, "timer_id", timerID, "err", txErr)
 		return
 	}
-	if !fired {
-		return // 已终态，无新进展
+	if fired {
+		s.stopDurableTimer(runID, scheduledEventID)
 	}
-	s.stopDurableTimer(runID, scheduledEventID)
-	spanErr = s.scheduleWorkflowTask(ctx, runID)
 }
 
 // handleRetryBackoffFired 处理 workflow retry 的 backoff 延迟 timer 到期。
@@ -89,8 +90,8 @@ func (s *Server) handleUserTimerFired(ctx context.Context, runID string, schedul
 // 不落 TimerFired 事件（RetryBackoff 是引擎内部 timer，不暴露给 workflow history）。
 func (s *Server) handleRetryBackoffFired(ctx context.Context, runID string, scheduledEventID int64) {
 	// timer goroutine 推进 RetryBackoff timer 到 Fired 并调度新 run 首个 WFT，须拿 per-(namespace, workflowID)
-	// keyed lock 与并发 WFT/signal 串行（retry 新 run 继承同 namespace 同 workflowID）。下游 scheduleWorkflowTask
-	// 仅异步入队，不同步回调拿锁函数，不重入。
+	// keyed lock 与并发 WFT/signal 串行（retry 新 run 继承同 namespace 同 workflowID）。WFT 随触发同事务调度，
+	// 提交后仅异步入队，不同步回调拿锁函数，不重入。
 	_, release, err := s.lockRunWorkflow(ctx, runID)
 	if err != nil {
 		return
@@ -105,28 +106,19 @@ func (s *Server) handleRetryBackoffFired(ctx context.Context, runID string, sche
 			RunID: runID, ScheduledEventID: scheduledEventID,
 			Kind: execution.TimerKindEnums.RetryBackoff, Now: now,
 		})
-		return err
+		if err != nil || !fired {
+			return err
+		}
+		// 同事务调度新 run 的首个 WFT。退避期内的取消请求或 Update 已经调度过 WFT 时，Run 已经开始：有 open WFT 或
+		// 没有待处理的事实，EnsureWorkflowTaskScheduled 不再调度（同 Temporal 的 workflowBackoffTimer 对
+		// HadOrHasWorkflowTask 的检查）。
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); txErr != nil {
 		s.logger.Error("fire retry backoff timer failed", "run_id", runID, "err", txErr)
 		return
 	}
-	if !fired {
-		return
-	}
-	s.stopDurableTimer(runID, scheduledEventID)
-	// 退避期内的取消请求或 Update 已经调度过 WFT 时，Run 已经开始，到期不再调度（同 Temporal 的
-	// workflowBackoffTimer 对 HadOrHasWorkflowTask 的检查）。
-	state, err := s.mgr.GetWorkflowExecutionState(runID)
-	if err != nil {
-		s.logger.Error("read execution state after retry backoff failed", "run_id", runID, "err", err)
-		return
-	}
-	if state.HadOrHasWorkflowTask() {
-		return
-	}
-	// 调度新 run 的首个 WFT（幂等：若 run 已非 Running 则跳过）
-	if err := s.scheduleWorkflowTask(ctx, runID); err != nil {
-		s.logger.Error("schedule first workflow task after retry backoff failed", "run_id", runID, "err", err)
+	if fired {
+		s.stopDurableTimer(runID, scheduledEventID)
 	}
 }
 

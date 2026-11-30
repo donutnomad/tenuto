@@ -298,28 +298,32 @@ func (s *Repository) AppendIdempotent(runID, treeID, branchID string, event hist
 	return eventID, inserted, err
 }
 
+// AppendWorkflowTaskScheduled 在一个事务里调用 gormExecutionTx.AppendWorkflowTaskScheduled。
 func (s *Repository) AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
-	if event.WorkflowTaskScheduled == nil {
-		event.WorkflowTaskScheduled = &history.WorkflowTaskScheduledEvent{}
-	}
 	var eventID int64
 	var inserted bool
 	err := s.inTx(func(tx *gormExecutionTx) error {
-		// 死锁重放时上一次尝试的结果作废。
-		eventID, inserted = 0, false
-		// open 的 Workflow Task 由 execution state 记录，在持有状态行锁的事务内判定并追加。
-		state, err := tx.lockedState(runID)
-		if err != nil {
-			return err
-		}
-		if state.OpenWorkflowTaskEventID > 0 {
-			eventID = state.OpenWorkflowTaskEventID
-			return nil
-		}
-		eventID, inserted, err = tx.appendEvent(runID, treeID, branchID, event, nil)
+		var err error
+		eventID, inserted, err = tx.AppendWorkflowTaskScheduled(runID, treeID, branchID, event)
 		return err
 	})
 	return eventID, inserted, err
+}
+
+// AppendWorkflowTaskScheduled 在持有 execution state 行锁的事务里判定 open WFT 并追加：已有 open WFT 时返回它的 ID
+// 与 inserted=false。
+func (t *gormExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
+	if event.WorkflowTaskScheduled == nil {
+		event.WorkflowTaskScheduled = &history.WorkflowTaskScheduledEvent{}
+	}
+	state, err := t.lockedState(runID)
+	if err != nil {
+		return 0, false, err
+	}
+	if state.OpenWorkflowTaskEventID > 0 {
+		return state.OpenWorkflowTaskEventID, false, nil
+	}
+	return t.appendEvent(runID, treeID, branchID, event, nil)
 }
 
 func (s *Repository) GetWorkflowTaskScheduledEvent(runID string, scheduledEventID int64) (history.Event, bool, error) {
@@ -357,7 +361,7 @@ func (s *Repository) GetEventIDByDedupeKey(_, branchID, dedupeKey string) (int64
 func (s *Repository) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
 	var eventID int64
 	var inserted bool
-	err := s.RunInTx(func(tx execution.ExecutionTx) error {
+	err := s.inTx(func(tx *gormExecutionTx) error {
 		id, ok, err := tx.AppendWorkflowTaskClosed(runID, treeID, branchID, event)
 		eventID, inserted = id, ok
 		return err
@@ -413,8 +417,14 @@ func (t *gormExecutionTx) appendWorkflowTaskCompleted(runID, treeID, branchID st
 	return result, nil
 }
 
+// RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；仓储自带的单写入便捷方法
+// （Append、AppendIdempotent 等）不核对，它们只供测试与工具直接构造 History。
 func (s *Repository) RunInTx(fn func(tx execution.ExecutionTx) error) error {
-	return s.inTx(func(tx *gormExecutionTx) error { return fn(tx) })
+	check := execution.WorkflowTaskScheduleCheckEnabled()
+	return s.inTx(func(tx *gormExecutionTx) error {
+		tx.checkSchedule = check
+		return fn(tx)
+	})
 }
 
 // maxDeadlockAttempts 是一个事务体因 InnoDB 死锁被回滚后的总执行次数上限。
@@ -432,6 +442,11 @@ func (s *Repository) inTx(fn func(tx *gormExecutionTx) error) error {
 			tx := &gormExecutionTx{store: s, db: db, locks: execution.NewLockTracker()}
 			if err := fn(tx); err != nil {
 				return err
+			}
+			if tx.checkSchedule {
+				if err := tx.checkWorkflowTasksScheduled(); err != nil {
+					return err
+				}
 			}
 			return tx.flushStates()
 		})
@@ -452,6 +467,10 @@ type gormExecutionTx struct {
 	storedAttributes map[string]map[string]string
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。
 	locks *execution.LockTracker
+	// checkSchedule 为 true 时提交前核对 WFT 调度（只在测试二进制的 RunInTx 里），wroteWorkflowTask 记下本事务写过
+	// WFT 投递意图的 Run（删除后记 false）。
+	checkSchedule     bool
+	wroteWorkflowTask map[string]bool
 }
 
 func (t *gormExecutionTx) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
@@ -553,6 +572,29 @@ func (t *gormExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID 
 		return nil, false, err
 	}
 	return state, true, nil
+}
+
+// ListTimerStates 是一条 SELECT ... FOR UPDATE，读 Run 的全部 timer state。
+func (t *gormExecutionTx) ListTimerStates(runID string) ([]*execution.TimerState, error) {
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, err
+	}
+	rows, err := infradb.Find(t.db, gsql.From[TimerStatePO](TimerStateSchema).
+		Where(TimerStateSchema.RunID.Eq(runID)).
+		Order(TimerStateSchema.ScheduledEventID).
+		ForUpdate())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*execution.TimerState, 0, len(rows))
+	for _, row := range rows {
+		state, err := timerStateRowToState(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, state)
+	}
+	return out, nil
 }
 
 // CloseScheduledTimers 是一条 UPDATE：runID 仍为 scheduled 的 timer 置为 run_closed。

@@ -27,7 +27,7 @@ func (s *Server) ResetWorkflow(ctx context.Context, req execution.ResetWorkflowR
 	// signal/cancel/terminate 被本锁挡住，等 reset 完成后才解析到新 current（不会打到正被 reset 的旧 run）；
 	// 别的 namespace 下的同名 workflowID 不受影响（锁 key 已含 namespace）。跨副本的互斥由事务内的
 	// execution state 行锁负责（见 execution.CommitResetRun）。
-	// 被调函数（GetEvents/ForkBranch/RunInTx/scheduleWorkflowTask）均不拿 keyed lock，确认无重入。
+	// 被调函数（GetEvents/ForkBranch/RunInTx）均不拿 keyed lock，确认无重入。
 	release, err := s.keyedMu.Lock(ctx, workflowLockKey(base.Namespace, base.WorkflowID))
 	if err != nil {
 		return "", err
@@ -54,10 +54,13 @@ func (s *Server) resetOnce(ctx context.Context, req execution.ResetWorkflowReque
 	// 核心原子化：终止被取代的 run + 建新 run + 切 current 到新 run + 改旧 run reset_run_id + 落 reset marker +
 	// 分叉点上未结束的 Activity / Timer（关闭被打断的 Activity，在新 run 上建保留项的 state）+
 	// 搬运 reset 点之后的外部输入（Signal / Update-Accepted，ReapplyExcludeTypes 排除指定类型）+
-	// 把父 run 的子关联改指新 run，在同一事务内，任一步失败整体回滚。scheduleWorkflowTask（含队列入队）
-	// 留事务外。对标 startRetryRun。
+	// 把父 run 的子关联改指新 run + 新 run 的首个 WFT，在同一事务内，任一步失败整体回滚。WFT 的入队在提交后。
+	// 对标 startRetryRun。
 	if txErr := s.runInTx(ctx, "reset_workflow", func(tx execution.ExecutionTx) error {
-		return execution.CommitResetRun(tx, commit)
+		if err := execution.CommitResetRun(tx, commit); err != nil {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, commit.NewRun.ID, nil)
 	}); txErr != nil {
 		return "", txErr
 	}
@@ -68,12 +71,6 @@ func (s *Server) resetOnce(ctx context.Context, req execution.ResetWorkflowReque
 
 	s.armRunTimers(commit.NewRun)
 	s.startResetPendingWork(ctx, commit.Pending)
-
-	postCommitCtx := context.WithoutCancel(ctx)
-	if err := s.scheduleWorkflowTask(postCommitCtx, commit.NewRun.ID); err != nil {
-		return "", err
-	}
-
 	return commit.NewRun.ID, nil
 }
 

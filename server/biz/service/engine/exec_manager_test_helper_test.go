@@ -96,6 +96,13 @@ func (t *failingEventTx) AppendIdempotent(runID, treeID, branchID string, event 
 	return t.ExecutionTx.AppendIdempotent(runID, treeID, branchID, event)
 }
 
+func (t *failingEventTx) AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
+	if t.m.fails(event) {
+		return 0, false, errAppendEventFailed
+	}
+	return t.ExecutionTx.AppendWorkflowTaskScheduled(runID, treeID, branchID, event)
+}
+
 func (t *failingEventTx) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
 	if t.m.fails(event) {
 		return 0, false, errAppendEventFailed

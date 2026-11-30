@@ -50,7 +50,7 @@ type WorkflowTaskStartResult struct {
 // start.ProgramVersion 不同时不开始激活，除选版暂停之外事务不做修改。激活被拒绝时（WFT 已关闭、代数已变、另一个
 // 激活正在进行）Started 为 false，事务不做修改。激活与 Started 事件一起提交：不会留下没有 start-to-close 截止时间
 // 的激活。Started 事件带事务内 execution state 的 History 快照、按存储上限得出的 continue-as-new 建议与这次领取的
-// 超时，execution state 由它得出截止时间。
+// 超时，execution state 由它得出截止时间。领取成功的事务删除这个 WFT 的投递意图。
 func StartWorkflowTask(tx ExecutionTx, start WorkflowTaskStart) (WorkflowTaskStartResult, error) {
 	choice, err := ChooseWorkflowTaskProgram(tx, start.RunID, start.ScheduledEventID, start.Candidate)
 	if err != nil {
@@ -77,6 +77,10 @@ func StartWorkflowTask(tx ExecutionTx, start WorkflowTaskStart) (WorkflowTaskSta
 		return WorkflowTaskStartResult{}, err
 	}
 	if _, _, err := tx.AppendIdempotent(start.RunID, start.TreeID, start.BranchID, started); err != nil {
+		return WorkflowTaskStartResult{}, err
+	}
+	// 任务已被领取：删除它的投递意图。
+	if err := tx.DeleteRunTask(workflowTaskIntentKey(start.RunID, start.ScheduledEventID)); err != nil {
 		return WorkflowTaskStartResult{}, err
 	}
 	result.Started = true

@@ -234,9 +234,9 @@ func TestWorkflowTaskCompletion_SteadySignalsDoNotStarveWorkflowTasks(t *testing
 	}
 }
 
-// Edge Case: 完成提交之后为没看到的事实调度下一个 WFT 失败。完成已经提交，不能报成完成失败（Worker 会逐出
-// session）；Run 留着 ActivationPending，reconcile 补上调度。
-func TestWorkflowTaskCompletion_ScheduleFailureAfterUnseenFactsCommitStillSucceeds(t *testing.T) {
+// Edge Case: 为没看到的事实调度下一个 WFT 与完成在同一事务提交：调度的写入失败时完成整体回滚，WFT 仍 open、
+// 仍 started，Worker 收到错误后重试完成；不会留下「完成已提交、下一个 WFT 没有调度」的状态。
+func TestWorkflowTaskCompletion_ScheduleFailureRollsBackCompletion(t *testing.T) {
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-unseen-schedule-fail", Program: programtest.Noop()})
@@ -248,23 +248,23 @@ func TestWorkflowTaskCompletion_ScheduleFailureAfterUnseenFactsCommitStillSuccee
 
 	mgr.failOn(history.EventWorkflowTaskScheduled)
 	commands := []history.Command{{Type: history.CmdScheduleTimer, TimerID: "t", Delay: time.Hour}}
-	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, commands, "worker-1"); err != nil {
-		t.Fatalf("committed completion reported as failed: %v", err)
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, commands, "worker-1"); err == nil {
+		t.Fatal("completion committed although scheduling the next workflow task failed")
 	}
 	state, err := mgr.GetWorkflowExecutionState(runID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.WorkflowTaskOpen(wftID) || !state.NeedsWorkflowTask() {
-		t.Fatalf("after the failed schedule: open=%v needs=%v, want closed and still needing a workflow task", state.WorkflowTaskOpen(wftID), state.NeedsWorkflowTask())
+	if !state.WorkflowTaskOpen(wftID) {
+		t.Fatalf("workflow task %d closed by a rolled-back completion", wftID)
 	}
 
 	mgr.failOn("")
-	if _, err := srv.reconcileRun(ctx, runID, true, testRecoveryHorizon); err != nil {
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, commands, "worker-1"); err != nil {
 		t.Fatal(err)
 	}
 	if next := openWorkflowTaskForTest(t, mgr, runID); next == wftID {
-		t.Fatalf("reconcile did not schedule a workflow task for the late signal")
+		t.Fatalf("completion did not schedule a workflow task for the late signal")
 	}
 }
 

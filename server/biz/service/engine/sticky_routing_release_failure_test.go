@@ -197,7 +197,7 @@ func TestStickyFallbackRedispatchesAfterStickyExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Advance(time.Minute)
-	if err := server.scheduleWorkflowTask(context.Background(), runID); err != nil {
+	if err := server.scheduleWorkflowTask(context.Background(), runID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
 		t.Fatal(err)
 	}
 	if queue.stickyEnqueues != 1 {

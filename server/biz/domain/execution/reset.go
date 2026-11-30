@@ -222,6 +222,11 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 		return ErrCurrentRunConflict
 	}
 	request.NewRun.inheritPolicy(locked[request.BaseRunID])
+	// 父 Run 的 child 行（锁序的允许例外）在关闭被取代的 Run 之前改：关闭会删它们的投递意图（L3），之后不再取
+	// 未持有 L1 的 Run 的 L2。
+	if err := repointChildLink(tx, request.NewRun, request.Now); err != nil {
+		return err
+	}
 	for _, replaced := range request.Terminate {
 		if _, err := Terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason); err != nil {
 			return err
@@ -258,7 +263,7 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 			return err
 		}
 	}
-	return repointChildLink(tx, request.NewRun, request.Now)
+	return nil
 }
 
 // ResetRequestDedupeKey 返回 reset 标记上 RequestID 的去重键（history.DedupeKey），在 reset 出的 Run 上按它查找。

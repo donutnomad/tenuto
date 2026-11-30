@@ -211,5 +211,5 @@ func (s *Server) fireOverdueWorkflowTask(ctx context.Context, runID string, stat
 	}
 	result.WorkflowTasks++
 	ctx = s.telemetry.extract(context.WithoutCancel(ctx), state.WorkflowTask.LastFailureTraceContext)
-	return s.resumeWorkflowTask(ctx, runID)
+	return s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{Resume: true})
 }

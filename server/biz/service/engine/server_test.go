@@ -586,7 +586,7 @@ func TestServerReusesOpenWorkflowTaskWhenSchedulingAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := server.scheduleWorkflowTask(ctx, run.ID); err != nil {
+	if err := server.scheduleWorkflowTask(ctx, run.ID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -623,7 +623,7 @@ func TestServerDeduplicatesConcurrentWorkflowTaskScheduleByEventStore(t *testing
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs <- server.scheduleWorkflowTask(ctx, run.ID)
+			errs <- server.scheduleWorkflowTask(ctx, run.ID, execution.ScheduleWorkflowTaskOptions{Resume: true})
 		}()
 	}
 	wg.Wait()
@@ -2550,7 +2550,7 @@ func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) }); err != nil {
 		t.Fatal(err)
 	}
-	if err := server.scheduleWorkflowTask(context.Background(), run.ID); err != nil {
+	if err := server.scheduleWorkflowTask(context.Background(), run.ID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
 		t.Fatal(err)
 	}
 

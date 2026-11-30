@@ -43,11 +43,11 @@ func (s State) RedeliveryDue(now time.Time, base time.Duration) bool {
 	if s.Status != StatusDispatched || s.LastDispatchedAt.IsZero() {
 		return false
 	}
-	return s.LastDispatchedAt.Add(redeliveryWait(base, s.Attempts)).Before(now)
+	return s.LastDispatchedAt.Add(RedeliveryWait(base, s.Attempts)).Before(now)
 }
 
-// redeliveryWait 是第 attempts 次派发之后的等待：base·2^(attempts-1)，不超过 MaxRedeliveryWait。
-func redeliveryWait(base time.Duration, attempts int) time.Duration {
+// RedeliveryWait 是第 attempts 次派发之后的等待：base·2^(attempts-1)，不超过 MaxRedeliveryWait。
+func RedeliveryWait(base time.Duration, attempts int) time.Duration {
 	wait := max(base, 0)
 	for i := 1; i < attempts && wait < MaxRedeliveryWait; i++ {
 		wait *= 2
