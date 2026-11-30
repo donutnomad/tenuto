@@ -26,11 +26,12 @@ type retryBackoffEnv struct {
 }
 
 // newRetryBackoffEnv 启动一个 Run 并让它失败，返回处于 1 小时退避期内的重试 Run。
-func newRetryBackoffEnv(t *testing.T, workflowType string) *retryBackoffEnv {
+func newRetryBackoffEnv(t *testing.T, workflowType string, options ...ServerOption) *retryBackoffEnv {
 	t.Helper()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
-	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk, options...)
 	t.Cleanup(server.Stop)
 	if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{
 		Program: programtest.Noop(), Type: workflowType,

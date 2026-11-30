@@ -16,6 +16,8 @@ const (
 	DefaultDueScanInterval = 2 * time.Second
 	// dueScanLimit 是一轮扫描读取的投递意图上限；没处理完的留给下一轮。
 	dueScanLimit = 500
+	// unknownRunTaskKindDelay 是不认识种类的行每次推后的时长：这样的行每分钟至多记一次 WARN，也不堵在到期列表的队头。
+	unknownRunTaskKindDelay = time.Minute
 )
 
 // DueScanner 是兜底扫描循环：每隔 Interval 做一次 ScanDue。MySQL 后端经 leader 选主（锁名 workflow:due-scanner，
@@ -78,6 +80,10 @@ func (s *Server) ScanDue(ctx context.Context) (DueScanResult, error) {
 		delivered, stale, err := s.scanRunTask(ctx, task, now)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("scan %s intent of run %s at event %d: %w", task.Kind, task.RunID, task.ScheduledEventID, err))
+			// 推后出错的行：fire_at 升序的列表里它不再排在队头，挡住后面到期的行。
+			if deferErr := s.mgr.DeferRunTask(task.RunTaskKey, now.Add(execution.RunTaskFastPathGrace), err.Error()); deferErr != nil {
+				errs = append(errs, deferErr)
+			}
 			continue
 		}
 		if stale {
@@ -87,19 +93,19 @@ func (s *Server) ScanDue(ctx context.Context) (DueScanResult, error) {
 			continue
 		}
 		result.Delivered++
-		if task.Deliveries > 0 {
-			s.logger.Warn("task dispatched but not claimed; redelivering",
-				slog.String("kind", string(task.Kind)),
-				slog.String("run_id", task.RunID),
-				slog.Int64("scheduled_event_id", task.ScheduledEventID),
-				slog.Int("deliveries", task.Deliveries),
-				slog.Any("last_delivered_at", task.LastDeliveredAt),
-			)
+		if !unclaimedRedelivery(task) {
+			continue
 		}
-		switch {
-		case task.Kind == execution.RunTaskWorkflowTask:
+		s.logger.Warn("task dispatched but not claimed; redelivering",
+			slog.String("kind", string(task.Kind)),
+			slog.String("run_id", task.RunID),
+			slog.Int64("scheduled_event_id", task.ScheduledEventID),
+			slog.Int("deliveries", task.Deliveries),
+			slog.Any("last_delivered_at", task.LastDeliveredAt),
+		)
+		if task.Kind == execution.RunTaskWorkflowTask {
 			backlogWorkflow++
-		case task.Deliveries > 0:
+		} else {
 			backlogActivity++
 		}
 	}
@@ -107,10 +113,20 @@ func (s *Server) ScanDue(ctx context.Context) (DueScanResult, error) {
 	return result, errors.Join(errs...)
 }
 
+// unclaimedRedelivery 报告扫描投出的 task 是不是「投递过、补投等待到期仍没有被领取」的补投：投递过（Deliveries > 0），
+// 且上一次投递之后没有被推后（LastError 为空）。DeferRunTask 写 LastError（契约拒绝的退避、sticky 期限回落、入队失败、
+// 扫描出错），RecordRunTaskDelivery 清空它，所以被推后的行到期再投不算投递丢失。只有这种补投记 WARN 与 backlog 计数，
+// 两种 kind 同一口径。
+func unclaimedRedelivery(task *execution.RunTask) bool {
+	return task.Deliveries > 0 && task.LastError == ""
+}
+
 // scanRunTask 处理一行到期的投递意图 task（扫描时的快照）：
 //
 //   - WFT：Run 已不存在或已终态、WFT 已关闭（!WorkflowTaskOpen）、已 started、Run 因 ConfigError 暂停 → 陈旧；
-//   - Activity：state 不存在、不是 Scheduled、attempt 或 stamp 与行不同 → 陈旧；重试退避还没到（副本间时钟偏差）→ 本轮跳过；
+//   - Activity：state 不存在、不是 Scheduled、attempt 或 stamp 与行不同 → 陈旧；重试退避还没到（副本间时钟偏差）→ 推后到
+//     NextAttemptAt；
+//   - 不认识的 kind（更新版本的副本写下的种类）→ 记 WARN，推后 unknownRunTaskKindDelay；
 //   - 否则投递，并按快照记一次投递（settleRunTaskDelivery）。
 //
 // 陈旧的行用 DeleteStaleRunTask 按快照删除：判定之后行被重新写入或记过投递时不删。
@@ -136,13 +152,16 @@ func (s *Server) scanRunTask(ctx context.Context, task *execution.RunTask, now t
 			return false, true, s.deleteStaleRunTask(task)
 		}
 		if st.RetryBackoffPending(now) {
-			return false, false, nil
+			return false, false, s.mgr.DeferRunTask(task.RunTaskKey, *st.NextAttemptAt, "retry backoff pending")
 		}
 		err = s.dispatchActivityTask(ctx, s.activityTaskFromState(st))
 		s.settleRunTaskDelivery(task, err)
 		return err == nil, false, nil
 	default:
-		return false, false, fmt.Errorf("unknown run task kind %q", task.Kind)
+		// 新种类只在全部副本升级到认识它的版本之后才写入；这里是混跑时的双保险。
+		s.logger.Warn("task intent of an unknown kind; deferred (written by a newer server version?)",
+			slog.String("kind", string(task.Kind)), slog.String("run_id", task.RunID), slog.Int64("scheduled_event_id", task.ScheduledEventID))
+		return false, false, s.mgr.DeferRunTask(task.RunTaskKey, now.Add(unknownRunTaskKindDelay), "unknown run task kind")
 	}
 }
 

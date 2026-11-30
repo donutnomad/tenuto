@@ -402,7 +402,8 @@ func (s *Server) releaseActivityAttempt(ctx context.Context, runID string, branc
 // 都能领取；Run 当前 Program 为这个 Activity 类型声明了契约、而领取的 Worker 这个 build 的上报与声明不兼容时拒绝：
 // attempt 不开始、不消耗，这份投递由 Worker 确认丢弃，投递意图推后到 Workflow Task 失败退避的首个间隔
 // （activity_route_unavailable 等待 Worker 用的同一个退避）之后（DeferRunTask），由扫描器（DueScanner）在 fire_at 之后的
-// 一轮重新投递。只有不兼容的 Worker 在线时，每个间隔只投递一次。
+// 一轮重新投递：比退避多晚至多一个扫描间隔（约 2s），leader 切换期间再晚至多一个租约。只有不兼容的 Worker 在线时，
+// 每个间隔只投递一次。
 //
 // run 是本次请求经 TaskRun 读到的 Run，对照它当前采用的 Program 版本。
 func (s *Server) RefuseIncompatibleActivityClaim(ctx context.Context, task protocol.Task, run *execution.Run) (bool, error) {

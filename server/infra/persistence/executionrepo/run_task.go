@@ -107,6 +107,7 @@ func (s *Repository) RecordRunTaskDelivery(seen *execution.RunTask, next, now ti
 			"deliveries":        RunTaskSchema.Deliveries.Add(1),
 			"fire_at":           execution.RunTaskTime(next),
 			"last_delivered_at": execution.RunTaskTime(now),
+			"last_error":        "",
 			"updated_at":        s.clock.Now(),
 		})
 	if result.Error != nil {

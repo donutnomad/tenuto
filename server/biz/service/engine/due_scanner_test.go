@@ -66,3 +66,24 @@ func TestScanDueDeletesStaleIntents(t *testing.T) {
 		t.Fatal("a paused run's workflow task was delivered")
 	}
 }
+
+// 不认识种类的行（更新版本的副本写下的）不删、不投递，推后 unknownRunTaskKindDelay，不堵在到期列表的队头；推后过的行
+// 再投递不算投递丢失。
+func TestScanDueDefersUnknownKind(t *testing.T) {
+	srv, mgr, _, _, clk := newFakeClockLostDeliveryServer(t)
+	key := execution.RunTaskKey{RunID: "run-newer", Kind: "child_start", ScheduledEventID: 9}
+	if _, err := mgr.EnsureRunTask(&execution.RunTask{RunTaskKey: key, FireAt: clk.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := srv.ScanDue(context.Background())
+	if err != nil || result.Delivered != 0 || result.Stale != 0 {
+		t.Fatalf("scan = %+v err=%v, want the unknown kind left alone", result, err)
+	}
+	intents := runTasksOfRun(t, mgr, key.RunID)
+	if len(intents) != 1 || !intents[0].FireAt.Equal(execution.RunTaskTime(clk.Now().Add(unknownRunTaskKindDelay))) || intents[0].LastError == "" {
+		t.Fatalf("unknown kind after the scan = %+v, want deferred by %v", intents, unknownRunTaskKindDelay)
+	}
+	if unclaimedRedelivery(intents[0]) {
+		t.Fatal("a deferred row is not an unclaimed redelivery")
+	}
+}

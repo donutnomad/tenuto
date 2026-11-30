@@ -401,12 +401,21 @@ func (s *Server) ensureWorkflowTask(ctx context.Context, tx execution.ExecutionT
 // scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿与 WFT 失败退避到期这类没有新事实、
 // 只是时间到了的场合使用。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
 func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string, mode execution.ScheduleWorkflowTaskOptions) error {
-	return s.runInTx(ctx, "schedule_workflow_task", func(tx execution.ExecutionTx) error {
+	_, err := s.scheduleWorkflowTaskReporting(ctx, runID, mode)
+	return err
+}
+
+// scheduleWorkflowTaskReporting 同 scheduleWorkflowTask，另外报告事务是否写了 WFT 的投递意图（判定为不调度时为 false）。
+func (s *Server) scheduleWorkflowTaskReporting(ctx context.Context, runID string, mode execution.ScheduleWorkflowTaskOptions) (bool, error) {
+	var scheduled bool
+	err := s.runInTx(ctx, "schedule_workflow_task", func(tx execution.ExecutionTx) error {
 		opts := s.workflowTaskScheduleOptions(ctx, nil)
 		opts.Resume, opts.RespectRetryBackoff = mode.Resume, mode.RespectRetryBackoff
-		_, err := execution.EnsureWorkflowTaskScheduled(tx, runID, opts)
+		task, err := execution.EnsureWorkflowTaskScheduled(tx, runID, opts)
+		scheduled = task != nil
 		return err
 	})
+	return scheduled && err == nil, err
 }
 
 // intentTx 记下事务写入的投递意图（WFT 与 Activity），供提交后的快路径投递。死锁重放的每一次尝试用新的 intentTx。

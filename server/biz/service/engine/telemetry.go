@@ -93,7 +93,7 @@ func newEngineTelemetry(providers tenutotel.Providers, clk clock.Clock) *engineT
 	t.transactionCounter, _ = meter.Int64Counter("tenuto.persistence.transactions", metric.WithUnit("{transaction}"))
 	t.transactionDuration, _ = meter.Float64Histogram("tenuto.persistence.transaction.duration", metric.WithUnit("s"))
 	t.backlogCounter, _ = meter.Int64Counter("tenuto.task.backlog", metric.WithUnit("{task}"))
-	t.wftRepairCounter, _ = meter.Int64Counter("tenuto.recovery.workflow_task_repairs", metric.WithUnit("{run}"))
+	t.wftRepairCounter, _ = meter.Int64Counter(workflowTaskRepairMetric, metric.WithUnit("{run}"))
 	t.gcReclaimedCounter, _ = meter.Int64Counter("tenuto.retention.gc.reclaimed", metric.WithUnit("{object}"))
 	t.gcFailureCounter, _ = meter.Int64Counter("tenuto.retention.gc.failures", metric.WithUnit("{task}"))
 	t.gcBacklog, _ = meter.Int64Gauge("tenuto.retention.gc.backlog", metric.WithUnit("{task}"))
@@ -150,6 +150,9 @@ func (t *engineTelemetry) recordBacklog(ctx context.Context, workflowTasks, acti
 			metric.WithAttributes(attribute.String(tenutotel.AttrTaskType, string(protocol.TaskTypeActivity))))
 	}
 }
+
+// workflowTaskRepairMetric 统计恢复审计补调度的 WFT，正常应恒为 0。
+const workflowTaskRepairMetric = "tenuto.recovery.workflow_task_repairs"
 
 // recordWorkflowTaskRepair 记录恢复审计补调度的 WFT：WFT 调度与事实同事务提交之后，它只应来自旧版本写下的 Run。
 func (t *engineTelemetry) recordWorkflowTaskRepair(ctx context.Context) {

@@ -1261,7 +1261,7 @@ func (m *ExecutionManager) RecordRunTaskDelivery(seen *execution.RunTask, next, 
 	}
 	delivered := execution.RunTaskTime(now)
 	task.Deliveries++
-	task.FireAt, task.LastDeliveredAt, task.UpdatedAt = execution.RunTaskTime(next), &delivered, m.clock.Now()
+	task.FireAt, task.LastDeliveredAt, task.LastError, task.UpdatedAt = execution.RunTaskTime(next), &delivered, "", m.clock.Now()
 	return true, nil
 }
 

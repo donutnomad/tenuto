@@ -283,6 +283,15 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 		if len(due) != 2 || due[1].RunTaskKey != deferred || !due[1].FireAt.Equal(later) || due[1].LastError != "activity contract incompatible" || due[1].Deliveries != 0 {
 			t.Fatalf("deferred row = %+v", due)
 		}
+		// 推后之后的一次投递清空推后原因：last_error 只记上一次投递之后的推后。
+		if hit, err := manager.RecordRunTaskDelivery(due[1], later.Add(time.Minute), later); err != nil || !hit {
+			t.Fatalf("record after defer = (%v, %v), want hit", hit, err)
+		}
+		for _, row := range allRunTasks(t, manager) {
+			if row.RunTaskKey == deferred && (row.LastError != "" || row.Deliveries != 1) {
+				t.Fatalf("row after delivery = %+v, want last_error cleared", row)
+			}
+		}
 	})
 
 	t.Run("DeleteStaleIsCompareAndSwap", func(t *testing.T) {

@@ -127,14 +127,14 @@ func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
 }
 
 // WorkflowTaskTimedOut 提交之后、下一个 WFT 调度之前进程退出：超时让 ActivationPending 保持为 true，
-// 启动恢复与周期补偿都按 NeedsWorkflowTask 补上调度，WFT 进行期间到达的 Signal 得到处理。
+// 启动恢复与全量补偿都按 NeedsWorkflowTask 补上调度，WFT 进行期间到达的 Signal 得到处理。
 func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 	for name, recover := range map[string]func(ctx context.Context, server *Server) error{
 		"startup recovery": func(ctx context.Context, server *Server) error {
 			return server.RecoverRunningWorkflows(ctx, time.Minute)
 		},
-		"periodic reconcile": func(ctx context.Context, server *Server) error {
-			_, err := server.Reconcile(ctx, 30*time.Second, time.Minute)
+		"full reconcile": func(ctx context.Context, server *Server) error {
+			_, err := server.DispatchPendingTasks(ctx)
 			return err
 		},
 	} {

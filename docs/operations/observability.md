@@ -65,6 +65,8 @@ Task Token 本身包含签名材料，日志使用哈希或截断值，避免泄
 | `tenuto.workflow.task.executions` / `tenuto.workflow.task.duration` | namespace、workflow type、outcome |
 | `tenuto.activity.executions` / `tenuto.activity.duration` | namespace、activity type、task queue、outcome |
 | `tenuto.task.dispatches` / `tenuto.task.dispatch.duration` | namespace、task type、task queue、outcome |
+| `tenuto.task.backlog` | task type；leader 的兜底扫描补投的任务数：投递过、补投等待（30s 起翻倍）到期仍没有被领取的任务。被推后过的任务（契约拒绝、sticky 期限回落、入队失败）到期再投不计 |
+| `tenuto.recovery.workflow_task_repairs` | 无；启动恢复与全量补偿发现「有待处理事实、没有调度 Workflow Task」的 Run 并补调度的次数。调度与事实同事务提交，正常恒为 0，只在滚动升级期间来自旧版本写下的 Run |
 | `tenuto.persistence.transactions` / `tenuto.persistence.transaction.duration` | operation、outcome |
 | `tenuto.persistence.pool.connections`（gauge）/ `tenuto.persistence.pool.wait.count` / `tenuto.persistence.pool.wait.duration` | operation（`workflow` 或 `taskq` 连接池）、pool state（`in_use` / `idle`） |
 | `tenuto.retention.gc.reclaimed` | gc object（`tree`、`orphan_event_run`、`orphan_tree_row`） |
@@ -78,6 +80,8 @@ Workflow ID、Run ID 和 Scheduled Event ID 记录在 spans 与 logs 中。metri
 | 告警 | 说明 |
 | --- | --- |
 | backlog 持续增长 | Worker 容量或队列路由不足 |
+| `tenuto.task.backlog` 持续非零 | 投递在队列里丢失或 Worker 长时间不领取；leader 日志有 WARN `task dispatched but not claimed; redelivering`，记下 `run_id` 与 `scheduled_event_id` 查原因 |
+| `tenuto.recovery.workflow_task_repairs` 非零（滚动升级之外） | 有写路径漏了 Workflow Task 调度，日志 WARN `run needed a workflow task but none was scheduled`，记下 `run_id` 报告问题 |
 | Schedule-To-Start 超阈值 | 队列拥塞、Worker 不在线或 Namespace 配置错误 |
 | Replay 耗时增长 | History 过大、Program 复杂度增加或 Cache 命中率下降 |
 | stale task 增长 | Worker 版本、网络或重复投递异常 |

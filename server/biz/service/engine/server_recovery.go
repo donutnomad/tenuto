@@ -251,7 +251,7 @@ func (s *Server) reconcileRun(ctx context.Context, runID string, mode reconcileM
 		}
 	}
 	s.restoreWorkflowTaskTimeout(runID, state, force)
-	if err := s.recoverWorkflowActivation(ctx, runID, state, force); err != nil {
+	if err := s.recoverWorkflowActivation(ctx, runID, state, mode); err != nil {
 		return result, err
 	}
 	// 子 Workflow 的恢复失败（例如子 Run 启动失败）留给下一轮，本轮继续恢复这个 run 的 Activity 与 timer。
@@ -293,22 +293,31 @@ func (s *Server) reconcileRunStatus(ctx context.Context, runID string, event his
 	})
 }
 
-// recoverWorkflowActivation 是审计：WFT 的调度与事实同事务提交，「有新事实、没有 open WFT、不在退避」的 Run 不再由
-// 写路径产生，只来自旧版本（事件已提交、随后的事务外调度失败）与升级混跑期间的旧副本。发现时记 WARN 与计数
-// （tenuto.recovery.workflow_task_repairs），并用一个只做调度判定的事务补调度。
-func (s *Server) recoverWorkflowActivation(ctx context.Context, runID string, state *execution.WorkflowExecutionState, force bool) error {
+// recoverWorkflowActivation 是审计，只在启动恢复与全量补偿运行（mode.ensureIntents()，设计 §5）：WFT 的调度与事实同
+// 事务提交，「有新事实、没有 open WFT、不在退避」的 Run 不再由写路径产生，只来自旧版本（事件已提交、随后的事务外
+// 调度失败）与升级混跑期间的旧副本。对这样的 Run 用一个只做调度判定的事务补调度，真的写了投递意图时才记 WARN 与计数
+// （tenuto.recovery.workflow_task_repairs，正常应恒为 0）：判定为不调度的 Run（ConfigError 暂停、重试 Run 的首个 WFT
+// 退避期内）不计。WFT 失败退避已到期的 blocked Run 补调度但不计数：退避到期调度是正常路径，timer 丢失时周期补偿的
+// FireOverdueTimers 同样接管。
+func (s *Server) recoverWorkflowActivation(ctx context.Context, runID string, state *execution.WorkflowExecutionState, mode reconcileMode) error {
+	if !mode.ensureIntents() {
+		return nil
+	}
 	retryAt, blocked := state.BlockedRetryAt(s.wftBackoffBase, s.wftBackoffCap)
 	if state.NeedsWorkflowTask() && (!blocked || !retryAt.After(s.clock.Now())) {
-		s.logger.Warn("run needs a workflow task but none is scheduled; scheduling it (expected only for runs written by an older version)",
-			"run_id", runID)
-		s.telemetry.recordWorkflowTaskRepair(ctx)
 		// 重试 run 的首个 WFT 由 RetryBackoff timer 到期时调度，退避期内不提前补调度。
-		return s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{RespectRetryBackoff: true})
+		scheduled, err := s.scheduleWorkflowTaskReporting(ctx, runID, execution.ScheduleWorkflowTaskOptions{RespectRetryBackoff: true})
+		if scheduled && !blocked {
+			s.logger.Warn("run needed a workflow task but none was scheduled; scheduled it (expected only for runs written by an older version)",
+				"run_id", runID)
+			s.telemetry.recordWorkflowTaskRepair(ctx)
+		}
+		return err
 	}
 	// Block 后 run 处于「Running 且无 open WFT，末个 WFT lifecycle 是 WorkflowTaskFailed」，退避期内到达的事实
 	// 也等这次重试。启动恢复在此按退避重挂延迟 timer；
 	// 周期补偿时进程内 timer 仍在，退避到期后由 FireOverdueTimers 接管。
-	if force && blocked {
+	if mode.force() && blocked {
 		s.scheduleWorkflowTaskAfter(runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
 	}
 	return nil

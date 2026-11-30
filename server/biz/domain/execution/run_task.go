@@ -113,7 +113,7 @@ type RunTaskStore interface {
 	// fire_at 是毫秒值，后端先把 dueBefore 按 RunTaskTime 截到毫秒再比较，结果与按原值比较相同。
 	ListDueRunTasks(dueBefore time.Time, limit int) ([]*RunTask, error)
 	// RecordRunTaskDelivery 在行的 deliveries 与 fire_at 仍等于快照 seen 的值时把 deliveries 加一、写 fire_at=next、
-	// last_delivered_at=now，返回是否命中（CAS）。seen 来自 ListDueRunTasks，或来自写入它的 UpsertRunTask（UpsertRunTask
+	// last_delivered_at=now 并清空 last_error（它只记上一次投递之后的推后原因），返回是否命中（CAS）。seen 来自 ListDueRunTasks，或来自写入它的 UpsertRunTask（UpsertRunTask
 	// 用 Normalize 改写传入的 task）。行已被领取事务删除时不命中，也不会复活；删除后又以同键重新写入时 fire_at
 	// 不同，旧快照同样不命中（同一毫秒内重写同一 fire_at 的情形不区分）。MySQL 上是一条 UPDATE。
 	RecordRunTaskDelivery(seen *RunTask, next, now time.Time) (bool, error)

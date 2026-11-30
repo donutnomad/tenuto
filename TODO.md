@@ -42,6 +42,7 @@
 - [ ] 可选加固：sticky 缓存命中时比较 `StickyGeneration`，或服务端在 `GetWorkflowActivation` 标记游标落后（增量里含其他 Worker 完成的 WFT），用于观测。Worker 端已能正确追赶，暂不做。
 - [ ] TaskQ 分区在副本间移动时（例如集群启动），poll 收到 `FailedPrecondition: partition not owned by this node`，runtime HTTP 把它映射成 500 而不是可重试的 503；Worker 退避后恢复（实测约 30s）。应归类为暂时性错误。
 - [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（60s）或兜底扫描的补投等待（投递后 30s）中先到的一个才重投（解耦改造步 2c 之后）。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
+- [ ] 解耦改造步 4（outbox 新种类 child_start 等）：新 kind 只在全部副本升级到认识它的版本之后才写入（N 版能读、N+1 版才写）；步 2c 的扫描器遇到不认识的 kind 只记 WARN 并推后 1 分钟，作为混跑时的双保险，不能代替分两版上线。
 - [ ] 解耦改造步 6：迁移删除 `tenuto_task_dispatches`（步 2c 起新副本不读不写它，至少晚一个版本再 DROP），同时删除 `dispatchrepo.TaskDispatchPO` 与保留期整树删除里的 `DeleteRunDispatches`。
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
 - [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。
