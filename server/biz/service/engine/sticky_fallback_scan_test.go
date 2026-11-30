@@ -9,6 +9,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 // 本文件覆盖 sticky 回落扫描从 "列出全部 run + N 次 GetWorkflowExecutionState"
@@ -19,7 +20,7 @@ import (
 // 而这段代码由每个空闲 worker 每秒触发一次。实测天花板约 5k-10k **累计** run。
 
 // countingStickyScanManager 在 stickyDeadlineTestManager 之上：
-//   - 统计 List / GetWorkflowExecutionState / ListExpiredStickyExecutions 的调用次数；
+//   - 统计 List / GetWorkflowExecutionState / ListStickyFallbackCandidates 的调用次数；
 //   - 额外塞入 extraRuns 条"无 sticky 的历史 run"，模拟从不清理的 run 表。
 //
 // 定向查询的实现刻意**只返回真正过期的那条**，与 gormstore 的 WHERE 语义对齐；
@@ -48,13 +49,13 @@ func (m *countingStickyScanManager) GetWorkflowExecutionState(runID string) (*ex
 	return m.stickyDeadlineTestManager.GetWorkflowExecutionState(runID)
 }
 
-func (m *countingStickyScanManager) ListExpiredStickyExecutions(now time.Time, limit int) ([]*execution.WorkflowExecutionState, error) {
+func (m *countingStickyScanManager) ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]execution.StickyFallbackCandidate, error) {
 	m.mu.Lock()
 	m.scanCalls++
 	m.lastScanLimit = limit
 	m.mu.Unlock()
 
-	return m.stickyDeadlineTestManager.ListExpiredStickyExecutions(now, limit)
+	return m.stickyDeadlineTestManager.ListStickyFallbackCandidates(scheduledBefore, limit)
 }
 
 func (m *countingStickyScanManager) counts() (list, getState, scan int) {
@@ -67,18 +68,7 @@ func (m *countingStickyScanManager) counts() (list, getState, scan int) {
 func newCountingStickyScanManager(t *testing.T, extraRuns int) (*countingStickyScanManager, *execution.Run) {
 	t.Helper()
 	run := &execution.Run{ID: "run-sticky-scan", WorkflowID: "wf-sticky-scan", WorkflowType: "wf-sticky-scan", Status: history.StatusRunning}
-	expired := time.Now().Add(-time.Second)
-	base := newStickyDeadlineTestManager(run, &execution.WorkflowExecutionState{
-		RunID:                   run.ID,
-		Status:                  history.StatusRunning,
-		ExecutionGeneration:     1,
-		StickyGeneration:        3,
-		StickyWorkerIdentity:    "owner-worker",
-		StickyWorkerBuildID:     "workflow-v1",
-		StickyExpiresAt:         &expired,
-		OpenWorkflowTaskEventID: 42,
-		OpenWaits:               map[int64]execution.WaitingState{42: {Type: execution.WaitingWorkflowTask}},
-	})
+	base := newStickyDeadlineTestManager(run, stickyTestState(run.ID, time.Now().Add(-sticky.ScheduleToStartTimeout-time.Second)))
 	// 历史 run：它们没有 sticky，老路径仍会对每一条发一次 GetWorkflowExecutionState。
 	for i := range extraRuns {
 		_ = base.RunInTx(func(tx execution.ExecutionTx) error {
@@ -106,7 +96,7 @@ func newCountingStickyScanManager(t *testing.T, extraRuns int) (*countingStickyS
 // 只断言"结果正确"是不够的：老实现的结果也正确，正是它的 1+N 次查询造成了瓶颈。
 func TestStickyFallbackUsesTargetedScan(t *testing.T) {
 	const historicalRuns = 50
-	mgr, run := newCountingStickyScanManager(t, historicalRuns)
+	mgr, _ := newCountingStickyScanManager(t, historicalRuns)
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
@@ -116,7 +106,7 @@ func TestStickyFallbackUsesTargetedScan(t *testing.T) {
 
 	list, getState, scan := mgr.counts()
 	if scan != 1 {
-		t.Fatalf("ListExpiredStickyExecutions 调用次数 = %d, want 1", scan)
+		t.Fatalf("ListStickyFallbackCandidates 调用次数 = %d, want 1", scan)
 	}
 	if list != 0 {
 		t.Fatalf("List 调用次数 = %d, want 0——仍在全表扫所有历史 run（问题 3 回归）", list)
@@ -134,13 +124,8 @@ func TestStickyFallbackUsesTargetedScan(t *testing.T) {
 	}
 
 	// 语义未被优化破坏：sticky 确实被清除，且 task 被重投（不能因为"没查到"就静默跳过）。
-	// 经 base 读，避免这次校验自身污染上面的调用计数。
-	state, err := mgr.stickyDeadlineTestManager.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.StickyWorkerIdentity != "" {
-		t.Fatalf("sticky 未被清除: identity=%q", state.StickyWorkerIdentity)
+	if session := mgr.stickySession(); session.WorkerIdentity != "" {
+		t.Fatalf("sticky 未被清除: identity=%q", session.WorkerIdentity)
 	}
 	if queue.normalEnqueues != 1 {
 		t.Fatalf("task 重投次数 = %d, want 1——sticky 已被不可逆清除，本轮不重投即永久孤立",
@@ -179,17 +164,8 @@ func TestStickyFallbackScanScalesWithExpiredNotTotalRuns(t *testing.T) {
 // sticky **仍然有效**时不得回落（否则会把活跃的 sticky 会话打断）。
 func TestStickyFallbackSkipsWhenStickyStillValid(t *testing.T) {
 	run := &execution.Run{ID: "run-sticky-valid", WorkflowID: "wf-sticky-valid", WorkflowType: "wf-sticky-valid", Status: history.StatusRunning}
-	valid := time.Now().Add(time.Hour)
-	base := newStickyDeadlineTestManager(run, &execution.WorkflowExecutionState{
-		RunID:                   run.ID,
-		Status:                  history.StatusRunning,
-		ExecutionGeneration:     1,
-		StickyGeneration:        3,
-		StickyWorkerIdentity:    "owner-worker",
-		StickyWorkerBuildID:     "workflow-v1",
-		StickyExpiresAt:         &valid,
-		OpenWorkflowTaskEventID: 42,
-	})
+	// 调度于期限之前：不是候选；即使被选中（候选查询按 scheduledBefore 选），Routable 的复核也跳过它。
+	base := newStickyDeadlineTestManager(run, stickyTestState(run.ID, time.Now()))
 	mgr := &countingStickyScanManager{stickyDeadlineTestManager: base}
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
@@ -198,12 +174,8 @@ func TestStickyFallbackSkipsWhenStickyStillValid(t *testing.T) {
 		t.Fatalf("ScanDue: %v", err)
 	}
 
-	state, err := base.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.StickyWorkerIdentity != "owner-worker" {
-		t.Fatalf("有效的 sticky 被误清: identity=%q", state.StickyWorkerIdentity)
+	if session := base.stickySession(); session.WorkerIdentity != "owner-worker" {
+		t.Fatalf("有效的 sticky 被误清: identity=%q", session.WorkerIdentity)
 	}
 	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
 		t.Fatalf("有效 sticky 不应触发重投: normal=%d sticky=%d", queue.normalEnqueues, queue.stickyEnqueues)

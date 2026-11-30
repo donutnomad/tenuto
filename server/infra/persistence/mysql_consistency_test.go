@@ -18,6 +18,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 func startTestRunWithHistory(t *testing.T, store *Store, runID, workflowID string) *execution.Run {
@@ -133,40 +134,38 @@ func TestTimerFireAndRunCloseLockInSameOrder(t *testing.T) {
 	})
 }
 
-// 已结束的 Run 不清 open Workflow Task 与 sticky 投影：结束时 WFT 已 started 的 Run 永久满足
-// ListExpiredStickyExecutions 的条件，回落扫描对它只 continue、不清除。扫描按 run_id 升序取前 limit 行，
-// Run ID 是 UUIDv7（按时间递增），这些旧 Run 排在最前，积累到 limit（256）行之后扫描结果里只剩它们。
+// 已结束的 Run 不清 sticky 会话（惰性失效）：它们不能占住回落扫描的名额。终态清空 open WFT 的调度时间，回落扫描的索引
+// 范围只经过仍有待领取 WFT 的 Run。扫描按调度时间升序取前 limit 行，已结束的 Run 调度得更早。
 func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
 	store := requireMySQL(t)
 	const limit = 3
-	// sticky schedule-to-start 期限从 WFT 调度时起算：先绑定 sticky，再调度一个早于期限的 WFT，
-	// 让它的 sticky 期限已过、仍未被领取。
-	prepare := func(runID string, _ bool) {
+	// 先调度一个早于期限的 WFT，再在一个事务里把会话绑定给 Worker：它的 sticky 期限已过、仍未被领取。
+	prepare := func(runID string, scheduledAt time.Time) {
 		startTestRunWithHistory(t, store, runID, "wf-"+runID)
-		state, err := store.Executions.GetWorkflowExecutionState(runID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, assigned, err := store.Executions.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-1", "build-1"); err != nil || !assigned {
-			t.Fatalf("assign sticky: %v %v", assigned, err)
-		}
 		scheduled := historypkg.NewWorkflowTaskScheduledEvent(0)
-		scheduled.Timestamp = time.Now().Add(-execution.StickyScheduleToStartTimeout - time.Minute)
+		scheduled.Timestamp = scheduledAt
 		if _, _, err := store.Executions.AppendWorkflowTaskScheduled(runID, runID, runID, scheduled); err != nil {
 			t.Fatal(err)
 		}
-		state, err = store.Executions.GetWorkflowExecutionState(runID)
+		if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+			_, err := execution.CommitWorkflowTaskStickySession(tx, runID, 1, "worker-1", "build-1")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		session, state, err := store.Executions.GetStickySession(runID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if state.StickyExpiresAt == nil || state.StickyValidAt(time.Now()) {
-			t.Fatalf("准备数据：sticky 期限应已过，expires=%v", state.StickyExpiresAt)
+		if !session.FallbackDue(state.WorkflowTaskView(), time.Now()) {
+			t.Fatalf("准备数据：sticky 期限应已过，session=%+v scheduled at=%v", session, state.WorkflowTask.OpenScheduledAt)
 		}
 	}
+	old := time.Now().Add(-sticky.ScheduleToStartTimeout - time.Hour)
 	// limit 个 Run 在 WFT 执行期间被终止（Terminate API、Workflow 超时等）。
 	for i := range limit {
 		runID := fmt.Sprintf("run-sticky-0%d-closed", i)
-		prepare(runID, true)
+		prepare(runID, old.Add(time.Duration(i)*time.Second))
 		if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
 			run, err := tx.GetRunForUpdate(runID)
 			if err != nil {
@@ -180,14 +179,15 @@ func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
 	}
 	// 之后的一个运行中的 Run：sticky Worker 已下线，WFT 等着回落。
 	const live = "run-sticky-99-live"
-	prepare(live, false)
+	prepare(live, time.Now().Add(-sticky.ScheduleToStartTimeout-time.Minute))
 
-	states, err := store.Executions.ListExpiredStickyExecutions(time.Now(), limit)
+	candidates, err := store.Executions.ListStickyFallbackCandidates(time.Now().Add(-sticky.ScheduleToStartTimeout), limit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	foundLive := false
-	for _, state := range states {
+	for _, candidate := range candidates {
+		state := candidate.State
 		if state.IsTerminal() {
 			t.Errorf("回落扫描返回了已结束的 Run %s（status=%s）", state.RunID, state.Status)
 		}

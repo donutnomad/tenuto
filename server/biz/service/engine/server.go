@@ -157,16 +157,18 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	server.batches = batches.NewUseCase(deps.Batches, mgr, server, deps.Clock, server.logger)
 	server.runtime = execution.NewRuntime(mgr)
 	server.dispatcher = dispatch.NewService(wfQueue, actQueue, deps.TaskTokens.Attach,
+		// sticky 路由在投递时按会话解析（快路径与兜底扫描都经这里）；期限从 open WFT 的调度时间推导，投递晚了不推后它。
 		func(runID string, now time.Time) (dispatch.StickyAssignment, bool) {
-			state, err := mgr.GetWorkflowExecutionState(runID)
-			if err != nil || state.StickyWorkerIdentity == "" || !state.StickyValidAt(now) {
+			session, state, err := mgr.GetStickySession(runID)
+			if err != nil || !session.Routable(state.WorkflowTaskView(), now) {
 				return dispatch.StickyAssignment{}, false
 			}
+			deadline, _ := session.Deadline(state.WorkflowTaskView())
 			return dispatch.StickyAssignment{
-				WorkerIdentity:      state.StickyWorkerIdentity,
-				StickyGeneration:    state.StickyGeneration,
+				WorkerIdentity:      session.WorkerIdentity,
+				StickyGeneration:    session.Generation,
 				ExecutionGeneration: state.ExecutionGeneration,
-				Deadline:            *state.StickyExpiresAt,
+				Deadline:            deadline,
 			}, true
 		}, deps.Clock)
 	return server

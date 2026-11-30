@@ -15,6 +15,7 @@ import (
 	"github.com/donutnomad/tenuto/server/biz/domain/definition"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -194,19 +195,22 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 	}
 
 	now := s.clock.Now()
+	stickyIdentity, stickyBuildID := stickyWorker(ctx)
 	var (
 		run                    *execution.Run
 		promoted               bool
 		result                 execution.WorkflowTaskCompletionResult
 		continuedInserted      bool
 		workflowFailedInserted bool
+		boundSession           *sticky.Session
 	)
 	// 本次完成之后需要的下一个 WFT（作废重做、进行期间到达的事实、Marker、Update 完成、立即取消的 Activity）与
-	// continue-as-new 接续 Run 的首个 WFT 在同一事务里调度；它们的投递意图在回执分配 sticky 之后才投递，下一个 WFT
-	// 因此仍交给这个增量 Worker。
+	// continue-as-new 接续 Run 的首个 WFT 在同一事务里调度。sticky 会话也在这个事务里写（对标 Temporal
+	// RespondWorkflowTaskCompleted 的 SetStickyTaskQueue）：增量 Worker 完成的非终态 WFT 把会话绑定给它，全量路径清除
+	// 已有的绑定；投递时按会话解析路由，下一个 WFT 无论由谁投递都先交给这个增量 Worker。
 	commitTx, intents := capturingIntents(func(tx execution.ExecutionTx) error {
 		// 死锁重放时上一次尝试的结果作废。
-		run, promoted, result, continuedInserted, workflowFailedInserted = nil, false, execution.WorkflowTaskCompletionResult{}, false, false
+		run, promoted, result, continuedInserted, workflowFailedInserted, boundSession = nil, false, execution.WorkflowTaskCompletionResult{}, false, false, nil
 		// 锁下读取 Run：提交用它把 current 提升到本次采用的 Program 版本，终态命令在它上面关闭 Run。
 		var err error
 		if run, err = tx.GetRunForUpdate(runID); err != nil {
@@ -221,6 +225,15 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 		})
 		if err != nil {
 			return err
+		}
+		if result.ClosedInserted && !hasTerminalCommand(commands) {
+			session, err := execution.CommitWorkflowTaskStickySession(tx, runID, result.ClosedEventID, stickyIdentity, stickyBuildID)
+			if err != nil {
+				return err
+			}
+			if stickyIdentity != "" {
+				boundSession = &session
+			}
 		}
 		if result.ClosedInserted {
 			if err := s.commitWorkflowTaskTermination(tx, run, result, commands, continued, workflowFailed, retry, &continuedInserted, &workflowFailedInserted); err != nil {
@@ -280,13 +293,9 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 	if err := s.runWorkflowTaskPostCommit(context.WithoutCancel(ctx), run, commands, result, prepared, traceContext, workflowFailedInserted, continued, retry, now); err != nil {
 		return err
 	}
-	if err := s.captureWorkflowTaskCompletion(ctx, result, closeEvent, commandEvents, commands); err != nil {
+	if err := s.captureWorkflowTaskCompletion(ctx, result, closeEvent, commandEvents, commands, boundSession); err != nil {
 		return err
 	}
-	if !completionAssignsSticky(ctx) && !hasTerminalCommand(commands) {
-		s.clearStickyAfterFullCompletion(open)
-	}
-	// 下一个 WFT 在回执分配（或全量完成清除）sticky 之后投递；本次调度的 Activity 随之一起投递。
 	deliver()
 	return nil
 }
@@ -317,21 +326,6 @@ func (s *Server) commitWorkflowTaskTermination(tx execution.ExecutionTx, run *ex
 	}
 	_, err = execution.CommitRetryRun(tx, retry.commit)
 	return err
-}
-
-// clearStickyAfterFullCompletion 在不分配 sticky 的完成（全量路径）之后清除 sticky 绑定，对标 Temporal 完成请求不带
-// StickyAttributes 时的 ClearStickyTaskQueue：之后的 WFT 走普通队列，不再先投给上一个增量 Worker。代数取自取锁之后
-// 读到的 execution state，期间 sticky 已被改过时不清除。sticky 只是路由优化，清除失败只记日志。终态完成随终态事件清除。
-func (s *Server) clearStickyAfterFullCompletion(open openWorkflowTask) {
-	if open.state.StickyWorkerIdentity == "" {
-		return
-	}
-	if _, _, err := s.mgr.ClearStickyExecution(open.ref.ID, open.state.ExecutionGeneration, open.state.StickyGeneration); err != nil {
-		s.logger.Warn("clear sticky execution after full-history completion failed",
-			slog.String("run_id", open.ref.ID),
-			slog.Any("err", err),
-		)
-	}
 }
 
 // continueAsNewInserted 报告本次提交是否插入了 CmdContinueAsNew 的 WorkflowContinuedAsNew 事件。终态事件先到先得，

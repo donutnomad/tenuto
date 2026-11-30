@@ -10,6 +10,7 @@ import (
 	"github.com/donutnomad/gsql"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 	"gorm.io/gorm"
 )
@@ -59,9 +60,7 @@ func executionStateRowToState(row *WorkflowExecutionStatePO) (*execution.Workflo
 		Status: history.Status(row.Status), ClosedAt: row.ClosedAt, FailureReason: row.FailureReason, IsReset: row.IsReset,
 		OpenWorkflowTaskEventID: row.OpenWorkflowTaskEventID, ExecutionGeneration: row.ExecutionGeneration,
 		CurrentActivationID: row.CurrentActivationID, CurrentActivationAttempt: row.CurrentActivationAttempt,
-		StickyWorkerIdentity: row.StickyWorkerIdentity, StickyWorkerBuildID: row.StickyWorkerBuildID,
-		StickyGeneration: row.StickyGeneration, StickyExpiresAt: row.StickyExpiresAt, StateVersion: row.StateVersion,
-		UpdatedAt: row.UpdatedAt,
+		StateVersion: row.StateVersion, UpdatedAt: row.UpdatedAt,
 	}
 	if len(row.SearchAttributesJSON) > 0 {
 		if err := json.Unmarshal(row.SearchAttributesJSON, &state.SearchAttributes); err != nil {
@@ -130,31 +129,74 @@ func (s *Repository) ListWorkflowExecutionStates(runIDs []string) (map[string]*e
 	return result, nil
 }
 
-// ListExpiredStickyExecutions 实现 execution.WorkflowExecutionStateStore 的 sticky 回落扫描。
-//
-// 一条带 WHERE + LIMIT 的查询直接命中需要 sticky 回落的行，替代原来的
-// "ListAll() 全表扫（无 WHERE 无 LIMIT，扫所有历史 run）+ 逐个 GetWorkflowExecutionState"
-// 的 1+N 次查询。
-//
-// WHERE 三项与 engine 侧的 Go 过滤条件逐条取反等价：
-//
-//	StickyWorkerIdentity != ""   →  sticky_worker_identity <> ''
-//	OpenWorkflowTaskEventID != 0 →  open_workflow_task_event_id > 0
-//	StickyExpiresAt != nil && !StickyValidAt(now)
-//	                             →  sticky_expires_at <= ?（NULL 不满足比较）
-//	                                （StickyExpiresAt 是 open WFT 的 sticky schedule-to-start 期限，started 后清空）
-//
-// 索引 idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at)：
-// 前缀列绝大多数行是 ”（无 sticky），选择性良好。
-func (s *Repository) ListExpiredStickyExecutions(now time.Time, limit int) ([]*execution.WorkflowExecutionState, error) {
+// stickySessionOf 读出与 execution state 同一行的 sticky 会话。
+func stickySessionOf(row *WorkflowExecutionStatePO) sticky.Session {
+	return sticky.Session{
+		RunID: row.RunID, WorkerIdentity: row.StickyWorkerIdentity, WorkerBuildID: row.StickyWorkerBuildID,
+		Generation: row.StickyGeneration, ExecutionGeneration: row.StickyExecutionGeneration, BoundEventID: row.StickyBoundEventID,
+	}
+}
+
+// stickySessionColumns 是写会话的列。sticky_expires_at 一并置 NULL：本版本不再写这个期限，滚动升级期间上一版本副本按它
+// 扫描回落，留下的旧值不能让它误判。
+func stickySessionColumns(session sticky.Session) map[string]any {
+	return map[string]any{
+		"sticky_worker_identity":      session.WorkerIdentity,
+		"sticky_worker_build_id":      session.WorkerBuildID,
+		"sticky_generation":           session.Generation,
+		"sticky_execution_generation": session.ExecutionGeneration,
+		"sticky_bound_event_id":       session.BoundEventID,
+		"sticky_expires_at":           nil,
+	}
+}
+
+// GetStickySession 读一次 execution state 行，返回其中的会话与 execution state。
+func (s *Repository) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	rows, err := infradb.Find(s.db, gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
+		Where(WorkflowExecutionStateSchema.RunID.Eq(runID)))
+	if err != nil {
+		return sticky.Session{}, nil, err
+	}
+	if len(rows) == 0 {
+		return sticky.Session{}, nil, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
+	}
+	state, err := executionStateRowToState(rows[0])
+	if err != nil {
+		return sticky.Session{}, nil, err
+	}
+	return stickySessionOf(rows[0]), state, nil
+}
+
+// ClearStickySession 是一条带 sticky_generation = ? 条件的 UPDATE。没有更新到行时再读一次，区分 Run 不存在与代数已变。
+func (s *Repository) ClearStickySession(runID string, expectedGeneration int64) (int64, bool, error) {
+	cleared := sticky.Session{RunID: runID, Generation: expectedGeneration}.Cleared()
+	result := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
+		Where(WorkflowExecutionStateSchema.RunID.Eq(runID), WorkflowExecutionStateSchema.StickyGeneration.Eq(expectedGeneration)).
+		Update(s.db, stickySessionColumns(cleared))
+	if result.Error != nil {
+		return 0, false, result.Error
+	}
+	if result.RowsAffected > 0 {
+		return cleared.Generation, true, nil
+	}
+	session, _, err := s.GetStickySession(runID)
+	if err != nil {
+		return 0, false, err
+	}
+	return session.Generation, false, nil
+}
+
+// ListStickyFallbackCandidates 走索引 idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity)：
+// open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，范围扫描只经过等待领取超过期限的 WFT，sticky_worker_identity
+// 在索引里过滤。已结束的 Run 这一列为 NULL，惰性失效的会话不会因为 Run 结束而堆进扫描范围。
+func (s *Repository) ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]execution.StickyFallbackCandidate, error) {
 	query := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
 		Where(
+			WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt.Lte(&scheduledBefore),
 			WorkflowExecutionStateSchema.StickyWorkerIdentity.Not(""),
 			WorkflowExecutionStateSchema.Status.Eq(string(history.StatusRunning)),
-			WorkflowExecutionStateSchema.OpenWorkflowTaskEventID.Gt(0),
-			WorkflowExecutionStateSchema.StickyExpiresAt.Lte(&now),
 		).
-		// 稳定顺序：避免多轮扫描在 LIMIT 截断处反复取到同一批之外的随机子集。
+		Order(WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt).
 		Order(WorkflowExecutionStateSchema.RunID)
 	if limit > 0 {
 		query = query.Limit(limit)
@@ -163,49 +205,41 @@ func (s *Repository) ListExpiredStickyExecutions(now time.Time, limit int) ([]*e
 	if err != nil {
 		return nil, err
 	}
-	states := make([]*execution.WorkflowExecutionState, 0, len(rows))
+	candidates := make([]execution.StickyFallbackCandidate, 0, len(rows))
 	for _, row := range rows {
 		state, err := executionStateRowToState(row)
 		if err != nil {
 			return nil, err
 		}
-		states = append(states, state)
+		candidates = append(candidates, execution.StickyFallbackCandidate{Session: stickySessionOf(row), State: state})
 	}
-	return states, nil
+	return candidates, nil
 }
 
-func (s *Repository) AssignStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string) (generation int64, assigned bool, err error) {
-	err = s.inTx(func(tx *gormExecutionTx) error {
-		state, stateErr := tx.lockedState(runID)
-		if stateErr != nil {
-			return stateErr
-		}
-		assigned = state.AssignSticky(executionGeneration, expectedStickyGeneration, workerIdentity, workerBuildID, s.clock.Now())
-		generation = state.StickyGeneration
-		return nil
-	})
-	return generation, assigned, err
+// GetStickySessionForUpdate 返回本事务持有行锁的那一行里的会话（含本事务的写入）。
+func (t *gormExecutionTx) GetStickySessionForUpdate(runID string) (sticky.Session, error) {
+	if _, err := t.lockedState(runID); err != nil {
+		return sticky.Session{}, err
+	}
+	return t.sessions[runID].session, nil
 }
 
-func (s *Repository) ClearStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64) (generation int64, cleared bool, err error) {
-	err = s.inTx(func(tx *gormExecutionTx) error {
-		state, stateErr := tx.lockedState(runID)
-		if stateErr != nil {
-			return stateErr
-		}
-		cleared = state.ClearSticky(executionGeneration, expectedStickyGeneration, s.clock.Now())
-		generation = state.StickyGeneration
-		return nil
-	})
-	return generation, cleared, err
+// UpdateStickySession 记下会话，随 flushStates 与 execution state 的改动一起写成一条 UPDATE。
+func (t *gormExecutionTx) UpdateStickySession(session sticky.Session) error {
+	if _, err := t.lockedState(session.RunID); err != nil {
+		return err
+	}
+	t.sessions[session.RunID] = &txStickySession{session: session, dirty: true}
+	return nil
 }
 
-// createExecutionState 写入新 Run 的 execution state 行。
-func createExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState) error {
+// createExecutionState 写入新 Run 的 execution state 行，sticky 会话取 session。
+func createExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, session sticky.Session) error {
 	row, err := executionStateToRow(state)
 	if err != nil {
 		return err
 	}
+	row.StickyGeneration = session.Generation
 	if err := db.Create(row).Error; err != nil {
 		return err
 	}
@@ -216,7 +250,7 @@ func createExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState) 
 // updateExecutionState 把 state 经 setter 改过的字段写回，没有改动时不写库；搜索属性改过时同时改写 tenuto_run_search_attributes。
 // blocked_json 由四个投影字段合成，其中任何一个改过就重写这一列；needs_workflow_task 随 WFT 状态与 open WFT 重算，
 // open_workflow_task_scheduled_at 随 WFT 投影重写。
-func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, storedAttributes map[string]string) error {
+func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, storedAttributes map[string]string, session *txStickySession) error {
 	row, err := executionStateToRow(state)
 	if err != nil {
 		return err
@@ -241,6 +275,9 @@ func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 	if changed.WorkflowTask.IsPresent() {
 		patch["open_workflow_task_scheduled_at"] = row.OpenWorkflowTaskScheduledAt
 	}
+	if session != nil && session.dirty {
+		maps.Copy(patch, stickySessionColumns(session.session))
+	}
 	if len(patch) == 0 {
 		return nil
 	}
@@ -256,6 +293,9 @@ func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 		}
 	}
 	state.ClearPatch()
+	if session != nil {
+		session.dirty = false
+	}
 	return nil
 }
 
@@ -285,17 +325,25 @@ func (t *gormExecutionTx) lockedState(runID string) (*execution.WorkflowExecutio
 	if err != nil {
 		return nil, err
 	}
-	t.keepState(state)
+	t.keepState(state, stickySessionOf(rows[0]))
 	return state, nil
 }
 
-// keepState 记下本事务持有行锁的 state，CreateRun 新建的 state 同样记在这里。
-func (t *gormExecutionTx) keepState(state *execution.WorkflowExecutionState) {
+// txStickySession 是本事务持有行锁的那一行里的 sticky 会话；dirty 表示本事务改过它。
+type txStickySession struct {
+	session sticky.Session
+	dirty   bool
+}
+
+// keepState 记下本事务持有行锁的 state 与同一行里的 sticky 会话，CreateRun 新建的 state 同样记在这里。
+func (t *gormExecutionTx) keepState(state *execution.WorkflowExecutionState, session sticky.Session) {
 	if t.states == nil {
 		t.states = make(map[string]*execution.WorkflowExecutionState)
 		t.storedAttributes = make(map[string]map[string]string)
+		t.sessions = make(map[string]*txStickySession)
 	}
 	t.states[state.RunID] = state
+	t.sessions[state.RunID] = &txStickySession{session: session}
 	// 投影会原地改 SearchAttributes，留一份副本作为 tenuto_run_search_attributes 现有行的依据。
 	t.storedAttributes[state.RunID] = maps.Clone(state.SearchAttributes)
 }
@@ -304,7 +352,7 @@ func (t *gormExecutionTx) keepState(state *execution.WorkflowExecutionState) {
 // 行锁都已持有，写回顺序不影响加锁顺序。
 func (t *gormExecutionTx) flushStates() error {
 	for _, runID := range slices.Sorted(maps.Keys(t.states)) {
-		if err := updateExecutionState(t.db, t.states[runID], t.storedAttributes[runID]); err != nil {
+		if err := updateExecutionState(t.db, t.states[runID], t.storedAttributes[runID], t.sessions[runID]); err != nil {
 			return err
 		}
 	}

@@ -9,34 +9,21 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
 func TestAtomicStickyRoutingDeadlineClearsAssignmentWithoutRedispatch(t *testing.T) {
 	run := &execution.Run{ID: "run-deadline", WorkflowID: "workflow-deadline", WorkflowType: "workflow-deadline", Status: history.StatusRunning}
-	expiredSticky := time.Now().Add(-time.Second)
-	mgr := newStickyDeadlineTestManager(run, &execution.WorkflowExecutionState{
-		RunID:                   run.ID,
-		Status:                  history.StatusRunning,
-		ExecutionGeneration:     1,
-		StickyGeneration:        3,
-		StickyWorkerIdentity:    "owner-worker",
-		StickyWorkerBuildID:     "workflow-v1",
-		StickyExpiresAt:         &expiredSticky,
-		OpenWorkflowTaskEventID: 42,
-	})
+	mgr := newStickyDeadlineTestManager(run, stickyTestState(run.ID, time.Now().Add(-sticky.ScheduleToStartTimeout-time.Second)))
 	queue := &atomicDeadlineTestQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
 	if result, err := server.ScanDue(context.Background()); err != nil || result.StickyFallbacks != 1 {
 		t.Fatalf("scan = %+v err=%v, want one sticky session cleared", result, err)
 	}
-	state, err := mgr.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.StickyWorkerIdentity != "" || state.StickyGeneration != 4 {
-		t.Fatalf("sticky state = %+v", state)
+	if session := mgr.stickySession(); session.WorkerIdentity != "" || session.Generation != 4 {
+		t.Fatalf("sticky session = %+v", session)
 	}
 	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
 		t.Fatalf("queue enqueues: normal=%d sticky=%d", queue.normalEnqueues, queue.stickyEnqueues)
@@ -71,16 +58,43 @@ func (*atomicDeadlineTestQueue) DequeueForWorker(context.Context, string) (proto
 	return protocol.TaskLease{}, context.Canceled
 }
 
+// stickyDeadlineTestManager 只有一个 Run 的 execution state 与 sticky 会话，回落候选的判据与 MySQL 的查询相同。
 type stickyDeadlineTestManager struct {
 	execution.ExecutionManager
 	stateMu sync.Mutex
 	state   *execution.WorkflowExecutionState
+	session sticky.Session
 }
 
+// stickyTestState 是有 open、未领取 WFT（调度事件 42，调度于 scheduledAt）的运行中 Run；它的 sticky 会话见
+// newStickyDeadlineTestManager。
+func stickyTestState(runID string, scheduledAt time.Time) *execution.WorkflowExecutionState {
+	return &execution.WorkflowExecutionState{
+		RunID:                   runID,
+		Status:                  history.StatusRunning,
+		ExecutionGeneration:     1,
+		OpenWorkflowTaskEventID: 42,
+		OpenWaits:               map[int64]execution.WaitingState{42: {Type: execution.WaitingWorkflowTask}},
+		WorkflowTask:            execution.WorkflowTaskProjection{OpenScheduledAt: &scheduledAt},
+	}
+}
+
+// newStickyDeadlineTestManager 的会话在调度事件 42 之前绑定给 owner-worker，代数 3。
 func newStickyDeadlineTestManager(run *execution.Run, state *execution.WorkflowExecutionState) *stickyDeadlineTestManager {
-	mgr := &stickyDeadlineTestManager{ExecutionManager: memory.NewExecutionManager(), state: execution.CloneWorkflowExecutionState(state)}
+	mgr := &stickyDeadlineTestManager{
+		ExecutionManager: memory.NewExecutionManager(),
+		state:            execution.CloneWorkflowExecutionState(state),
+		session: sticky.Session{RunID: run.ID, WorkerIdentity: "owner-worker", WorkerBuildID: "workflow-v1",
+			Generation: 3, ExecutionGeneration: state.ExecutionGeneration, BoundEventID: 40},
+	}
 	_ = mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) })
 	return mgr
+}
+
+func (m *stickyDeadlineTestManager) stickySession() sticky.Session {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	return m.session
 }
 
 func (m *stickyDeadlineTestManager) GetWorkflowExecutionState(string) (*execution.WorkflowExecutionState, error) {
@@ -95,38 +109,31 @@ func (m *stickyDeadlineTestManager) ListWorkflowExecutionStates([]string) (map[s
 	return map[string]*execution.WorkflowExecutionState{m.state.RunID: execution.CloneWorkflowExecutionState(m.state)}, nil
 }
 
-// ListExpiredStickyExecutions 与 gormstore 的 WHERE 语义一致：只返回 sticky 已过期且有 open workflow task 的行。
-func (m *stickyDeadlineTestManager) ListExpiredStickyExecutions(now time.Time, _ int) ([]*execution.WorkflowExecutionState, error) {
+func (m *stickyDeadlineTestManager) GetStickySession(string) (sticky.Session, *execution.WorkflowExecutionState, error) {
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
-	if m.state.StickyWorkerIdentity == "" || m.state.StickyValidAt(now) || m.state.OpenWorkflowTaskEventID == 0 {
+	return m.session, execution.CloneWorkflowExecutionState(m.state), nil
+}
+
+// ListStickyFallbackCandidates 与 MySQL 的 WHERE 语义一致：会话有 Worker、Run 运行中、open WFT 未领取且调度不晚于 scheduledBefore。
+func (m *stickyDeadlineTestManager) ListStickyFallbackCandidates(scheduledBefore time.Time, _ int) ([]execution.StickyFallbackCandidate, error) {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	scheduledAt := m.state.WorkflowTask.OpenScheduledAt
+	if m.session.WorkerIdentity == "" || m.state.Status != history.StatusRunning || scheduledAt == nil || scheduledAt.After(scheduledBefore) {
 		return nil, nil
 	}
-	return []*execution.WorkflowExecutionState{execution.CloneWorkflowExecutionState(m.state)}, nil
+	return []execution.StickyFallbackCandidate{{Session: m.session, State: execution.CloneWorkflowExecutionState(m.state)}}, nil
 }
 
-func (m *stickyDeadlineTestManager) AssignStickyExecution(_ string, executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string) (int64, bool, error) {
+func (m *stickyDeadlineTestManager) ClearStickySession(_ string, expectedGeneration int64) (int64, bool, error) {
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
-	if m.state.ExecutionGeneration != executionGeneration || m.state.StickyGeneration != expectedStickyGeneration {
-		return m.state.StickyGeneration, false, nil
+	if m.session.Generation != expectedGeneration {
+		return m.session.Generation, false, nil
 	}
-	m.state.StickyWorkerIdentity = workerIdentity
-	m.state.StickyWorkerBuildID = workerBuildID
-	return m.state.StickyGeneration, true, nil
-}
-
-func (m *stickyDeadlineTestManager) ClearStickyExecution(_ string, executionGeneration, expectedStickyGeneration int64) (int64, bool, error) {
-	m.stateMu.Lock()
-	defer m.stateMu.Unlock()
-	if m.state.ExecutionGeneration != executionGeneration || m.state.StickyGeneration != expectedStickyGeneration {
-		return m.state.StickyGeneration, false, nil
-	}
-	m.state.StickyGeneration++
-	m.state.StickyWorkerIdentity = ""
-	m.state.StickyWorkerBuildID = ""
-	m.state.StickyExpiresAt = nil
-	return m.state.StickyGeneration, true, nil
+	m.session = m.session.Cleared()
+	return m.session.Generation, true, nil
 }
 
 // pollDeadlineRecordingQueue 记录每次 DequeueForWorker 收到的期限，并立即以长轮询到期结束。

@@ -2,7 +2,7 @@
 --
 -- open_workflow_task_scheduled_at 投影待领取 WFT 的调度时间（WorkflowTaskProjection.OpenScheduledAt），sticky
 -- schedule-to-start 期限从它推导；sticky_execution_generation 与 sticky_bound_event_id 记下 sticky 会话绑定时 Run 的
--- 执行代数与绑定所依据的 WorkflowTaskCompleted 事件 ID。会话的有效性按这些事实惰性判定（dispatch.StickySession）。
+-- 执行代数与绑定所依据的 WorkflowTaskCompleted 事件 ID。会话的有效性按这些事实惰性判定（sticky.Session）。
 --
 -- 不回填：已有绑定的 sticky_execution_generation 为 0，会话不再有效，每个有 sticky 的 Run 在升级后的下一个 WFT 走普通队列、
 -- Worker 冷恢复一次，之后重新绑定；已有的待领取 WFT 的 open_workflow_task_scheduled_at 为 NULL，不进回落扫描，按普通投递

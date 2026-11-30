@@ -580,10 +580,6 @@ type WorkflowExecutionStatePatch struct {
 	ExecutionGeneration      mo.Option[int64]
 	CurrentActivationID      mo.Option[string]
 	CurrentActivationAttempt mo.Option[int]
-	StickyWorkerIdentity     mo.Option[string]
-	StickyWorkerBuildID      mo.Option[string]
-	StickyGeneration         mo.Option[int64]
-	StickyExpiresAt          mo.Option[*time.Time]
 	StateVersion             mo.Option[int64]
 	UpdatedAt                mo.Option[time.Time]
 	OpenWaits                mo.Option[map[int64]WaitingState]
@@ -670,26 +666,6 @@ func (w *WorkflowExecutionState) setCurrentActivationID(currentActivationID stri
 func (w *WorkflowExecutionState) setCurrentActivationAttempt(currentActivationAttempt int) {
 	w.CurrentActivationAttempt = currentActivationAttempt
 	w.patch.CurrentActivationAttempt = mo.Some(currentActivationAttempt)
-}
-
-func (w *WorkflowExecutionState) setStickyWorkerIdentity(stickyWorkerIdentity string) {
-	w.StickyWorkerIdentity = stickyWorkerIdentity
-	w.patch.StickyWorkerIdentity = mo.Some(stickyWorkerIdentity)
-}
-
-func (w *WorkflowExecutionState) setStickyWorkerBuildID(stickyWorkerBuildID string) {
-	w.StickyWorkerBuildID = stickyWorkerBuildID
-	w.patch.StickyWorkerBuildID = mo.Some(stickyWorkerBuildID)
-}
-
-func (w *WorkflowExecutionState) setStickyGeneration(stickyGeneration int64) {
-	w.StickyGeneration = stickyGeneration
-	w.patch.StickyGeneration = mo.Some(stickyGeneration)
-}
-
-func (w *WorkflowExecutionState) setStickyExpiresAt(stickyExpiresAt *time.Time) {
-	w.StickyExpiresAt = stickyExpiresAt
-	w.patch.StickyExpiresAt = mo.Some(stickyExpiresAt)
 }
 
 func (w *WorkflowExecutionState) setStateVersion(stateVersion int64) {

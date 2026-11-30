@@ -259,8 +259,8 @@ func (s *Server) WorkflowTaskContext(ctx context.Context, runID string, schedule
 		if err := s.mgr.RunInTx(func(tx execution.ExecutionTx) error {
 			_, err := execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 				RunID: runID, TreeID: treeID, BranchID: branchID, ScheduledEventID: scheduledEventID,
-				ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
-				ProgramVersion: run.WorkflowConfigVersion, Now: s.clock.Now(),
+				ExecutionGeneration: state.ExecutionGeneration,
+				ProgramVersion:      run.WorkflowConfigVersion, Now: s.clock.Now(),
 			})
 			return err
 		}); err != nil {
@@ -269,7 +269,7 @@ func (s *Server) WorkflowTaskContext(ctx context.Context, runID string, schedule
 	}
 	token, err := s.tokens.Encode(protocol.Task{
 		Type: protocol.TaskTypeWorkflow, Namespace: s.runNamespace(runID), RunID: runID, ScheduledEventID: scheduledEventID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
+		ExecutionGeneration: state.ExecutionGeneration,
 	})
 	if err != nil {
 		return ctx

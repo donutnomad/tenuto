@@ -59,10 +59,6 @@ func (p *WorkflowExecutionStatePO) ToPO(state *execution.WorkflowExecutionState)
 		ExecutionGeneration:         state.ExecutionGeneration,
 		CurrentActivationID:         state.CurrentActivationID,
 		CurrentActivationAttempt:    state.CurrentActivationAttempt,
-		StickyWorkerIdentity:        state.StickyWorkerIdentity,
-		StickyWorkerBuildID:         state.StickyWorkerBuildID,
-		StickyGeneration:            state.StickyGeneration,
-		StickyExpiresAt:             state.StickyExpiresAt,
 		StateVersion:                state.StateVersion,
 		UpdatedAt:                   state.UpdatedAt,
 	}

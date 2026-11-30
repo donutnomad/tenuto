@@ -12,12 +12,13 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
 // stackDepthProbeManager 包装 memory 的 ExecutionManager，在 PollWorkflowTask 每轮都会调用的
-// GetWorkflowExecutionState 上采样调用栈里 PollWorkflowTask 帧的数量。
+// GetWorkflowExecutionState 与 GetStickySession 上采样调用栈里 PollWorkflowTask 帧的数量。
 //
 // 递归实现下，每丢弃一个陈旧 sticky task 就多压一层 PollWorkflowTask 帧，采样值随之线性增长；
 // 循环实现下该值恒为 1。这样即可直接断言「没有栈增长」，而不只是断言最终结果正确。
@@ -31,6 +32,13 @@ func (m *stackDepthProbeManager) GetWorkflowExecutionState(runID string) (*execu
 		m.maxPollFrames = frames
 	}
 	return m.ExecutionManager.GetWorkflowExecutionState(runID)
+}
+
+func (m *stackDepthProbeManager) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	if frames := countPollWorkflowTaskFrames(); frames > m.maxPollFrames {
+		m.maxPollFrames = frames
+	}
+	return m.ExecutionManager.GetStickySession(runID)
 }
 
 // countPollWorkflowTaskFrames 数当前调用栈里 PollWorkflowTask 的帧数。
@@ -79,14 +87,15 @@ func TestPollWorkflowTaskDrainsStaleStickyTasksWithoutStackGrowth(t *testing.T) 
 	}
 
 	// 把 run 绑定到 workerIdentity，使「同一 worker + 正确 generation」的 task 可被接受。
-	currentSticky, assigned, err := mgr.AssignStickyExecution(
-		runID, state.ExecutionGeneration, state.StickyGeneration, workerIdentity, "build-1")
-	if err != nil {
+	var session sticky.Session
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		var err error
+		session, err = execution.CommitWorkflowTaskStickySession(tx, runID, state.OpenWorkflowTaskEventID-1, workerIdentity, "build-1")
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if !assigned {
-		t.Fatal("failed to assign sticky execution")
-	}
+	currentSticky := session.Generation
 
 	// StartWorkflow 已投过一个 task，先清空队列，保证后面消费的是本测试注入的 task。
 	drainWorkflowQueue(t, workflowTasks)

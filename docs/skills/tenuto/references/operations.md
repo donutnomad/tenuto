@@ -226,5 +226,6 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 - 指标 `tenuto.recovery.workflow_task_repairs` 正常恒为 0：启动恢复与全量补偿发现「有待处理事实、没有调度 Workflow Task」的 Run 时补调度并计数（日志 WARN `run needed a workflow task but none was scheduled`），只在滚动升级期间来自旧版本写下的 Run。
 - 重启的副本在后台做启动恢复（日志 `startup recovery finished`），不占 `WORKFLOW_STARTUP_TIMEOUT`，恢复慢时副本照常就绪。启动恢复只处理到期索引选出的 Run，只挂两个补偿周期内到期的定时器，再逐页批量检查子 Run 相关的窗口；代价与待处理事项数和页数成正比。Run 缺少配置声明的截止时间（升级到声明超时的 Program）只在它被选为候选时补写。matching owner 被 kill 后、成员表剔除它之前，入队换到其他 owner 的分区，不再报 `frontend: enqueue: max retries exceeded`。
 - 已关闭 Workflow Task 的投递由 Server 在领取时确认丢弃，日志里不再出现成片的 `workflow task activation fence is stale`。
+- sticky 不参与 Workflow Task 完成的 fence：本版本不再记 `workflow task sticky owner fence is stale`，`workflow task token generation fence is stale` 只在 Execution Generation 变化（reset、Activity reset）后出现。滚动升级期间上一版本副本校验本版本签发的 token，结果与升级前相同（本版本照旧维护 `sticky_generation` 与 `sticky_worker_identity`），这两条日志可能来自上一版本副本。升级后每个有 sticky 绑定的 Run 冷恢复一次（迁移 `0003` 不保留已有绑定）。
 
 参数、核对项与输出见文档 `operations/cluster-testing`。

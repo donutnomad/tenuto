@@ -13,6 +13,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 	tenutosql "github.com/donutnomad/tenuto/server/infra/sql"
 	"gorm.io/gorm/schema"
@@ -48,13 +49,13 @@ func TestMySQLUsesDefaultStrictSQLMode(t *testing.T) {
 	t.Logf("sql_mode = %s", mode)
 }
 
-// TestClearStickyExecutionUnderDefaultSQLMode 覆盖缺陷 4：
+// TestClearStickySessionUnderDefaultSQLMode 覆盖缺陷 4：
 // 零值 time.Time 落库会被写成 '0000-00-00'，在默认 sql_mode 下报
 // Error 1292: Incorrect datetime value —— 即使列 nullable 也拒绝。
 //
-// StickyExpiresAt 已改为 *time.Time，清 sticky 时写 nil（SQL NULL）。
-// 本用例跑完整链路：Create → 赋 sticky → 清 sticky → 回读，全程不得报错。
-func TestClearStickyExecutionUnderDefaultSQLMode(t *testing.T) {
+// 可空的时间列（open_workflow_task_scheduled_at、sticky_expires_at）都用 *time.Time，无值时写 SQL NULL。
+// 本用例跑完整链路：Create → 调度 WFT → 事务内绑定 sticky → 清 sticky → 领取 WFT → 回读，全程不得报错。
+func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
 	store := requireMySQL(t)
 
 	run := &execution.Run{
@@ -65,59 +66,50 @@ func TestClearStickyExecutionUnderDefaultSQLMode(t *testing.T) {
 	if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(rootBranch(t, run)) }); err != nil {
 		t.Fatalf("store.Create 在默认 sql_mode 下失败: %v", err)
 	}
-
-	state, err := store.Executions.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatalf("初始化 execution state: %v", err)
-	}
-
-	gen, assigned, err := store.Executions.AssignStickyExecution(
-		run.ID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-a")
-	if err != nil || !assigned {
-		t.Fatalf("AssignStickyExecution: assigned=%v err=%v", assigned, err)
-	}
-	// 有 sticky 绑定时调度的 WFT 带 sticky schedule-to-start 期限。
-	if _, inserted, err := store.Executions.AppendWorkflowTaskScheduled(run.ID, run.ID, run.ID, history.NewWorkflowTaskScheduledEvent(1000)); err != nil || !inserted {
+	scheduledID, inserted, err := store.Executions.AppendWorkflowTaskScheduled(run.ID, run.ID, run.ID, history.NewWorkflowTaskScheduledEvent(1000))
+	if err != nil || !inserted {
 		t.Fatalf("AppendWorkflowTaskScheduled: inserted=%v err=%v", inserted, err)
 	}
+	var session sticky.Session
+	if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+		session, err = execution.CommitWorkflowTaskStickySession(tx, run.ID, scheduledID-1, "worker-a", "build-a")
+		return err
+	}); err != nil {
+		t.Fatalf("bind sticky: %v", err)
+	}
+	columnIsNull := func(column string) bool {
+		t.Helper()
+		var count int64
+		if err := store.db.Raw("SELECT COUNT(*) FROM tenuto_execution_states WHERE run_id = ? AND "+column+" IS NULL", run.ID).Scan(&count).Error; err != nil {
+			t.Fatal(err)
+		}
+		return count == 1
+	}
+	if columnIsNull("open_workflow_task_scheduled_at") {
+		t.Fatal("open_workflow_task_scheduled_at is NULL while the workflow task waits to be claimed")
+	}
 
-	assignedState, err := store.Executions.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if assignedState.StickyExpiresAt == nil {
-		t.Fatal("赋 sticky 后 StickyExpiresAt 仍为 nil")
-	}
-	if !assignedState.StickyValidAt(time.Now()) {
-		t.Fatalf("sticky 应处于有效期内, 实际 expires=%v", *assignedState.StickyExpiresAt)
-	}
-
-	// 关键一步：清 sticky 会写零值 —— 修复前这里直接 Error 1292。
-	if _, cleared, err := store.Executions.ClearStickyExecution(run.ID, assignedState.ExecutionGeneration, gen); err != nil {
-		t.Fatalf("ClearStickyExecution 在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
+	// 关键一步：清 sticky 写 NULL —— 修复前这里直接 Error 1292。
+	if _, cleared, err := store.Executions.ClearStickySession(run.ID, session.Generation); err != nil {
+		t.Fatalf("ClearStickySession 在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
 	} else if !cleared {
-		t.Fatal("ClearStickyExecution 未生效")
+		t.Fatal("ClearStickySession 未生效")
 	}
-
-	clearedState, err := store.Executions.GetWorkflowExecutionState(run.ID)
+	cleared, _, err := store.Executions.GetStickySession(run.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clearedState.StickyExpiresAt != nil {
-		t.Fatalf("清 sticky 后 StickyExpiresAt = %v, want nil", *clearedState.StickyExpiresAt)
+	if cleared.WorkerIdentity != "" || cleared.Generation != session.Generation+1 {
+		t.Fatalf("清 sticky 后会话 = %+v", cleared)
 	}
-	if clearedState.StickyWorkerIdentity != "" {
-		t.Fatalf("清 sticky 后 identity = %q, want 空", clearedState.StickyWorkerIdentity)
+	if _, err := store.Executions.Append(run.ID, run.ID, run.ID, history.NewWorkflowTaskStartedEvent(scheduledID, "worker-a", "build-a", 0)); err != nil {
+		t.Fatal(err)
 	}
 	// nil 必须真的落成 SQL NULL，而不是被写成某个哨兵值。
-	var nullCount int64
-	if err := store.db.Raw(
-		"SELECT COUNT(*) FROM tenuto_execution_states WHERE run_id = ? AND sticky_expires_at IS NULL",
-		run.ID).Scan(&nullCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if nullCount != 1 {
-		t.Fatalf("sticky_expires_at IS NULL 的行数 = %d, want 1", nullCount)
+	for _, column := range []string{"sticky_expires_at", "open_workflow_task_scheduled_at"} {
+		if !columnIsNull(column) {
+			t.Fatalf("%s is not NULL", column)
+		}
 	}
 }
 

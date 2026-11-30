@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 // TestMain 关闭提交前的 WFT 调度核对：这里的契约与单元测试直接驱动存储和领域函数，不经过引擎的写路径。
@@ -76,9 +77,13 @@ func (t *workflowTaskTestTx) GetWorkflowExecutionStateForUpdate(string) (*Workfl
 	return &WorkflowExecutionState{}, nil
 }
 func (t *workflowTaskTestTx) SetResetRunID(string, string) error { return nil }
-func (t *workflowTaskTestTx) BeginWorkflowActivation(string, int64, int64, int64, string) (bool, error) {
+func (t *workflowTaskTestTx) BeginWorkflowActivation(string, int64, int64, string) (bool, error) {
 	return true, nil
 }
+func (t *workflowTaskTestTx) GetStickySessionForUpdate(runID string) (sticky.Session, error) {
+	return sticky.NewSession(runID), nil
+}
+func (t *workflowTaskTestTx) UpdateStickySession(sticky.Session) error { return nil }
 func (t *workflowTaskTestTx) HistoryLimits() history.HistoryLimits {
 	return history.DefaultHistoryLimits()
 }

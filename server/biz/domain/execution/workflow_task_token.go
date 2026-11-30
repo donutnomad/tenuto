@@ -4,8 +4,9 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 )
 
-// ValidateWorkflowTaskToken 校验 token 与请求一致，并按 execution state 的 generation、activation 与
-// sticky owner 做 fence。
+// ValidateWorkflowTaskToken 校验 token 与请求一致，并按 execution state 的执行代数与激活做 fence。sticky 会话只决定
+// 路由，不参与 fence（对标 Temporal RespondWorkflowTaskCompleted 只校验 scheduled / started event ID、attempt 与 stamp）：
+// 激活 ID 已唯一标识开始的那次执行，持有陈旧缓存的 Worker 由增量的连续性校验与按 Workflow Task 分批追赶保证正确。
 func ValidateWorkflowTaskToken(task protocol.Task, runID string, scheduledEventID int64, states interface {
 	GetWorkflowExecutionState(runID string) (*WorkflowExecutionState, error)
 }) error {
@@ -22,16 +23,11 @@ func ValidateWorkflowTaskToken(task protocol.Task, runID string, scheduledEventI
 	if err != nil {
 		return err
 	}
-	if state.ExecutionGeneration != task.ExecutionGeneration || state.StickyGeneration != task.StickyGeneration {
+	if state.ExecutionGeneration != task.ExecutionGeneration {
 		return protocol.InvalidRequestf("workflow task token generation fence is stale")
 	}
 	if task.ActivationID != "" && state.CurrentActivationID != task.ActivationID {
 		return protocol.InvalidRequestf("workflow task activation fence is stale")
-	}
-	if task.WorkflowTaskRoute == protocol.WorkflowTaskRouteSticky &&
-		(state.StickyWorkerIdentity != task.WorkerIdentity || state.StickyWorkerBuildID != task.WorkerBuildID) {
-		return protocol.InvalidRequestf("workflow task sticky owner fence is stale: state=%s/%s task=%s/%s",
-			state.StickyWorkerIdentity, state.StickyWorkerBuildID, task.WorkerIdentity, task.WorkerBuildID)
 	}
 	return nil
 }

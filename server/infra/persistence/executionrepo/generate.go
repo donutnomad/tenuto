@@ -1365,11 +1365,11 @@ func (t *TimerStatePO) ToPatch(input *execution.TimerState) map[string]any {
 	return values
 }
 
-// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation
+// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation, sticky_expires_at, sticky_generation, sticky_worker_build_id, sticky_worker_identity
 func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionState) map[string]any {
 	b := w.ToPO(input)
 	fields := input.ExportPatch()
-	values := make(map[string]any, 21)
+	values := make(map[string]any, 17)
 	if fields.RunID.IsPresent() {
 		values["run_id"] = b.RunID
 	}
@@ -1416,18 +1416,6 @@ func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionSta
 	}
 	if fields.CurrentActivationAttempt.IsPresent() {
 		values["current_activation_attempt"] = b.CurrentActivationAttempt
-	}
-	if fields.StickyWorkerIdentity.IsPresent() {
-		values["sticky_worker_identity"] = b.StickyWorkerIdentity
-	}
-	if fields.StickyWorkerBuildID.IsPresent() {
-		values["sticky_worker_build_id"] = b.StickyWorkerBuildID
-	}
-	if fields.StickyGeneration.IsPresent() {
-		values["sticky_generation"] = b.StickyGeneration
-	}
-	if fields.StickyExpiresAt.IsPresent() {
-		values["sticky_expires_at"] = b.StickyExpiresAt
 	}
 	if fields.StateVersion.IsPresent() {
 		values["state_version"] = b.StateVersion

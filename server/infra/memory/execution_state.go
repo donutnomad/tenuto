@@ -2,50 +2,105 @@ package memory
 
 import (
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/systemclock"
 )
 
 type WorkflowExecutionStateStore struct {
 	mu     sync.RWMutex
 	states map[string]*execution.WorkflowExecutionState
-	// clock 给 sticky、激活与 Run 同步写入的时间字段取当前时刻。
+	// sessions 是 Run 的 sticky 会话；没有记录的 Run 是 sticky.NewSession。与 MySQL 上同一行的 sticky 列对应。
+	sessions map[string]sticky.Session
+	// clock 给激活与 Run 同步写入的时间字段取当前时刻。
 	clock clock.Clock
 }
 
-func (s *WorkflowExecutionStateStore) AssignStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string) (int64, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	state, ok := s.states[runID]
-	if !ok {
-		return 0, false, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
+// sessionLocked 返回 Run 的 sticky 会话，调用方持有 mu。
+func (s *WorkflowExecutionStateStore) sessionLocked(runID string) sticky.Session {
+	if session, ok := s.sessions[runID]; ok {
+		return session
 	}
-	assigned := state.AssignSticky(executionGeneration, expectedStickyGeneration, workerIdentity, workerBuildID, s.clock.Now())
-	state.ClearPatch()
-	return state.StickyGeneration, assigned, nil
+	return sticky.NewSession(runID)
 }
 
-func (s *WorkflowExecutionStateStore) ClearStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64) (int64, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *WorkflowExecutionStateStore) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	state, ok := s.states[runID]
 	if !ok {
+		return sticky.Session{}, nil, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
+	}
+	return s.sessionLocked(runID), execution.CloneWorkflowExecutionState(state), nil
+}
+
+func (s *WorkflowExecutionStateStore) ClearStickySession(runID string, expectedGeneration int64) (int64, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.states[runID]; !ok {
 		return 0, false, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 	}
-	cleared := state.ClearSticky(executionGeneration, expectedStickyGeneration, s.clock.Now())
-	state.ClearPatch()
-	return state.StickyGeneration, cleared, nil
+	session := s.sessionLocked(runID)
+	if session.Generation != expectedGeneration {
+		return session.Generation, false, nil
+	}
+	session = session.Cleared()
+	s.sessions[runID] = session
+	return session.Generation, true, nil
+}
+
+// ListStickyFallbackCandidates 按调度时间（同一时刻按 runID）升序返回候选，判据同 MySQL 的查询。
+func (s *WorkflowExecutionStateStore) ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]execution.StickyFallbackCandidate, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var candidates []execution.StickyFallbackCandidate
+	for runID, state := range s.states {
+		session := s.sessionLocked(runID)
+		scheduledAt := state.WorkflowTask.OpenScheduledAt
+		if state.Status != history.StatusRunning || session.WorkerIdentity == "" || scheduledAt == nil || scheduledAt.After(scheduledBefore) {
+			continue
+		}
+		candidates = append(candidates, execution.StickyFallbackCandidate{Session: session, State: execution.CloneWorkflowExecutionState(state)})
+	}
+	slices.SortFunc(candidates, func(a, b execution.StickyFallbackCandidate) int {
+		if c := a.State.WorkflowTask.OpenScheduledAt.Compare(*b.State.WorkflowTask.OpenScheduledAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.State.RunID, b.State.RunID)
+	})
+	if limit > 0 && len(candidates) > limit {
+		candidates = candidates[:limit]
+	}
+	return candidates, nil
+}
+
+// putSession 写入事务提交的 sticky 会话。
+func (s *WorkflowExecutionStateStore) putSession(session sticky.Session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sessions[session.RunID] = session
+}
+
+// stickySession 返回已提交的 sticky 会话。
+func (s *WorkflowExecutionStateStore) stickySession(runID string) sticky.Session {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sessionLocked(runID)
 }
 
 func NewWorkflowExecutionStateStore() *WorkflowExecutionStateStore {
-	return &WorkflowExecutionStateStore{states: make(map[string]*execution.WorkflowExecutionState), clock: systemclock.Clock{}}
+	return &WorkflowExecutionStateStore{
+		states:   make(map[string]*execution.WorkflowExecutionState),
+		sessions: make(map[string]sticky.Session),
+		clock:    systemclock.Clock{},
+	}
 }
 
 func (s *WorkflowExecutionStateStore) GetWorkflowExecutionState(runID string) (*execution.WorkflowExecutionState, error) {
@@ -71,14 +126,14 @@ func (s *WorkflowExecutionStateStore) ListWorkflowExecutionStates(runIDs []strin
 }
 
 // beginWorkflowActivation 在已提交的 state 上执行 BeginActivation，由事务提交时调用。
-func (s *WorkflowExecutionStateStore) beginWorkflowActivation(runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error) {
+func (s *WorkflowExecutionStateStore) beginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, ok := s.states[runID]
 	if !ok {
 		return false, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 	}
-	begun := state.BeginActivation(scheduledEventID, executionGeneration, stickyGeneration, activationID, s.clock.Now())
+	begun := state.BeginActivation(scheduledEventID, executionGeneration, activationID, s.clock.Now())
 	state.ClearPatch()
 	return begun, nil
 }
@@ -98,22 +153,4 @@ func (s *WorkflowExecutionStateStore) updateFromRun(run *execution.Run) error {
 	}
 	state.SyncFromRun(run, s.clock.Now())
 	return nil
-}
-
-// ListExpiredStickyExecutions 按 runID 顺序返回 sticky schedule-to-start 期限已过、仍有 open WFT 的 execution state。
-func (s *WorkflowExecutionStateStore) ListExpiredStickyExecutions(now time.Time, limit int) ([]*execution.WorkflowExecutionState, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var expired []*execution.WorkflowExecutionState
-	for _, runID := range slices.Sorted(maps.Keys(s.states)) {
-		state := s.states[runID]
-		if state.Status != history.StatusRunning || state.StickyWorkerIdentity == "" || state.StickyExpiresAt == nil || state.StickyValidAt(now) || state.OpenWorkflowTaskEventID == 0 {
-			continue
-		}
-		expired = append(expired, execution.CloneWorkflowExecutionState(state))
-		if limit > 0 && len(expired) == limit {
-			break
-		}
-	}
-	return expired, nil
 }

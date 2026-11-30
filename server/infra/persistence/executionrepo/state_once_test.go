@@ -1,6 +1,7 @@
 package executionrepo
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -54,11 +55,17 @@ func TestTransactionReadsAndWritesExecutionStateOnce(t *testing.T) {
 	}
 }
 
-// 没有改动 state 的事务不写回：sticky 分配被代数 fence 拒绝时只有一条加锁读。
+// 没有改动 state 的事务不写回：激活被代数 fence 拒绝、sticky 会话读出后原样不写时只有一条加锁读。
 func TestUnchangedExecutionStateIsNotWritten(t *testing.T) {
 	repo, connector := newCannedRepository(t)
-	if _, assigned, err := repo.AssignStickyExecution("run-1", 99, 99, "worker", "build"); err != nil || assigned {
-		t.Fatalf("assigned = %v, err = %v", assigned, err)
+	if err := repo.RunInTx(func(tx execution.ExecutionTx) error {
+		if begun, err := tx.BeginWorkflowActivation("run-1", 1, 99, "activation"); err != nil || begun {
+			return fmt.Errorf("begun = %v, err = %v", begun, err)
+		}
+		_, err := tx.GetStickySessionForUpdate("run-1")
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if len(connector.statements) != 1 {
 		t.Fatalf("statements = %q, want only the lock read", connector.statements)

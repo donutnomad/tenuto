@@ -14,6 +14,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/systemclock"
 )
 
@@ -352,6 +353,7 @@ type memExecutionTx struct {
 	pendingResetRunIDs    []pendingResetRunID
 	pendingCurrentCASes   []pendingCurrentRunCAS
 	pendingActivations    []pendingActivation
+	pendingSessions       map[string]sticky.Session
 	// pendingRunTaskOps 按调用顺序记录本事务对投递意图的写入：同一事务里先删后写（或先写后删）以最后一次为准。
 	pendingRunTaskOps []pendingRunTaskOp
 }
@@ -365,10 +367,10 @@ type pendingRunTaskOp struct {
 
 // pendingActivation 是事务内开始的一次 Workflow Task 激活，先于同一事务追加的事件应用。
 type pendingActivation struct {
-	runID                                 string
-	scheduledEventID                      int64
-	executionGeneration, stickyGeneration int64
-	activationID                          string
+	runID               string
+	scheduledEventID    int64
+	executionGeneration int64
+	activationID        string
 }
 
 type pendingResetRunID struct {
@@ -588,7 +590,7 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 	}
 	for _, activation := range t.pendingActivations {
 		if activation.runID == runID {
-			state.BeginActivation(activation.scheduledEventID, activation.executionGeneration, activation.stickyGeneration, activation.activationID, t.clock.Now())
+			state.BeginActivation(activation.scheduledEventID, activation.executionGeneration, activation.activationID, t.clock.Now())
 		}
 	}
 	for _, pending := range t.pendingEvents {
@@ -603,19 +605,41 @@ func (t *memExecutionTx) HistoryLimits() history.HistoryLimits { return t.histor
 
 // BeginWorkflowActivation 在本事务可见的 state 上判定激活；成功的激活缓冲到提交时写入。
 // 同一事务里激活先于事件追加。
-func (t *memExecutionTx) BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error) {
+func (t *memExecutionTx) BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error) {
 	state, err := t.GetWorkflowExecutionStateForUpdate(runID)
 	if err != nil {
 		return false, err
 	}
-	if !state.BeginActivation(scheduledEventID, executionGeneration, stickyGeneration, activationID, t.clock.Now()) {
+	if !state.BeginActivation(scheduledEventID, executionGeneration, activationID, t.clock.Now()) {
 		return false, nil
 	}
 	t.pendingActivations = append(t.pendingActivations, pendingActivation{
-		runID: runID, scheduledEventID: scheduledEventID,
-		executionGeneration: executionGeneration, stickyGeneration: stickyGeneration, activationID: activationID,
+		runID: runID, scheduledEventID: scheduledEventID, executionGeneration: executionGeneration, activationID: activationID,
 	})
 	return true, nil
+}
+
+// GetStickySessionForUpdate 先取 Run 的 execution state 行锁（会话与它同一行），返回本事务写入的会话或已提交的会话。
+func (t *memExecutionTx) GetStickySessionForUpdate(runID string) (sticky.Session, error) {
+	if _, err := t.GetWorkflowExecutionStateForUpdate(runID); err != nil {
+		return sticky.Session{}, err
+	}
+	if session, ok := t.pendingSessions[runID]; ok {
+		return session, nil
+	}
+	return t.executionStates.stickySession(runID), nil
+}
+
+// UpdateStickySession 缓冲会话，提交时写入。
+func (t *memExecutionTx) UpdateStickySession(session sticky.Session) error {
+	if _, err := t.GetWorkflowExecutionStateForUpdate(session.RunID); err != nil {
+		return err
+	}
+	if t.pendingSessions == nil {
+		t.pendingSessions = make(map[string]sticky.Session)
+	}
+	t.pendingSessions[session.RunID] = session
+	return nil
 }
 
 // requireRun 接受已提交的 run 与本事务内 CreateRun 的 run。
@@ -1122,13 +1146,16 @@ func (t *memExecutionTx) commit() error {
 		}
 	}
 	for _, activation := range t.pendingActivations {
-		begun, err := t.executionStates.beginWorkflowActivation(activation.runID, activation.scheduledEventID, activation.executionGeneration, activation.stickyGeneration, activation.activationID)
+		begun, err := t.executionStates.beginWorkflowActivation(activation.runID, activation.scheduledEventID, activation.executionGeneration, activation.activationID)
 		if err != nil {
 			return err
 		}
 		if !begun {
 			return fmt.Errorf("workflow activation %s of run %s changed during the transaction", activation.activationID, activation.runID)
 		}
+	}
+	for _, session := range t.pendingSessions {
+		t.executionStates.putSession(session)
 	}
 	for _, pe := range t.pendingEvents {
 		state, err := t.executionStates.GetWorkflowExecutionState(pe.runID)

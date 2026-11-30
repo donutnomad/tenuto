@@ -201,7 +201,7 @@ type WorkflowExecutionStatePO struct {
 	StickyWorkerBuildID         string     `gorm:"column:sticky_worker_build_id"`
 	StickyGeneration            int64      `gorm:"column:sticky_generation"`
 	// StickyExecutionGeneration 与 StickyBoundEventID 是 sticky 会话绑定时 Run 的执行代数与绑定所依据的
-	// WorkflowTaskCompleted 事件 ID（dispatch.StickySession）。
+	// WorkflowTaskCompleted 事件 ID（sticky.Session）。
 	StickyExecutionGeneration int64 `gorm:"column:sticky_execution_generation"`
 	StickyBoundEventID        int64 `gorm:"column:sticky_bound_event_id"`
 	// Nil represents no sticky lease; a zero time.Time is invalid for strict MySQL dates.

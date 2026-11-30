@@ -13,6 +13,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 	"github.com/donutnomad/tenuto/server/infra/systemclock"
 	"gorm.io/gorm"
@@ -443,6 +444,8 @@ type gormExecutionTx struct {
 	store  *Repository
 	db     *gorm.DB
 	states map[string]*execution.WorkflowExecutionState
+	// sessions 是 states 里每个 Run 同一行的 sticky 会话，随 flushStates 并进那一条 UPDATE。
+	sessions map[string]*txStickySession
 	// storedAttributes 是 states 里每个 Run 在加锁读取（或创建）时已写入库的搜索属性。
 	storedAttributes map[string]map[string]string
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。
@@ -661,13 +664,14 @@ func (t *gormExecutionTx) CreateRun(run *execution.Run) error {
 	if err != nil {
 		return err
 	}
-	if err := createExecutionState(t.db, state); err != nil {
+	session := sticky.NewSession(run.ID)
+	if err := createExecutionState(t.db, state, session); err != nil {
 		return err
 	}
 	if err := insertRunSearchAttributes(t.db, run.ID, row.Namespace, row.CreatedAt, execution.SearchAttributeTerms(state.SearchAttributes)); err != nil {
 		return err
 	}
-	t.keepState(state)
+	t.keepState(state, session)
 	run.ClearPatch()
 	return nil
 }
@@ -733,12 +737,12 @@ func (t *gormExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exe
 
 func (t *gormExecutionTx) HistoryLimits() history.HistoryLimits { return t.store.historyLimits }
 
-func (t *gormExecutionTx) BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error) {
+func (t *gormExecutionTx) BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error) {
 	state, err := t.lockedState(runID)
 	if err != nil {
 		return false, err
 	}
-	return state.BeginActivation(scheduledEventID, executionGeneration, stickyGeneration, activationID, t.store.clock.Now()), nil
+	return state.BeginActivation(scheduledEventID, executionGeneration, activationID, t.store.clock.Now()), nil
 }
 
 // SyncRunSearchAttributes 把事务内已投影的搜索属性写回 Run 行，只更新这一列。
