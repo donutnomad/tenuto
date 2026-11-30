@@ -40,8 +40,16 @@ func signalAcrossContinueAsNew(t *testing.T, send func(*engine.Server, string) e
 	store := newMySQLWorkflowStore(t)
 	const workflowID = "wf-entity"
 	oldRun := execution.NewRun(execution.NewRunOptions{ID: "run-can-old", WorkflowID: workflowID, WorkflowType: "entity", WorkflowConfigVersion: "v1", CreatedAt: time.Now()})
+	// 与引擎相同，启动与接续 Run 的事务同时调度它的首个 Workflow Task。
+	schedule := func(tx execution.ExecutionTx, run *execution.Run) error {
+		_, err := execution.EnsureWorkflowTaskScheduled(tx, run.ID, execution.ScheduleWorkflowTaskOptions{Run: run, Now: time.Now()})
+		return err
+	}
 	if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
-		return execution.CommitStartedRun(tx, oldRun, "", oldRun.ID, oldRun.ID, historypkg.NewWorkflowStartedEvent(nil, oldRun.ID, "", workflowID, "Entity", 0))
+		if err := execution.CommitStartedRun(tx, oldRun, "", oldRun.ID, oldRun.ID, historypkg.NewWorkflowStartedEvent(nil, oldRun.ID, "", workflowID, "Entity", 0)); err != nil {
+			return err
+		}
+		return schedule(tx, oldRun)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +73,10 @@ func signalAcrossContinueAsNew(t *testing.T, send func(*engine.Server, string) e
 			if _, _, err := tx.AppendIdempotent(oldRun.ID, oldRun.ID, oldRun.ID, historypkg.NewWorkflowContinuedAsNewEvent("Entity", next.ID, "v1", nil)); err != nil {
 				return err
 			}
-			return execution.CommitContinuedRun(tx, oldRun.ID, next, next.ID, next.ID, historypkg.NewWorkflowStartedEvent(nil, oldRun.ID, oldRun.ID, workflowID, "Entity", 0))
+			if err := execution.CommitContinuedRun(tx, oldRun.ID, next, next.ID, next.ID, historypkg.NewWorkflowStartedEvent(nil, oldRun.ID, oldRun.ID, workflowID, "Entity", 0)); err != nil {
+				return err
+			}
+			return schedule(tx, next)
 		})
 	}()
 	<-locked
