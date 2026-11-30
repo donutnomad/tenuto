@@ -417,7 +417,7 @@ func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string, mode ex
 	})
 }
 
-// intentTx 记下事务写入的 WFT 投递意图，供提交后的快路径投递。死锁重放的每一次尝试用新的 intentTx。
+// intentTx 记下事务写入的投递意图（WFT 与 Activity），供提交后的快路径投递。死锁重放的每一次尝试用新的 intentTx。
 type intentTx struct {
 	execution.ExecutionTx
 	tasks []*execution.RunTask
@@ -427,10 +427,8 @@ func (t *intentTx) UpsertRunTask(task *execution.RunTask) error {
 	if err := t.ExecutionTx.UpsertRunTask(task); err != nil {
 		return err
 	}
-	if task.Kind == execution.RunTaskWorkflowTask {
-		t.tasks = slices.DeleteFunc(t.tasks, func(other *execution.RunTask) bool { return other.RunTaskKey == task.RunTaskKey })
-		t.tasks = append(t.tasks, task)
-	}
+	t.tasks = slices.DeleteFunc(t.tasks, func(other *execution.RunTask) bool { return other.RunTaskKey == task.RunTaskKey })
+	t.tasks = append(t.tasks, task)
 	return nil
 }
 
@@ -444,7 +442,7 @@ func (t *intentTx) DeleteRunTasks(runID string) error {
 	return t.ExecutionTx.DeleteRunTasks(runID)
 }
 
-// capturingIntents 包装 fn，返回的 intents 在事务成功后是本事务（最后一次尝试）写入的 WFT 投递意图。
+// capturingIntents 包装 fn，返回的 intents 在事务成功后是本事务（最后一次尝试）写入的投递意图。
 func capturingIntents(fn func(execution.ExecutionTx) error) (wrapped func(execution.ExecutionTx) error, intents func() []*execution.RunTask) {
 	var last *intentTx
 	return func(tx execution.ExecutionTx) error {
@@ -458,36 +456,86 @@ func capturingIntents(fn func(execution.ExecutionTx) error) (wrapped func(execut
 		}
 }
 
-// deliverWorkflowTasks 是 WFT 投递意图的快路径：事务提交后立即经 dispatch.Service 投递，成功时按事务里写入的快照
-// 记一次投递（RecordRunTaskDelivery，推后下次补投时刻），失败时推后意图并记下错误（DeferRunTask）。派发记录
-// （tenuto_task_dispatches）与 reconciler 的补投在扫描器上线之前继续兜底，这里的失败只记日志。
-func (s *Server) deliverWorkflowTasks(ctx context.Context, tasks []*execution.RunTask) {
+// deliverRunTasks 是投递意图的快路径：事务提交后立即经 dispatch.Service 投递。WFT 意图直接投递；Activity 意图按
+// state 重建任务后投递，重试退避未到期的延迟行挂本地 timer 到期投递（deliverActivityTask）。
+func (s *Server) deliverRunTasks(ctx context.Context, tasks []*execution.RunTask) {
 	ctx = context.WithoutCancel(ctx)
 	for _, task := range tasks {
-		_, err := s.dispatchWorkflowTask(ctx, protocol.Task{
-			Namespace:        task.Namespace,
-			Type:             protocol.TaskTypeWorkflow,
-			RunID:            task.RunID,
-			ScheduledEventID: task.ScheduledEventID,
-			TraceContext:     cloneStringMap(task.TraceContext),
-		})
-		now := s.clock.Now()
-		if err != nil {
-			s.logger.Error("workflow task dispatch failed; reconciler will redispatch",
-				slog.String("run_id", task.RunID),
-				slog.Int64("scheduled_event_id", task.ScheduledEventID),
-				slog.Any("err", err),
-			)
-			if deferErr := s.mgr.DeferRunTask(task.RunTaskKey, now.Add(execution.RunTaskFastPathGrace), err.Error()); deferErr != nil {
-				s.logger.Warn("defer workflow task intent failed", slog.String("run_id", task.RunID), slog.Any("err", deferErr))
-			}
-			continue
-		}
-		next := now.Add(dispatch.RedeliveryWait(taskDispatchLeaseTTL, task.Deliveries+1))
-		if _, err := s.mgr.RecordRunTaskDelivery(task, next, now); err != nil {
-			s.logger.Warn("record workflow task delivery failed", slog.String("run_id", task.RunID), slog.Any("err", err))
+		switch task.Kind {
+		case execution.RunTaskWorkflowTask:
+			_, err := s.dispatchWorkflowTask(ctx, protocol.Task{
+				Namespace:        task.Namespace,
+				Type:             protocol.TaskTypeWorkflow,
+				RunID:            task.RunID,
+				ScheduledEventID: task.ScheduledEventID,
+				TraceContext:     cloneStringMap(task.TraceContext),
+			})
+			s.settleRunTaskDelivery(task, err)
+		case execution.RunTaskActivityTask:
+			s.deliverActivityTask(ctx, task.RunID, task.ScheduledEventID, task)
 		}
 	}
+}
+
+// settleRunTaskDelivery 记下快路径的一次投递：成功时按事务里写入的快照记一次投递（RecordRunTaskDelivery，推后下次
+// 补投时刻），失败时推后意图并记下错误（DeferRunTask）。seen 为 nil（恢复路径挂的 timer 没有快照）时不记。派发记录
+// （tenuto_task_dispatches）与 reconciler 的补投在扫描器上线之前继续兜底，这里的失败只记日志。
+func (s *Server) settleRunTaskDelivery(seen *execution.RunTask, err error) {
+	if seen == nil {
+		return
+	}
+	now := s.clock.Now()
+	if err != nil {
+		s.logger.Error("task dispatch failed; reconciler will redispatch",
+			slog.String("kind", string(seen.Kind)),
+			slog.String("run_id", seen.RunID),
+			slog.Int64("scheduled_event_id", seen.ScheduledEventID),
+			slog.Any("err", err),
+		)
+		if deferErr := s.mgr.DeferRunTask(seen.RunTaskKey, now.Add(execution.RunTaskFastPathGrace), err.Error()); deferErr != nil {
+			s.logger.Warn("defer task intent failed", slog.String("run_id", seen.RunID), slog.Any("err", deferErr))
+		}
+		return
+	}
+	next := now.Add(dispatch.RedeliveryWait(taskDispatchLeaseTTL, seen.Deliveries+1))
+	if _, err := s.mgr.RecordRunTaskDelivery(seen, next, now); err != nil {
+		s.logger.Warn("record task delivery failed", slog.String("run_id", seen.RunID), slog.Any("err", err))
+	}
+}
+
+// deliverActivityTask 投递 Activity 的投递意图：读 ActivityState，按 ActivityTaskFromState 重建任务（README 不变式 7）
+// 后投递。seen 是写入这行的事务里的快照；为 nil 时来自恢复路径或契约拒绝的退避（没有快照，不记投递）。
+//
+//   - attempt 已开始、已结束，或已被更新的 attempt / stamp 取代（与 seen 不同）：什么也不做，新的那行由写它的事务投递；
+//   - 重试退避未到期（延迟行）：挂本地 timer（timerActivityTask）在 NextAttemptAt 投递。步 2c 的兜底扫描上线之前不区分
+//     远近，所有延迟行都挂；进程重启丢掉的 timer 由启动恢复与周期补偿按 Scheduled Activity 重挂（recoverActivityRetries）；
+//   - 否则立即投递。派发记录的键含 attempt 不含 stamp：除首个 attempt 的首次投递外先释放同 attempt 的旧记录
+//     （redispatchActivityTask），否则交还、Reset、契约拒绝之后的再次投递被旧记录挡住。
+func (s *Server) deliverActivityTask(ctx context.Context, runID string, scheduledEventID int64, seen *execution.RunTask) {
+	st, ok, err := s.mgr.GetActivityState(runID, scheduledEventID)
+	if err != nil {
+		s.logger.Error("read activity state for delivery failed; reconciler will redispatch",
+			slog.String("run_id", runID), slog.Int64("scheduled_event_id", scheduledEventID), slog.Any("err", err))
+		return
+	}
+	if !ok || !st.IsScheduled() || (seen != nil && (st.Stamp != seen.Stamp || st.Attempt != seen.Attempt)) {
+		return
+	}
+	ref := activityTimerRef(timerActivityTask, runID, scheduledEventID)
+	if st.RetryBackoffPending(s.clock.Now()) {
+		s.timers.ArmFunc(ref, *st.NextAttemptAt, func() {
+			s.deliverActivityTask(context.Background(), runID, scheduledEventID, seen)
+		})
+		return
+	}
+	s.timers.Stop(ref)
+	task := s.activityTaskFromState(st)
+	if seen == nil || st.Stamp > 1 {
+		_, err = s.redispatchActivityTask(ctx, task)
+	} else {
+		_, err = s.dispatchActivityTask(ctx, task)
+	}
+	s.settleRunTaskDelivery(seen, err)
 }
 
 func (s *Server) dispatchWorkflowTask(ctx context.Context, task protocol.Task) (dispatched bool, err error) {

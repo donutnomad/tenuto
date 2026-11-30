@@ -13,14 +13,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// scheduleActivityRetryTimer 在 state 已递增 attempt/stamp 后换上新 attempt 的 timer：按持久化的 NextAttemptAt
-// 排定重试退避 timer，新 attempt 的 ScheduleToStart 从同一时刻起算。
-func (s *Server) scheduleActivityRetryTimer(st *execution.ActivityState) {
-	s.stopActivityAttemptTimers(st.RunID, st.ScheduledEventID)
-	s.armActivityTimeouts(st, true)
-	s.timers.Arm(activityTimerRef(timerActivityRetry, st.RunID, st.ScheduledEventID), *st.NextAttemptAt)
-}
-
 func (s *Server) activityTaskFromState(st *execution.ActivityState) protocol.Task {
 	run, err := s.mgr.Get(st.RunID)
 	if err != nil || run == nil {

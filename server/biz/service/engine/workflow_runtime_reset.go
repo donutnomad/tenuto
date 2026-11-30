@@ -70,7 +70,7 @@ func (s *Server) resetOnce(ctx context.Context, req execution.ResetWorkflowReque
 	}
 
 	s.armRunTimers(commit.NewRun)
-	s.startResetPendingWork(ctx, commit.Pending)
+	s.startResetPendingWork(commit.Pending)
 	return commit.NewRun.ID, nil
 }
 
@@ -243,17 +243,12 @@ func resetTermination(run *execution.Run) (execution.ResetTermination, error) {
 	return execution.ResetTermination{RunID: run.ID, TreeID: treeID, BranchID: branchID}, nil
 }
 
-// startResetPendingWork 在 reset 提交之后派发新 Run 保留的 Activity、挂上超时与 Timer。Activity 的
-// Schedule-To-Start 与 Schedule-To-Close 从 reset 时刻起算；已过期的 Timer 立即触发。派发失败时 state 已落库，
-// 由 reconciler 重投，只记日志。
-func (s *Server) startResetPendingWork(ctx context.Context, pending execution.ResetPendingWork) {
-	postCommitCtx := context.WithoutCancel(ctx)
+// startResetPendingWork 在 reset 提交之后为新 Run 保留的 Activity 与 Timer 挂上超时与触发 timer。Activity 的
+// Schedule-To-Start 与 Schedule-To-Close 从 reset 时刻起算，它们的投递意图随 reset 事务写入、由快路径投递；
+// 已过期的 Timer 立即触发。
+func (s *Server) startResetPendingWork(pending execution.ResetPendingWork) {
 	for _, st := range pending.Activities {
 		s.armActivityTimeouts(st, true)
-		if _, err := s.dispatchActivityTask(postCommitCtx, s.activityTaskFromState(st)); err != nil {
-			s.logger.Error("post-commit reset activity dispatch failed; reconciler will redispatch",
-				"run_id", st.RunID, "scheduled_event_id", st.ScheduledEventID, "err", err)
-		}
 	}
 	for _, st := range pending.Timers {
 		s.startDurableTimer(st.RunID, st.ScheduledEventID, st.Deadline)

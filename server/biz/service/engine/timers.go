@@ -22,7 +22,8 @@ const (
 	timerActivityScheduleToStart
 	timerActivityStartToClose
 	timerActivityHeartbeat
-	timerActivityRetry
+	// timerActivityTask 在 Activity 投递意图的延迟行（重试退避、契约拒绝的退避）到期时投递，见 deliverActivityTask。
+	timerActivityTask
 )
 
 // activityTimeoutKinds 是 Activity 四类超时的 timer 种类及其超时种类。
@@ -33,12 +34,13 @@ var activityTimeoutKinds = map[timerKind]protocol.TimeoutType{
 	timerActivityHeartbeat:       protocol.TimeoutTypeHeartbeat,
 }
 
-// activityAttemptTimerKinds 是随 attempt 更替的 Activity timer；schedule_to_close 贯穿全部 attempt。
+// activityAttemptTimerKinds 是随 attempt 更替的 Activity 超时 timer；schedule_to_close 贯穿全部 attempt。
+// timerActivityTask 不在其中：它由写入新 attempt 的事务提交后的快路径挂上（早于提交后换 timer 的动作），按快照判定
+// 陈旧，Activity 结束时随 stopActivityTimers 停掉。
 var activityAttemptTimerKinds = []timerKind{
 	timerActivityScheduleToStart,
 	timerActivityStartToClose,
 	timerActivityHeartbeat,
-	timerActivityRetry,
 }
 
 // timerRef 定位一个进程内 timer。run 级 timer 的 ScheduledEventID 为 0。
@@ -66,6 +68,8 @@ type timerSet struct {
 type armedTimer struct {
 	deadline time.Time
 	timer    clock.Timer
+	// fn 非空时到期调用它，代替 timerSet.fire（ArmFunc）。
+	fn func()
 }
 
 func newTimerSet(clk clock.Clock, fire func(timerRef)) *timerSet {
@@ -74,7 +78,13 @@ func newTimerSet(clk clock.Clock, fire func(timerRef)) *timerSet {
 
 // Arm 让 ref 在 deadline 到期，替换同键的旧 timer。deadline 已过时立即到期。
 func (t *timerSet) Arm(ref timerRef, deadline time.Time) {
-	entry := &armedTimer{deadline: deadline}
+	t.ArmFunc(ref, deadline, nil)
+}
+
+// ArmFunc 同 Arm，到期时调用 fn 而不是 timerSet.fire：timer 需要带上键之外的数据（投递意图的快照）时使用。
+// fn 为 nil 时与 Arm 相同。
+func (t *timerSet) ArmFunc(ref timerRef, deadline time.Time, fn func()) {
+	entry := &armedTimer{deadline: deadline, fn: fn}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	run := t.runs[ref.RunID]
@@ -87,9 +97,14 @@ func (t *timerSet) Arm(ref timerRef, deadline time.Time) {
 	}
 	// 回调先取 t.mu，此时 entry.timer 已赋值、条目已登记。
 	entry.timer = t.clock.AfterFunc(deadline.Sub(t.clock.Now()), func() {
-		if t.take(ref, entry) {
-			t.fire(ref)
+		if !t.take(ref, entry) {
+			return
 		}
+		if entry.fn != nil {
+			entry.fn()
+			return
+		}
+		t.fire(ref)
 	})
 	run[ref] = entry
 }
@@ -172,8 +187,8 @@ func (s *Server) fireTimer(ref timerRef) {
 		s.handleWorkflowTaskTimeoutFired(ctx, ref.RunID, ref.ScheduledEventID)
 	case timerDurable:
 		s.handleTimerFired(ctx, ref.RunID, ref.ScheduledEventID)
-	case timerActivityRetry:
-		s.handleActivityRetryFired(ctx, ref.RunID, ref.ScheduledEventID)
+	case timerActivityTask:
+		s.deliverActivityTask(ctx, ref.RunID, ref.ScheduledEventID, nil)
 	default:
 		if reason, ok := activityTimeoutKinds[ref.Kind]; ok {
 			s.handleActivityTimeout(ref.RunID, ref.ScheduledEventID, reason)
@@ -206,16 +221,8 @@ func (s *Server) stopActivityAttemptTimers(runID string, scheduledEventID int64)
 
 func (s *Server) stopActivityTimers(runID string, scheduledEventID int64) {
 	s.stopActivityAttemptTimers(runID, scheduledEventID)
-	s.timers.Stop(activityTimerRef(timerActivityScheduleToClose, runID, scheduledEventID))
-}
-
-// handleActivityRetryFired 在重试退避到期后按最新状态重新派发（携带新 attempt 与 stamp）。
-func (s *Server) handleActivityRetryFired(ctx context.Context, runID string, scheduledEventID int64) {
-	st, ok, err := s.mgr.GetActivityState(runID, scheduledEventID)
-	if err != nil || !ok || !st.IsScheduled() {
-		return
-	}
-	_, _ = s.redispatchActivityTask(ctx, s.activityTaskFromState(st))
+	s.timers.Stop(activityTimerRef(timerActivityScheduleToClose, runID, scheduledEventID),
+		activityTimerRef(timerActivityTask, runID, scheduledEventID))
 }
 
 // handleWorkflowTaskRetryFired 在 WFT 失败退避到期后重调度，trace 接续最近一次 WorkflowTaskFailed。

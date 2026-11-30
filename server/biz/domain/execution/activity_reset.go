@@ -12,8 +12,8 @@ type ActivityReset struct {
 	ResetHeartbeat bool
 }
 
-// ResetActivity records the reset and advances the Activity stamp atomically.
-// The caller redispatches the returned state after the transaction commits.
+// ResetActivity records the reset, advances the Activity stamp and writes the
+// new attempt's delivery intent atomically.
 func ResetActivity(tx ExecutionTx, reset ActivityReset) (*ActivityState, error) {
 	if _, err := tx.GetWorkflowExecutionStateForUpdate(reset.RunID); err != nil {
 		return nil, err
@@ -54,6 +54,9 @@ func ResetActivity(tx ExecutionTx, reset ActivityReset) (*ActivityState, error) 
 	}
 	state.setUpdatedAt(reset.Now)
 	if err := tx.UpdateActivityState(state); err != nil {
+		return nil, err
+	}
+	if err := upsertActivityTaskIntentOfRun(tx, state, reset.Now); err != nil {
 		return nil, err
 	}
 	copy := *state

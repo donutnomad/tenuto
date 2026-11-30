@@ -44,6 +44,9 @@ func CompleteActivity(tx ExecutionTx, completion ActivityTransition, output map[
 	if err != nil {
 		return false, err
 	}
+	if err := deleteUnstartedActivityTaskIntent(tx, state); err != nil {
+		return false, err
+	}
 	state.setStatus(ActivityStatusEnums.Completed)
 	state.setUpdatedAt(completion.Now)
 	if err := tx.UpdateActivityState(state); err != nil {
@@ -52,9 +55,9 @@ func CompleteActivity(tx ExecutionTx, completion ActivityTransition, output map[
 	return true, nil
 }
 
-// FailActivity either schedules the next stamped attempt or closes the
-// Activity. The caller starts retry timers or schedules a Workflow Task after
-// the transaction commits.
+// FailActivity either schedules the next stamped attempt, writing its delivery
+// intent (a delayed row while the retry backoff runs), or closes the Activity.
+// The caller schedules a Workflow Task in the same transaction when it closes.
 //
 // A cancel-requested Activity is not retried. A failure of type CanceledError
 // on a cancel-requested Activity is the Worker acknowledging the cancellation
@@ -150,6 +153,10 @@ func failActivity(tx ExecutionTx, completion ActivityTransition, state *Activity
 		if err := tx.UpdateActivityState(state); err != nil {
 			return ActivityFailureResult{}, err
 		}
+		// 下一次 attempt 的投递意图：退避未到期时是延迟行（fire_at = NextAttemptAt），由快路径到期投递。
+		if err := upsertActivityTaskIntentOfRun(tx, state, completion.Now); err != nil {
+			return ActivityFailureResult{}, err
+		}
 		copy := *state
 		return ActivityFailureResult{Applied: true, RetryState: &copy}, nil
 	}
@@ -161,6 +168,9 @@ func failActivity(tx ExecutionTx, completion ActivityTransition, state *Activity
 		RetryState: retryState, Failure: &failure,
 	}))
 	if err != nil {
+		return ActivityFailureResult{}, err
+	}
+	if err := deleteUnstartedActivityTaskIntent(tx, state); err != nil {
 		return ActivityFailureResult{}, err
 	}
 	state.setStatus(ActivityStatusEnums.Failed)

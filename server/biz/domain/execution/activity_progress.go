@@ -43,6 +43,10 @@ func StartActivity(tx ExecutionTx, start ActivityTransition, workerIdentity, wor
 	if err := tx.UpdateActivityState(state); err != nil {
 		return false, err
 	}
+	// 任务已被领取：删除这个 attempt 的投递意图。
+	if err := tx.DeleteRunTask(activityTaskIntentKey(start.RunID, start.ScheduledEventID)); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 
@@ -79,8 +83,9 @@ type ActivityRelease struct {
 // dispatchable again at release.Now, and the last heartbeat details are kept
 // for the next execution. A cancel-requested Activity is not dispatched again:
 // it closes as ActivityCancelled. A stale or unstarted attempt leaves the
-// transaction unchanged. The caller redispatches, or schedules a Workflow Task
-// for a cancelled Activity, after the transaction commits.
+// transaction unchanged. The released attempt's delivery intent is written in
+// the same transaction; for a cancelled Activity the caller schedules a
+// Workflow Task in the same transaction.
 func ReleaseActivity(tx ExecutionTx, release ActivityTransition) (ActivityRelease, error) {
 	state, ok, err := currentActivityAttempt(tx, release)
 	if err != nil || !ok || !state.IsStarted() {
@@ -99,6 +104,9 @@ func ReleaseActivity(tx ExecutionTx, release ActivityTransition) (ActivityReleas
 	state.setStatus(ActivityStatusEnums.Scheduled)
 	state.setUpdatedAt(release.Now)
 	if err := tx.UpdateActivityState(state); err != nil {
+		return ActivityRelease{}, err
+	}
+	if err := upsertActivityTaskIntentOfRun(tx, state, release.Now); err != nil {
 		return ActivityRelease{}, err
 	}
 	copy := *state

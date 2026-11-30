@@ -1,0 +1,121 @@
+package engine
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+)
+
+// 本文件固定 Activity 投递意图（outbox 行）的写入点与快路径：调度、开始、重试退避、交还、Reset、取消未开始的
+// Activity、契约拒绝。
+
+// activityRunTasks 返回 runID 的 Activity 投递意图，按 scheduled event ID 索引。
+func activityRunTasks(t *testing.T, mgr execution.ExecutionManager, runID string) map[int64]*execution.RunTask {
+	t.Helper()
+	tasks, err := mgr.ListDueRunTasks(time.Date(9000, 1, 1, 0, 0, 0, 0, time.UTC), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := make(map[int64]*execution.RunTask)
+	for _, task := range tasks {
+		if task.RunID == runID && task.Kind == execution.RunTaskActivityTask {
+			rows[task.ScheduledEventID] = task
+		}
+	}
+	return rows
+}
+
+// 调度写立即行并由快路径投递；开始删除它；失败重试写延迟行（fire_at = NextAttemptAt），由快路径挂的 timer 到期投递。
+func TestActivityTaskIntentScheduleStartRetry(t *testing.T) {
+	const backoff = 30 * time.Second
+	server, mgr, activityTasks, clk := newTimeoutServer(t)
+	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-retry", history.Command{
+		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour, RetryPolicy: retryPolicy(3, backoff),
+	})
+	first := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 1 })
+	row := activityRunTasks(t, mgr, runID)[first.ScheduledEventID]
+	if row == nil || row.Attempt != 1 || row.Stamp != 1 || row.Deliveries != 1 || row.LastDeliveredAt == nil {
+		t.Fatalf("intent after scheduling = %+v, want attempt 1 stamp 1 delivered once", row)
+	}
+
+	if _, err := server.HandleActivityStartedWithMetadata(first, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if rows := activityRunTasks(t, mgr, runID); len(rows) != 0 {
+		t.Fatalf("intent after start = %+v, want deleted", rows)
+	}
+
+	if err := server.HandleActivityFailed(context.Background(), runID, first.ScheduledEventID, 1, first.Stamp, protocol.Failure{Message: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := mgr.GetActivityState(runID, first.ScheduledEventID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row = activityRunTasks(t, mgr, runID)[first.ScheduledEventID]
+	if row == nil || row.Attempt != 2 || row.Stamp != st.Stamp || row.Deliveries != 0 || !row.FireAt.Equal(execution.RunTaskTime(*st.NextAttemptAt)) {
+		t.Fatalf("intent after retryable failure = %+v, want attempt 2 delayed to %v", row, *st.NextAttemptAt)
+	}
+	if deadline, armed := server.timers.Deadline(activityTimerRef(timerActivityTask, runID, first.ScheduledEventID)); !armed || !deadline.Equal(*st.NextAttemptAt) {
+		t.Fatalf("delivery timer armed=%v deadline=%v, want %v", armed, deadline, *st.NextAttemptAt)
+	}
+
+	clk.Advance(backoff - time.Millisecond)
+	if len(activityTasks.snapshot()) != 1 {
+		t.Fatal("attempt 2 delivered before its backoff")
+	}
+	clk.Advance(time.Millisecond)
+	retry := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 2 })
+	if retry.Stamp != st.Stamp {
+		t.Fatalf("retry stamp = %d, want %d", retry.Stamp, st.Stamp)
+	}
+	waitFor(t, "retry delivery recorded", func() bool {
+		row := activityRunTasks(t, mgr, runID)[first.ScheduledEventID]
+		return row != nil && row.Deliveries == 1
+	})
+}
+
+// 交还与 Reset 改写意图（新 stamp、立即行）并立即投递；取消未开始的 Activity 删除意图。
+func TestActivityTaskIntentReleaseResetCancel(t *testing.T) {
+	server, mgr, activityTasks, _ := newTimeoutServer(t)
+	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-release", history.Command{
+		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour, RetryPolicy: retryPolicy(3, time.Minute),
+	})
+	first := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 1 })
+	sev := first.ScheduledEventID
+	if _, err := server.HandleActivityStartedWithMetadata(first, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := server.HandleActivityReleased(context.Background(), runID, sev, 1, first.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	released := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Stamp == first.Stamp+1 })
+	if row := activityRunTasks(t, mgr, runID)[sev]; row == nil || row.Stamp != released.Stamp || row.Attempt != 1 || row.Deliveries != 1 {
+		t.Fatalf("intent after release = %+v, want stamp %d delivered once", row, released.Stamp)
+	}
+
+	if err := server.ResetActivity("", runID, "step", execution.ResetActivityOptions{Reason: "redo"}); err != nil {
+		t.Fatal(err)
+	}
+	reset := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Stamp == released.Stamp+1 })
+	if row := activityRunTasks(t, mgr, runID)[sev]; row == nil || row.Stamp != reset.Stamp || row.Deliveries != 1 {
+		t.Fatalf("intent after reset = %+v, want stamp %d delivered once", row, reset.Stamp)
+	}
+
+	wftID := appendOpenWorkflowTaskForTest(t, mgr, runID)
+	if err := server.HandleWorkflowTaskCompleted(server.WorkflowTaskContext(context.Background(), runID, wftID), runID, wftID,
+		[]history.Command{{Type: history.CmdRequestCancelActivity, ActivityID: "step"}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := mgr.GetActivityState(runID, sev); st.Status != execution.ActivityStatusEnums.Cancelled {
+		t.Fatalf("activity status = %s, want cancelled", st.Status)
+	}
+	if rows := activityRunTasks(t, mgr, runID); len(rows) != 0 {
+		t.Fatalf("intent after cancelling the unstarted activity = %+v, want deleted", rows)
+	}
+}

@@ -426,7 +426,8 @@ func (s *Server) recoverDurableTimers(ctx context.Context, runID string, fireOve
 
 // recoverActivityRetries 崩溃恢复直读 ActivityState 重建内存 timer 句柄（不扫历史、不需 workflow config）。
 // 非终态的 state 重建超时 timer；Scheduled 的重派（携带 state 的 attempt+stamp），Started 的不重派
-// （worker 可能仍在执行，靠超时 timer 兜底）。重试退避未到期的只按 NextAttemptAt 重挂退避 timer。
+// （worker 可能仍在执行，靠超时 timer 兜底）。重试退避未到期的只按 NextAttemptAt 重挂投递 timer（timerActivityTask）：
+// 步 2c 的兜底扫描上线之前，这是投递意图延迟行在进程重启后的兜底。
 // force 为 true 表示启动恢复：队列不持久时释放旧派发记录，并立即触发已过期的超时；周期 reconciler 传 false，
 // 已过期的超时交给 FireOverdueTimers 按宽限期接管。超时只挂 horizon 之前到期的。
 func (s *Server) recoverActivityRetries(ctx context.Context, runID string, force bool, horizon time.Time) (int, error) {
@@ -446,15 +447,19 @@ func (s *Server) recoverActivityRetries(ctx context.Context, runID string, force
 			}
 		}
 		if disposition == execution.ActivityRecoveryAwaitRetry {
-			// Scheduled 的 Activity 每轮都是候选（读它不省查询），重试退避不受 horizon 限制。
-			s.timers.Arm(activityTimerRef(timerActivityRetry, runID, st.ScheduledEventID), *st.NextAttemptAt)
+			// Scheduled 的 Activity 每轮都是候选（读它不省查询），重试退避不受 horizon 限制。本进程已为同一个到期时刻
+			// 挂着投递 timer 时不替换：快路径挂的那个带着投递意图的快照，到期会记一次投递（RecordRunTaskDelivery）。
+			ref := activityTimerRef(timerActivityTask, runID, st.ScheduledEventID)
+			if deadline, armed := s.timers.Deadline(ref); !armed || !deadline.Equal(*st.NextAttemptAt) {
+				s.timers.Arm(ref, *st.NextAttemptAt)
+			}
 			continue
 		}
 
 		if disposition == execution.ActivityRecoveryRedispatch {
 			// 未 started 或 reset/retry 后待派发：重新入队（携带 state 的 attempt+stamp），
 			// 待到期的重试退避 timer 由这次派发取代。
-			s.timers.Stop(activityTimerRef(timerActivityRetry, runID, st.ScheduledEventID))
+			s.timers.Stop(activityTimerRef(timerActivityTask, runID, st.ScheduledEventID))
 			if force && !s.actQueue.Durable() {
 				_ = s.dispatches.ReleaseTaskDispatch(s.activityTaskFromState(st), "recovery")
 			}

@@ -133,7 +133,7 @@ func TestActivityRetryStateMatrix(t *testing.T) {
 	}
 }
 
-// failureRecordingTx 只实现 FailActivity 用到的四个方法，其余通过嵌入的 nil 接口暴露。
+// failureRecordingTx 只实现 FailActivity 用到的方法，其余通过嵌入的 nil 接口暴露。
 type failureRecordingTx struct {
 	ExecutionTx
 	state  *ActivityState
@@ -161,6 +161,14 @@ func (tx *failureRecordingTx) UpdateActivityState(state *ActivityState) error {
 	tx.state = state
 	return nil
 }
+
+func (tx *failureRecordingTx) GetRunForUpdate(runID string) (*Run, error) {
+	return &Run{ID: runID}, nil
+}
+
+func (tx *failureRecordingTx) UpsertRunTask(*RunTask) error { return nil }
+
+func (tx *failureRecordingTx) DeleteRunTask(RunTaskKey) error { return nil }
 
 func matrixPayload() protocol.Payload {
 	return protocol.Payload{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(`"card-1"`)}
