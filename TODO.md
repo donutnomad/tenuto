@@ -8,7 +8,7 @@
 - [x] upgrade-demo（MySQL）RESULT PASS；multiprocess（MySQL）RESULT PASS。
 - [x] `tenuto-cluster r5 -scenario server|worker|upgrade`（2 副本 + 2 Worker）全部 PASS。server 场景首次运行发现 Update 跨 Continue-As-New 重复执行，结论是与 Temporal 相同的 Run 内去重语义：文档已补充，r5acct 负载改为在 Workflow 里去重。
 - [x] 2 副本 MySQL soak 31 分钟（kill-worker 8 次、kill-replica 1 次、pause-replica 5 次）：1800 个 Run 全部结束并核对通过，每次故障 1s 内恢复，26 次 Activity 重复执行全部是 Worker 被 kill 时正在执行的 attempt。数据库连接数 38–45，TaskQ 积压接近 0，overdue 始终为 0。副本 RSS 斜率 9–17 MiB/h。
-- [ ] retention GC 没有覆盖到：`-retention` 最小 1h，要跑 90 分钟以上。`tenuto_task_dispatches` 每小时增长约 8.4 万行（约 10 行/Run），需要确认 GC 会回收。
+- [x] retention GC：2 副本 MySQL soak 101 分钟（retention 1h，故障 49 次）。6000 个 Run 全部核对通过。60 分钟之后各表行数持平（Run 约 8600、`tenuto_task_dispatches` 约 8.8 万、events 约 31.7 万），回收速度等于产生速度。副本 RSS 斜率 −25～+11 MiB/h。
 - [ ] soak 报告 `unmatched records: 100`（核对之后才写完、没被取走的执行记录），没有逐条核对。
 - [x] 删除残留的测试库：`tenuto_e2e_r5_worker2` 与 8 个 `tenuto_test_*`（2026-11-27）。
 
