@@ -16,7 +16,7 @@
 
 ### 依赖模块
 
-- [ ] TaskQ（github.com/donutnomad/taskq）：MySQL 连接断开时，`dispatchTask` 的 UPDATE 结果不确定，正在交付的任务会丢失。Run 要等派发租约（30s）加 reconciler 周期才会补投，实测停顿约 54s。建议在 TaskQ 里把这一行记为 uncertain，然后退避重试（约 30–50 行）。
+- [x] TaskQ（github.com/donutnomad/taskq）：MySQL 连接断开时 `dispatchTask` 的 UPDATE 结果不确定，任务约 54s 后才补投。TaskQ e7a795a 改为下一次可见性扫描（每秒）按 `dispatched_at` 条件撤回（2026-11-30）。
 
 ### wlang 上游
 
