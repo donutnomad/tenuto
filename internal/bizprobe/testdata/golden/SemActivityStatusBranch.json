@@ -1,0 +1,354 @@
+{
+  "type": "SemActivityStatusBranch",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_semRoute": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "==": [
+                        {
+                          "var": "status"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "paid"
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "if": {
+                          "cond": {
+                            "==": [
+                              {
+                                "var": "status"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "pending"
+                                }
+                              }
+                            ]
+                          },
+                          "else": [
+                            {
+                              "if": {
+                                "cond": {
+                                  "==": [
+                                    {
+                                      "var": "status"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": ""
+                                      }
+                                    }
+                                  ]
+                                },
+                                "then": [
+                                  {
+                                    "return": {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "empty"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "then": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "wait"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "if": {
+                          "cond": {
+                            "\u003e": [
+                              {
+                                "var": "prio"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "ship-fast"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "string",
+                            "value": "ship"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "string",
+                      "value": "refund"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "status",
+                  "string"
+                ],
+                [
+                  "prio",
+                  "int64"
+                ]
+              ],
+              "returns": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "r": {
+            "zero": "bizprobe.SemTask"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "load-task"
+                    }
+                  },
+                  {
+                    "var": "input"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "r"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.SemOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Text": {
+                    "call": {
+                      "args": [
+                        {
+                          "var": "r.Status"
+                        },
+                        {
+                          "var": "r.Prio"
+                        }
+                      ],
+                      "fn": {
+                        "var": "__wlang_func_semRoute"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*bizprobe.SemTask": {
+        "id": "*bizprobe.SemTask",
+        "language_name": "*bizprobe.SemTask",
+        "kind": "pointer",
+        "elem": "bizprobe.SemTask",
+        "fingerprint": "48a616c4695434c9ac9351932c485fe76756e12575a61991e51b197855630067"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      },
+      "bizprobe.SemTask": {
+        "id": "bizprobe.SemTask",
+        "language_name": "bizprobe.SemTask",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "99f5ca7d303a2fc439a73da6cf0d3faf5949458e95d42945f6d7a382cc92981d"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

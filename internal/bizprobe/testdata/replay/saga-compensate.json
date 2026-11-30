@@ -1,0 +1,342 @@
+{
+  "workflow": "BizSaga",
+  "version": "50b5ceaf0e455a3065efc85d69995e12",
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "Amount": 100,
+          "ID": "o1"
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a1",
+        "activityType": "reserve",
+        "input": {
+          "Amount": 100,
+          "ID": "o1",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a1",
+        "scheduledEventId": 5,
+        "activityType": "reserve",
+        "output": {
+          "ID": "r-1"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a2",
+        "activityType": "charge",
+        "input": {
+          "Amount": 100,
+          "ID": "o1",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityFailed": {
+        "activityId": "#a2",
+        "scheduledEventId": 10,
+        "activityType": "charge",
+        "error": "card declined",
+        "failure": {
+          "message": "card declined",
+          "type": "Declined",
+          "nonRetryable": true
+        }
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a3",
+        "activityType": "release",
+        "input": {
+          "value": "r-1"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a3",
+        "scheduledEventId": 15,
+        "activityType": "release"
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 19,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a1",
+          "ActivityType": "reserve",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 100,
+            "ID": "o1",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 8,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a2",
+          "ActivityType": "charge",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 100,
+            "ID": "o1",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 13,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a3",
+          "ActivityType": "release",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "value": "r-1"
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 18,
+      "committed": 1,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": {
+            "Amount": 0,
+            "Counts": null,
+            "List": [
+              "release r-1"
+            ],
+            "N": 0,
+            "Text": "compensated: card declined"
+          },
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    }
+  ]
+}

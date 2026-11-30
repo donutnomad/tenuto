@@ -1,0 +1,482 @@
+{
+  "type": "BizCan",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "st": {
+            "var": "input"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "IsNil": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "st.Seen"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "st.Seen": {
+                  "map": {
+                    "entries": [],
+                    "type": [
+                      "string",
+                      "int64"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "page": {
+            "zero": "bizprobe.BizRes"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "fetch-page"
+                    }
+                  },
+                  {
+                    "var": "st.Cursor"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "page"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.BizFlowOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "foreach": {
+          "as": "it",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "seen": {
+                  "var": "st.Seen"
+                }
+              }
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "seen"
+                  },
+                  {
+                    "var": "it"
+                  },
+                  {
+                    "+": [
+                      {
+                        "map.value": [
+                          {
+                            "var": "seen"
+                          },
+                          {
+                            "var": "it"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "log": {
+                  "var": "st.Log"
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "log"
+                  },
+                  {
+                    "var": "it"
+                  }
+                ]
+              }
+            },
+            {
+              "set": {
+                "st.Log": {
+                  "var": "log"
+                }
+              }
+            }
+          ],
+          "target": {
+            "var": "page.Items"
+          }
+        }
+      },
+      {
+        "set": {
+          "st.Iter": {
+            "+": [
+              {
+                "var": "st.Iter"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "set": {
+          "st.Cursor": {
+            "var": "page.ID"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "and": [
+              {
+                "\u003c": [
+                  {
+                    "var": "st.Iter"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "3"
+                    }
+                  }
+                ]
+              },
+              {
+                "!=": [
+                  {
+                    "var": "page.ID"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": ""
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.BizFlowOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "ContinueAsNew": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": ""
+                        }
+                      },
+                      {
+                        "var": "st"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizFlowOut",
+                {
+                  "Counts": {
+                    "var": "st.Seen"
+                  },
+                  "List": {
+                    "var": "st.Log"
+                  },
+                  "N": {
+                    "var": "st.Iter"
+                  },
+                  "Text": {
+                    "var": "st.Cursor"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "*bizprobe.BizRes",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizCanState": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCanState",
+        "language_name": "bizprobe.BizCanState",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Iter",
+            "json_name": "Iter",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Seen",
+            "json_name": "Seen",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Log",
+            "json_name": "Log",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Cursor",
+            "json_name": "Cursor",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "ebc2ca715a7799f8634632d3be4668203e6d36fd931383e133d102b08a20bcb4"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+        "language_name": "bizprobe.BizFlowOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int64"
+          }
+        ],
+        "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "bizprobe.BizRes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Done",
+            "json_name": "Done",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "d164a1b40fbe764fe01035ab3093e2f6a6cbbade4160b6e60635d05fe836d415"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizCanState",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

@@ -1,0 +1,233 @@
+{
+  "type": "SemZeroBasicFields",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.Name"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": ""
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.Qty"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "0"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!": [
+              {
+                "var": "in.OK"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "count"
+                  },
+                  "Text": {
+                    "+": [
+                      {
+                        "var": "in.Name"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "!"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      },
+      "bizprobe.SemPlain": {
+        "id": "bizprobe.SemPlain",
+        "language_name": "bizprobe.SemPlain",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "OK",
+            "json_name": "OK",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "4db63152066fb8e3fe2e3bf50ff55d374c2820b0c670eeaf9c80258585e423a8"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemPlain",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

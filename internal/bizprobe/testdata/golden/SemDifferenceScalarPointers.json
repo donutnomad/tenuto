@@ -1,0 +1,417 @@
+{
+  "type": "SemDifferenceScalarPointers",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "c": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.A"
+              },
+              {
+                "var": "in.B"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "var": "in.A"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "a"
+              },
+              {
+                "var": "in.A"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.S"
+              },
+              {
+                "var": "in.T"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.L"
+              },
+              {
+                "var": "in.M"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "map.value": [
+                  {
+                    "var": "in.P"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  }
+                ]
+              },
+              {
+                "map.value": [
+                  {
+                    "var": "in.P"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "y"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.N"
+              },
+              {
+                "var": "in.O"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "c"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*[]int64": {
+        "id": "*[]int64",
+        "language_name": "*array\u003cint64\u003e",
+        "kind": "pointer",
+        "elem": "[]int64",
+        "fingerprint": "46984efb6d18d6223da4df1e3eb84ddf5548cb9a4906e8386f0fe623d262222c"
+      },
+      "*int64": {
+        "id": "*int64",
+        "language_name": "*int64",
+        "kind": "pointer",
+        "elem": "int64",
+        "fingerprint": "80f08e99ea0383dba52075266d6a3134df0ea6706ff1d1e1a1d3927df537cdf8"
+      },
+      "*map[string]int64": {
+        "id": "*map[string]int64",
+        "language_name": "*map\u003cstring,int64\u003e",
+        "kind": "pointer",
+        "elem": "map[string]int64",
+        "fingerprint": "0a051ee753194e8df0161da4ffd541859432c19455cf11c55355733fa379c194"
+      },
+      "*string": {
+        "id": "*string",
+        "language_name": "*string",
+        "kind": "pointer",
+        "elem": "string",
+        "fingerprint": "01f68a3094f6a84314a33a13ead7b9f3eee4e3bab4bab650cefe1b37d8f5f5e4"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      },
+      "bizprobe.SemScalarPointers": {
+        "id": "bizprobe.SemScalarPointers",
+        "language_name": "bizprobe.SemScalarPointers",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "A",
+            "json_name": "A",
+            "type_id": "*int64"
+          },
+          {
+            "go_name": "B",
+            "json_name": "B",
+            "type_id": "*int64"
+          },
+          {
+            "go_name": "S",
+            "json_name": "S",
+            "type_id": "*string"
+          },
+          {
+            "go_name": "T",
+            "json_name": "T",
+            "type_id": "*string"
+          },
+          {
+            "go_name": "L",
+            "json_name": "L",
+            "type_id": "*[]int64"
+          },
+          {
+            "go_name": "M",
+            "json_name": "M",
+            "type_id": "*[]int64"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "*map[string]int64"
+          },
+          {
+            "go_name": "O",
+            "json_name": "O",
+            "type_id": "*map[string]int64"
+          },
+          {
+            "go_name": "P",
+            "json_name": "P",
+            "type_id": "map[string]*int64"
+          }
+        ],
+        "fingerprint": "c0878b727653df408d2ad3e9584fe025ddc7e7e5b8309dc6536e7aae763c12a3"
+      },
+      "map[string]*int64": {
+        "id": "map[string]*int64",
+        "language_name": "map\u003cstring,*int64\u003e",
+        "kind": "map",
+        "elem": "*int64",
+        "key": "string",
+        "fingerprint": "8dff50b18e1400780a95f615f065d3440dcbe208b390f939458187e0e5cec0c9"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemScalarPointers",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

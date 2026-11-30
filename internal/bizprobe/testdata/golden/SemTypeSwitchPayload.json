@@ -1,0 +1,768 @@
+{
+  "type": "SemTypeSwitchPayload",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "text": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "key",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "__wlang_tmp_1": {
+                  "map.value": [
+                    {
+                      "var": "input"
+                    },
+                    {
+                      "var": "key"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "type.is": [
+                    {
+                      "var": "__wlang_tmp_1"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "string"
+                      }
+                    }
+                  ]
+                },
+                "else": [
+                  {
+                    "if": {
+                      "cond": {
+                        "type.is": [
+                          {
+                            "var": "__wlang_tmp_1"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "float64"
+                            }
+                          }
+                        ]
+                      },
+                      "else": [
+                        {
+                          "if": {
+                            "cond": {
+                              "type.is": [
+                                {
+                                  "var": "__wlang_tmp_1"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "int64"
+                                  }
+                                }
+                              ]
+                            },
+                            "else": [
+                              {
+                                "if": {
+                                  "cond": {
+                                    "type.is": [
+                                      {
+                                        "var": "__wlang_tmp_1"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "int64"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "else": [
+                                    {
+                                      "if": {
+                                        "cond": {
+                                          "type.is": [
+                                            {
+                                              "var": "__wlang_tmp_1"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "boolean"
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "else": [
+                                          {
+                                            "if": {
+                                              "cond": {
+                                                "TypeIs": [
+                                                  {
+                                                    "pkg": "workflow"
+                                                  },
+                                                  {
+                                                    "var": "__wlang_tmp_1"
+                                                  },
+                                                  {
+                                                    "literal": {
+                                                      "type": "string",
+                                                      "value": "array\u003cany\u003e"
+                                                    }
+                                                  }
+                                                ]
+                                              },
+                                              "else": [
+                                                {
+                                                  "if": {
+                                                    "cond": {
+                                                      "TypeIs": [
+                                                        {
+                                                          "pkg": "workflow"
+                                                        },
+                                                        {
+                                                          "var": "__wlang_tmp_1"
+                                                        },
+                                                        {
+                                                          "literal": {
+                                                            "type": "string",
+                                                            "value": "map\u003cstring,any\u003e"
+                                                          }
+                                                        }
+                                                      ]
+                                                    },
+                                                    "else": [
+                                                      {
+                                                        "if": {
+                                                          "cond": {
+                                                            "type.is": [
+                                                              {
+                                                                "var": "__wlang_tmp_1"
+                                                              },
+                                                              {
+                                                                "literal": {
+                                                                  "type": "string",
+                                                                  "value": "null"
+                                                                }
+                                                              }
+                                                            ]
+                                                          },
+                                                          "else": [
+                                                            {
+                                                              "let": {
+                                                                "v": {
+                                                                  "var": "__wlang_tmp_1"
+                                                                }
+                                                              }
+                                                            },
+                                                            {
+                                                              "set": {
+                                                                "text": {
+                                                                  "+": [
+                                                                    {
+                                                                      "var": "text"
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "other "
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              }
+                                                            }
+                                                          ],
+                                                          "then": [
+                                                            {
+                                                              "let": {
+                                                                "v": {
+                                                                  "type.assert": [
+                                                                    {
+                                                                      "var": "__wlang_tmp_1"
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "null"
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              }
+                                                            },
+                                                            {
+                                                              "set": {
+                                                                "text": {
+                                                                  "+": [
+                                                                    {
+                                                                      "var": "text"
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "nil "
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              }
+                                                            }
+                                                          ]
+                                                        }
+                                                      }
+                                                    ],
+                                                    "then": [
+                                                      {
+                                                        "let": {
+                                                          "v": {
+                                                            "TypeAssert": [
+                                                              {
+                                                                "pkg": "workflow"
+                                                              },
+                                                              {
+                                                                "var": "__wlang_tmp_1"
+                                                              },
+                                                              {
+                                                                "literal": {
+                                                                  "type": "string",
+                                                                  "value": "map\u003cstring,any\u003e"
+                                                                }
+                                                              }
+                                                            ]
+                                                          }
+                                                        }
+                                                      },
+                                                      {
+                                                        "set": {
+                                                          "text": {
+                                                            "+": [
+                                                              {
+                                                                "var": "text"
+                                                              },
+                                                              {
+                                                                "+": [
+                                                                  {
+                                                                    "+": [
+                                                                      {
+                                                                        "literal": {
+                                                                          "type": "string",
+                                                                          "value": "map:"
+                                                                        }
+                                                                      },
+                                                                      {
+                                                                        "Itoa": [
+                                                                          {
+                                                                            "pkg": "strconv"
+                                                                          },
+                                                                          {
+                                                                            "map.len": [
+                                                                              {
+                                                                                "var": "v"
+                                                                              }
+                                                                            ]
+                                                                          }
+                                                                        ]
+                                                                      }
+                                                                    ]
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "string",
+                                                                      "value": " "
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        }
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              ],
+                                              "then": [
+                                                {
+                                                  "let": {
+                                                    "v": {
+                                                      "TypeAssert": [
+                                                        {
+                                                          "pkg": "workflow"
+                                                        },
+                                                        {
+                                                          "var": "__wlang_tmp_1"
+                                                        },
+                                                        {
+                                                          "literal": {
+                                                            "type": "string",
+                                                            "value": "array\u003cany\u003e"
+                                                          }
+                                                        }
+                                                      ]
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "set": {
+                                                    "text": {
+                                                      "+": [
+                                                        {
+                                                          "var": "text"
+                                                        },
+                                                        {
+                                                          "+": [
+                                                            {
+                                                              "+": [
+                                                                {
+                                                                  "literal": {
+                                                                    "type": "string",
+                                                                    "value": "list:"
+                                                                  }
+                                                                },
+                                                                {
+                                                                  "Itoa": [
+                                                                    {
+                                                                      "pkg": "strconv"
+                                                                    },
+                                                                    {
+                                                                      "arr.len": [
+                                                                        {
+                                                                          "var": "v"
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": " "
+                                                              }
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        ],
+                                        "then": [
+                                          {
+                                            "let": {
+                                              "v": {
+                                                "type.assert": [
+                                                  {
+                                                    "var": "__wlang_tmp_1"
+                                                  },
+                                                  {
+                                                    "literal": {
+                                                      "type": "string",
+                                                      "value": "boolean"
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "set": {
+                                              "text": {
+                                                "+": [
+                                                  {
+                                                    "var": "text"
+                                                  },
+                                                  {
+                                                    "literal": {
+                                                      "type": "string",
+                                                      "value": "bool "
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ],
+                                  "then": [
+                                    {
+                                      "let": {
+                                        "v": {
+                                          "type.assert": [
+                                            {
+                                              "var": "__wlang_tmp_1"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "int64"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "set": {
+                                        "text": {
+                                          "+": [
+                                            {
+                                              "var": "text"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "int64 "
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "then": [
+                              {
+                                "let": {
+                                  "v": {
+                                    "type.assert": [
+                                      {
+                                        "var": "__wlang_tmp_1"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "int64"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "set": {
+                                  "text": {
+                                    "+": [
+                                      {
+                                        "var": "text"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "int "
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "then": [
+                        {
+                          "let": {
+                            "v": {
+                              "type.assert": [
+                                {
+                                  "var": "__wlang_tmp_1"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "float64"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "set": {
+                            "text": {
+                              "+": [
+                                {
+                                  "var": "text"
+                                },
+                                {
+                                  "+": [
+                                    {
+                                      "+": [
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "float:"
+                                          }
+                                        },
+                                        {
+                                          "FormatFloat": [
+                                            {
+                                              "pkg": "strconv"
+                                            },
+                                            {
+                                              "var": "v"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "uint8",
+                                                "value": "102"
+                                              }
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "-1"
+                                              }
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "64"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": " "
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "then": [
+                  {
+                    "let": {
+                      "v": {
+                        "type.assert": [
+                          {
+                            "var": "__wlang_tmp_1"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "string"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "set": {
+                      "text": {
+                        "+": [
+                          {
+                            "var": "text"
+                          },
+                          {
+                            "+": [
+                              {
+                                "+": [
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "string:"
+                                    }
+                                  },
+                                  {
+                                    "var": "v"
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": " "
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "array": {
+              "elem": "string",
+              "items": [
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "s"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "n"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "b"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "l"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "m"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "z"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "missing"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Text": {
+                    "var": "text"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strconv": "strconv"
+    },
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

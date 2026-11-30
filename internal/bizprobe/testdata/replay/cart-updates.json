@@ -1,0 +1,376 @@
+{
+  "workflow": "BizCartFlow",
+  "version": "7795e70252382c2a63a45907b727f723",
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u1",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAiYSIsICJRdHkiOiAyfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u2",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAiYiIsICJRdHkiOiAxfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u3",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAieiIsICJRdHkiOiAwfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 8,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 8,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u1",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "eyJBbW91bnQiOjIsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MSwiVGV4dCI6IiJ9"
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u2",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "eyJBbW91bnQiOjMsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MiwiVGV4dCI6IiJ9"
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u3",
+        "outcome": {
+          "failure": {
+            "message": "bad qty 0 for z"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "checkout",
+        "updateId": "u4",
+        "args": []
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "checkout",
+        "updateId": "u4",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "bnVsbA=="
+          }
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 1,
+      "commands": []
+    },
+    {
+      "through": 9,
+      "committed": 4,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflowUpdate",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "add",
+          "UpdateID": "u1",
+          "UpdateOutcome": {
+            "success": {
+              "encoding": "json/plain-v1",
+              "data": "eyJBbW91bnQiOjIsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MSwiVGV4dCI6IiJ9"
+            }
+          },
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflowUpdate",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "add",
+          "UpdateID": "u2",
+          "UpdateOutcome": {
+            "success": {
+              "encoding": "json/plain-v1",
+              "data": "eyJBbW91bnQiOjMsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MiwiVGV4dCI6IiJ9"
+            }
+          },
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflowUpdate",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "add",
+          "UpdateID": "u3",
+          "UpdateOutcome": {
+            "failure": {
+              "message": "bad qty 0 for z"
+            }
+          },
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 16,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflowUpdate",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "checkout",
+          "UpdateID": "u4",
+          "UpdateOutcome": {
+            "success": {
+              "encoding": "json/plain-v1",
+              "data": "bnVsbA=="
+            }
+          },
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": {
+            "Amount": 0,
+            "Counts": {
+              "a": 2,
+              "b": 1
+            },
+            "List": [
+              "a",
+              "b"
+            ],
+            "N": 3,
+            "Text": ""
+          },
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    }
+  ]
+}

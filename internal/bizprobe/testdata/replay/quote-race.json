@@ -1,0 +1,332 @@
+{
+  "workflow": "BizQuoteRace",
+  "version": "5c75398e613e00a316a75475837b1e4c",
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "ID": "q"
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a1",
+        "activityType": "quoteA",
+        "input": {
+          "Amount": 0,
+          "ID": "q",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a2",
+        "activityType": "quoteB",
+        "input": {
+          "Amount": 0,
+          "ID": "q",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "#t1",
+        "delayInput": {
+          "delay_ns": 30000000000
+        },
+        "delayMs": 30000
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a2",
+        "scheduledEventId": 6,
+        "activityType": "quoteB",
+        "output": {
+          "Amount": 90
+        }
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a1",
+        "scheduledEventId": 5,
+        "activityType": "quoteA",
+        "output": {
+          "Amount": 80
+        }
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 13,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 13,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerCancelled": {
+        "timerId": "#t1",
+        "scheduledEventId": 7
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 4,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a1",
+          "ActivityType": "quoteA",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 0,
+            "ID": "q",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a2",
+          "ActivityType": "quoteB",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 0,
+            "ID": "q",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleTimer",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "#t1",
+          "Delay": 30000000000,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 10,
+      "committed": 1,
+      "commands": []
+    },
+    {
+      "through": 14,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CancelTimer",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "#t1",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": {
+            "Amount": 80,
+            "Counts": null,
+            "List": [
+              "B:90",
+              "A:80"
+            ],
+            "N": 0,
+            "Text": "false"
+          },
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    }
+  ]
+}

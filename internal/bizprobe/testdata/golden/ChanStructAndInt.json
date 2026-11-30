@@ -1,0 +1,221 @@
+{
+  "type": "ChanStructAndInt",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "ch": {
+            "NewBufferedChannel": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "Send": [
+            {
+              "var": "ch"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "struct": [
+                "bizprobe.ChanOut",
+                {
+                  "Flag": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "true"
+                    }
+                  },
+                  "Text": {
+                    "var": "in.ID"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "Send": [
+            {
+              "var": "ch"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "literal": {
+                "type": "int64",
+                "value": "7"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "o": {
+            "zero": "bizprobe.ChanOut"
+          }
+        }
+      },
+      {
+        "expr": {
+          "Receive": [
+            {
+              "var": "ch"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "out": "o"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "n": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "Receive": [
+            {
+              "var": "ch"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "out": "n"
+            }
+          ]
+        }
+      },
+      {
+        "set": {
+          "o.Text": {
+            "Sprint": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "var": "o.Text"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "-"
+                }
+              },
+              {
+                "+": [
+                  {
+                    "var": "n"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "var": "o"
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.ChanOut": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.ChanOut",
+        "language_name": "*bizprobe.ChanOut",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut",
+        "fingerprint": "a0dda7dbc3345ddc53754d7933e3379680d0e777897da3f842706ebc3e346270"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn",
+        "language_name": "bizprobe.ChanIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "039832af168f0d7ccc1c777b9a8a875b8ceab1e44ab0d36f644945a62c3edbe5"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut",
+        "language_name": "bizprobe.ChanOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "6216f531ab2b866f67fa1e9e5e03e4344d86d282b02a4be93d8525df0564ffab"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

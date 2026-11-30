@@ -1,0 +1,238 @@
+{
+  "workflow": "BizChildAgg",
+  "version": "945d704b7743215a17aaa0e1ab9662a2",
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "Regions": [
+            "eu",
+            "us"
+          ]
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "childWorkflowStarted": {
+        "name": "region-report",
+        "childId": "#c1",
+        "childRunId": "run-#c1",
+        "input": {
+          "Amount": 0,
+          "ID": "eu",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "childWorkflowStarted": {
+        "name": "region-report",
+        "childId": "#c2",
+        "childRunId": "run-#c2",
+        "input": {
+          "Amount": 0,
+          "ID": "us",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "childWorkflowCompleted": {
+        "childId": "#c1",
+        "childRunId": "run-#c1",
+        "scheduledEventId": 5,
+        "output": {
+          "Status": "done",
+          "Tags": [
+            "t1"
+          ]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "childWorkflowCompleted": {
+        "childId": "#c2",
+        "childRunId": "run-#c2",
+        "scheduledEventId": 6,
+        "output": {
+          "Status": "running",
+          "Tags": null
+        }
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 3,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "StartChildWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "region-report",
+          "ChildID": "#c1",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 0,
+            "ID": "eu",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        },
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "StartChildWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "region-report",
+          "ChildID": "#c2",
+          "ParentClosePolicy": "",
+          "Input": {
+            "Amount": 0,
+            "ID": "us",
+            "Need": 0,
+            "Regions": null
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 10,
+      "committed": 1,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": {
+            "Amount": 0,
+            "Counts": null,
+            "List": [
+              "t1"
+            ],
+            "N": 1,
+            "Text": ""
+          },
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    }
+  ]
+}

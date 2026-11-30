@@ -1,0 +1,249 @@
+{
+  "type": "ChanSelectString",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "ch": {
+            "NewChannel": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "Go": [
+            {
+              "pkg": "workflow"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "expr": {
+                      "Sleep": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1000000000"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "expr": {
+                      "Send": [
+                        {
+                          "var": "ch"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "timeout"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ctx",
+                    "workflow.Context"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "got": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "sel": {
+            "NewSelector": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "AddReceive": [
+            {
+              "var": "sel"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "var": "ch"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "let": {
+                      "s": {
+                        "literal": {
+                          "type": "string",
+                          "value": ""
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "expr": {
+                      "Receive": [
+                        {
+                          "var": "c"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "out": "s"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "set": {
+                      "got": {
+                        "var": "s"
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "c",
+                    "workflow.Channel"
+                  ],
+                  [
+                    "more",
+                    "boolean"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "Select": [
+            {
+              "var": "sel"
+            },
+            {
+              "var": "ctx"
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.ChanOut",
+                {
+                  "Text": {
+                    "var": "got"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn",
+        "language_name": "bizprobe.ChanIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "039832af168f0d7ccc1c777b9a8a875b8ceab1e44ab0d36f644945a62c3edbe5"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut",
+        "language_name": "bizprobe.ChanOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "6216f531ab2b866f67fa1e9e5e03e4344d86d282b02a4be93d8525df0564ffab"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.ChanIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.ChanOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

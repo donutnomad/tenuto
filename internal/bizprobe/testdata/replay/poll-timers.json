@@ -1,0 +1,486 @@
+{
+  "workflow": "BizPoll",
+  "version": "8c414f0fab2101eaac780b22f097b0cd",
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "ID": "job"
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a1",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a1",
+        "scheduledEventId": 5,
+        "activityType": "poll",
+        "output": {
+          "Status": "running"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "#t1",
+        "delayInput": {
+          "delay_ns": 1000000000
+        },
+        "delayMs": 1000
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "#t1",
+        "scheduledEventId": 10
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a2",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityFailed": {
+        "activityId": "#a2",
+        "scheduledEventId": 15,
+        "activityType": "poll",
+        "error": "flaky",
+        "failure": {
+          "message": "flaky",
+          "type": "Transient"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 19,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 20,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "#t2",
+        "delayInput": {
+          "delay_ns": 4000000000
+        },
+        "delayMs": 4000
+      }
+    },
+    {
+      "id": 21,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "#t2",
+        "scheduledEventId": 20
+      }
+    },
+    {
+      "id": 22,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 23,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 22,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 24,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 22,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 25,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a3",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a3",
+        "scheduledEventId": 25,
+        "activityType": "poll",
+        "output": {
+          "Done": true,
+          "Status": "done"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 28,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 27,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 29,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 27,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a1",
+          "ActivityType": "poll",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "value": "job"
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 8,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleTimer",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "#t1",
+          "Delay": 1000000000,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 13,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a2",
+          "ActivityType": "poll",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "value": "job"
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 18,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleTimer",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "#t2",
+          "Delay": 4000000000,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 23,
+      "committed": 2,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "ScheduleActivity",
+          "ActivityID": "#a3",
+          "ActivityType": "poll",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": {
+            "value": "job"
+          },
+          "Output": null,
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    },
+    {
+      "through": 28,
+      "committed": 1,
+      "commands": [
+        {
+          "TargetWorkerIdentity": "",
+          "Type": "CompleteWorkflow",
+          "ActivityID": "",
+          "ActivityType": "",
+          "TaskQueue": "",
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "ScheduleToCloseTimeout": 0,
+          "HeartbeatTimeout": 0,
+          "RetryPolicy": null,
+          "TimerID": "",
+          "Delay": 0,
+          "MarkerName": "",
+          "MarkerID": "",
+          "Name": "",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowType": "",
+          "ChildID": "",
+          "ParentClosePolicy": "",
+          "Input": null,
+          "Output": {
+            "Amount": 0,
+            "Counts": null,
+            "List": [
+              "running",
+              "err:flaky",
+              "done"
+            ],
+            "N": 3,
+            "Text": "done"
+          },
+          "Error": "",
+          "WorkflowFailure": null,
+          "Details": null
+        }
+      ]
+    }
+  ]
+}

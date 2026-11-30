@@ -1,0 +1,373 @@
+{
+  "type": "SemNamedVariants",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.Status"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "paid"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "s": {
+            "var": "in.Status"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "s"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "paid"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "other": {
+            "struct": [
+              "bizprobe.SemTask",
+              {
+                "Status": {
+                  "literal": {
+                    "type": "string",
+                    "value": "paid"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.Status"
+              },
+              {
+                "var": "other.Status"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.Prio"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "2"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "local": {
+            "struct": [
+              "bizprobe.SemTask",
+              {
+                "Prio": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                },
+                "Status": {
+                  "literal": {
+                    "type": "string",
+                    "value": "paid"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "local.Status"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "paid"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "local.Prio"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "2"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1000000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "count"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      },
+      "bizprobe.SemTask": {
+        "id": "bizprobe.SemTask",
+        "language_name": "bizprobe.SemTask",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "99f5ca7d303a2fc439a73da6cf0d3faf5949458e95d42945f6d7a382cc92981d"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemTask",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
