@@ -158,9 +158,6 @@ func (r *ActivityQueueRouter) Nack(ctx context.Context, lease protocol.TaskLease
 	return queue.Nack(ctx, lease)
 }
 
-// Durable 返回 true：任务持久化在 TaskQ 的存储里。
-func (r *ActivityQueueRouter) Durable() bool { return true }
-
 // queue 返回给定 namespace/taskQueue 的 Queue，以及一个必须在用完后调用的 release 闭包：
 // 先查缓存（命中即取一次引用并刷新 last-active），miss 时 lazy-dial 一个并缓存。
 //

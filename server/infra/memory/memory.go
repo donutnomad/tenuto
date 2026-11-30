@@ -46,17 +46,6 @@ func storedEvent(event history.Event) (history.Event, int64, error) {
 	return stored, int64(len(data)), err
 }
 
-func (s *EventStore) GetWorkflowTaskScheduledEvent(runID string, scheduledEventID int64) (history.Event, bool, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, event := range s.events[runID] {
-		if event.ID == scheduledEventID && event.WorkflowTaskScheduled != nil {
-			return event, true, nil
-		}
-	}
-	return history.Event{}, false, nil
-}
-
 func (s *EventStore) GetEvents(runID string) ([]history.Event, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -671,11 +660,8 @@ func (q *TaskQueue) DequeueForWorker(ctx context.Context, workerIdentity string)
 	return q.take(ctx, sticky, untargeted)
 }
 
-// HandlesStickyRoutingDeadline 返回 false：sticky 期限到期后由引擎释放派发记录并重新投递。
+// HandlesStickyRoutingDeadline 返回 false：sticky 期限到期后由引擎的期限扫描清除会话，扫描器把任务改投普通通道。
 func (q *TaskQueue) HandlesStickyRoutingDeadline() bool { return false }
-
-// Durable 返回 false：任务只在进程内存里。
-func (q *TaskQueue) Durable() bool { return false }
 
 func (q *TaskQueue) Ack(ctx context.Context, lease protocol.TaskLease) error {
 	q.mu.Lock()

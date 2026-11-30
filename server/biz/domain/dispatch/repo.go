@@ -7,20 +7,6 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 )
 
-// Repository 持久化派发租约。消费方是 Service 与执行核心的恢复路径。
-type Repository interface {
-	// AcquireTaskDispatch 为任务取得派发租约。任务标识不完整、已派发，
-	// 或另一方持有未过期的租约时 acquired 为 false。
-	AcquireTaskDispatch(task protocol.Task, leaseTTL time.Duration) (lease Lease, acquired bool, err error)
-	// MarkTaskDispatchDispatched 与 MarkTaskDispatchFailed 只对 leaseID 的持有者生效。
-	MarkTaskDispatchDispatched(task protocol.Task, leaseID string) error
-	MarkTaskDispatchFailed(task protocol.Task, leaseID, errMsg string) error
-	// ReleaseTaskDispatch 让任务可以再次派发；另一方持有的未过期租约保持原状。
-	ReleaseTaskDispatch(task protocol.Task, errMsg string) error
-	// GetTaskDispatch 读取任务的派发记录；没有记录时 found 为 false。
-	GetTaskDispatch(task protocol.Task) (state State, found bool, err error)
-}
-
 // WorkerVersionRepository 持久化 Activity Worker 的路由登记，支撑服务重启后的路由恢复。
 // 消费方是执行核心、usecase/definitions 与 view/executionview。
 type WorkerVersionRepository interface {
@@ -53,10 +39,8 @@ type TaskQueue interface {
 	EnqueueSticky(ctx context.Context, workerIdentity string, task protocol.Task) error
 	DequeueForWorker(ctx context.Context, workerIdentity string) (protocol.TaskLease, error)
 	// HandlesStickyRoutingDeadline 报告队列是否自行在 sticky schedule-to-start 期限到期后把任务改投普通通道；
-	// 返回 false 时由引擎释放派发记录并重新投递。
+	// 返回 false 时由引擎的 sticky 期限扫描清除会话，并把投递意图推到当下，由扫描器改投普通通道。
 	HandlesStickyRoutingDeadline() bool
-	// Durable 报告队列里的任务在 Server 进程重启后是否仍在；返回 false 时启动恢复释放派发记录并重新投递。
-	Durable() bool
 }
 
 // ActivityTaskQueueRouter 按 task queue 投递与领取 Activity 任务。
@@ -65,6 +49,4 @@ type ActivityTaskQueueRouter interface {
 	Dequeue(ctx context.Context, taskQueue string) (protocol.TaskLease, error)
 	Ack(ctx context.Context, lease protocol.TaskLease) error
 	Nack(ctx context.Context, lease protocol.TaskLease) error
-	// Durable 报告队列里的任务在 Server 进程重启后是否仍在；返回 false 时启动恢复释放派发记录并重新投递。
-	Durable() bool
 }

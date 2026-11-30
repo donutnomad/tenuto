@@ -22,8 +22,6 @@ import (
 
 var _ ServerAPI = (*Server)(nil)
 
-const taskDispatchLeaseTTL = 30 * time.Second
-
 // WorkflowFailed 事件上的 Workflow 超时种类，取值与 SDK 读取的 protocol.TimeoutType 相同。
 const (
 	TimeoutTypeExecution = string(protocol.TimeoutTypeWorkflowExecution)
@@ -46,7 +44,6 @@ type Server struct {
 	workflowConfigs definition.ConfigRepository
 	definitions     *definitions.UseCase
 	view            *executionview.View
-	dispatches      dispatch.Repository
 	workerVersions  dispatch.WorkerVersionRepository
 	// activityRoutes 是 Activity Worker 登记的快照，始终存在：没有登记时是空目录，Activity 命令照常按它校验。
 	activityRoutes *dispatch.ActivityRouteCatalog
@@ -91,17 +88,16 @@ type Server struct {
 	// timers 保存全部进程内 timer 句柄，到期统一进入 fireTimer。锁顺序：keyedMu -> timers 内部锁。
 	timers *timerSet
 
-	// mu 保护 stickyFallbackLast 与 workflowWorkers。
+	// mu 保护 workflowWorkers。
 	mu sync.Mutex
 
 	// WFT 失败重调度退避参数。测试可缩短以避免等待默认退避。
 	wftBackoffBase time.Duration
 	wftBackoffCap  time.Duration
 	// updateSoftTimeout 是 Update 等待 Completed 的软超时。
-	updateSoftTimeout  time.Duration
-	stickyFallbackLast time.Time
-	workflowWorkers    map[string]executionview.WorkflowWorkerStatus
-	telemetry          *engineTelemetry
+	updateSoftTimeout time.Duration
+	workflowWorkers   map[string]executionview.WorkflowWorkerStatus
+	telemetry         *engineTelemetry
 	// logger 取自 WithTelemetry 注入的 telemetry.Providers.Logger，未注入时丢弃日志。
 	logger *slog.Logger
 }
@@ -118,7 +114,6 @@ type ServerDeps struct {
 	WorkflowQueue  dispatch.TaskQueue
 	ActivityRouter dispatch.ActivityTaskQueueRouter
 	Configs        definition.ConfigRepository
-	Dispatches     dispatch.Repository
 	WorkerVersions dispatch.WorkerVersionRepository
 	Schedules      schedule.Repository
 	Batches        batch.Repository
@@ -138,7 +133,6 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 		wfQueue:           wfQueue,
 		actQueue:          actQueue,
 		workflowConfigs:   deps.Configs,
-		dispatches:        deps.Dispatches,
 		workerVersions:    deps.WorkerVersions,
 		activityRoutes:    dispatch.NewActivityRouteCatalog(deps.Clock),
 		schedules:         deps.Schedules,
@@ -162,7 +156,7 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	server.scheduleUseCase = schedules.NewUseCase(deps.Schedules, server, deps.Clock, server.logger)
 	server.batches = batches.NewUseCase(deps.Batches, mgr, server, deps.Clock, server.logger)
 	server.runtime = execution.NewRuntime(mgr)
-	server.dispatcher = dispatch.NewService(deps.Dispatches, wfQueue, actQueue, deps.TaskTokens.Attach,
+	server.dispatcher = dispatch.NewService(wfQueue, actQueue, deps.TaskTokens.Attach,
 		func(runID string, now time.Time) (dispatch.StickyAssignment, bool) {
 			state, err := mgr.GetWorkflowExecutionState(runID)
 			if err != nil || state.StickyWorkerIdentity == "" || !state.StickyValidAt(now) {
@@ -174,7 +168,7 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 				ExecutionGeneration: state.ExecutionGeneration,
 				Deadline:            *state.StickyExpiresAt,
 			}, true
-		}, taskDispatchLeaseTTL, deps.Clock)
+		}, deps.Clock)
 	return server
 }
 

@@ -129,6 +129,8 @@ func TestEngineWritePathsReadRunInTransaction(t *testing.T) {
 		// 扫描：列出要补偿或触发的 Run，每个 Run 的写入各自在事务内读取。
 		"forEachRunningRunPage": true, "reconcileRun": true, "recoverChildWorkflow": true,
 		"FireOverdueTimers": true, "Reconcile": true,
+		// 兜底扫描：按 Run 判定投递意图是否陈旧（暂停），删除与投递都是单语句，不开事务。
+		"workflowTaskIntentCurrent": true,
 	}
 	runReads := func(call *ast.CallExpr) bool {
 		selector, ok := call.Fun.(*ast.SelectorExpr)

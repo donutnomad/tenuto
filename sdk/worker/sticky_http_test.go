@@ -137,5 +137,3 @@ func (r queueActivityRouter) Ack(ctx context.Context, lease protocol.TaskLease) 
 func (r queueActivityRouter) Nack(ctx context.Context, lease protocol.TaskLease) error {
 	return r.queue.Nack(ctx, lease)
 }
-
-func (r queueActivityRouter) Durable() bool { return r.queue.Durable() }

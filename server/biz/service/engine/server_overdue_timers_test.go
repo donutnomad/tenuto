@@ -356,7 +356,7 @@ func TestDispatchPendingTasksLeavesOverdueTimersToScan(t *testing.T) {
 	if timerArmed(survivor, ref) {
 		t.Fatal("full reconciliation must leave a future timer to the periodic reconciler")
 	}
-	if _, _, err := survivor.Reconcile(context.Background(), overdueTestGrace, 2*time.Hour); err != nil {
+	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, 2*time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if !timerArmed(survivor, ref) {
@@ -438,7 +438,7 @@ func TestReconcileFiresOverdueTimersInOnePass(t *testing.T) {
 	survivor := loseReplica(t, srv, mgr, clk)
 	advanceTimerOverdue(t, mgr, clk, runID, schedID, 2*overdueTestGrace)
 
-	_, overdue, err := survivor.Reconcile(context.Background(), overdueTestGrace, 0)
+	overdue, err := survivor.Reconcile(context.Background(), overdueTestGrace, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +446,7 @@ func TestReconcileFiresOverdueTimersInOnePass(t *testing.T) {
 		t.Fatalf("overdue timer must fire once: %+v", overdue)
 	}
 	before := historyLen(t, mgr, runID)
-	if _, overdue, err = survivor.Reconcile(context.Background(), overdueTestGrace, 0); err != nil || overdue != (OverdueTimerResult{}) {
+	if overdue, err = survivor.Reconcile(context.Background(), overdueTestGrace, 0); err != nil || overdue != (OverdueTimerResult{}) {
 		t.Fatalf("repeat reconcile: overdue=%+v err=%v", overdue, err)
 	}
 	if got := historyLen(t, mgr, runID); got != before {

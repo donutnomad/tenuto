@@ -66,9 +66,6 @@ func (r *ActivityQueueRouter) Nack(ctx context.Context, lease protocol.TaskLease
 	return r.queue(activityMemoryQueueKey(lease.Task.Namespace, lease.Task.TaskQueue, lease.Task.TargetWorkerIdentity)).Nack(ctx, lease)
 }
 
-// Durable 返回 false：任务只在进程内存里。
-func (r *ActivityQueueRouter) Durable() bool { return false }
-
 func (r *ActivityQueueRouter) queue(key string) *memoryActivityTaskQueue {
 	r.mu.Lock()
 	defer r.mu.Unlock()

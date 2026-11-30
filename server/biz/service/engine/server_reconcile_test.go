@@ -250,11 +250,14 @@ func TestReconcileRunningRuns_OneFailingRunDoesNotStopOthers(t *testing.T) {
 		t.Fatalf("healthy run must not be reported: %v", err)
 	}
 	if result.WorkflowTasks != 1 {
-		t.Fatalf("expected only the healthy run's workflow task dispatched, got %+v", result)
+		t.Fatalf("expected only the healthy run's workflow task intent ensured, got %+v", result)
 	}
-	tasks := workflowTasks.snapshot()
-	if len(tasks) != 1 || tasks[0].Task.RunID != good.ID || tasks[0].Task.ScheduledEventID != goodWFT {
-		t.Fatalf("unexpected dispatched tasks: %+v", tasks)
+	intents := runTasksOfRun(t, mgr, good.ID)
+	if len(intents) != 1 || intents[0].Kind != execution.RunTaskWorkflowTask || intents[0].ScheduledEventID != goodWFT {
+		t.Fatalf("unexpected intents of the healthy run: %+v", intents)
+	}
+	if closedIntents := runTasksOfRun(t, mgr, closed.ID); len(closedIntents) != 0 {
+		t.Fatalf("closed run got intents: %+v", closedIntents)
 	}
 
 	// 启动恢复走同一条路径：坏 run 的错误汇总返回，不中断。

@@ -89,8 +89,10 @@ type application struct {
 	retentionGC    interface{ Stop() }
 	// workflowWorker 在本进程内执行 Workflow Task；WORKFLOW_WORKER_ENABLED=false 时为 nil。
 	workflowWorker *worker.Worker
-	// reconciler 是 MySQL 后端的周期补偿 leader manager；内存后端用 reconcilerCancel 与 reconcilerWG。
+	// reconciler 与 dueScanner 是 MySQL 后端的周期补偿与兜底扫描 leader manager；内存后端两者都在本进程运行，
+	// 用 reconcilerCancel 与 reconcilerWG。
 	reconciler       interface{ Stop() }
+	dueScanner       interface{ Stop() }
 	reconcilerCancel context.CancelFunc
 	reconcilerWG     sync.WaitGroup
 	// recoverRuns 是启动恢复（默认 recoverRunningWorkflows），由 startRecovery 在后台运行；recoveryCancel 与
@@ -689,15 +691,12 @@ func (a *application) startRecovery(ctx context.Context) {
 	a.recoveryWG.Go(func() { a.recoverRuns(recoveryCtx) })
 }
 
-// recoverRunningWorkflows 补偿重启前的 Running Run，再回落已过期的 sticky 投递。失败只记日志：单个 Run 的错误
-// 已逐个汇总，未完成的部分由周期 reconciler 继续补偿。
+// recoverRunningWorkflows 补偿重启前的 Running Run。失败只记日志：单个 Run 的错误已逐个汇总，未完成的部分由周期
+// reconciler 继续补偿。
 func (a *application) recoverRunningWorkflows(ctx context.Context) {
 	started := a.clock.Now()
 	if err := a.server.RecoverRunningWorkflows(ctx, a.reconcileLoop().Lookahead()); err != nil {
 		a.telemetry.Logger.Error("recover running workflows incomplete; reconciler will retry", "err", err)
-	}
-	if err := a.server.FallbackExpiredStickyWorkflowTasks(ctx); err != nil {
-		a.telemetry.Logger.Error("reconcile sticky workflow tasks incomplete; reconciler will retry", "err", err)
 	}
 	a.telemetry.Logger.Info("startup recovery finished", "duration", a.clock.Now().Sub(started))
 }
@@ -707,25 +706,29 @@ func (a *application) reconcileLoop() engine.Reconciler {
 	return engine.Reconciler{Server: a.server, Interval: a.cfg.ReconcileInterval, FullScanInterval: a.cfg.ReconcileFullScanInterval}
 }
 
-// startReconciler 启动周期补偿。单副本（内存后端）在本进程里运行；MySQL 后端经 dbleader 选主，只有 leader
-// 副本扫描，副本数不放大扫描量。补偿的每一步都幂等，租约切换瞬间的两个 leader 不会造成重复副作用。
+// startReconciler 启动周期补偿与兜底扫描（engine.DueScanner）。单副本（内存后端）在本进程里运行；MySQL 后端经
+// dbleader 选主，两者各用一个锁名，只有 leader 副本扫描，副本数不放大扫描量。补偿与扫描的每一步都幂等，租约切换
+// 瞬间的两个 leader 不会造成重复副作用（至多多投一份任务，领取时按 state 丢弃）。
 func (a *application) startReconciler(ctx context.Context) error {
-	task := a.reconcileLoop()
+	reconcile := a.reconcileLoop()
+	scan := engine.DueScanner{Server: a.server}
 	if a.cfg.Backend != BackendMemory {
-		reconciler, err := leaderinfra.StartReconciler(task, a.workflowHandle, a.cfg.NodeID)
+		reconciler, err := leaderinfra.StartReconciler(reconcile, a.workflowHandle, a.cfg.NodeID)
 		if err != nil {
 			return err
 		}
 		a.reconciler = reconciler
+		dueScanner, err := leaderinfra.StartDueScanner(scan, a.workflowHandle, a.cfg.NodeID)
+		if err != nil {
+			return err
+		}
+		a.dueScanner = dueScanner
 		return nil
 	}
-	reconcileCtx, cancel := context.WithCancel(ctx)
+	loopCtx, cancel := context.WithCancel(ctx)
 	a.reconcilerCancel = cancel
-	a.reconcilerWG.Add(1)
-	go func() {
-		defer a.reconcilerWG.Done()
-		_ = task.Start(reconcileCtx)
-	}()
+	a.reconcilerWG.Go(func() { _ = reconcile.Start(loopCtx) })
+	a.reconcilerWG.Go(func() { _ = scan.Start(loopCtx) })
 	return nil
 }
 
@@ -750,6 +753,9 @@ func (a *application) close() {
 		a.reconcilerWG.Wait()
 		if a.reconciler != nil {
 			a.reconciler.Stop()
+		}
+		if a.dueScanner != nil {
+			a.dueScanner.Stop()
 		}
 		// 内嵌 workflow worker 的 ack/nack 依赖 TaskQ 与存储，先于它们停止。
 		if a.workflowWorker != nil {

@@ -29,10 +29,10 @@ type Store struct {
 
 	Executions  *executionrepo.Repository
 	Definitions *definitionrepo.Repository
-	// Dispatches 同时实现 dispatch.Repository 与 dispatch.WorkerVersionRepository。
-	Dispatches *dispatchrepo.Repository
-	Schedules  *schedulerepo.Repository
-	Batches    *batchrepo.Repository
+	// WorkerVersions 实现 dispatch.WorkerVersionRepository。
+	WorkerVersions *dispatchrepo.Repository
+	Schedules      *schedulerepo.Repository
+	Batches        *batchrepo.Repository
 }
 
 // New 在 db 上建立各仓储。db 是 MySQL 连接，表由 tenuto-server migrate 预先建好；New 不建表。
@@ -57,12 +57,12 @@ func New(db infradb.DB, cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("workflow persistence: %w", err)
 	}
 	store := &Store{
-		db:          db,
-		Executions:  runs,
-		Definitions: definitionrepo.New(db),
-		Dispatches:  dispatchrepo.New(db),
-		Schedules:   schedulerepo.New(db),
-		Batches:     batchrepo.New(db),
+		db:             db,
+		Executions:     runs,
+		Definitions:    definitionrepo.New(db),
+		WorkerVersions: dispatchrepo.New(db),
+		Schedules:      schedulerepo.New(db),
+		Batches:        batchrepo.New(db),
 	}
 	return store, nil
 }

@@ -81,7 +81,7 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 | POST | `/runtime/workflow/terminate` | 终止 Run |
 | POST | `/runtime/workflow/reset` | Reset Workflow |
 | POST | `/runtime/workflow/reset-activity` | Reset Activity |
-| POST | `/runtime/workflow/dispatch-pending` | 触发 pending task 对账与补投递 |
+| POST | `/runtime/workflow/dispatch-pending` | 触发一次全量补偿：给缺少投递意图的待领取任务补写意图（应答 `workflow_tasks`、`activity_tasks` 为补写行数），补写的行由兜底扫描投递 |
 | POST | `/runtime/workflow/capabilities` | 查询 Runtime capability |
 
 ### 定义登记与 Run 策略请求体

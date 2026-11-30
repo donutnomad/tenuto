@@ -6,26 +6,45 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
 
-// RecoverRunningWorkflows 是启动恢复：对 ListRecoveryRunIDs(now+lookahead) 选出的 Run 做 force 补偿（补投任务、
-// 把 lookahead 内到期的定时器挂到本进程、立即触发已过期的超时），再做一轮全量兜底（reconcileRunningRuns）。
+// RecoverRunningWorkflows 是启动恢复：对 ListRecoveryRunIDs(now+lookahead) 选出的 Run 做启动补偿（给早于投递意图的
+// 版本留下的待领取任务补行、把 lookahead 内到期的定时器挂到本进程、立即触发已过期的超时），再做一轮全量兜底
+// （reconcileRunningRuns）。任务的投递与补投不在这里：投递意图由扫描器（DueScanner）按 fire_at 投递。
 // 代价与到期或待处理的事项数、Running Run 的页数成正比，不逐个读空闲的 Run。截止时间、timer 与 Activity 超时
 // 晚于 lookahead 的，由周期补偿（Reconcile）在进入 lookahead 时挂上。Run 缺少配置声明的截止时间时（升级到声明
 // 超时的 Program）只有候选 Run 在这里补写（restoreRunDeadlines）；与 Temporal 相同，执行超时在 Run 启动时确定，
 // 升级不回填空闲 Run。
 func (s *Server) RecoverRunningWorkflows(ctx context.Context, lookahead time.Duration) error {
-	_, err := s.reconcileCandidates(ctx, s.clock.Now().Add(lookahead), true)
+	_, err := s.reconcileCandidates(ctx, s.clock.Now().Add(lookahead), reconcileStartup)
 	return errors.Join(err, s.reconcileRunningRuns(ctx))
 }
 
+// reconcileMode 区分 reconcileRun 的三种调用方。
+type reconcileMode uint8
+
+const (
+	// reconcilePeriodic 是周期补偿：进程内定时器仍在，已过期的超时交给 FireOverdueTimers 按宽限期接管。
+	reconcilePeriodic reconcileMode = iota
+	// reconcileFull 是全量补偿：同 reconcilePeriodic，另外给缺少投递意图的待领取任务补行。
+	reconcileFull
+	// reconcileStartup 是启动恢复：进程内没有任何定时器，已过期的超时立即触发；同样补写投递意图。
+	reconcileStartup
+)
+
+// force 报告是否立即触发已过期的超时、重建 WFT 失败退避的 timer（只有启动恢复）。
+func (m reconcileMode) force() bool { return m == reconcileStartup }
+
+// ensureIntents 报告是否给缺少投递意图的待领取任务补行（启动恢复与全量补偿）。投递意图与产生它的事实同事务提交，
+// 缺行只来自早于投递意图的版本（滚动升级期间的旧副本），周期补偿不为它们每轮多写一条语句。
+func (m reconcileMode) ensureIntents() bool { return m != reconcilePeriodic }
+
 // reconcileCandidates 对 ListRecoveryRunIDs(horizon) 选出的 Run 逐个做 reconcileRun。单个 Run 失败不影响其余 Run，
 // 错误汇总返回；ctx 取消时停止。
-func (s *Server) reconcileCandidates(ctx context.Context, horizon time.Time, force bool) (dispatch.WorkflowDispatchResult, error) {
+func (s *Server) reconcileCandidates(ctx context.Context, horizon time.Time, mode reconcileMode) (dispatch.WorkflowDispatchResult, error) {
 	var result dispatch.WorkflowDispatchResult
 	runIDs, err := s.mgr.ListRecoveryRunIDs(horizon)
 	errs := []error{err}
@@ -34,7 +53,7 @@ func (s *Server) reconcileCandidates(ctx context.Context, horizon time.Time, for
 			errs = append(errs, err)
 			break
 		}
-		dispatched, err := s.reconcileRun(ctx, runID, force, horizon)
+		dispatched, err := s.reconcileRun(ctx, runID, mode, horizon)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("reconcile run %s: %w", runID, err))
 		}
@@ -170,16 +189,15 @@ func (s *Server) forEachRunningRunPage(ctx context.Context, visit func(runs []*e
 	}
 }
 
-// reconcileRun 把一个 run 的可恢复副作用补齐到与持久化状态一致，启动恢复与周期 reconciler 共用，
-// 每一步都幂等。当前状态读 execution state；History 只在补齐已终态 run 的后续动作时读取。
+// reconcileRun 把一个 run 的可恢复副作用补齐到与持久化状态一致，启动恢复、周期补偿与全量补偿共用（mode 见
+// reconcileMode），每一步都幂等，返回补写的投递意图数。当前状态读 execution state；History 只在补齐已终态 run 的
+// 后续动作时读取。
 //
-// force=true 是启动恢复：进程内没有任何定时器，已过期的超时立即触发。队列不持久（Durable 为 false）时
-// 队列里的任务随进程丢失，派发记录释放后重投；持久队列里的任务仍在，派发记录保持原状，
-// 已派发的任务不再入队，租约过期或派发失败的记录由派发本身重新取得。
-// force=false 是周期补偿与 DispatchPendingTasks：进程内定时器仍在，已过期的超时交给 FireOverdueTimers 按宽限期接管。
-// 两者都只把 horizon 之前到期的定时器（Run 截止时间、durable timer、Activity 超时）挂到本进程，更晚的
-// 由之后某一轮周期补偿在进入 lookahead 时挂上。
-func (s *Server) reconcileRun(ctx context.Context, runID string, force bool, horizon time.Time) (dispatch.WorkflowDispatchResult, error) {
+// 任务不在这里投递：待领取的 WFT 与 Activity 都有投递意图，由扫描器按 fire_at 投递与补投。三种模式都只把 horizon
+// 之前到期的定时器（Run 截止时间、durable timer、Activity 超时）挂到本进程，更晚的由之后某一轮周期补偿在进入
+// lookahead 时挂上。
+func (s *Server) reconcileRun(ctx context.Context, runID string, mode reconcileMode, horizon time.Time) (dispatch.WorkflowDispatchResult, error) {
+	force := mode.force()
 	var result dispatch.WorkflowDispatchResult
 	run, err := s.mgr.Get(runID)
 	if err != nil {
@@ -227,16 +245,18 @@ func (s *Server) reconcileRun(ctx context.Context, runID string, force bool, hor
 	}
 	s.recoverRunTimers(timed, horizon, force)
 	// 依赖 state 快照的两步紧跟在读取之后，缩短与并发 WFT 处理之间的窗口。
-	if result.WorkflowTasks, err = s.recoverWorkflowTasks(ctx, run, state, force); err != nil {
-		return result, err
+	if mode.ensureIntents() {
+		if result.WorkflowTasks, err = s.ensureWorkflowTaskIntent(run, state); err != nil {
+			return result, err
+		}
 	}
 	s.restoreWorkflowTaskTimeout(runID, state, force)
-	if err := s.recoverWorkflowActivation(ctx, runID, state, force); err != nil {
+	if err := s.recoverWorkflowActivation(ctx, runID, state, mode); err != nil {
 		return result, err
 	}
 	// 子 Workflow 的恢复失败（例如子 Run 启动失败）留给下一轮，本轮继续恢复这个 run 的 Activity 与 timer。
 	childErr := s.recoverChildWorkflows(ctx, runID)
-	if result.ActivityTasks, err = s.recoverActivityRetries(ctx, runID, force, horizon); err != nil {
+	if result.ActivityTasks, err = s.recoverActivityRetries(run, mode, horizon); err != nil {
 		return result, errors.Join(childErr, err)
 	}
 	return result, errors.Join(childErr, s.recoverDurableTimers(ctx, runID, force, horizon))
@@ -273,18 +293,31 @@ func (s *Server) reconcileRunStatus(ctx context.Context, runID string, event his
 	})
 }
 
-// recoverWorkflowActivation 为「有新事实、没有 open WFT」的 run 补调度 WFT。WFT 的调度与事实同事务提交之后这种状态
-// 不再由写路径产生，这里补救旧版本留下的（事件已提交、随后的事务外调度失败）与升级混跑期间旧副本产生的 Run。
-func (s *Server) recoverWorkflowActivation(ctx context.Context, runID string, state *execution.WorkflowExecutionState, force bool) error {
+// recoverWorkflowActivation 是审计，只在启动恢复与全量补偿运行（mode.ensureIntents()，设计 §5）：WFT 的调度与事实同
+// 事务提交，「有新事实、没有 open WFT、不在退避」的 Run 不再由写路径产生，只来自旧版本（事件已提交、随后的事务外
+// 调度失败）与升级混跑期间的旧副本。对这样的 Run 用一个只做调度判定的事务补调度，真的写了投递意图时才记 WARN 与计数
+// （tenuto.recovery.workflow_task_repairs，正常应恒为 0）：判定为不调度的 Run（ConfigError 暂停、重试 Run 的首个 WFT
+// 退避期内）不计。WFT 失败退避已到期的 blocked Run 补调度但不计数：退避到期调度是正常路径，timer 丢失时周期补偿的
+// FireOverdueTimers 同样接管。
+func (s *Server) recoverWorkflowActivation(ctx context.Context, runID string, state *execution.WorkflowExecutionState, mode reconcileMode) error {
+	if !mode.ensureIntents() {
+		return nil
+	}
 	retryAt, blocked := state.BlockedRetryAt(s.wftBackoffBase, s.wftBackoffCap)
 	if state.NeedsWorkflowTask() && (!blocked || !retryAt.After(s.clock.Now())) {
 		// 重试 run 的首个 WFT 由 RetryBackoff timer 到期时调度，退避期内不提前补调度。
-		return s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{RespectRetryBackoff: true})
+		scheduled, err := s.scheduleWorkflowTaskReporting(ctx, runID, execution.ScheduleWorkflowTaskOptions{RespectRetryBackoff: true})
+		if scheduled && !blocked {
+			s.logger.Warn("run needed a workflow task but none was scheduled; scheduled it (expected only for runs written by an older version)",
+				"run_id", runID)
+			s.telemetry.recordWorkflowTaskRepair(ctx)
+		}
+		return err
 	}
 	// Block 后 run 处于「Running 且无 open WFT，末个 WFT lifecycle 是 WorkflowTaskFailed」，退避期内到达的事实
 	// 也等这次重试。启动恢复在此按退避重挂延迟 timer；
 	// 周期补偿时进程内 timer 仍在，退避到期后由 FireOverdueTimers 接管。
-	if force && blocked {
+	if mode.force() && blocked {
 		s.scheduleWorkflowTaskAfter(runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
 	}
 	return nil
@@ -364,41 +397,31 @@ func (s *Server) recoverClosedChildWorkflow(ctx context.Context, run *execution.
 	return s.propagateChildWorkflowClose(ctx, run.ID, run.ParentRunID, action.EventType, action.Output, action.Reason, action.Failure)
 }
 
-// recoverWorkflowTasks 重投 execution state 记录的 open WFT，trace context 取自它的调度事件。
-func (s *Server) recoverWorkflowTasks(ctx context.Context, run *execution.Run, state *execution.WorkflowExecutionState, force bool) (int, error) {
-	if state.OpenWorkflowTaskEventID == 0 {
+// ensureWorkflowTaskIntent 给 open 且未 started 的 WFT 补写缺失的投递意图（INSERT IGNORE 语义，已有行不改），返回补写的
+// 行数。投递意图与 WorkflowTaskScheduled 同事务提交，缺行只来自早于投递意图的版本；补写的行在 RunTaskRedeliveryBase 之后
+// 由扫描器投递，那之前队列里已有的那份被领取时这行随之删除。暂停的 Run 没有投递意图（set-policy 恢复重写它）。补写的行
+// 不带 trace context（trace 只是 sideband 元数据，不为它每次都读调度事件）。
+func (s *Server) ensureWorkflowTaskIntent(run *execution.Run, state *execution.WorkflowExecutionState) (int, error) {
+	open := state.OpenWorkflowTaskEventID
+	if open == 0 || state.WorkflowTask.StartedScheduledEventID == open || run.ConfigError != "" {
 		return 0, nil
 	}
-	task, err := s.openWorkflowTask(run, state.OpenWorkflowTaskEventID)
-	if err != nil {
-		return 0, err
-	}
-	if force && !s.wfQueue.Durable() {
-		_ = s.dispatches.ReleaseTaskDispatch(task, "recovery")
-	}
-	dispatched, err := s.dispatchWorkflowTask(ctx, task)
-	if err != nil || !dispatched {
-		return 0, err
-	}
-	return 1, nil
+	return s.ensureRunTask(&execution.RunTask{
+		RunTaskKey: execution.RunTaskKey{RunID: run.ID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: open},
+		Namespace:  run.Namespace,
+		FireAt:     s.clock.Now().Add(execution.RunTaskRedeliveryBase),
+	})
 }
 
-// openWorkflowTask 构造 open WFT 的派发任务，trace context 取自它的调度事件。
-func (s *Server) openWorkflowTask(run *execution.Run, scheduledEventID int64) (protocol.Task, error) {
-	task := protocol.Task{
-		Namespace:        protocol.NormalizeNamespace(run.Namespace),
-		Type:             protocol.TaskTypeWorkflow,
-		RunID:            run.ID,
-		ScheduledEventID: scheduledEventID,
+// ensureRunTask 补写一行缺失的投递意图，返回写入的行数（0 或 1）。
+func (s *Server) ensureRunTask(task *execution.RunTask) (int, error) {
+	inserted, err := s.mgr.EnsureRunTask(task)
+	if err != nil || !inserted {
+		return 0, err
 	}
-	scheduled, ok, err := s.mgr.GetWorkflowTaskScheduledEvent(run.ID, scheduledEventID)
-	if err != nil {
-		return protocol.Task{}, err
-	}
-	if ok {
-		task.TraceContext = cloneStringMap(scheduled.WorkflowTaskScheduled.TraceContext)
-	}
-	return task, nil
+	s.logger.Warn("pending task had no delivery intent; intent written (expected only for tasks scheduled by an older version)",
+		"kind", string(task.Kind), "run_id", task.RunID, "scheduled_event_id", task.ScheduledEventID)
+	return 1, nil
 }
 
 // recoverDurableTimers 崩溃恢复直读 TimerState 重建内存 timer 句柄（不扫历史、不需 workflow config）。
@@ -424,53 +447,45 @@ func (s *Server) recoverDurableTimers(ctx context.Context, runID string, fireOve
 	return nil
 }
 
-// recoverActivityRetries 崩溃恢复直读 ActivityState 重建内存 timer 句柄（不扫历史、不需 workflow config）。
-// 非终态的 state 重建超时 timer；Scheduled 的重派（携带 state 的 attempt+stamp），Started 的不重派
-// （worker 可能仍在执行，靠超时 timer 兜底）。重试退避未到期的只按 NextAttemptAt 重挂投递 timer（timerActivityTask）：
-// 步 2c 的兜底扫描上线之前，这是投递意图延迟行在进程重启后的兜底。
-// force 为 true 表示启动恢复：队列不持久时释放旧派发记录，并立即触发已过期的超时；周期 reconciler 传 false，
-// 已过期的超时交给 FireOverdueTimers 按宽限期接管。超时只挂 horizon 之前到期的。
-func (s *Server) recoverActivityRetries(ctx context.Context, runID string, force bool, horizon time.Time) (int, error) {
-	states, err := s.mgr.ListActivityStates(runID)
+// recoverActivityRetries 崩溃恢复直读 ActivityState 重建超时 timer（不扫历史、不需 workflow config），只挂 horizon 之前
+// 到期的；mode.force() 时立即触发已过期的超时，否则已过期的交给 FireOverdueTimers 按宽限期接管。mode.ensureIntents() 时
+// 给缺少投递意图的 Scheduled Activity 补行（INSERT IGNORE 语义，已有行不改）：重试退避未到期的 fire_at 为 NextAttemptAt，
+// 其余为 now + RunTaskRedeliveryBase，由扫描器投递。返回补写的行数。投递与重试退避的 timer 不在这里：投递意图由快路径
+// 与扫描器负责。
+func (s *Server) recoverActivityRetries(run *execution.Run, mode reconcileMode, horizon time.Time) (int, error) {
+	states, err := s.mgr.ListActivityStates(run.ID)
 	if err != nil {
 		return 0, err
 	}
+	now := s.clock.Now()
 	count := 0
 	for _, st := range states {
-		disposition := execution.ActivityRecoveryFor(st, s.clock.Now())
-		if disposition == execution.ActivityRecoverySkip {
+		if execution.ActivityRecoveryFor(st, now) == execution.ActivityRecoverySkip {
 			continue
 		}
 		for kind, reason := range activityTimeoutKinds {
-			if deadline, ok := execution.ActivityTimeoutDeadline(st, reason); ok && s.recoveryArmable(deadline, horizon, force) {
-				s.timers.Arm(activityTimerRef(kind, runID, st.ScheduledEventID), deadline)
+			if deadline, ok := execution.ActivityTimeoutDeadline(st, reason); ok && s.recoveryArmable(deadline, horizon, mode.force()) {
+				s.timers.Arm(activityTimerRef(kind, run.ID, st.ScheduledEventID), deadline)
 			}
 		}
-		if disposition == execution.ActivityRecoveryAwaitRetry {
-			// Scheduled 的 Activity 每轮都是候选（读它不省查询），重试退避不受 horizon 限制。本进程已为同一个到期时刻
-			// 挂着投递 timer 时不替换：快路径挂的那个带着投递意图的快照，到期会记一次投递（RecordRunTaskDelivery）。
-			ref := activityTimerRef(timerActivityTask, runID, st.ScheduledEventID)
-			if deadline, armed := s.timers.Deadline(ref); !armed || !deadline.Equal(*st.NextAttemptAt) {
-				s.timers.Arm(ref, *st.NextAttemptAt)
-			}
+		if !mode.ensureIntents() || !st.IsScheduled() {
 			continue
 		}
-
-		if disposition == execution.ActivityRecoveryRedispatch {
-			// 未 started 或 reset/retry 后待派发：重新入队（携带 state 的 attempt+stamp），
-			// 待到期的重试退避 timer 由这次派发取代。
-			s.timers.Stop(activityTimerRef(timerActivityTask, runID, st.ScheduledEventID))
-			if force && !s.actQueue.Durable() {
-				_ = s.dispatches.ReleaseTaskDispatch(s.activityTaskFromState(st), "recovery")
-			}
-			dispatched, err := s.dispatchActivityTask(ctx, s.activityTaskFromState(st))
-			if err != nil {
-				return 0, err
-			}
-			if dispatched {
-				count++
-			}
+		fireAt := now.Add(execution.RunTaskRedeliveryBase)
+		if st.RetryBackoffPending(now) {
+			fireAt = *st.NextAttemptAt
 		}
+		inserted, err := s.ensureRunTask(&execution.RunTask{
+			RunTaskKey: execution.RunTaskKey{RunID: run.ID, Kind: execution.RunTaskActivityTask, ScheduledEventID: st.ScheduledEventID},
+			Namespace:  run.Namespace,
+			Attempt:    st.Attempt,
+			Stamp:      st.Stamp,
+			FireAt:     fireAt,
+		})
+		if err != nil {
+			return count, err
+		}
+		count += inserted
 	}
 	return count, nil
 }

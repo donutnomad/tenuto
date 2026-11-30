@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -11,33 +10,12 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
-	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-var errReleaseDispatchFailed = errors.New("release dispatch failed")
-
-// failingReleaseDispatchStore 在 ReleaseTaskDispatch 上注入失败，其余行为委托给真实的
-// memory.DispatchRepository，以便保留去重门控的真实语义。
-type failingReleaseDispatchStore struct {
-	*memory.DispatchRepository
-	releaseCalls  int
-	dispatchCalls int
-}
-
-func (s *failingReleaseDispatchStore) ReleaseTaskDispatch(protocol.Task, string) error {
-	s.releaseCalls++
-	return errReleaseDispatchFailed
-}
-
-func (s *failingReleaseDispatchStore) AcquireTaskDispatch(task protocol.Task, ttl time.Duration) (dispatch.Lease, bool, error) {
-	s.dispatchCalls++
-	return s.DispatchRepository.AcquireTaskDispatch(task, ttl)
-}
-
-// nonDeadlineStickyQueue 不实现 StickyRoutingDeadlineQueue，使 fallback 走到
-// Release + 重投分支（atomicDeadlineTestQueue 会在此之前 continue 掉）。
+// nonDeadlineStickyQueue 不自己处理 sticky 期限，使 fallback 走到「清除 sticky + 投递意图推到当下」的分支
+// （atomicDeadlineTestQueue 只清除 sticky）。
 type nonDeadlineStickyQueue struct {
 	normalEnqueues int
 	stickyEnqueues int
@@ -49,7 +27,6 @@ func (q *nonDeadlineStickyQueue) Enqueue(context.Context, protocol.Task) error {
 }
 
 func (*nonDeadlineStickyQueue) HandlesStickyRoutingDeadline() bool { return false }
-func (*nonDeadlineStickyQueue) Durable() bool                      { return false }
 
 func (*nonDeadlineStickyQueue) Dequeue(context.Context) (protocol.TaskLease, error) {
 	return protocol.TaskLease{}, context.Canceled
@@ -65,71 +42,6 @@ func (q *nonDeadlineStickyQueue) EnqueueSticky(context.Context, string, protocol
 
 func (*nonDeadlineStickyQueue) DequeueForWorker(context.Context, string) (protocol.TaskLease, error) {
 	return protocol.TaskLease{}, context.Canceled
-}
-
-// TestStickyFallbackAbortsWhenReleaseFails 锁定回归：ReleaseTaskDispatch 失败时，
-// fallback 必须返回错误中止本轮，而不是静默继续走一次注定被去重门控挡掉的 dispatch。
-//
-// Release 先于 ClearStickyExecution 执行：失败时 sticky 保持原状，这个 Run 留在下一轮扫描的
-// 候选里重试。旧租约还在时继续 dispatch 会让 AcquireTaskDispatch 返回 (false, nil)，task 就此孤立。
-func TestStickyFallbackAbortsWhenReleaseFails(t *testing.T) {
-	run := &execution.Run{ID: "run-release-fail", WorkflowID: "workflow-release-fail", WorkflowType: "workflow-release-fail", Status: history.StatusRunning}
-	expiredSticky := time.Now().Add(-time.Second)
-	mgr := newStickyDeadlineTestManager(run, &execution.WorkflowExecutionState{
-		RunID:                   run.ID,
-		Status:                  history.StatusRunning,
-		ExecutionGeneration:     1,
-		StickyGeneration:        3,
-		StickyWorkerIdentity:    "owner-worker",
-		StickyWorkerBuildID:     "workflow-v1",
-		StickyExpiresAt:         &expiredSticky,
-		OpenWorkflowTaskEventID: 42,
-	})
-	queue := &nonDeadlineStickyQueue{}
-	server := assembleServer(mgr, queue, newTestTaskQueue())
-
-	dispatches := &failingReleaseDispatchStore{DispatchRepository: memory.NewDispatchRepository()}
-	server.dispatches = dispatches
-
-	// 让该 task 处于 Dispatched 状态，模拟"旧租约仍在"。
-	task := protocol.Task{
-		Namespace:        protocol.DefaultNamespace,
-		Type:             protocol.TaskTypeWorkflow,
-		RunID:            run.ID,
-		ScheduledEventID: 42,
-	}
-	lease, acquired, err := dispatches.DispatchRepository.AcquireTaskDispatch(task, time.Minute)
-	if err != nil || !acquired {
-		t.Fatalf("seed acquire: acquired=%v err=%v", acquired, err)
-	}
-	if err := dispatches.DispatchRepository.MarkTaskDispatchDispatched(task, lease.LeaseID); err != nil {
-		t.Fatal(err)
-	}
-	dispatches.dispatchCalls = 0
-
-	err = server.FallbackExpiredStickyWorkflowTasks(context.Background())
-
-	if !errors.Is(err, errReleaseDispatchFailed) {
-		t.Fatalf("fallback err = %v, want %v; Release 失败必须向上传播以便 poll 循环重试", err, errReleaseDispatchFailed)
-	}
-	if dispatches.releaseCalls != 1 {
-		t.Fatalf("ReleaseTaskDispatch calls = %d, want 1", dispatches.releaseCalls)
-	}
-	// 关键断言：中止发生在 dispatch 之前，没有走那次注定无效的重投。
-	if dispatches.dispatchCalls != 0 {
-		t.Fatalf("AcquireTaskDispatch calls after failed release = %d, want 0 (不应继续 dispatch)", dispatches.dispatchCalls)
-	}
-	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
-		t.Fatalf("queue enqueues: normal=%d sticky=%d, want 0/0", queue.normalEnqueues, queue.stickyEnqueues)
-	}
-	// sticky 保持原状，下一轮扫描还能选中这个 Run。
-	state, err := mgr.GetWorkflowExecutionState(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if state.StickyWorkerIdentity != "owner-worker" || state.StickyGeneration != 3 {
-		t.Fatalf("sticky after failed release = %q gen %d, want owner-worker gen 3", state.StickyWorkerIdentity, state.StickyGeneration)
-	}
 }
 
 // 已被 Worker 领取的 Workflow Task 在 sticky 过期后保持原状：重投会签发新的激活 ID，
@@ -153,7 +65,7 @@ func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
+	if _, err := server.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
@@ -169,7 +81,7 @@ func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
 }
 
 // sticky 绑定之后调度的 WFT 投给 sticky Worker，从调度时刻起计 sticky schedule-to-start：期限之前不回落；假时钟
-// 推进到期限后，回落扫描清除 sticky 并把未领取的 WFT 重投普通队列。
+// 推进到期限后，兜底扫描清除 sticky，把未领取的 WFT 的投递意图推到当下，同一轮按普通队列重投。
 func TestStickyFallbackRedispatchesAfterStickyExpires(t *testing.T) {
 	const stickyTTL = execution.StickyScheduleToStartTimeout
 	mgr := memory.NewExecutionManager()
@@ -209,7 +121,7 @@ func TestStickyFallbackRedispatchesAfterStickyExpires(t *testing.T) {
 	}
 
 	clk.Advance(stickyTTL - time.Millisecond)
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
+	if _, err := server.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ := mgr.GetWorkflowExecutionState(runID); state.StickyWorkerIdentity != "owner-worker" || queue.normalEnqueues != enqueuedAtStart {
@@ -217,7 +129,7 @@ func TestStickyFallbackRedispatchesAfterStickyExpires(t *testing.T) {
 	}
 
 	clk.Advance(time.Millisecond)
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
+	if _, err := server.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ := mgr.GetWorkflowExecutionState(runID); state.StickyWorkerIdentity != "" {

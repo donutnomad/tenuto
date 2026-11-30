@@ -25,6 +25,7 @@ import (
 	"github.com/donutnomad/tenuto/sdk/registration"
 	"github.com/donutnomad/tenuto/sdk/workflow"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/http/runtimehttp"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
@@ -379,6 +380,12 @@ func startRenameEnv(t *testing.T) *renameEnv {
 	httpServer := httptest.NewUnstartedServer(runtimehttp.NewRuntimeHTTPHandler(server))
 	httpServer.Config.BaseContext = func(net.Listener) context.Context { return serverCtx }
 	httpServer.Start()
+	// 与 tenuto-server 一样运行兜底扫描：契约拒绝推后的 Activity 由它在退避到期后重新投递。
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		_ = engine.DueScanner{Server: server}.Start(serverCtx)
+	}()
 	c, err := client.Dial(client.Options{HostPort: httpServer.URL})
 	if err != nil {
 		t.Fatal(err)
@@ -389,6 +396,7 @@ func startRenameEnv(t *testing.T) *renameEnv {
 		cancel()
 		c.Close()
 		cancelServer()
+		<-scanned
 		httpServer.Close()
 		server.Stop()
 	})

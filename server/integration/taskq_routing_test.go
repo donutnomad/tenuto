@@ -190,7 +190,7 @@ func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
 	waitUntil(t, state.StickyExpiresAt.Add(50*time.Millisecond))
 	// 快照取在期限之后：等待期间 TaskQ 可能回收已确认的行，与回落无关。
 	rowsBeforeFallback := persistedTaskQRows(t, h, "workflow-tasks")
-	if err := server.FallbackExpiredStickyWorkflowTasks(ctx); err != nil {
+	if _, err := server.ScanDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 	rowsAfterFallback := persistedTaskQRows(t, h, "workflow-tasks")

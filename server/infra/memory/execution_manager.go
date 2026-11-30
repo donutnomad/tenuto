@@ -1261,7 +1261,7 @@ func (m *ExecutionManager) RecordRunTaskDelivery(seen *execution.RunTask, next, 
 	}
 	delivered := execution.RunTaskTime(now)
 	task.Deliveries++
-	task.FireAt, task.LastDeliveredAt, task.UpdatedAt = execution.RunTaskTime(next), &delivered, m.clock.Now()
+	task.FireAt, task.LastDeliveredAt, task.LastError, task.UpdatedAt = execution.RunTaskTime(next), &delivered, "", m.clock.Now()
 	return true, nil
 }
 
@@ -1272,6 +1272,30 @@ func (m *ExecutionManager) DeferRunTask(key execution.RunTaskKey, at time.Time, 
 		task.FireAt, task.LastError, task.UpdatedAt = execution.RunTaskTime(at), execution.RunTaskError(errMsg), m.clock.Now()
 	}
 	return nil
+}
+
+func (m *ExecutionManager) DeleteStaleRunTask(seen *execution.RunTask) (bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	task, ok := m.runTasks[seen.RunTaskKey]
+	if !ok || task.Deliveries != seen.Deliveries || !task.FireAt.Equal(seen.FireAt) {
+		return false, nil
+	}
+	delete(m.runTasks, seen.RunTaskKey)
+	return true, nil
+}
+
+func (m *ExecutionManager) EnsureRunTask(task *execution.RunTask) (bool, error) {
+	task.Normalize()
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if _, ok := m.runTasks[task.RunTaskKey]; ok {
+		return false, nil
+	}
+	stored := cloneRunTask(task)
+	stored.CreatedAt, stored.UpdatedAt = m.clock.Now(), m.clock.Now()
+	m.runTasks[task.RunTaskKey] = stored
+	return true, nil
 }
 
 func cloneRunTask(task *execution.RunTask) *execution.RunTask {

@@ -503,7 +503,7 @@ func (a *WorkflowRuntimeHTTPAPIWrap) WaitClosed(ctx *gin.Context) {
 }
 
 // DispatchPending
-// @Summary 派发待处理任务
+// @Summary 触发一次全量补偿：给缺少投递意图的待领取任务补写意图
 // @Tags Runtime-Workflow
 // @Accept json
 // @Produce json
@@ -1240,7 +1240,7 @@ func (a *WorkflowRuntimeHTTPAPIWrap) BindWaitClosed(router gin.IRoutes, preHandl
 func (a *WorkflowRuntimeHTTPAPIWrap) BindDispatchPending(router gin.IRoutes, preHandlers ...gin.HandlerFunc) {
 	var handlers = []gin.HandlerFunc{
 		func(c *gin.Context) {
-			c.Set("gormgen:methodcomment", "// DispatchPending 派发待处理任务\n// @POST(/dispatch-pending)")
+			c.Set("gormgen:methodcomment", "// DispatchPending 触发一次全量补偿：给缺少投递意图的待领取任务补写意图\n// @POST(/dispatch-pending)")
 			c.Set("gormgen:interfacecomment", "// WorkflowRuntimeHTTPAPI 是面向外部调用方（SDK client、console、运维）的 workflow 端点。\n// @TAG(Runtime-Workflow)\n// @PREFIX(/runtime/workflow)")
 		},
 	}

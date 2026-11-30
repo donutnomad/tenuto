@@ -1,5 +1,6 @@
 // Package dispatch owns task routing and delivery.
 //
-// It selects queues and worker routes, creates delivery leases, signs task
-// tokens, and rebuilds pending deliveries after a process restart.
+// It selects queues and worker routes, signs task tokens and enqueues tasks.
+// Deduplication and redelivery bookkeeping live on the Run's delivery intents
+// (execution.RunTask).
 package dispatch

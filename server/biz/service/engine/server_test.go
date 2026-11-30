@@ -12,17 +12,21 @@ import (
 
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/program/programtest"
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/definition"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-func TestServerRecoversActivityQueueEnqueueFailureFromHistory(t *testing.T) {
+// Activity 入队失败：快路径把投递意图推后 RunTaskFastPathGrace 并记下错误，兜底扫描到期重投，复用已有的
+// ActivityScheduled。
+func TestServerRedeliversActivityAfterQueueEnqueueFailure(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	activityTasks := &switchableTaskQueue{err: errors.New("queue down")}
-	server := assembleServer(mgr, workflowTasks, activityTasks)
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, workflowTasks, activityTasks, clk)
 
 	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &programpkg.WorkflowConfig{
 		Type:    "wf-queue-recover",
@@ -71,9 +75,10 @@ func TestServerRecoversActivityQueueEnqueueFailureFromHistory(t *testing.T) {
 	}
 
 	activityTasks.err = nil
-	if err := server.RecoverRun(ctx, run.ID); err != nil {
-		t.Fatal(err)
+	if intents := runTasksOfRun(t, mgr, run.ID); len(intents) != 1 || intents[0].LastError == "" {
+		t.Fatalf("intent after the failed enqueue = %+v, want the queue error recorded", intents)
 	}
+	scanDueAfter(t, server, clk, execution.RunTaskFastPathGrace)
 
 	if len(activityTasks.tasks) != 1 {
 		t.Fatalf("expected recovered activity task, got %d", len(activityTasks.tasks))
@@ -91,12 +96,14 @@ func TestServerRecoversActivityQueueEnqueueFailureFromHistory(t *testing.T) {
 	}
 }
 
-func TestServerRecoversWorkflowQueueEnqueueFailureFromHistory(t *testing.T) {
+// WFT 入队失败：快路径把投递意图推后 RunTaskFastPathGrace，兜底扫描到期重投，复用已有的 WorkflowTaskScheduled。
+func TestServerRedeliversWorkflowTaskAfterQueueEnqueueFailure(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{err: errors.New("workflow queue down")}
 	activityTasks := newTestTaskQueue()
-	server := assembleServer(mgr, workflowTasks, activityTasks)
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, workflowTasks, activityTasks, clk)
 
 	wf := &programpkg.WorkflowConfig{Type: "wf-workflow-queue-recover", Program: programtest.Noop()}
 	if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, wf); err != nil {
@@ -119,9 +126,7 @@ func TestServerRecoversWorkflowQueueEnqueueFailureFromHistory(t *testing.T) {
 	}
 
 	workflowTasks.err = nil
-	if err := server.RecoverRun(ctx, runID); err != nil {
-		t.Fatal(err)
-	}
+	scanDueAfter(t, server, clk, execution.RunTaskFastPathGrace)
 	if len(workflowTasks.tasks) != 1 {
 		t.Fatalf("expected recovered workflow task, got %d", len(workflowTasks.tasks))
 	}
@@ -2226,12 +2231,14 @@ func TestServerSkipsActivityTimeoutAfterActivityClosed(t *testing.T) {
 	}
 }
 
+// 早于投递意图的版本留下的 open WFT（没有投递意图）：启动恢复补写意图，兜底扫描在补投等待后投递。
 func TestServerRecoversOpenWorkflowTaskFromEventHistory(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	activityTasks := newTestTaskQueue()
-	server := assembleServer(mgr, workflowTasks, activityTasks)
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, workflowTasks, activityTasks, clk)
 
 	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &programpkg.WorkflowConfig{Type: "wf-recover-open-task", Program: programtest.Noop()})
 	if err != nil {
@@ -2259,6 +2266,7 @@ func TestServerRecoversOpenWorkflowTaskFromEventHistory(t *testing.T) {
 	if err := server.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
+	scanDueAfter(t, server, clk, execution.RunTaskRedeliveryBase)
 
 	if len(workflowTasks.tasks) != 1 {
 		t.Fatalf("expected one recovered workflow task, got %d", len(workflowTasks.tasks))
@@ -2269,14 +2277,15 @@ func TestServerRecoversOpenWorkflowTaskFromEventHistory(t *testing.T) {
 	}
 }
 
-// Integration（崩溃恢复）: RecoverRun 直读 ActivityState 重派一个 Scheduled 的 activity，
-// 携带 state 上的 attempt/stamp/超时——不扫事件历史（mutable-state 架构）。
+// Integration（崩溃恢复）: 早于投递意图的版本留下的 Scheduled Activity（没有投递意图）：RecoverRun 直读 ActivityState
+// 补写意图，兜底扫描投递，携带 state 上的 attempt/stamp/超时——不扫事件历史（mutable-state 架构）。
 func TestServerRecoversOpenActivityTaskFromState(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	activityTasks := newTestTaskQueue()
-	server := assembleServer(mgr, workflowTasks, activityTasks)
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, workflowTasks, activityTasks, clk)
 
 	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &programpkg.WorkflowConfig{
 		Type:    "wf-recover-open-activity",
@@ -2321,6 +2330,7 @@ func TestServerRecoversOpenActivityTaskFromState(t *testing.T) {
 	if err := server.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
+	scanDueAfter(t, server, clk, execution.RunTaskRedeliveryBase)
 
 	if len(activityTasks.tasks) != 1 {
 		t.Fatalf("expected one recovered activity task, got %d", len(activityTasks.tasks))
@@ -2357,7 +2367,6 @@ func (q *switchableTaskQueue) DequeueForWorker(ctx context.Context, _ string) (p
 }
 
 func (*switchableTaskQueue) HandlesStickyRoutingDeadline() bool { return true }
-func (*switchableTaskQueue) Durable() bool                      { return false }
 
 func (q *switchableTaskQueue) Dequeue(ctx context.Context) (protocol.TaskLease, error) {
 	if len(q.tasks) == 0 {
@@ -2461,7 +2470,6 @@ func (q *testTaskQueue) DequeueForWorker(ctx context.Context, _ string) (protoco
 }
 
 func (*testTaskQueue) HandlesStickyRoutingDeadline() bool { return true }
-func (*testTaskQueue) Durable() bool                      { return false }
 
 func (q *testTaskQueue) Dequeue(ctx context.Context) (protocol.TaskLease, error) {
 	q.mu.Lock()
@@ -2587,5 +2595,14 @@ func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
 	}
 	if countEngineEvents(history, historypkg.EventWorkflowTaskStarted) != 1 {
 		t.Fatal("capable worker must start exactly one workflow task")
+	}
+}
+
+// scanDueAfter 推进假时钟 d 后做一轮兜底扫描。
+func scanDueAfter(t *testing.T, server *Server, clk *clocktest.Fake, d time.Duration) {
+	t.Helper()
+	clk.Advance(d)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

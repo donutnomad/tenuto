@@ -14,7 +14,6 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	activitysdk "github.com/donutnomad/tenuto/sdk/activity"
-	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution/executiontest"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
@@ -217,7 +216,7 @@ func TestActivityWorkerVersionUpsertRemovesStaleRoutes(t *testing.T) {
 		TaskQueues:    []string{"custodian"},
 		ActivityTypes: []string{"custodian.Capture", "custodian.Refund"},
 	}
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, first, now, time.Minute); err != nil {
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, first, now, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	second := protocol.ActivityWorkerVersion{
@@ -226,14 +225,14 @@ func TestActivityWorkerVersionUpsertRemovesStaleRoutes(t *testing.T) {
 		TaskQueues:    []string{"custodian"},
 		ActivityTypes: []string{"custodian.Capture"},
 	}
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, second, now.Add(time.Second), time.Minute); err != nil {
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, second, now.Add(time.Second), time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Dispatches.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-1", "custodian@v1", now.Add(2*time.Second), time.Minute); err != nil {
+	if err := store.WorkerVersions.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-1", "custodian@v1", now.Add(2*time.Second), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 
-	workers, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(3 * time.Second))
+	workers, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(3 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -993,72 +992,6 @@ func TestEventStoreDeduplicatesWorkflowTerminalEventByRun(t *testing.T) {
 	}
 }
 
-func TestTaskDispatchStoreClaimsRetriesAndSkipsDispatched(t *testing.T) {
-	store := newTestStore(t)
-	task := protocol.Task{
-		Type:             protocol.TaskTypeActivity,
-		RunID:            "run-dispatch",
-		ScheduledEventID: 10,
-		Attempt:          1,
-		ActivityID:       "capture",
-		ActivityType:     "custodian.Capture",
-		TaskQueue:        "custodian",
-	}
-
-	firstLease, acquired, err := store.Dispatches.AcquireTaskDispatch(task, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !acquired || firstLease.LeaseID == "" {
-		t.Fatalf("expected first dispatch lease, got acquired=%v lease=%+v", acquired, firstLease)
-	}
-
-	_, acquired, err = store.Dispatches.AcquireTaskDispatch(task, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if acquired {
-		t.Fatal("expected active dispatch lease to block duplicate acquisition")
-	}
-
-	if err := store.Dispatches.MarkTaskDispatchFailed(task, firstLease.LeaseID, "queue down"); err != nil {
-		t.Fatal(err)
-	}
-	failed, ok, err := store.Dispatches.GetTaskDispatch(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok || failed.Status != dispatch.StatusFailed || failed.Attempts != 1 || failed.LastError != "queue down" {
-		t.Fatalf("unexpected failed dispatch state: ok=%v state=%+v", ok, failed)
-	}
-
-	secondLease, acquired, err := store.Dispatches.AcquireTaskDispatch(task, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !acquired || secondLease.LeaseID == firstLease.LeaseID {
-		t.Fatalf("expected retry dispatch lease, got acquired=%v lease=%+v", acquired, secondLease)
-	}
-	if err := store.Dispatches.MarkTaskDispatchDispatched(task, secondLease.LeaseID); err != nil {
-		t.Fatal(err)
-	}
-
-	_, acquired, err = store.Dispatches.AcquireTaskDispatch(task, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if acquired {
-		t.Fatal("expected dispatched task to skip duplicate acquisition")
-	}
-	dispatched, ok, err := store.Dispatches.GetTaskDispatch(task)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok || dispatched.Status != dispatch.StatusDispatched || dispatched.Attempts != 2 || dispatched.LastDispatchedAt.IsZero() {
-		t.Fatalf("unexpected dispatched state: ok=%v state=%+v", ok, dispatched)
-	}
-}
-
 func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
@@ -1069,7 +1002,7 @@ func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.
 		ActivityTypes: []string{"custodian.Capture"},
 	}
 
-	saved, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, worker, now, time.Minute)
+	saved, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, worker, now, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1077,7 +1010,7 @@ func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.
 		t.Fatalf("unexpected saved worker version: %+v", saved)
 	}
 
-	active, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
+	active, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1086,10 +1019,10 @@ func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.
 	}
 
 	heartbeatAt := now.Add(40 * time.Second)
-	if err := store.Dispatches.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-1", "custodian@v1", heartbeatAt, time.Minute); err != nil {
+	if err := store.WorkerVersions.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-1", "custodian@v1", heartbeatAt, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	active, err = store.Dispatches.ListActiveActivityWorkerVersions(now.Add(90 * time.Second))
+	active, err = store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(90 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1097,7 +1030,7 @@ func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.
 		t.Fatalf("expected heartbeat to extend active route, got %+v", active)
 	}
 
-	expired, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(2 * time.Minute))
+	expired, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(2 * time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1110,7 +1043,7 @@ func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
 		Identity:      "custodian-worker-v1",
 		BuildID:       "custodian@v1",
 		TaskQueues:    []string{"custodian"},
@@ -1119,7 +1052,7 @@ func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing
 	}, now, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
 		Identity:      "custodian-worker-v2",
 		BuildID:       "custodian@v2",
 		TaskQueues:    []string{"custodian"},
@@ -1129,7 +1062,7 @@ func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing
 		t.Fatal(err)
 	}
 
-	active, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
+	active, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1148,7 +1081,7 @@ func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing
 func TestActivityWorkerVersionStorePersistsAllTaskQueues(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
 		Identity:      "custodian-worker-multi-queue",
 		BuildID:       "custodian@multi",
 		TaskQueues:    []string{"custodian", "custodian-priority"},
@@ -1157,7 +1090,7 @@ func TestActivityWorkerVersionStorePersistsAllTaskQueues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	active, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
+	active, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(30 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1173,7 +1106,7 @@ func TestActivityWorkerVersionStorePersistsAllTaskQueues(t *testing.T) {
 func TestActivityWorkerVersionHeartbeatUsesRegisteredTTL(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
-	if _, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
+	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
 		Identity:      "custodian-worker-ttl",
 		BuildID:       "custodian@ttl",
 		TaskQueues:    []string{"custodian"},
@@ -1184,10 +1117,10 @@ func TestActivityWorkerVersionHeartbeatUsesRegisteredTTL(t *testing.T) {
 	}
 
 	heartbeatAt := now.Add(30 * time.Second)
-	if err := store.Dispatches.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-ttl", "custodian@ttl", heartbeatAt, protocol.DefaultActivityWorkerVersionTTL); err != nil {
+	if err := store.WorkerVersions.HeartbeatActivityWorkerVersionInNamespace(protocol.DefaultNamespace, "custodian-worker-ttl", "custodian@ttl", heartbeatAt, protocol.DefaultActivityWorkerVersionTTL); err != nil {
 		t.Fatal(err)
 	}
-	active, err := store.Dispatches.ListActiveActivityWorkerVersions(heartbeatAt.Add(90 * time.Second))
+	active, err := store.WorkerVersions.ListActiveActivityWorkerVersions(heartbeatAt.Add(90 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

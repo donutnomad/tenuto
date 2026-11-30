@@ -118,7 +118,6 @@ func (q *namespaceTaskQueue) DequeueForWorker(ctx context.Context, _ string) (pr
 }
 
 func (*namespaceTaskQueue) HandlesStickyRoutingDeadline() bool { return true }
-func (*namespaceTaskQueue) Durable() bool                      { return false }
 
 func (q *namespaceTaskQueue) Dequeue(ctx context.Context) (protocol.TaskLease, error) {
 	select {

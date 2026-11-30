@@ -41,7 +41,10 @@
 - [ ] 落后的 sticky session 追赶增量时（修复见 51f55316），重放比对失败的错误文案里 `Workflow Task <n>` 是相对增量的序号，与冷路径的序号不同；事件 ID 正确。要改成绝对序号需要 session 记录已完成的 WFT 数。
 - [ ] 可选加固：sticky 缓存命中时比较 `StickyGeneration`，或服务端在 `GetWorkflowActivation` 标记游标落后（增量里含其他 Worker 完成的 WFT），用于观测。Worker 端已能正确追赶，暂不做。
 - [ ] TaskQ 分区在副本间移动时（例如集群启动），poll 收到 `FailedPrecondition: partition not owned by this node`，runtime HTTP 把它映射成 500 而不是可重试的 503；Worker 退避后恢复（实测约 30s）。应归类为暂时性错误。
-- [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（Activity）或 Workflow Task 超时才重投。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
+- [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（60s）或兜底扫描的补投等待（投递后 30s）中先到的一个才重投（解耦改造步 2c 之后）。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
+- [ ] 解耦改造步 4（outbox 新种类 child_start 等）：新 kind 只在全部副本升级到认识它的版本之后才写入（N 版能读、N+1 版才写）；步 2c 的扫描器遇到不认识的 kind 只记 WARN 并推后 1 分钟，作为混跑时的双保险，不能代替分两版上线。
+- [ ] 解耦改造步 6：迁移删除 `tenuto_task_dispatches`（步 2c 起新副本不读不写它，至少晚一个版本再 DROP），同时删除 `dispatchrepo.TaskDispatchPO` 与保留期整树删除里的 `DeleteRunDispatches`。
+- [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
 - [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。
 - [ ] update handler 优先运行（SDKPriorityUpdateHandling）没有按 History 设开关。等到需要兼容已部署的 Run 时再补。
 - [ ] Schedule 启动失败的重试状态只保存在内存里，leader 切换后会重新计时。
@@ -51,5 +54,5 @@
 - [ ] 待观察：`compiler/sdkgen` 的 `TestGenerateDoesNotDependOnGeneratedFiles` 在高负载下失败过一次（与 MySQL 全量测试并发，耗时 95s，`open testdata/tmp-orders-*/zz_orders_contract_gen.go: no such file or directory`），单独与整包重跑都通过。
 - [ ] 待观察：upgrade-demo（memory）在 21fc843e 上失败过一次，之后连续 12 次都通过，失败时的服务端日志没有保留。
   - 失败位置：场景 4，app-a v1 下线后，pinned Run 在 Signal 之后调度 fulfillment.restock，ActivityScheduled 写入后 30s 内没有被领取，driver 等待超时。
-  - 疑似原因：投递丢失，要等 reconciler 30s 宽限期后补投；也可能只是负载下的计时问题。
+  - 疑似原因：投递丢失，要等 30s 补投等待后补投（步 2c 起由兜底扫描负责）；也可能只是负载下的计时问题。
   - 再次出现时，先保存 `.run/upgrade-demo/logs/` 再排查。

@@ -24,7 +24,6 @@ import (
 type Stores struct {
 	Executions     execution.ExecutionManager
 	Configs        definition.ConfigRepository
-	Dispatches     dispatch.Repository
 	WorkerVersions dispatch.WorkerVersionRepository
 	Schedules      schedule.Repository
 	Batches        batch.Repository
@@ -35,8 +34,7 @@ func Persistent(store *persistence.Store) Stores {
 	return Stores{
 		Executions:     store.Executions,
 		Configs:        store.Definitions,
-		Dispatches:     store.Dispatches,
-		WorkerVersions: store.Dispatches,
+		WorkerVersions: store.WorkerVersions,
 		Schedules:      store.Schedules,
 		Batches:        store.Batches,
 	}
@@ -77,7 +75,6 @@ func NewServer(opts Options, options ...engine.ServerOption) *engine.Server {
 		ActivityRouter: opts.ActivityRouter,
 		TaskTokens:     tokens,
 		Configs:        stores.Configs,
-		Dispatches:     stores.Dispatches,
 		WorkerVersions: stores.WorkerVersions,
 		Schedules:      stores.Schedules,
 		Batches:        stores.Batches,
@@ -91,9 +88,6 @@ func NewServer(opts Options, options ...engine.ServerOption) *engine.Server {
 			configs = memory.NewDefinitionRepository()
 		}
 		deps.Configs = configs
-	}
-	if deps.Dispatches == nil {
-		deps.Dispatches = memory.NewDispatchRepository()
 	}
 	if deps.WorkerVersions == nil {
 		deps.WorkerVersions = memory.NewWorkerVersionRepository()

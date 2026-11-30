@@ -170,7 +170,6 @@ func (q *redeliveringTaskQueue) Nack(_ context.Context, lease protocol.TaskLease
 }
 
 func (*redeliveringTaskQueue) HandlesStickyRoutingDeadline() bool { return true }
-func (*redeliveringTaskQueue) Durable() bool                      { return true }
 
 // expireLeases 让全部未确认的租约到期，任务回到队列。
 func (q *redeliveringTaskQueue) expireLeases() {
