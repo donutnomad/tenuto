@@ -11,7 +11,8 @@ import (
 )
 
 // RunTaskContract 断言投递意图（outbox）的事务写入与单语句改写：upsert 同键改写并把补投记账归零，删除不存在的行
-// 没有副作用，整 Run 删除，到期列表的排序与 limit，投递记账的 CAS（行被删后不复活），推后，事务回滚时写入一并回滚，
+// 没有副作用，整 Run 删除，到期列表的排序与 limit，投递记账的 CAS（行被删后不复活），推后，陈旧行的 CAS 删除，只补缺失行的
+// 写入，事务回滚时写入一并回滚，
 // 以及 outbox 行在锁层级里是叶子。
 func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.ExecutionManager) {
 	base := contractNow
@@ -281,6 +282,71 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 		}
 		if len(due) != 2 || due[1].RunTaskKey != deferred || !due[1].FireAt.Equal(later) || due[1].LastError != "activity contract incompatible" || due[1].Deliveries != 0 {
 			t.Fatalf("deferred row = %+v", due)
+		}
+	})
+
+	t.Run("DeleteStaleIsCompareAndSwap", func(t *testing.T) {
+		manager := newManager(t)
+		k := key("run-a", execution.RunTaskWorkflowTask, 2)
+		upsert(t, manager, task(k, base))
+		seen := onlyRunTask(t, manager)
+		// 判定陈旧之后行被投递记账改写：旧快照不删。
+		if hit, err := manager.RecordRunTaskDelivery(seen, base.Add(time.Minute), base); err != nil || !hit {
+			t.Fatalf("record = (%v, %v), want hit", hit, err)
+		}
+		if deleted, err := manager.DeleteStaleRunTask(seen); err != nil || deleted {
+			t.Fatalf("delete with a snapshot from before the delivery = (%v, %v), want kept", deleted, err)
+		}
+		// 判定陈旧之后行被同键重新写入（fire_at 变了）：旧快照不删。
+		fresh := onlyRunTask(t, manager)
+		upsert(t, manager, task(k, base.Add(time.Hour)))
+		if deleted, err := manager.DeleteStaleRunTask(fresh); err != nil || deleted {
+			t.Fatalf("delete with a snapshot from before the rewrite = (%v, %v), want kept", deleted, err)
+		}
+		if deleted, err := manager.DeleteStaleRunTask(onlyRunTask(t, manager)); err != nil || !deleted {
+			t.Fatalf("delete with the current snapshot = (%v, %v), want deleted", deleted, err)
+		}
+		if rows := allRunTasks(t, manager); len(rows) != 0 {
+			t.Fatalf("rows after delete = %v", runTaskKeys(rows))
+		}
+		if deleted, err := manager.DeleteStaleRunTask(fresh); err != nil || deleted {
+			t.Fatalf("delete of a missing row = (%v, %v), want no-op", deleted, err)
+		}
+	})
+
+	t.Run("EnsureWritesOnlyMissingRows", func(t *testing.T) {
+		manager := newManager(t)
+		k := key("run-a", execution.RunTaskActivityTask, 5)
+		upsert(t, manager, &execution.RunTask{RunTaskKey: k, Namespace: "default", Attempt: 2, Stamp: 3, FireAt: base})
+		if hit, err := manager.RecordRunTaskDelivery(onlyRunTask(t, manager), base.Add(time.Minute), base); err != nil || !hit {
+			t.Fatalf("record = (%v, %v), want hit", hit, err)
+		}
+		if inserted, err := manager.EnsureRunTask(&execution.RunTask{RunTaskKey: k, Attempt: 1, Stamp: 1, FireAt: base.Add(time.Hour)}); err != nil || inserted {
+			t.Fatalf("ensure over an existing row = (%v, %v), want no write", inserted, err)
+		}
+		if got := onlyRunTask(t, manager); got.Attempt != 2 || got.Stamp != 3 || got.Deliveries != 1 || !got.FireAt.Equal(base.Add(time.Minute)) {
+			t.Fatalf("existing row changed by ensure: %+v", got)
+		}
+		missing := key("run-b", execution.RunTaskWorkflowTask, 2)
+		ensured := &execution.RunTask{RunTaskKey: missing, FireAt: base.Add(1500 * time.Microsecond), Deliveries: 4,
+			TraceContext: map[string]string{"traceparent": "00-x"}}
+		if inserted, err := manager.EnsureRunTask(ensured); err != nil || !inserted {
+			t.Fatalf("ensure of a missing row = (%v, %v), want written", inserted, err)
+		}
+		due, err := manager.ListDueRunTasks(base.Add(time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(due) != 2 || due[0].RunTaskKey != missing {
+			t.Fatalf("rows after ensure = %v", runTaskKeys(due))
+		}
+		got := due[0]
+		if got.Namespace != "default" || !got.FireAt.Equal(base.Add(time.Millisecond)) || got.Deliveries != 0 ||
+			got.TraceContext["traceparent"] != "00-x" || got.CreatedAt.IsZero() {
+			t.Fatalf("ensured row = %+v", got)
+		}
+		if hit, err := manager.RecordRunTaskDelivery(ensured, base.Add(time.Hour), base); err != nil || !hit {
+			t.Fatalf("record with the snapshot from EnsureRunTask = (%v, %v), want hit", hit, err)
 		}
 	})
 

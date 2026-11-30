@@ -66,7 +66,7 @@ func TestWorkflowConfigLatestIsScopedByNamespace(t *testing.T) {
 func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Now()
-	_, err := store.Dispatches.UpsertActivityWorkerVersionInNamespace("tenant-a", protocol.ActivityWorkerVersion{
+	_, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace("tenant-a", protocol.ActivityWorkerVersion{
 		Identity:      "worker-1",
 		BuildID:       "build-a",
 		TaskQueues:    []string{"queue-a"},
@@ -75,7 +75,7 @@ func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.Dispatches.UpsertActivityWorkerVersionInNamespace("tenant-b", protocol.ActivityWorkerVersion{
+	_, err = store.WorkerVersions.UpsertActivityWorkerVersionInNamespace("tenant-b", protocol.ActivityWorkerVersion{
 		Identity:      "worker-1",
 		BuildID:       "build-b",
 		TaskQueues:    []string{"queue-b"},
@@ -84,11 +84,11 @@ func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Dispatches.HeartbeatActivityWorkerVersionInNamespace("tenant-a", "worker-1", "build-a", now.Add(time.Second), time.Minute); err != nil {
+	if err := store.WorkerVersions.HeartbeatActivityWorkerVersionInNamespace("tenant-a", "worker-1", "build-a", now.Add(time.Second), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 
-	workers, err := store.Dispatches.ListActiveActivityWorkerVersions(now.Add(2 * time.Second))
+	workers, err := store.WorkerVersions.ListActiveActivityWorkerVersions(now.Add(2 * time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,36 +98,6 @@ func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
 	}
 	if seen["tenant-a/build-a"].TaskQueues[0] != "queue-a" || seen["tenant-b/build-b"].TaskQueues[0] != "queue-b" {
 		t.Fatalf("worker versions crossed namespace: %+v", workers)
-	}
-}
-
-func TestTaskDispatchRowsAreScopedByNamespace(t *testing.T) {
-	store := newTestStore(t)
-	taskA := protocol.Task{
-		Namespace:        "tenant-a",
-		Type:             protocol.TaskTypeActivity,
-		RunID:            "same-run-id-for-dispatch",
-		ScheduledEventID: 7,
-		Attempt:          1,
-		ActivityType:     "payments.Capture",
-		TaskQueue:        "payments",
-	}
-	taskB := taskA
-	taskB.Namespace = "tenant-b"
-
-	if _, acquired, err := store.Dispatches.AcquireTaskDispatch(taskA, time.Minute); err != nil || !acquired {
-		t.Fatalf("tenant-a acquire = %v, %v", acquired, err)
-	}
-	if _, acquired, err := store.Dispatches.AcquireTaskDispatch(taskB, time.Minute); err != nil || !acquired {
-		t.Fatalf("tenant-b acquire = %v, %v", acquired, err)
-	}
-	stateA, ok, err := store.Dispatches.GetTaskDispatch(taskA)
-	if err != nil || !ok || stateA.Namespace != "tenant-a" {
-		t.Fatalf("tenant-a dispatch state wrong: state=%+v ok=%v err=%v", stateA, ok, err)
-	}
-	stateB, ok, err := store.Dispatches.GetTaskDispatch(taskB)
-	if err != nil || !ok || stateB.Namespace != "tenant-b" {
-		t.Fatalf("tenant-b dispatch state wrong: state=%+v ok=%v err=%v", stateB, ok, err)
 	}
 }
 

@@ -62,6 +62,25 @@ type RunTask struct {
 	UpdatedAt       time.Time
 }
 
+// RunTaskRedeliveryBase 是投递之后到第一次补投的等待：一行被投进队列后迟迟没有被领取（队列里丢失，或在等空闲
+// Worker），扫描器在等待到期时再投一份。
+const RunTaskRedeliveryBase = 30 * time.Second
+
+// MaxRunTaskRedeliveryWait 是补投等待的上限：等待从 RunTaskRedeliveryBase 起按投递次数翻倍，到 1 小时为止。约 7 次
+// 翻倍后到达上限，Worker 下线 8 小时一个待领取任务约多出 13 份投递，之后每小时最多多一份；多出的投递在领取时按
+// state 丢弃。
+const MaxRunTaskRedeliveryWait = time.Hour
+
+// RunTaskRedeliveryWait 是第 deliveries 次投递之后的等待：RunTaskRedeliveryBase·2^(deliveries-1)，不超过
+// MaxRunTaskRedeliveryWait。
+func RunTaskRedeliveryWait(deliveries int) time.Duration {
+	wait := RunTaskRedeliveryBase
+	for i := 1; i < deliveries && wait < MaxRunTaskRedeliveryWait; i++ {
+		wait *= 2
+	}
+	return min(wait, MaxRunTaskRedeliveryWait)
+}
+
 // MaxRunTaskErrorBytes 是 LastError 保存的最大字节数。
 const MaxRunTaskErrorBytes = 2000
 
@@ -101,4 +120,11 @@ type RunTaskStore interface {
 	// DeferRunTask 把 fire_at 推到 at 并记下错误（投递失败、契约不兼容的退避）；行不存在时什么也不做。
 	// MySQL 上是一条 UPDATE。
 	DeferRunTask(key RunTaskKey, at time.Time, errMsg string) error
+	// DeleteStaleRunTask 在行的 deliveries 与 fire_at 仍等于快照 seen 的值时删除它，返回是否删除。扫描器按 state 判定
+	// 一行已陈旧后调用：判定之后行被重新写入（fire_at 变了）或被投递记账改写时不删。MySQL 上是一条 DELETE。
+	DeleteStaleRunTask(seen *RunTask) (bool, error)
+	// EnsureRunTask 在同键没有行时写入 task（Normalize 之后的样子），已有行时什么也不改，返回是否写入。启动恢复与
+	// 全量补偿给早于投递意图的版本留下的待领取任务补行（INSERT IGNORE 语义）。MySQL 上是一条撞主键不改任何列的
+	// INSERT … ON DUPLICATE KEY UPDATE；不在事务里，只锁写入的那一行。
+	EnsureRunTask(task *RunTask) (bool, error)
 }

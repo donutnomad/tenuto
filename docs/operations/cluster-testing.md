@@ -156,7 +156,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 
 - 每个 Activity 的执行次数分布与重复执行。Activity 是至少一次执行，重复执行允许；工具按时间线推断原因：前一次执行没有结束记录、期间它的 Worker 被 kill，记为 `worker crashed mid-attempt`；前一次执行完了但结果没被记录，归到前一次执行开始到这次执行开始之间注入或仍在生效的最近一次故障（`result not recorded after kill-leader replica-1`；例如 api-blackhole 期间开始的 attempt，结果上报卡在被黑洞的副本上，直到 attempt 超时），没有这样的故障时记为 `result not recorded (no fault in window)`。原因是推断，不是 Server 给出的事实。
 - 收到多于一次 Signal 的 Run（Signal 的响应丢失后工具重试）、走了 Signal 超时分支的 Run、启动与 Signal 的重试次数。
-- 已关闭 Run 仍为 `scheduled` 的 Timer state（Signal 先到时被放弃的超时 Timer）、各状态的派发记录（派发记录保留到保留期回收）、租约已过期仍为 `leased` 的派发记录、仍记着 open Workflow Task 的已关闭 Run、TaskQ 里仍待投递的任务。
+- 已关闭 Run 仍为 `scheduled` 的 Timer state（Signal 先到时被放弃的超时 Timer）、各状态的派发记录（本版本不再写；滚动升级期间旧版本副本写下的行保留到保留期回收）、租约已过期仍为 `leased` 的派发记录、仍记着 open Workflow Task 的已关闭 Run、TaskQ 里仍待投递的任务。
 - 执行记录里不完整的行数（Worker 在写入时被 kill）。
 
 终端打印时间线、执行次数分布、重复执行原因、库内残留和全部违规；`summary.json` 有失败 Run 的问题与 Describe 结果（最多 200 个，其余只列在违规里）。退出码：0 通过，1 有违规，2 运行出错。
@@ -248,7 +248,7 @@ A 与 B 跨越表结构变更时，演练验证的是[数据库 Schema](/deploy/
 
 分位数用 nearest-rank 法（p95 是排序后第 ⌈0.95·n⌉ 个值），单位毫秒。
 
-无故障的 `bench` 里不应出现 `task dispatched but not claimed; redelivering`：它是投递丢失的兜底，补投在 30s 宽限期之后，出现即构成 p99 与 max 尾延迟，记下 `run_id` 与 `scheduled_event_id` 查原因。
+无故障的 `bench` 里不应出现 `task dispatched but not claimed; redelivering`：它是投递丢失的兜底，兜底扫描在投递之后 30s 补投等待到期才补投，出现即构成 p99 与 max 尾延迟，记下 `run_id` 与 `scheduled_event_id` 查原因。
 
 `bench` 的 MySQL 计数器只给总量。要看语句来自哪里，在同一台 MySQL 上运行单进程的语句计数测试：负载相同（3 个零耗时 Activity 加 100ms Timer，闭环并发 5，20 个 Workflow），按操作、表与发起语句的入口（`engine.PollWorkflowTask`、`engine.HandleWorkflowTaskCompleted`、`taskq.queue.(*taskRuntime).tryGetTask` 等）列出每个 Workflow 的语句数，再列出空闲 3 秒里每秒的语句数。不含 `BEGIN` / `COMMIT`；超出预算（每个 Workflow 300 条，即按代码推算的约 259 条加约 15%；空闲每秒约 26 条，按载入的 12 个分区的锁续约、锁成员行与 GC 节拍计算）时测试失败。连接带 `interpolateParams=true`（与 Server 相同），每条语句一次往返：
 

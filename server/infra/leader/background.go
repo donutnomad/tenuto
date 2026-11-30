@@ -18,6 +18,11 @@ const (
 	reconcilerLeaseTTL       = 30 * time.Second
 	reconcilerHeartbeat      = 10 * time.Second
 
+	// 兜底扫描的租约比周期补偿短：leader 切换期间投递意图最多晚一个 TTL 加一个扫描间隔。
+	dueScannerLeaderLockName = "workflow:due-scanner"
+	dueScannerLeaseTTL       = 10 * time.Second
+	dueScannerHeartbeat      = 3 * time.Second
+
 	batchDriverLeaderLockName = "workflow:batch-driver"
 	batchDriverLeaseTTL       = 15 * time.Second
 	batchDriverHeartbeat      = 5 * time.Second
@@ -35,6 +40,12 @@ func StartRetentionGC(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manag
 // StartReconciler 启动周期补偿（仅 gorm 模式调用）：只有 leader 实例运行 task。
 func StartReconciler(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manager, error) {
 	return startLeaderTask(reconcilerLeaderLockName, task, db, nodeAddr, reconcilerLeaseTTL, reconcilerHeartbeat)
+}
+
+// StartDueScanner 启动兜底扫描（仅 gorm 模式调用）：只有 leader 实例运行 task。锁名与周期补偿不同，两者各选各的
+// leader；滚动升级期间旧版本副本只竞争周期补偿的锁。
+func StartDueScanner(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manager, error) {
+	return startLeaderTask(dueScannerLeaderLockName, task, db, nodeAddr, dueScannerLeaseTTL, dueScannerHeartbeat)
 }
 
 // StartBatchDriver 启动批量操作驱动（仅 gorm 模式调用）：只有 leader 实例处理批量操作。

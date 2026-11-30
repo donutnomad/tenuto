@@ -19,7 +19,7 @@ import (
 // 已 started 的 WFT 重投沿用原 Program 版本、Reset 搬运外部输入与建 Run 同事务、
 // 只带 runID 的交互与同 Workflow 的其它操作共用一把锁、终态 Run 的策略不可改。
 
-// 重试退避时间写在 ActivityState 上：周期补偿与重启恢复都按它挂 retry timer，到点才派发下一个 attempt。
+// 重试退避时间写在 ActivityState 与它的投递意图上：周期补偿与重启恢复都不提前派发，到点由兜底扫描派发下一个 attempt。
 func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 	server, mgr, _, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "retry-backoff", history.Command{
@@ -44,14 +44,13 @@ func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 	if failed.Attempt != 2 || failed.NextAttemptAt == nil || !failed.NextAttemptAt.After(clk.Now().Add(time.Minute)) {
 		t.Fatalf("attempt=%d nextAttemptAt=%v, want attempt 2 with a future retry time", failed.Attempt, failed.NextAttemptAt)
 	}
-	retryRef := activityTimerRef(timerActivityTask, runID, st.ScheduledEventID)
 
 	cases := []struct {
 		name    string
 		recover func(*Server) error
 	}{
 		{"reconcile", func(s *Server) error {
-			_, _, err := s.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead)
+			_, err := s.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead)
 			return err
 		}},
 		{"restart", func(s *Server) error {
@@ -70,16 +69,36 @@ func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 			if err := tc.recover(other); err != nil {
 				t.Fatal(err)
 			}
+			if _, err := other.ScanDue(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 			for _, lease := range activityTasks.snapshot() {
 				if lease.Task.RunID == runID && lease.Task.Attempt == 2 {
 					t.Fatalf("attempt 2 dispatched before its retry time: %+v", lease.Task)
 				}
 			}
-			deadline, armed := other.timers.Deadline(retryRef)
-			if !armed || !deadline.Equal(*failed.NextAttemptAt) {
-				t.Fatalf("retry timer armed=%v deadline=%v, want %v", armed, deadline, *failed.NextAttemptAt)
+			// 退避由持久的投递意图承载（fire_at = NextAttemptAt），不依赖本进程的 timer。
+			intent := activityRunTasks(t, mgr, runID)[st.ScheduledEventID]
+			if intent == nil || intent.Attempt != 2 || !intent.FireAt.Equal(execution.RunTaskTime(*failed.NextAttemptAt)) {
+				t.Fatalf("retry intent = %+v, want attempt 2 due at %v", intent, *failed.NextAttemptAt)
 			}
 		})
+	}
+
+	// 退避到期：兜底扫描投递 attempt 2。
+	clk.Advance(failed.NextAttemptAt.Sub(clk.Now()))
+	activityTasks := newTestTaskQueue()
+	scanner := assembleServerWithClock(mgr, newTestTaskQueue(), activityTasks, clk)
+	t.Cleanup(scanner.Stop)
+	if _, err := scanner.ScanDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	retried := false
+	for _, lease := range activityTasks.snapshot() {
+		retried = retried || (lease.Task.RunID == runID && lease.Task.Attempt == 2)
+	}
+	if !retried {
+		t.Fatalf("attempt 2 was not delivered after its retry time: %+v", activityTasks.snapshot())
 	}
 }
 
@@ -235,9 +254,10 @@ func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
 	if _, err := srv.SetRunPolicy(context.Background(), "", runID, execution.RunPolicyAutoUpgrade); err != nil {
 		t.Fatal(err)
 	}
+	// set-policy 重写 open 且未 started 的 WFT 的投递意图，快路径再投一份：队列里有同一个 WFT 的两份投递。
 	queued := workflowTasks.snapshot()
-	if len(queued) != 1 {
-		t.Fatalf("queued workflow tasks = %d, want 1", len(queued))
+	if len(queued) != 2 || queued[0].Task.ScheduledEventID != queued[1].Task.ScheduledEventID {
+		t.Fatalf("queued workflow tasks = %+v, want two deliveries of the open workflow task", queued)
 	}
 	pollCtx := protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "worker-1", BuildID: "build-1", WorkflowCapabilities: program.CurrentWLangCapabilities()})
 	first, err := srv.PollWorkflowTask(pollCtx)

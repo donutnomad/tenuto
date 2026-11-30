@@ -20,18 +20,14 @@ func TestDispatchActivityTaskStampsEnqueuedAt(t *testing.T) {
 	server := assembleServer(mgr, newTestTaskQueue(), queue)
 
 	before := time.Now()
-	dispatched, err := server.dispatchActivityTask(t.Context(), protocol.Task{
+	if err := server.dispatchActivityTask(t.Context(), protocol.Task{
 		RunID:            "run-1",
 		Namespace:        "default",
 		ScheduledEventID: 5,
 		ActivityType:     "send_email",
 		TaskQueue:        "default",
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if !dispatched {
-		t.Fatal("activity task was not dispatched")
 	}
 	after := time.Now()
 
@@ -56,16 +52,12 @@ func TestDispatchWorkflowTaskStampsEnqueuedAt(t *testing.T) {
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
 	before := time.Now()
-	dispatched, err := server.dispatchWorkflowTask(t.Context(), protocol.Task{
+	if err := server.dispatchWorkflowTask(t.Context(), protocol.Task{
 		RunID:            "run-1",
 		Namespace:        "default",
 		ScheduledEventID: 3,
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
-	}
-	if !dispatched {
-		t.Fatal("workflow task was not dispatched")
 	}
 	after := time.Now()
 
@@ -103,12 +95,8 @@ func TestRedispatchActivityTaskRestampsEnqueuedAt(t *testing.T) {
 		EnqueuedAt:       stale,
 	}
 
-	dispatched, err := server.redispatchActivityTask(t.Context(), task)
-	if err != nil {
+	if err := server.dispatchActivityTask(t.Context(), task); err != nil {
 		t.Fatal(err)
-	}
-	if !dispatched {
-		t.Fatal("activity task was not redispatched")
 	}
 
 	tasks := queue.snapshot()
@@ -132,7 +120,7 @@ func TestPollActivityTaskRecordsScheduleToStart(t *testing.T) {
 	queue := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), queue, WithTelemetry(providers))
 
-	if _, err := server.dispatchActivityTask(t.Context(), protocol.Task{
+	if err := server.dispatchActivityTask(t.Context(), protocol.Task{
 		RunID:            "run-1",
 		Namespace:        "default",
 		ScheduledEventID: 5,

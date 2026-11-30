@@ -2,7 +2,8 @@ package dispatchrepo
 
 import "time"
 
-// TaskDispatchPO
+// TaskDispatchPO 是已退役的任务派发记录（tenuto_task_dispatches）。本版本不读不写它，只在保留期整树删除时删除
+// 旧版本副本留下的行（DeleteRunDispatches）；表在之后的迁移里删除。
 // @Gsql
 // @Setter(setter=false, patch=v2)
 type TaskDispatchPO struct {

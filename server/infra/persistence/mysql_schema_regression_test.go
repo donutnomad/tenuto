@@ -121,38 +121,6 @@ func TestClearStickyExecutionUnderDefaultSQLMode(t *testing.T) {
 	}
 }
 
-// TestReleaseTaskDispatchUnderDefaultSQLMode 覆盖缺陷 4 的第二处零值写入：
-// ReleaseTaskDispatch 清租约时写 lease_expires_at 零值，同样触发 Error 1292。
-//
-// ⚠️ 这里必须用**已过期**的租约（负 TTL）。本用例关心的是"清租约这个写操作在默认
-// sql_mode 下不炸"，而不是"什么时候该清"——后者由 ReleaseTaskDispatch 的 lease 守卫
-// 决定（见 mysql_dispatch_lease_guard_test.go）。守卫加入后，未过期的活跃租约会被
-// 刻意保护、Release 不再改写该行，用负 TTL 才能真正走到零值写入那条路径。
-func TestReleaseTaskDispatchUnderDefaultSQLMode(t *testing.T) {
-	store := requireMySQL(t)
-
-	task := protocol.Task{
-		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow,
-		RunID: "run-release-zero", ScheduledEventID: 11,
-	}
-	if _, acquired, err := store.Dispatches.AcquireTaskDispatch(task, -time.Minute); err != nil || !acquired {
-		t.Fatalf("AcquireTaskDispatch: acquired=%v err=%v", acquired, err)
-	}
-	if err := store.Dispatches.ReleaseTaskDispatch(task, "queue down"); err != nil {
-		t.Fatalf("ReleaseTaskDispatch 在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
-	}
-
-	var nullCount int64
-	if err := store.db.Raw(
-		"SELECT COUNT(*) FROM tenuto_task_dispatches WHERE run_id = ? AND lease_expires_at IS NULL",
-		task.RunID).Scan(&nullCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if nullCount != 1 {
-		t.Fatalf("lease_expires_at IS NULL 的行数 = %d, want 1", nullCount)
-	}
-}
-
 // TestSchemaSQLBuildsEveryTableOnMySQL 在 MySQL 上执行全部迁移（mysqltest.NewDB；迁移与 schema.sql 的一致由
 // server/infra/sql 的 TestTenutoMigrationsBuildSchemaSQL 核对），再按 information_schema 核对：建出的表恰好是
 // PO 的表、schemaOnlyTables 与迁移记录表，每个 PO 的列都在，
@@ -216,9 +184,9 @@ var requiredJSONColumns = []string{
 	"tenuto_run_search_attributes.attr_hash",
 }
 
-// TestSchemaSQLDatabaseAcceptsLongErrorsAndReleasedLeases 在按 schema.sql 建出的库上执行两类写入：
-// 带长错误文本的失败事件，以及带长错误文本的派发租约释放（lease_expires_at 写 NULL）。
-func TestSchemaSQLDatabaseAcceptsLongErrorsAndReleasedLeases(t *testing.T) {
+// TestSchemaSQLDatabaseAcceptsLongErrors 在按 schema.sql 建出的库上执行两类写入：带长错误文本的失败事件，以及带长
+// 错误文本的投递意图推后（last_error 按 MaxRunTaskErrorBytes 截断后写入）。
+func TestSchemaSQLDatabaseAcceptsLongErrors(t *testing.T) {
 	store := requireMySQL(t)
 	longError := strings.Repeat("activity failed: upstream returned an unexpected response; ", 40)
 
@@ -228,15 +196,12 @@ func TestSchemaSQLDatabaseAcceptsLongErrorsAndReleasedLeases(t *testing.T) {
 		t.Fatalf("append failed event with a %d-byte error: %v", len(longError), err)
 	}
 
-	task := protocol.Task{
-		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow,
-		RunID: "run-long-error", ScheduledEventID: 7,
+	key := execution.RunTaskKey{RunID: "run-long-error", Kind: execution.RunTaskWorkflowTask, ScheduledEventID: 7}
+	if _, err := store.Executions.EnsureRunTask(&execution.RunTask{RunTaskKey: key, FireAt: time.Now()}); err != nil {
+		t.Fatalf("ensure run task: %v", err)
 	}
-	if _, acquired, err := store.Dispatches.AcquireTaskDispatch(task, -time.Minute); err != nil || !acquired {
-		t.Fatalf("AcquireTaskDispatch: acquired=%v err=%v", acquired, err)
-	}
-	if err := store.Dispatches.ReleaseTaskDispatch(task, longError); err != nil {
-		t.Fatalf("release dispatch with a %d-byte error: %v", len(longError), err)
+	if err := store.Executions.DeferRunTask(key, time.Now().Add(time.Minute), longError); err != nil {
+		t.Fatalf("defer run task with a %d-byte error: %v", len(longError), err)
 	}
 }
 

@@ -37,7 +37,6 @@ func assembleServerDeps(mgr execution.ExecutionManager, wfQueue dispatch.TaskQue
 		configs = memory.NewDefinitionRepository()
 	}
 	deps.Configs = configs
-	deps.Dispatches = memory.NewDispatchRepository()
 	deps.WorkerVersions = testActivityWorkerVersions()
 	deps.Schedules = memory.NewScheduleRepository()
 	return deps
@@ -92,7 +91,7 @@ func testActivityWorkerVersions() *memory.WorkerVersionRepository {
 func assemblePersistentServer(store *persistence.Store, wfQueue dispatch.TaskQueue, actQueue dispatch.ActivityTaskQueueRouter) *Server {
 	deps := assembleServerDeps(store.Executions, wfQueue, actQueue)
 	deps.Configs = store.Definitions
-	deps.Dispatches, deps.WorkerVersions, deps.Schedules = store.Dispatches, store.Dispatches, store.Schedules
+	deps.WorkerVersions, deps.Schedules = store.WorkerVersions, store.Schedules
 	return NewServer(deps)
 }
 
@@ -124,8 +123,6 @@ func (r QueueActivityRouter) Ack(ctx context.Context, lease protocol.TaskLease) 
 func (r QueueActivityRouter) Nack(ctx context.Context, lease protocol.TaskLease) error {
 	return r.Queue.Nack(ctx, lease)
 }
-
-func (r QueueActivityRouter) Durable() bool { return r.Queue.Durable() }
 
 // assembleServerWithClock 用 clk 作为时间来源装配 Server，测试经 clocktest.Fake 手动推进时间。
 // 内存存储换成同一个时钟，事件与 execution state 的时间和 Server 一致。

@@ -326,26 +326,6 @@ func (t *gormExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID st
 	return t.appendEvent(runID, treeID, branchID, event, nil)
 }
 
-func (s *Repository) GetWorkflowTaskScheduledEvent(runID string, scheduledEventID int64) (history.Event, bool, error) {
-	row, err := gsql.From[EventPO](EventSchema).
-		Where(
-			EventSchema.RunID.Eq(runID),
-			EventSchema.NodeID.Eq(scheduledEventID),
-			EventSchema.Type.Eq(string(history.EventWorkflowTaskScheduled)),
-		).Take(s.db)
-	if err != nil {
-		return history.Event{}, false, err
-	}
-	if row == nil {
-		return history.Event{}, false, nil
-	}
-	event, err := rowToEvent(row)
-	if err != nil {
-		return history.Event{}, false, err
-	}
-	return *event, true, nil
-}
-
 func (s *Repository) GetEventIDByDedupeKey(_, branchID, dedupeKey string) (int64, bool, error) {
 	row, err := gsql.From[EventPO](EventSchema).
 		Where(

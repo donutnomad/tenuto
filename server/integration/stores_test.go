@@ -53,7 +53,6 @@ func newReopenableWorkflowStores(t *testing.T) func() assembly.Stores {
 	}
 	stores := assembly.Stores{
 		Executions:     memory.NewExecutionManager(),
-		Dispatches:     memory.NewDispatchRepository(),
 		WorkerVersions: memory.NewWorkerVersionRepository(),
 		Schedules:      memory.NewScheduleRepository(),
 		Batches:        memory.NewBatchRepository(),

@@ -58,7 +58,7 @@ type WorkflowRuntimeHTTPAPI interface {
 	// @POST(/wait-closed)
 	WaitClosed(ctx *gin.Context, req runtimeapi.WorkflowRuntimeWaitClosedRequest) (*runtimeapi.WorkflowRuntimeWaitClosedResponse, error)
 
-	// DispatchPending 派发待处理任务
+	// DispatchPending 触发一次全量补偿：给缺少投递意图的待领取任务补写意图
 	// @POST(/dispatch-pending)
 	DispatchPending(ctx *gin.Context) (runtimeapi.WorkflowDispatchResult, error)
 

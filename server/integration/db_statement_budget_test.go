@@ -19,6 +19,7 @@ import (
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	wfsdk "github.com/donutnomad/tenuto/sdk/activity"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/persistence"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 	"github.com/donutnomad/tenuto/server/infra/taskqueue/taskq"
@@ -248,6 +249,17 @@ func TestStatementBudgetPerWorkflow(t *testing.T) {
 		ActivityRouter: h.activityRouter(t, nil),
 	})
 	defer server.Stop()
+	// 单副本即 leader：兜底扫描（每 2s 一轮）的语句与生产一样计入。
+	scanCtx, stopScan := context.WithCancel(context.Background())
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		_ = engine.DueScanner{Server: server}.Start(scanCtx)
+	}()
+	defer func() {
+		stopScan()
+		<-scanned
+	}()
 	registry := wfsdk.NewRegistry()
 	registry.Register("budget.step", func(ctx context.Context, input m) (m, error) { return m{"ok": true}, nil })
 	cache, err := executor.NewExecutionCache(executor.ExecutionCacheConfig{MaxEntries: 1000, MaxEstimatedBytes: 64 << 20, IdleTTL: time.Minute})

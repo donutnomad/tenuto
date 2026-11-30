@@ -29,7 +29,40 @@ func activityRunTasks(t *testing.T, mgr execution.ExecutionManager, runID string
 	return rows
 }
 
-// 调度写立即行并由快路径投递；开始删除它；失败重试写延迟行（fire_at = NextAttemptAt），由快路径挂的 timer 到期投递。
+// 退避在本地 timer 窗口（runTaskLocalTimerWindow）之内：快路径挂 timer，到期由提交副本投递并记一次投递，不等扫描。
+func TestActivityTaskIntentShortRetryUsesLocalTimer(t *testing.T) {
+	const backoff = time.Second
+	server, mgr, activityTasks, clk := newTimeoutServer(t)
+	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-short-retry", history.Command{
+		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour, RetryPolicy: retryPolicy(3, backoff),
+	})
+	first := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 1 })
+	if _, err := server.HandleActivityStartedWithMetadata(first, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.HandleActivityFailed(context.Background(), runID, first.ScheduledEventID, 1, first.Stamp, protocol.Failure{Message: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := mgr.GetActivityState(runID, first.ScheduledEventID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deadline, armed := server.timers.Deadline(activityTimerRef(timerActivityTask, runID, first.ScheduledEventID)); !armed || !deadline.Equal(*st.NextAttemptAt) {
+		t.Fatalf("delivery timer armed=%v deadline=%v, want %v", armed, deadline, *st.NextAttemptAt)
+	}
+	clk.Advance(backoff)
+	retry := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 2 })
+	if retry.Stamp != st.Stamp {
+		t.Fatalf("retry stamp = %d, want %d", retry.Stamp, st.Stamp)
+	}
+	waitFor(t, "retry delivery recorded", func() bool {
+		row := activityRunTasks(t, mgr, runID)[first.ScheduledEventID]
+		return row != nil && row.Deliveries == 1
+	})
+}
+
+// 调度写立即行并由快路径投递；开始删除它；失败重试写延迟行（fire_at = NextAttemptAt）。退避超出本地 timer 窗口时快路径
+// 不挂 timer，由兜底扫描在 fire_at 之后投递。
 func TestActivityTaskIntentScheduleStartRetry(t *testing.T) {
 	const backoff = 30 * time.Second
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
@@ -60,15 +93,21 @@ func TestActivityTaskIntentScheduleStartRetry(t *testing.T) {
 	if row == nil || row.Attempt != 2 || row.Stamp != st.Stamp || row.Deliveries != 0 || !row.FireAt.Equal(execution.RunTaskTime(*st.NextAttemptAt)) {
 		t.Fatalf("intent after retryable failure = %+v, want attempt 2 delayed to %v", row, *st.NextAttemptAt)
 	}
-	if deadline, armed := server.timers.Deadline(activityTimerRef(timerActivityTask, runID, first.ScheduledEventID)); !armed || !deadline.Equal(*st.NextAttemptAt) {
-		t.Fatalf("delivery timer armed=%v deadline=%v, want %v", armed, deadline, *st.NextAttemptAt)
+	if _, armed := server.timers.Deadline(activityTimerRef(timerActivityTask, runID, first.ScheduledEventID)); armed {
+		t.Fatalf("a %v backoff is beyond the local timer window; the scanner delivers it", backoff)
 	}
 
 	clk.Advance(backoff - time.Millisecond)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if len(activityTasks.snapshot()) != 1 {
 		t.Fatal("attempt 2 delivered before its backoff")
 	}
 	clk.Advance(time.Millisecond)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	retry := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 2 })
 	if retry.Stamp != st.Stamp {
 		t.Fatalf("retry stamp = %d, want %d", retry.Stamp, st.Stamp)

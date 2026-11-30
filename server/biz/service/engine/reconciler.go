@@ -13,10 +13,10 @@ const (
 	DefaultReconcileFullScanInterval = 10 * time.Minute
 )
 
-// Reconciler 是周期补偿循环：每隔 Interval 做一次 Reconcile（lookahead 为两个间隔，补投任务、把 lookahead 内到期的
-// 定时器挂到本进程，并接管持久化状态已过期超过 DefaultOverdueTimerGrace 的定时器），每隔 FullScanInterval 做一次
-// 全量补偿（DispatchPendingTasks）。两者各用一个 goroutine：全量补偿运行期间周期补偿照常执行。Server 应用（MySQL
-// 后端经 leader 选主）与内嵌的 assembly.Engine 共用它。
+// Reconciler 是周期补偿循环：每隔 Interval 做一次 Reconcile（lookahead 为两个间隔，把 lookahead 内到期的定时器挂到
+// 本进程，并接管持久化状态已过期超过 DefaultOverdueTimerGrace 的定时器），每隔 FullScanInterval 做一次全量补偿
+// （DispatchPendingTasks）。两者各用一个 goroutine：全量补偿运行期间周期补偿照常执行。任务的投递与补投不在这里，
+// 由 DueScanner 负责。Server 应用（MySQL 后端经 leader 选主）与内嵌的 assembly.Engine 共用它。
 type Reconciler struct {
 	Server           *Server
 	Interval         time.Duration
@@ -54,12 +54,9 @@ func runEvery(ctx context.Context, interval time.Duration, fn func(context.Conte
 // reconcile 处理有到期或待处理事项的 Running Run。单个 Run 的失败不影响其余 Run。
 func (r Reconciler) reconcile(ctx context.Context) {
 	logger := r.Server.logger
-	result, overdue, err := r.Server.Reconcile(ctx, DefaultOverdueTimerGrace, r.Lookahead())
+	overdue, err := r.Server.Reconcile(ctx, DefaultOverdueTimerGrace, r.Lookahead())
 	if err != nil {
 		logger.Error("workflow reconciliation incomplete", "err", err)
-	}
-	if result.WorkflowTasks > 0 || result.ActivityTasks > 0 {
-		logger.Info("workflow dispatch reconciliation completed", "workflow_tasks", result.WorkflowTasks, "activity_tasks", result.ActivityTasks)
 	}
 	if overdue != (OverdueTimerResult{}) {
 		logger.Warn("workflow overdue timers taken over",
@@ -67,13 +64,12 @@ func (r Reconciler) reconcile(ctx context.Context) {
 			"durable_timers", overdue.DurableTimers,
 			"activity_timeouts", overdue.ActivityTimeouts,
 			"workflow_task_timeouts", overdue.WorkflowTaskTimeouts,
-			"workflow_tasks", overdue.WorkflowTasks,
-			"activity_tasks", overdue.ActivityTasks)
+			"workflow_tasks", overdue.WorkflowTasks)
 	}
 }
 
-// reconcileAll 逐页批量检查全部 Running Run，兜底没有到期索引的崩溃窗口（子 Run 补建、
-// 终态写回、父关闭策略、子 Run 取消请求补发），再删除到期超过一天的 Activity Worker 路由。
+// reconcileAll 给缺少投递意图的待领取任务补行，逐页批量检查全部 Running Run，兜底没有到期索引的崩溃窗口（子 Run
+// 补建、终态写回、父关闭策略、子 Run 取消请求补发），再删除到期超过一天的 Activity Worker 路由。
 func (r Reconciler) reconcileAll(ctx context.Context) {
 	started := r.Server.clock.Now()
 	result, err := r.Server.DispatchPendingTasks(ctx)
@@ -87,6 +83,6 @@ func (r Reconciler) reconcileAll(ctx context.Context) {
 	}
 	r.Server.logger.Info("workflow full reconciliation finished",
 		"duration", r.Server.clock.Now().Sub(started),
-		"workflow_tasks", result.WorkflowTasks,
-		"activity_tasks", result.ActivityTasks)
+		"ensured_workflow_task_intents", result.WorkflowTasks,
+		"ensured_activity_task_intents", result.ActivityTasks)
 }

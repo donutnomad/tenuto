@@ -156,7 +156,7 @@ make run-server
 | `GET /health/live` | 进程存活 |
 | `GET /health/ready` | 数据库、matching（内嵌模式含 matching 自身在服务）、恢复和路由就绪。数据库检查用每个连接池里一条专用连接 Ping，不在业务连接池上排队：池被业务请求占满时 readiness 照常通过，数据库失联时失败 |
 
-Tenuto Server 在完成 Run 恢复、pending task 补投递和 sticky assignment 校正后开放 readiness。
+启动恢复在后台运行，不阻塞 readiness。待领取的任务都有投递意图，由提交副本与 leader 的兜底扫描投递，sticky schedule-to-start 期限也由兜底扫描处理。
 
 ## 优雅退出
 

@@ -236,7 +236,7 @@ func (s *Server) HandleActivityStarted(runID string, scheduledEventID int64, att
 
 // RecoverRun 对单个 run 做一次启动恢复级别的补偿。
 func (s *Server) RecoverRun(ctx context.Context, runID string) error {
-	_, err := s.reconcileRun(ctx, runID, true, testRecoveryHorizon)
+	_, err := s.reconcileRun(ctx, runID, reconcileStartup, testRecoveryHorizon)
 	return err
 }
 

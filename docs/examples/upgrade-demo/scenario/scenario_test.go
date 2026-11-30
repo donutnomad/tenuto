@@ -15,6 +15,7 @@ import (
 	"github.com/donutnomad/tenuto/docs/examples/upgrade-demo/scenario"
 	"github.com/donutnomad/tenuto/sdk/worker"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/http/runtimehttp"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
@@ -39,7 +40,7 @@ func TestUpgradeScenarios(t *testing.T) {
 
 // startServer 用真实 HTTP 暴露一个内存后端的 Server。Server 自己不执行 Workflow Task。
 // 组装与 tenuto-server 的 WORKFLOW_BACKEND=memory 相同：内存存储、内存 Workflow Task 队列、
-// 按 Namespace + Task Queue + BuildID 投递的内存 Activity 队列。
+// 按 Namespace + Task Queue + BuildID 投递的内存 Activity 队列，以及兜底扫描。
 func startServer(t *testing.T) string {
 	t.Helper()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(1024), ActivityRouter: memory.NewActivityQueueRouter(1024)})
@@ -49,8 +50,15 @@ func startServer(t *testing.T) string {
 	httpServer := httptest.NewUnstartedServer(handler)
 	httpServer.Config.BaseContext = func(net.Listener) context.Context { return serverCtx }
 	httpServer.Start()
+	// 与 tenuto-server 一样运行兜底扫描：契约拒绝推后的 Activity 与没有被领取的任务由它重新投递。
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		_ = engine.DueScanner{Server: server}.Start(serverCtx)
+	}()
 	t.Cleanup(func() {
 		cancel()
+		<-scanned
 		httpServer.Close()
 		server.Stop()
 	})

@@ -95,7 +95,11 @@ func TestCrossRecoveryRebuildsAllStatesFromDB(t *testing.T) {
 	t.Cleanup(srv2.Stop)
 	callsBeforeRecovery := mgr.getEventsCalls.Load()
 
-	if _, err := srv2.recoverActivityRetries(context.Background(), runID, true, testRecoveryHorizon); err != nil {
+	run, err := mgr.Get(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv2.recoverActivityRetries(run, reconcileStartup, testRecoveryHorizon); err != nil {
 		t.Fatalf("recoverActivityRetries: %v", err)
 	}
 	if err := srv2.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {

@@ -10,16 +10,20 @@ import (
 	"github.com/donutnomad/tenuto/program/programtest"
 	"github.com/donutnomad/tenuto/protocol"
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-func TestWorkflowRuntimeDispatchPendingTasksRecoversHistoryOutbox(t *testing.T) {
+// 队列不可用期间调度的 Activity：快路径入队失败、把投递意图推后；队列恢复后兜底扫描投递一次，补投等待之内
+// 再扫描不重复投递。
+func TestScanDueDeliversActivityAfterQueueOutage(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{err: errors.New("workflow queue down")}
 	activityTasks := &switchableTaskQueue{err: errors.New("activity queue down")}
-	server := assembleServer(mgr, workflowTasks, activityTasks)
+	clk := clocktest.NewFake(testClockStart)
+	server := assembleServerWithClock(mgr, workflowTasks, activityTasks, clk)
 
 	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{
 		Type:    "wf-dispatch",
@@ -52,58 +56,24 @@ func TestWorkflowRuntimeDispatchPendingTasksRecoversHistoryOutbox(t *testing.T) 
 
 	workflowTasks.err = nil
 	activityTasks.err = nil
-	result, err := server.DispatchPendingTasks(ctx)
+	clk.Advance(execution.RunTaskFastPathGrace)
+	result, err := server.ScanDue(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.WorkflowTasks != 0 || result.ActivityTasks != 1 {
-		t.Fatalf("unexpected dispatch result: %+v", result)
+	if result.Delivered != 1 {
+		t.Fatalf("unexpected scan result: %+v", result)
 	}
 	if len(activityTasks.tasks) != 1 || activityTasks.tasks[0].Task.ActivityID != "capture" {
-		t.Fatalf("expected recovered activity task, got %+v", activityTasks.tasks)
+		t.Fatalf("expected delivered activity task, got %+v", activityTasks.tasks)
 	}
 
-	result, err = server.DispatchPendingTasks(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.WorkflowTasks != 0 || result.ActivityTasks != 0 {
-		t.Fatalf("expected dispatch state to skip duplicate delivery, got %+v", result)
+	clk.Advance(execution.RunTaskRedeliveryBase - time.Millisecond)
+	if result, err = server.ScanDue(ctx); err != nil || result.Delivered != 0 {
+		t.Fatalf("scan within the redelivery wait = %+v err=%v, want no duplicate delivery", result, err)
 	}
 	if len(activityTasks.tasks) != 1 {
-		t.Fatalf("expected one recovered activity task after duplicate scan, got %d", len(activityTasks.tasks))
-	}
-}
-
-func TestWorkflowRuntimeDispatchPendingTasks(t *testing.T) {
-	ctx := context.Background()
-	mgr := memory.NewExecutionManager()
-	workflowTasks := &switchableTaskQueue{err: errors.New("workflow queue down")}
-	activityTasks := newTestTaskQueue()
-	server := assembleServer(mgr, workflowTasks, activityTasks)
-
-	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "wf-dispatch-http", Program: programtest.Noop()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runID, err := startedRunID(server.StartWorkflow(ctx, "", ref.WorkflowType, ref.WorkflowType, "", nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(workflowTasks.tasks) != 0 {
-		t.Fatalf("expected workflow queue to stay empty while down, got %d", len(workflowTasks.tasks))
-	}
-
-	workflowTasks.err = nil
-	result, err := server.DispatchPendingTasks(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.WorkflowTasks != 1 || result.ActivityTasks != 0 {
-		t.Fatalf("unexpected dispatch result: %+v", result)
-	}
-	if len(workflowTasks.tasks) != 1 || workflowTasks.tasks[0].Task.RunID != runID {
-		t.Fatalf("expected recovered workflow task, got %+v", workflowTasks.tasks)
+		t.Fatalf("expected one delivered activity task after the second scan, got %d", len(activityTasks.tasks))
 	}
 }
 

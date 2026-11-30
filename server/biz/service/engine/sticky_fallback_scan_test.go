@@ -77,6 +77,7 @@ func newCountingStickyScanManager(t *testing.T, extraRuns int) (*countingStickyS
 		StickyWorkerBuildID:     "workflow-v1",
 		StickyExpiresAt:         &expired,
 		OpenWorkflowTaskEventID: 42,
+		OpenWaits:               map[int64]execution.WaitingState{42: {Type: execution.WaitingWorkflowTask}},
 	})
 	// 历史 run：它们没有 sticky，老路径仍会对每一条发一次 GetWorkflowExecutionState。
 	for i := range extraRuns {
@@ -85,6 +86,15 @@ func newCountingStickyScanManager(t *testing.T, extraRuns int) (*countingStickyS
 				ID: fmt.Sprintf("historical-run-%d", i), WorkflowID: "wf-old", WorkflowType: "wf-old", Status: history.StatusCompleted,
 			}))
 		})
+	}
+	// open WFT 的投递意图：已投递过，下一次补投在很久之后；sticky 期限扫描把它推到当下。
+	if err := base.RunInTx(func(tx execution.ExecutionTx) error {
+		return tx.UpsertRunTask(&execution.RunTask{
+			RunTaskKey: execution.RunTaskKey{RunID: run.ID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: 42},
+			FireAt:     time.Now().Add(time.Hour),
+		})
+	}); err != nil {
+		t.Fatal(err)
 	}
 	return &countingStickyScanManager{stickyDeadlineTestManager: base}, run
 }
@@ -100,8 +110,8 @@ func TestStickyFallbackUsesTargetedScan(t *testing.T) {
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
-		t.Fatalf("FallbackExpiredStickyWorkflowTasks: %v", err)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatalf("ScanDue: %v", err)
 	}
 
 	list, getState, scan := mgr.counts()
@@ -111,14 +121,13 @@ func TestStickyFallbackUsesTargetedScan(t *testing.T) {
 	if list != 0 {
 		t.Fatalf("List 调用次数 = %d, want 0——仍在全表扫所有历史 run（问题 3 回归）", list)
 	}
-	// 扫描阶段必须 0 次单查。仍会有 1 次，来自 dispatchWorkflowTask 为**被重投的那条**
-	// 读 sticky 路由信息（server.go 中 wfQueue 是 StickyWorkflowTaskQueue 时的分支）——
-	// 那是 O(真正过期数)，不是 O(累计 run 数)，与本问题无关。
-	// 故上界取"过期条数"（本用例 1 条），而不是 0：>1 即说明又在按 run 逐个单查。
+	// sticky 期限扫描阶段必须 0 次单查。仍会有 2 次，都来自**被重投的那条**：兜底扫描按 state 判定它的投递意图
+	// 是否陈旧，投递时读 sticky 路由信息——那是 O(真正过期数)，不是 O(累计 run 数)，与本问题无关。
+	// 故上界取"过期条数 × 2"（本用例 1 条），超过即说明又在按 run 逐个单查。
 	const expiredRuns = 1
-	if getState > expiredRuns {
+	if getState > 2*expiredRuns {
 		t.Fatalf("GetWorkflowExecutionState 调用次数 = %d, want <= %d——仍在逐个单查（%d 条历史 run，问题 3 回归）",
-			getState, expiredRuns, historicalRuns)
+			getState, 2*expiredRuns, historicalRuns)
 	}
 	if mgr.lastScanLimit != stickyFallbackScanLimit {
 		t.Fatalf("扫描 limit = %d, want %d——单轮必须有封顶", mgr.lastScanLimit, stickyFallbackScanLimit)
@@ -146,8 +155,8 @@ func TestStickyFallbackScanScalesWithExpiredNotTotalRuns(t *testing.T) {
 	queryCountFor := func(extraRuns int) (list, getState, scan int) {
 		mgr, _ := newCountingStickyScanManager(t, extraRuns)
 		server := assembleServer(mgr, &nonDeadlineStickyQueue{}, newTestTaskQueue())
-		if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
-			t.Fatalf("FallbackExpiredStickyWorkflowTasks(extraRuns=%d): %v", extraRuns, err)
+		if _, err := server.ScanDue(context.Background()); err != nil {
+			t.Fatalf("ScanDue(extraRuns=%d): %v", extraRuns, err)
 		}
 		return mgr.counts()
 	}
@@ -185,8 +194,8 @@ func TestStickyFallbackSkipsWhenStickyStillValid(t *testing.T) {
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
-		t.Fatalf("FallbackExpiredStickyWorkflowTasks: %v", err)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatalf("ScanDue: %v", err)
 	}
 
 	state, err := base.GetWorkflowExecutionState(run.ID)

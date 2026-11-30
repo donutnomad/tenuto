@@ -17,7 +17,7 @@ func TestReconcileArmsOnlyTimersDueWithinLookahead(t *testing.T) {
 	ref := timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: schedID}
 	const lookahead = 10 * time.Minute
 
-	if _, _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
+	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
 		t.Fatal(err)
 	}
 	if timerArmed(survivor, ref) {
@@ -25,7 +25,7 @@ func TestReconcileArmsOnlyTimersDueWithinLookahead(t *testing.T) {
 	}
 
 	clk.Advance(55 * time.Minute)
-	if _, _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
+	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
 		t.Fatal(err)
 	}
 	deadline, armed := survivor.timers.Deadline(ref)
@@ -58,7 +58,7 @@ func TestReconcileSchedulesLostWorkflowActivation(t *testing.T) {
 		t.Fatal("signal without a scheduled WFT must leave the run needing a workflow task")
 	}
 
-	if _, _, err := survivor.Reconcile(context.Background(), overdueTestGrace, 0); err != nil {
+	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, 0); err != nil {
 		t.Fatal(err)
 	}
 	state, err := mgr.GetWorkflowExecutionState(runID)

@@ -113,7 +113,7 @@ func TestStickyExecutionFallsBackToAnotherWorkerAfterOwnerStops(t *testing.T) {
 
 	// 下一个 WFT 投给已停止的 owner-worker：sticky schedule-to-start 期限过后回落到普通队列。
 	clk.Advance(execution.StickyScheduleToStartTimeout + time.Second)
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
+	if _, err := server.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 

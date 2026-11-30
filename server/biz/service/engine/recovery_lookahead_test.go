@@ -52,7 +52,7 @@ func TestPeriodicReconcileArmsRunDeadlineEnteringLookahead(t *testing.T) {
 	}
 
 	advanceTo(clk, deadline.Add(-DefaultReconcileLookahead/2))
-	if _, _, err := restarted.Reconcile(ctx, DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
+	if _, err := restarted.Reconcile(ctx, DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
 		t.Fatal(err)
 	}
 	if armed, ok := restarted.timers.Deadline(ref); !ok || !armed.Equal(deadline) {

@@ -25,14 +25,25 @@ var runTaskUpsertColumns = []string{
 // UpsertRunTask 是一条 INSERT … ON DUPLICATE KEY UPDATE：补投记账归零，created_at 保留。
 func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 	t.locks.Leaf()
+	row, err := runTaskRow(task, t.store.clock.Now())
+	if err != nil {
+		return err
+	}
+	t.recordWorkflowTaskIntent(task.RunTaskKey, true)
+	return t.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "run_id"}, {Name: "kind"}, {Name: "scheduled_event_id"}},
+		DoUpdates: clause.AssignmentColumns(runTaskUpsertColumns),
+	}).Create(row).Error
+}
+
+// runTaskRow 把 task 改成 Normalize 之后的样子，返回要插入的行。
+func runTaskRow(task *execution.RunTask, now time.Time) (*RunTaskPO, error) {
 	task.Normalize()
 	traceContext, err := marshalStringMap(task.TraceContext)
 	if err != nil {
-		return fmt.Errorf("run task trace context: %w", err)
+		return nil, fmt.Errorf("run task trace context: %w", err)
 	}
-	t.recordWorkflowTaskIntent(task.RunTaskKey, true)
-	now := t.store.clock.Now()
-	row := &RunTaskPO{
+	return &RunTaskPO{
 		RunID:            task.RunID,
 		Kind:             string(task.Kind),
 		ScheduledEventID: task.ScheduledEventID,
@@ -43,11 +54,7 @@ func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 		TraceContextJSON: traceContext,
 		CreatedAt:        now,
 		UpdatedAt:        now,
-	}
-	return t.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "run_id"}, {Name: "kind"}, {Name: "scheduled_event_id"}},
-		DoUpdates: clause.AssignmentColumns(runTaskUpsertColumns),
-	}).Create(row).Error
+	}, nil
 }
 
 func (t *gormExecutionTx) DeleteRunTask(key execution.RunTaskKey) error {
@@ -116,6 +123,32 @@ func (s *Repository) DeferRunTask(key execution.RunTaskKey, at time.Time, errMsg
 			"last_error": execution.RunTaskError(errMsg),
 			"updated_at": s.clock.Now(),
 		}).Error
+}
+
+// DeleteStaleRunTask 是一条带 deliveries = ? AND fire_at = ? 条件的 DELETE。
+func (s *Repository) DeleteStaleRunTask(seen *execution.RunTask) (bool, error) {
+	result := gsql.From[RunTaskPO](RunTaskSchema).
+		Where(append(runTaskKeyIs(seen.RunTaskKey),
+			RunTaskSchema.Deliveries.Eq(seen.Deliveries),
+			RunTaskSchema.FireAt.Eq(seen.FireAt))...).
+		Delete(s.db)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+// EnsureRunTask 撞主键时不改任何列（onDuplicateKeyNoop），RowsAffected 为 0。
+func (s *Repository) EnsureRunTask(task *execution.RunTask) (bool, error) {
+	row, err := runTaskRow(task, s.clock.Now())
+	if err != nil {
+		return false, err
+	}
+	created := s.db.Clauses(onDuplicateKeyNoop("run_id")).Create(row)
+	if created.Error != nil {
+		return false, created.Error
+	}
+	return created.RowsAffected > 0, nil
 }
 
 func runTaskKeyIs(key execution.RunTaskKey) []clause.Expression {

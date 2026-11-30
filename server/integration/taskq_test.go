@@ -504,8 +504,8 @@ func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) 
 	}
 }
 
-// 持久队列里没有这个 Workflow Task，派发记录是 failed（入队失败后进程退出）：启动恢复按派发记录重新入队。
-func TestTaskQRecoversOpenWorkflowTaskWhoseDispatchFailed(t *testing.T) {
+// 持久队列里没有这个 Workflow Task，投递意图被推后（入队失败后进程退出）：新进程的兜底扫描按 fire_at 重新入队。
+func TestTaskQRedeliversOpenWorkflowTaskWhoseEnqueueFailed(t *testing.T) {
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -536,9 +536,9 @@ func TestTaskQRecoversOpenWorkflowTaskWhoseDispatchFailed(t *testing.T) {
 	if err := workflowQueue.Ack(ctx, lostLease); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflowStore.Dispatches.ReleaseTaskDispatch(protocol.Task{
-		Type: protocol.TaskTypeWorkflow, RunID: runID, ScheduledEventID: openWorkflowTaskID(t, firstServer, runID),
-	}, "enqueue failed"); err != nil {
+	if err := workflowStore.Executions.DeferRunTask(execution.RunTaskKey{
+		RunID: runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: openWorkflowTaskID(t, firstServer, runID),
+	}, time.Now(), "enqueue failed"); err != nil {
 		t.Fatal(err)
 	}
 	firstServer.Stop()
@@ -554,6 +554,9 @@ func TestTaskQRecoversOpenWorkflowTaskWhoseDispatchFailed(t *testing.T) {
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
 	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := secondServer.ScanDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 	worker := assembly.NewWorker(secondServer, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
@@ -576,8 +579,8 @@ func TestTaskQRecoversOpenWorkflowTaskWhoseDispatchFailed(t *testing.T) {
 	assertTemporalLikeHistory(t, history)
 }
 
-// 持久队列里没有这个 Activity 任务，派发记录是 failed（入队失败后进程退出）：启动恢复按派发记录重新入队。
-func TestTaskQRecoversOpenActivityWhoseDispatchFailed(t *testing.T) {
+// 持久队列里没有这个 Activity 任务，投递意图被推后（入队失败后进程退出）：新进程的兜底扫描按 fire_at 重新入队。
+func TestTaskQRedeliversOpenActivityWhoseEnqueueFailed(t *testing.T) {
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -625,7 +628,9 @@ func TestTaskQRecoversOpenActivityWhoseDispatchFailed(t *testing.T) {
 	if err := activityRouter.Ack(ctx, lostLease); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflowStore.Dispatches.ReleaseTaskDispatch(lostLease.Task, "enqueue failed"); err != nil {
+	if err := workflowStore.Executions.DeferRunTask(execution.RunTaskKey{
+		RunID: runID, Kind: execution.RunTaskActivityTask, ScheduledEventID: lostLease.Task.ScheduledEventID,
+	}, time.Now(), "enqueue failed"); err != nil {
 		t.Fatal(err)
 	}
 	firstServer.Stop()
@@ -641,6 +646,9 @@ func TestTaskQRecoversOpenActivityWhoseDispatchFailed(t *testing.T) {
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
 	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := secondServer.ScanDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 	worker := assembly.NewWorker(secondServer, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})

@@ -45,7 +45,7 @@ Browser WASM ─── Event History ── Trace Replay
 - Event History 与 mutable state 原子提交。
 - Durable Timer、Schedule、Child Workflow 与 Continue-As-New。
 - Worker Version 路由与 Sticky assignment。
-- 崩溃恢复、pending task 补投递与 dispatch 对账。
+- 投递意图（outbox）的快路径投递、leader 兜底扫描与补投，以及崩溃恢复。
 - Console 所需的可见性和调试 API。
 - 默认在进程内执行 Workflow Task（`WORKFLOW_WORKER_ENABLED=false` 时由独立 Workflow Worker 执行）。
 
@@ -54,9 +54,9 @@ Browser WASM ─── Event History ── Trace Replay
 Tenuto 使用双层状态模型：
 
 - **Mutable State** 保存当前执行状态，恢复复杂度与 pending 工作量相关。
-- **Event History** 保存不可变执行记录，承担重放、审计和 dispatch outbox 语义。
+- **Event History** 保存不可变执行记录，承担重放与审计。
 
-Activity、Timer 和 Child Workflow 的状态更新与对应事件在同一个 `RunInTx` 事务中提交。
+Activity、Timer 和 Child Workflow 的状态更新与对应事件在同一个 `RunInTx` 事务中提交。让一个 Workflow Task 或 Activity attempt 变成待领取的事务同事务写它的投递意图（`tenuto_run_tasks` 一行）：提交后由提交副本立即投递，领取它的事务删除这行；提交副本在投递前退出、入队失败、投递在队列里丢失、Activity 重试退避超出 4 秒的，由持有 `workflow:due-scanner` 租约的 leader 副本每 2 秒扫描到期的行投递。
 
 ## TaskQ Matching
 

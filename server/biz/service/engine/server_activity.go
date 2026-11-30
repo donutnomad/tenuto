@@ -400,10 +400,9 @@ func (s *Server) releaseActivityAttempt(ctx context.Context, runID string, branc
 
 // RefuseIncompatibleActivityClaim 在 Worker 开始一次 attempt 之前校验它的契约。Activity 任务不绑定 build，队列上任何 Worker
 // 都能领取；Run 当前 Program 为这个 Activity 类型声明了契约、而领取的 Worker 这个 build 的上报与声明不兼容时拒绝：
-// attempt 不开始、不消耗，这份投递由 Worker 确认丢弃，释放派发记录，投递意图推后到 Workflow Task 失败退避的首个间隔
-// （activity_route_unavailable 等待 Worker 用的同一个退避）之后（DeferRunTask），到期重新投递。只有不兼容的 Worker 在线时，
-// 每个间隔只投递一次。步 2c 的兜底扫描上线之前，到期投递由本进程的 timer 负责；周期补偿或启动恢复先到时按已释放的
-// 派发记录立即重投（它们会停掉这个 timer）。派发记录随步 2c 退役时这次释放一起删除。
+// attempt 不开始、不消耗，这份投递由 Worker 确认丢弃，投递意图推后到 Workflow Task 失败退避的首个间隔
+// （activity_route_unavailable 等待 Worker 用的同一个退避）之后（DeferRunTask），由扫描器（DueScanner）在 fire_at 之后的
+// 一轮重新投递。只有不兼容的 Worker 在线时，每个间隔只投递一次。
 //
 // run 是本次请求经 TaskRun 读到的 Run，对照它当前采用的 Program 版本。
 func (s *Server) RefuseIncompatibleActivityClaim(ctx context.Context, task protocol.Task, run *execution.Run) (bool, error) {
@@ -435,16 +434,11 @@ func (s *Server) RefuseIncompatibleActivityClaim(ctx context.Context, task proto
 		slog.Duration("redelivery_delay", delay),
 		slog.Any("err", mismatch),
 	)
-	if err := s.dispatches.ReleaseTaskDispatch(dispatch.NormalizeTask(task), "worker contract mismatch"); err != nil {
-		return false, err
-	}
 	at := s.clock.Now().Add(delay)
 	key := execution.RunTaskKey{RunID: task.RunID, Kind: execution.RunTaskActivityTask, ScheduledEventID: task.ScheduledEventID}
 	if err := s.mgr.DeferRunTask(key, at, "worker contract mismatch: "+mismatch.Error()); err != nil {
 		return false, err
 	}
-	// 到期时按 state 重建任务、释放同 attempt 的派发记录后投递（deliverActivityTask 没有快照时先释放）。
-	s.timers.Arm(activityTimerRef(timerActivityTask, task.RunID, task.ScheduledEventID), at)
 	return true, nil
 }
 

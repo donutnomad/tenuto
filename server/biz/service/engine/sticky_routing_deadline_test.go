@@ -8,7 +8,6 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
-	dispatchpkg "github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
@@ -28,22 +27,9 @@ func TestAtomicStickyRoutingDeadlineClearsAssignmentWithoutRedispatch(t *testing
 	})
 	queue := &atomicDeadlineTestQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
-	task := protocol.Task{
-		Namespace:        protocol.DefaultNamespace,
-		Type:             protocol.TaskTypeWorkflow,
-		RunID:            run.ID,
-		ScheduledEventID: 42,
-	}
-	dispatchLease, acquired, err := server.dispatches.AcquireTaskDispatch(task, time.Minute)
-	if err != nil || !acquired {
-		t.Fatalf("acquire dispatch: acquired=%v err=%v", acquired, err)
-	}
-	if err := server.dispatches.MarkTaskDispatchDispatched(task, dispatchLease.LeaseID); err != nil {
-		t.Fatal(err)
-	}
 
-	if err := server.FallbackExpiredStickyWorkflowTasks(context.Background()); err != nil {
-		t.Fatal(err)
+	if result, err := server.ScanDue(context.Background()); err != nil || result.StickyFallbacks != 1 {
+		t.Fatalf("scan = %+v err=%v, want one sticky session cleared", result, err)
 	}
 	state, err := mgr.GetWorkflowExecutionState(run.ID)
 	if err != nil {
@@ -55,13 +41,6 @@ func TestAtomicStickyRoutingDeadlineClearsAssignmentWithoutRedispatch(t *testing
 	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
 		t.Fatalf("queue enqueues: normal=%d sticky=%d", queue.normalEnqueues, queue.stickyEnqueues)
 	}
-	dispatch, ok, err := server.dispatches.(*memory.DispatchRepository).GetTaskDispatch(task)
-	if err != nil || !ok {
-		t.Fatalf("get dispatch: found=%v err=%v", ok, err)
-	}
-	if dispatch.Status != dispatchpkg.StatusDispatched || dispatch.Attempts != 1 {
-		t.Fatalf("dispatch after fallback = %+v", dispatch)
-	}
 }
 
 type atomicDeadlineTestQueue struct {
@@ -70,7 +49,6 @@ type atomicDeadlineTestQueue struct {
 }
 
 func (*atomicDeadlineTestQueue) HandlesStickyRoutingDeadline() bool { return true }
-func (*atomicDeadlineTestQueue) Durable() bool                      { return false }
 
 func (q *atomicDeadlineTestQueue) Enqueue(context.Context, protocol.Task) error {
 	q.normalEnqueues++
@@ -169,9 +147,9 @@ func (q *pollDeadlineRecordingQueue) DequeueForWorker(ctx context.Context, _ str
 	return protocol.TaskLease{}, protocol.ErrTaskPollTimeout
 }
 
-// 队列自己处理 sticky 期限（TaskQ）时，Workflow Task 长轮询按调用方的期限进行，不再截成每秒一轮；
-// 期限由引擎处理的队列仍每秒重新开始，让期限扫描按节拍重新派发过期投递。
-func TestWorkflowTaskPollIsNotRestartedEverySecondWhenQueueHandlesStickyDeadline(t *testing.T) {
+// Workflow Task 长轮询按调用方的期限进行，不截成每秒一轮：sticky 期限的回落由兜底扫描负责，与队列是否自己处理
+// sticky 期限无关。
+func TestWorkflowTaskPollUsesCallerDeadline(t *testing.T) {
 	for _, handles := range []bool{true, false} {
 		queue := &pollDeadlineRecordingQueue{handlesDeadline: handles}
 		server := assembleServer(memory.NewExecutionManager(), queue, newTestTaskQueue())
@@ -180,17 +158,11 @@ func TestWorkflowTaskPollIsNotRestartedEverySecondWhenQueueHandlesStickyDeadline
 		_, err := server.dequeueWorkflowTask(ctx, "worker-a")
 		cancel()
 		server.Stop()
-		if handles {
-			if err != protocol.ErrTaskPollTimeout {
-				t.Fatalf("handles=%v: err = %v, want the queue's poll timeout", handles, err)
-			}
-			if len(queue.deadlines) != 1 || !queue.deadlines[0].Equal(callerDeadline) {
-				t.Fatalf("handles=%v: poll deadlines = %v, want the caller's %v", handles, queue.deadlines, callerDeadline)
-			}
-			continue
+		if err != protocol.ErrTaskPollTimeout {
+			t.Fatalf("handles=%v: err = %v, want the queue's poll timeout", handles, err)
 		}
-		if len(queue.deadlines) == 0 || queue.deadlines[0].Sub(time.Now()) > stickyFallbackScanInterval {
-			t.Fatalf("handles=%v: poll deadlines = %v, want at most %v from now", handles, queue.deadlines, stickyFallbackScanInterval)
+		if len(queue.deadlines) != 1 || !queue.deadlines[0].Equal(callerDeadline) {
+			t.Fatalf("handles=%v: poll deadlines = %v, want the caller's %v", handles, queue.deadlines, callerDeadline)
 		}
 	}
 }

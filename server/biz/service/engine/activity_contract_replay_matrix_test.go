@@ -513,11 +513,8 @@ func TestPendingActivityContractWindow(t *testing.T) {
 		if !deferred {
 			t.Fatalf("intents after refusal = %+v, want the activity intent deferred with the mismatch", rows)
 		}
-		// 拒绝释放派发记录：随后的周期补偿立即重投（它会停掉拒绝挂的 timer，派发记录挡住时就什么也不投）。
-		if _, _, err := controlled.Server.Reconcile(context.Background(), 30*time.Second, time.Minute); err != nil {
-			t.Fatal(err)
-		}
-		task = dequeueContractActivityWithin(t, controlled.Activities, "example.c", 4*time.Second)
+		// 退避到期后兜底扫描重新投递。
+		task = scanUntilContractActivity(t, controlled.Server, controlled.Activities, "example.c", 4*time.Second)
 		registerContractWorkerReporting(t, controlled.Server, true, false)
 		if refused, err := controlled.Server.RefuseIncompatibleActivityClaim(context.Background(), task, run); err != nil || refused {
 			t.Fatalf("new-input worker claim refused=%v err=%v, want accepted", refused, err)
@@ -663,6 +660,32 @@ func completeContractActivity(t *testing.T, server *engine.Server, router *memor
 func dequeueContractActivity(t *testing.T, router *memory.ActivityQueueRouter, activityType string) protocol.Task {
 	t.Helper()
 	return dequeueContractActivityWithin(t, router, activityType, 10*time.Second)
+}
+
+// scanUntilContractActivity 反复做兜底扫描，直到 activityType 的任务出现在队列里，至多等 wait。
+func scanUntilContractActivity(t *testing.T, server *engine.Server, router *memory.ActivityQueueRouter, activityType string, wait time.Duration) protocol.Task {
+	t.Helper()
+	deadline := time.Now().Add(wait)
+	for {
+		if _, err := server.ScanDue(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		worker := protocol.WorkerRoutingInfo{Namespace: protocol.DefaultNamespace, Identity: "contract-worker", BuildID: "contract-build"}
+		ctx, cancel := context.WithTimeout(protocol.WithWorkerRoutingInfo(protocol.WithNamespace(context.Background(), protocol.DefaultNamespace), worker), 200*time.Millisecond)
+		lease, err := router.Dequeue(ctx, "contract-replay")
+		cancel()
+		if err == nil {
+			if lease.Task.ActivityType != activityType {
+				t.Fatalf("activity type = %q, want %q (step %s)", lease.Task.ActivityType, activityType, lease.Task.ActivityID)
+			}
+			task := lease.Task
+			task.WorkerIdentity, task.WorkerBuildID = worker.Identity, worker.BuildID
+			return task
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("activity %q was not redelivered within %s: %v", activityType, wait, err)
+		}
+	}
 }
 
 func dequeueContractActivityWithin(t *testing.T, router *memory.ActivityQueueRouter, activityType string, wait time.Duration) protocol.Task {

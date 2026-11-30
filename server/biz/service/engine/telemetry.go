@@ -72,6 +72,7 @@ type engineTelemetry struct {
 	transactionCounter  metric.Int64Counter
 	transactionDuration metric.Float64Histogram
 	backlogCounter      metric.Int64Counter
+	wftRepairCounter    metric.Int64Counter
 	gcReclaimedCounter  metric.Int64Counter
 	gcFailureCounter    metric.Int64Counter
 	gcBacklog           metric.Int64Gauge
@@ -92,6 +93,7 @@ func newEngineTelemetry(providers tenutotel.Providers, clk clock.Clock) *engineT
 	t.transactionCounter, _ = meter.Int64Counter("tenuto.persistence.transactions", metric.WithUnit("{transaction}"))
 	t.transactionDuration, _ = meter.Float64Histogram("tenuto.persistence.transaction.duration", metric.WithUnit("s"))
 	t.backlogCounter, _ = meter.Int64Counter("tenuto.task.backlog", metric.WithUnit("{task}"))
+	t.wftRepairCounter, _ = meter.Int64Counter("tenuto.recovery.workflow_task_repairs", metric.WithUnit("{run}"))
 	t.gcReclaimedCounter, _ = meter.Int64Counter("tenuto.retention.gc.reclaimed", metric.WithUnit("{object}"))
 	t.gcFailureCounter, _ = meter.Int64Counter("tenuto.retention.gc.failures", metric.WithUnit("{task}"))
 	t.gcBacklog, _ = meter.Int64Gauge("tenuto.retention.gc.backlog", metric.WithUnit("{task}"))
@@ -133,10 +135,11 @@ func (t *engineTelemetry) recordScheduleToStart(ctx context.Context, task protoc
 	))
 }
 
-// recordBacklog 记录 reconciler 一轮补投的积压任务数。
+// recordBacklog 记录扫描器（DueScanner）补投的任务数：投递过、超过补投等待仍没有被领取的任务，以及提交副本没有
+// 投递的 Workflow Task。Activity 重试退避到期的首次投递是正常路径，不计入。
 //
-// 这个计数**持续非零本身就是故障信号**：正常路径下任务在调度时即已投递，reconciler
-// 只是兜底。它一直在补，说明主投递路径在丢任务。
+// 这个计数**持续非零本身就是故障信号**：正常路径下任务在调度事务提交后即由快路径投递并很快被领取，扫描器
+// 只是兜底。它一直在补，说明 Worker 不足、或投递在队列里丢失、或提交副本在投递前退出。
 func (t *engineTelemetry) recordBacklog(ctx context.Context, workflowTasks, activityTasks int) {
 	if workflowTasks > 0 {
 		t.backlogCounter.Add(ctx, int64(workflowTasks),
@@ -146,6 +149,11 @@ func (t *engineTelemetry) recordBacklog(ctx context.Context, workflowTasks, acti
 		t.backlogCounter.Add(ctx, int64(activityTasks),
 			metric.WithAttributes(attribute.String(tenutotel.AttrTaskType, string(protocol.TaskTypeActivity))))
 	}
+}
+
+// recordWorkflowTaskRepair 记录恢复审计补调度的 WFT：WFT 调度与事实同事务提交之后，它只应来自旧版本写下的 Run。
+func (t *engineTelemetry) recordWorkflowTaskRepair(ctx context.Context) {
+	t.wftRepairCounter.Add(ctx, 1)
 }
 
 // recordGCReclaimed 记录保留期回收删除的对象数。

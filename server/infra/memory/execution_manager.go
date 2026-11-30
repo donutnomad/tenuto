@@ -1274,6 +1274,30 @@ func (m *ExecutionManager) DeferRunTask(key execution.RunTaskKey, at time.Time, 
 	return nil
 }
 
+func (m *ExecutionManager) DeleteStaleRunTask(seen *execution.RunTask) (bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	task, ok := m.runTasks[seen.RunTaskKey]
+	if !ok || task.Deliveries != seen.Deliveries || !task.FireAt.Equal(seen.FireAt) {
+		return false, nil
+	}
+	delete(m.runTasks, seen.RunTaskKey)
+	return true, nil
+}
+
+func (m *ExecutionManager) EnsureRunTask(task *execution.RunTask) (bool, error) {
+	task.Normalize()
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if _, ok := m.runTasks[task.RunTaskKey]; ok {
+		return false, nil
+	}
+	stored := cloneRunTask(task)
+	stored.CreatedAt, stored.UpdatedAt = m.clock.Now(), m.clock.Now()
+	m.runTasks[task.RunTaskKey] = stored
+	return true, nil
+}
+
 func cloneRunTask(task *execution.RunTask) *execution.RunTask {
 	cloned := *task
 	cloned.TraceContext = cloneStringMap(task.TraceContext)

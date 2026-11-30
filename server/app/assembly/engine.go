@@ -15,7 +15,8 @@ import (
 )
 
 // Engine 把一个 Server 与同进程的 Worker 组合起来，供示例与测试使用。Start 之后与 Server 应用一样运行周期补偿
-// （engine.Reconciler），重启后晚于启动恢复窗口的定时器由它在到期前挂上；Stop 时停止。
+// （engine.Reconciler，重启后晚于启动恢复窗口的定时器由它在到期前挂上）与兜底扫描（engine.DueScanner，投递意图的
+// 补投）；Stop 时停止。
 type Engine struct {
 	server     *engine.Server
 	worker     *worker.Worker
@@ -48,6 +49,7 @@ func (e *Engine) Start(ctx context.Context) {
 	reconcileCtx, cancel := context.WithCancel(ctx)
 	e.reconcileCancel = cancel
 	e.reconcileWG.Go(func() { _ = e.reconciler.Start(reconcileCtx) })
+	e.reconcileWG.Go(func() { _ = engine.DueScanner{Server: e.server}.Start(reconcileCtx) })
 	e.worker.Start(ctx)
 }
 

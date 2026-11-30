@@ -15,7 +15,8 @@ import (
 )
 
 // 保留期回收：到期任务的读取与推后、整树删除、孤儿兜底扫描（retention_scavenger.go）。
-// 派发记录属于派发聚合，整树删除经 dispatchrepo.DeleteRunDispatches 在同一事务内删除。
+// 已退役的派发记录（滚动升级期间旧版本副本写下的 tenuto_task_dispatches 行）属于派发聚合，整树删除经
+// dispatchrepo.DeleteRunDispatches 在同一事务内删除，直到之后的迁移删表。
 var _ execution.RetentionGCStore = (*Repository)(nil)
 
 // ListDueDeletionTasks 返回 fire_at <= now 的任务，按 fire_at 升序，最多 limit 条。
@@ -326,7 +327,7 @@ func (s *Repository) DeleteTree(treeID string) error {
 
 // deleteRunRows 在事务内删掉一批 run 的 dispatch、附属状态与 run 行。
 //
-// 顺序固定：task_dispatches 与 run_tasks（投递意图）最先 —— 它们会把已删 run 重新拉回执行路径，中间态里
+// 顺序固定：task_dispatches（旧版本副本写下的）与 run_tasks（投递意图）最先 —— 它们会把已删 run 重新拉回执行路径，中间态里
 // dispatcher 与扫描器不能捞到一个状态已被删掉的 run；随后是附属状态，最后是 run 行。
 // runs 行带 is_current/current_marker，删掉它即释放该 workflowID 的 current 槽位。
 // 附属状态表以 run_id 关联，tenuto_runs 的主键列是 id。

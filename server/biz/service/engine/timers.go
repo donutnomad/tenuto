@@ -22,7 +22,8 @@ const (
 	timerActivityScheduleToStart
 	timerActivityStartToClose
 	timerActivityHeartbeat
-	// timerActivityTask 在 Activity 投递意图的延迟行（重试退避、契约拒绝的退避）到期时投递，见 deliverActivityTask。
+	// timerActivityTask 在 Activity 投递意图的延迟行（重试退避）到期时投递，只用 ArmFunc 挂（带投递意图的快照），
+	// 见 deliverActivityTask。
 	timerActivityTask
 )
 
@@ -187,8 +188,6 @@ func (s *Server) fireTimer(ref timerRef) {
 		s.handleWorkflowTaskTimeoutFired(ctx, ref.RunID, ref.ScheduledEventID)
 	case timerDurable:
 		s.handleTimerFired(ctx, ref.RunID, ref.ScheduledEventID)
-	case timerActivityTask:
-		s.deliverActivityTask(ctx, ref.RunID, ref.ScheduledEventID, nil)
 	default:
 		if reason, ok := activityTimeoutKinds[ref.Kind]; ok {
 			s.handleActivityTimeout(ref.RunID, ref.ScheduledEventID, reason)

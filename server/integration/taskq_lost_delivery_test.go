@@ -10,6 +10,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/persistence"
 	"github.com/donutnomad/tenuto/server/infra/taskqueue/taskq"
@@ -20,7 +21,7 @@ import (
 // ============================================
 // - Error Case: sticky 会话在 TaskQ 已把投递交给目标 Worker（routing 期限内，RoutingFallback=false）之后被清除，
 //   这份投递仍按普通投递开始 open WFT。
-// - Error Case: open WFT 在 TaskQ 里没有投递，派发记录是 dispatched：reconciler 补投。
+// - Error Case: open WFT 在 TaskQ 里没有投递，投递意图记过投递：补投等待到期后兜底扫描补投。
 // - Error Case: 已关闭 WFT 的陈旧投递由 Server 确认一次后从 taskq_tasks 删除，不再重投。
 // ============================================
 
@@ -33,8 +34,8 @@ type lostDeliveryFixture struct {
 	wftID  int64
 }
 
-// newLostDeliveryFixture 启动一个 Run，取走并确认它第一个 WFT 在 TaskQ 里的投递：WFT 仍 open，派发记录是
-// dispatched，队列里没有它的投递，与故障注入里丢失投递之后的状态相同。
+// newLostDeliveryFixture 启动一个 Run，取走并确认它第一个 WFT 在 TaskQ 里的投递：WFT 仍 open，投递意图记过一次投递，
+// 队列里没有它的投递，与故障注入里丢失投递之后的状态相同。
 func newLostDeliveryFixture(t *testing.T, workflowID string) *lostDeliveryFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -124,17 +125,22 @@ func TestRealTaskQStickyDeliveryStartsOpenWorkflowTaskAfterStickyClear(t *testin
 	}
 }
 
-func TestRealTaskQReconcileRedeliversLostWorkflowTask(t *testing.T) {
+func TestRealTaskQScanRedeliversLostWorkflowTask(t *testing.T) {
 	f := newLostDeliveryFixture(t, "taskq-lost-delivery")
 	if _, err := f.poll(t, "worker-a", 500*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("poll before reconcile: err = %v, want no delivery", err)
+		t.Fatalf("poll before the scan: err = %v, want no delivery", err)
 	}
-	_, overdue, err := f.server.Reconcile(context.Background(), 0, 0)
+	// 补投等待（30s）到期：把投递意图的 fire_at 推到当下代替等待。
+	key := execution.RunTaskKey{RunID: f.runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: f.wftID}
+	if err := f.store.Executions.DeferRunTask(key, time.Now(), "redelivery wait elapsed"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.server.ScanDue(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overdue.WorkflowTasks != 1 {
-		t.Fatalf("overdue = %+v, want one workflow task redelivered", overdue)
+	if result.Delivered != 1 {
+		t.Fatalf("scan = %+v, want one workflow task redelivered", result)
 	}
 	lease, err := f.poll(t, "worker-a", 5*time.Second)
 	if err != nil {

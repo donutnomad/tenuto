@@ -34,7 +34,7 @@ func scheduleTimedCommand(t *testing.T, server *Server, mgr execution.ExecutionM
 	return runID, 0
 }
 
-// StartToClose 与 Heartbeat 超时各触发一次 attempt 失败，并按 retry policy 在退避到期后派发下一个 attempt。
+// StartToClose 与 Heartbeat 超时各触发一次 attempt 失败，并按 retry policy 在退避到期后派发下一个 attempt（兜底扫描）。
 // 假时钟驱动：推进到超时时刻之前不失败，退避到期之前不派发新 attempt。
 func TestActivityTimeoutTriggersRetryAttempt(t *testing.T) {
 	const backoff = 30 * time.Second
@@ -85,6 +85,10 @@ func TestActivityTimeoutTriggersRetryAttempt(t *testing.T) {
 				t.Fatalf("attempt 2 dispatched before its backoff: %d queued", len(queued))
 			}
 			clk.Advance(time.Millisecond)
+			// 30s 的退避超出本地 timer 窗口：到期由兜底扫描投递。
+			if _, err := server.ScanDue(context.Background()); err != nil {
+				t.Fatal(err)
+			}
 			retry := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 2 })
 			if retry.ActivityID != "step" {
 				t.Fatalf("retry step = %q", retry.ActivityID)
@@ -186,7 +190,7 @@ func TestStaleHeartbeatTimerFromOtherReplicaIgnored(t *testing.T) {
 		t.Fatal(err)
 	}
 	// other 的周期重建按当前持久化状态装定时器，之后的心跳只刷新 holder 的内存定时器。
-	if _, _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
+	if _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
 		t.Fatal(err)
 	}
 	if !timerArmed(other, activityTimerRef(timerActivityHeartbeat, runID, st.ScheduledEventID)) {
@@ -249,7 +253,7 @@ func TestScheduleToStartArmedForEachAttempt(t *testing.T) {
 	}
 	failedAt := clk.Now()
 	// lookahead 覆盖第 2 次 attempt 的 ScheduleToStart 截止时间（退避 30s + 1m）。
-	if _, _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, 2*time.Minute); err != nil {
+	if _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, 2*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	ref := activityTimerRef(timerActivityScheduleToStart, runID, st.ScheduledEventID)

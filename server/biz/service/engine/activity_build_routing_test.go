@@ -230,6 +230,7 @@ func TestIncompatibleClaimIsRefusedWithoutSpinning(t *testing.T) {
 
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	h.clk.Advance(time.Second)
+	h.scanDue()
 	claimed := h.mustClaim("pay-v1", "pay@v1", "payments", 1)
 	if claimed.Stamp != task.Stamp {
 		t.Fatalf("redelivered stamp = %d, want %d", claimed.Stamp, task.Stamp)
@@ -345,5 +346,14 @@ func TestScheduleWithOnlyIncompatibleWorkerWaitsForCompatibleBuild(t *testing.T)
 
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	h.clk.Advance(time.Second)
+	h.scanDue()
 	h.mustClaim("pay-v1", "pay@v1", "payments", 1)
+}
+
+// scanDue 做一轮兜底扫描：契约拒绝推后的投递意图在退避到期后由它重新投递。
+func (h *buildRoutingHarness) scanDue() {
+	h.t.Helper()
+	if _, err := h.server.ScanDue(context.Background()); err != nil {
+		h.t.Fatal(err)
+	}
 }

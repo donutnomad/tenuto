@@ -68,11 +68,13 @@ func TestStickySessionOutlivesLongActivity(t *testing.T) {
 	// Activity 运行 1 分钟（sticky schedule-to-start 的 12 倍）后才完成。
 	clk.Advance(time.Minute)
 	registerE2EActivities(t, server) // Activity Worker 在这 1 分钟里保持登记
-	if err := server.FallbackExpiredStickyWorkflowTasks(ctx); err != nil {
+	if _, err := server.ScanDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 	completeActivityTask(t, server, first, map[string]any{"first": "done"})
-	_ = dequeueActivityTask(t, activityTasks)
+	// 扫描器在这 1 分钟里补投过没有被领取的 first：跳过它的副本，等第二个 WFT 调度的 second。
+	for dequeueActivityTask(t, activityTasks).ActivityType != "activity.second" {
+	}
 
 	if got := workflowTasks.sticky.Load() - stickyBefore; got != 1 {
 		t.Fatalf("next workflow task enqueued sticky %d times after a one-minute activity (normal enqueues %d), want 1", got, workflowTasks.normal.Load())

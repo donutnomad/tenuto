@@ -29,9 +29,6 @@ var _ dispatch.TaskQueue = (*Queue)(nil)
 
 func (*Queue) HandlesStickyRoutingDeadline() bool { return true }
 
-// Durable 返回 true：任务持久化在 TaskQ 的存储里。
-func (*Queue) Durable() bool { return true }
-
 // IsTransient 报告 err 是否是 TaskQ 的暂时性失败：Enqueue、Ack、Nack 每次都遇到可重试的错误（分区换主、owner
 // 不可达）并用完了重试次数。gRPC Unavailable 由 runtimehttp 直接识别，这里只补上重试用完的情形。
 func IsTransient(err error) bool {

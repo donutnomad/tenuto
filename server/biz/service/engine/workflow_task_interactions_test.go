@@ -68,7 +68,7 @@ func TestFactsDuringBlockedBackoffWaitForRetry(t *testing.T) {
 	if err := server.CancelWorkflow(ctx, "", workflowType, "", "stop"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := server.Reconcile(ctx, 0, time.Minute); err != nil {
+	if _, err := server.Reconcile(ctx, 0, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,7 +134,7 @@ func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 			return server.RecoverRunningWorkflows(ctx, time.Minute)
 		},
 		"periodic reconcile": func(ctx context.Context, server *Server) error {
-			_, _, err := server.Reconcile(ctx, 30*time.Second, time.Minute)
+			_, err := server.Reconcile(ctx, 30*time.Second, time.Minute)
 			return err
 		},
 	} {
