@@ -204,6 +204,17 @@ func (s *workflowExecutionSession) Activate(ctx context.Context, activation hist
 	s.executor.commands = nil
 	s.executor.evalErr = nil
 	s.executor.execErr = nil
+	// session 停在更早的边界时（中间的 Workflow Task 由其他 Worker 完成），增量里夹着已完成的 Workflow Task：
+	// 先逐批重放并与它们的命令事件比对，再执行最后一批，与冷重放的分批一致（对标 Temporal SDK 按 Workflow Task
+	// 处理历史）。整段当作一个 live 批会改变协程调度顺序，例如 Update handler 抢在更早到达的 Signal 之前运行。
+	batches := executor2.SplitBatches(live)
+	if committed := batches[:len(batches)-1]; len(committed) > 0 {
+		if err := s.executor.restore(committed); err != nil {
+			return history.ActivationResult{}, s.failLocked(err)
+		}
+		s.executor.replayCommands = nil
+		live = batches[len(batches)-1]
+	}
 	if err := s.executor.activate(live); err != nil {
 		return history.ActivationResult{}, s.failLocked(err)
 	}
