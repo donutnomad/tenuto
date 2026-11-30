@@ -1,1 +1,1 @@
-probe.go:448:21: unsupported *ast.CallExpr: conversion from float64 to int is not supported; do the conversion in an activity or host function
+unsupported *ast.CallExpr: conversion from float64 to int is not supported; do the conversion in an activity or host function

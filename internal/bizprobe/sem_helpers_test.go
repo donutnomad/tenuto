@@ -3,15 +3,14 @@ package bizprobe
 import (
 	"context"
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
@@ -19,20 +18,16 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
-// update 重写生成的源码、golden 与录制的 History：go test ./internal/bizprobe -update。
-var update = flag.Bool("update", false, "rewrite generated matrix source, Program golden files and recorded histories")
-
 // selfContainedSources 里的函数只引用本文件的类型与函数，按单文件生成（与 go2wlang 单文件类型检查相同）；其余文件的
 // 函数跨文件引用类型，按包目录生成（与 tenuto-workflow-gen 相同）。按包目录生成每次都要加载整个包，单文件快一个数量级。
 var selfContainedSources = map[string]bool{"diff.go": true, "probe.go": true}
 
 type generated struct {
-	file   string
 	result sdkgen.Result
 	err    error
 }
 
-// genCache 按 Workflow 函数名缓存生成结果：同一个函数的多组输入、golden 与重放共用一份程序。
+// genCache 按 Workflow 函数名缓存生成结果：同一个函数的多组输入与 golden 共用一份程序。
 var genCache = map[string]generated{}
 
 // generate 生成本包里名为 name 的 Workflow 函数的 Program。
@@ -64,7 +59,7 @@ func generate(t *testing.T, name string) (sdkgen.Result, error) {
 			opts.Dir, opts.Filename = dir, file
 		}
 		result, err := sdkgen.GenerateFromSource(src, opts)
-		genCache[name] = generated{file: base, result: result, err: err}
+		genCache[name] = generated{result: result, err: err}
 		return result, err
 	}
 	t.Fatalf("no func %s in %s", name, dir)
@@ -97,102 +92,109 @@ func runNative(t *testing.T, fn any, input string) (outcome string) {
 	if err, _ := results[1].Interface().(error); err != nil {
 		return "error: " + err.Error()
 	}
-	return canonicalJSON(t, results[0].Interface())
+	return semtest.CanonicalJSON(results[0].Interface())
 }
 
-// runInputWorkflow 在一个 Workflow Task 里执行只依赖输入的 Workflow，返回冷重放（按 History 新建执行器）与 sticky
-// 会话（ExecutionSession 激活）的结果；输入按存储读回 History 的方式解码（jsonvalue，整数是 int64）。Workflow Task
-// 以 workflow_panic 失败时结果是 "panic"。
-func runInputWorkflow(t *testing.T, result sdkgen.Result, input string) (cold, sticky string) {
+func decodeStored(t *testing.T, raw string) map[string]any {
 	t.Helper()
 	var payload map[string]any
-	if err := jsonvalue.Unmarshal([]byte(input), &payload); err != nil {
+	if err := jsonvalue.Unmarshal([]byte(raw), &payload); err != nil {
 		t.Fatal(err)
 	}
-	first := firstWorkflowTask(payload)
-	commands, err := interpreter.NewWorkflowExecutor(result.Workflow, first).Execute()
-	cold = probeOutcome(t, commands, err)
+	return payload
+}
 
+// newSession 返回从空 History 恢复的 sticky 会话。
+func newSession(t *testing.T, result sdkgen.Result) executor.ExecutionSession {
+	t.Helper()
 	session := interpreter.NewExecutionSession(context.Background(), result.Workflow, 1)
-	defer session.Close()
+	t.Cleanup(func() { _ = session.Close() })
 	if _, err := session.Restore(context.Background(), interpreter.NewSliceHistoryIterator(nil)); err != nil {
 		t.Fatal(err)
 	}
+	return session
+}
+
+// runInputWorkflow 在一个 Workflow Task 里执行只依赖输入的 Workflow，返回冷重放（按 History 新建执行器）与 sticky
+// 会话（ExecutionSession 激活）的 semtest.Outcome；输入按存储读回 History 的方式解码（jsonvalue，整数是 int64）。
+func runInputWorkflow(t *testing.T, result sdkgen.Result, input string) (cold, sticky string) {
+	t.Helper()
+	first := semtest.FirstWorkflowTask(decodeStored(t, input))
+	cold = semtest.Outcome(interpreter.NewWorkflowExecutor(result.Workflow, first).Execute())
+	activation, err := newSession(t, result).Activate(context.Background(), history.WorkflowActivation{ActivationID: "first", ExecutionGeneration: 1, Events: first, ThroughEventID: 3})
+	return cold, semtest.Outcome(activation.Commands, err)
+}
+
+// runTwoTasks 执行两个 Workflow Task：第一个从空输入开始；afterFirst 按第一个 Workflow Task 的命令给出它完成时写入的
+// 命令事件（committed，排在 WorkflowTaskCompleted 之后，编号从 5 开始）与之后到达、唤醒第二个 Workflow Task 的事件
+// （arrivals）。事件编号由这里分配。返回第二个 Workflow Task 在冷重放与 sticky 会话上经 outcome 得到的结果。
+func runTwoTasks(t *testing.T, result sdkgen.Result, afterFirst func(first []history.Command) (committed, arrivals []history.Event),
+	outcome func([]history.Command, error) string) (cold, sticky string) {
+	t.Helper()
+	first := semtest.FirstWorkflowTask(map[string]any{})
+	commands, err := interpreter.NewWorkflowExecutor(result.Workflow, first).Execute()
+	if err != nil {
+		t.Fatalf("first workflow task: %v", err)
+	}
+	committedEvents, arrivalEvents := afterFirst(commands)
+	next := int64(4)
+	number := func(events ...history.Event) []history.Event {
+		var out []history.Event
+		for _, event := range events {
+			out = append(out, semtest.Event(next, event))
+			next++
+		}
+		return out
+	}
+	completed := number(append([]history.Event{history.NewWorkflowTaskCompletedEvent(2, "worker")}, committedEvents...)...)
+	second := number(arrivalEvents...)
+	scheduled := next
+	second = append(second, number(history.NewWorkflowTaskScheduledEvent(0), history.NewWorkflowTaskStartedEvent(scheduled, "worker", "build", 0))...)
+
+	all := append(append(append([]history.Event(nil), first...), completed...), second...)
+	cold = outcome(interpreter.NewWorkflowExecutor(result.Workflow, all).Execute())
+
+	session := newSession(t, result)
 	activation, err := session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "first", ExecutionGeneration: 1, Events: first, ThroughEventID: 3})
-	sticky = probeOutcome(t, activation.Commands, err)
-	return cold, sticky
-}
-
-func firstWorkflowTask(input map[string]any) []history.Event {
-	return []history.Event{
-		executionSessionEvent(1, history.NewWorkflowStartedEvent(input, "", "", "", "", 0)),
-		executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
-		executionSessionEvent(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
-	}
-}
-
-func probeOutcome(t *testing.T, commands []history.Command, err error) string {
-	t.Helper()
-	if err != nil {
-		if executor.WorkflowTaskBlockedCause(err) == history.WorkflowTaskFailedCauseWorkflowPanic {
-			return "panic"
-		}
-		return "execute: " + err.Error()
-	}
-	for _, command := range commands {
-		switch command.Type {
-		case history.CmdCompleteWorkflow:
-			return canonicalJSON(t, command.Output)
-		case history.CmdFailWorkflow:
-			return "error: " + command.Error
-		}
-	}
-	return "no terminal command"
-}
-
-func canonicalJSON(t *testing.T, value any) string {
-	t.Helper()
-	encoded, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 数字按字面量比较（UseNumber），超过 2^53 的整数不在比较前丢失精度。
-	decoder := json.NewDecoder(strings.NewReader(string(encoded)))
-	decoder.UseNumber()
-	var generic any
-	if err := decoder.Decode(&generic); err != nil {
+	if err := session.Commit(history.WorkflowTaskCompletionAck{
+		Accepted: true, CommittedThroughEventID: 3 + int64(len(completed)), CommittedEvents: completed,
+		ActivationID: activation.ActivationID, CommandDigest: activation.CommandDigest, ExecutionGeneration: 1,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	encoded, err = json.Marshal(generic)
-	if err != nil {
-		t.Fatal(err)
+	activation, err = session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "second", ExecutionGeneration: 1, Events: second, ThroughEventID: next - 1})
+	return cold, outcome(activation.Commands, err)
+}
+
+// arrive 是只有外部事件唤醒第二个 Workflow Task、第一个 Workflow Task 不写命令事件的 afterFirst。
+func arrive(events ...history.Event) func([]history.Command) (committed, arrivals []history.Event) {
+	return func([]history.Command) ([]history.Event, []history.Event) { return nil, events }
+}
+
+func acceptedArgsEvent(name, updateID string, args string) history.Event {
+	payloads := protocol.Payloads{{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(args)}}
+	return history.Event{WorkflowUpdateAccepted: &history.WorkflowUpdateAcceptedEvent{Name: name, UpdateID: updateID, Args: &payloads}}
+}
+
+// updateOutcome 返回唯一一个 Update 完成命令的结果：成功时是输出的规范 JSON，失败时是 "failure <Type>: <Message>"；
+// Workflow Task 失败或没有完成命令时按 semtest.Outcome 描述。
+func updateOutcome(commands []history.Command, err error) string {
+	completes := findUpdateCompletes(commands)
+	if err != nil || len(completes) != 1 {
+		return semtest.Outcome(commands, err)
 	}
-	return string(encoded)
-}
-
-func executionSessionEvent(id int64, event history.Event) history.Event {
-	event.ID = id
-	event.Timestamp = time.Unix(id, 0).UTC()
-	return event
-}
-
-func acceptedArgsEvent(id int64, name, updateID string, args protocol.Payloads) history.Event {
-	return history.Event{ID: id, Timestamp: time.Unix(id, 0).UTC(), WorkflowUpdateAccepted: &history.WorkflowUpdateAcceptedEvent{
-		Name: name, UpdateID: updateID, Args: &args,
-	}}
-}
-
-// updateOutcomeOutput 解开 Update 完成命令的 Success payload（JSON 解码后数字是 float64）。
-func updateOutcomeOutput(t *testing.T, cmd history.Command) map[string]any {
-	t.Helper()
-	if cmd.UpdateOutcome == nil || cmd.UpdateOutcome.Success == nil {
-		t.Fatalf("complete command must carry outcome success: %+v", cmd)
+	outcome := completes[0].UpdateOutcome
+	if outcome.Failure != nil {
+		return "failure " + outcome.Failure.Type + ": " + outcome.Failure.Message
 	}
 	var out map[string]any
-	if err := cmd.UpdateOutcome.Success.Decode(&out); err != nil {
-		t.Fatalf("decode update output: %v", err)
+	if err := outcome.Success.Decode(&out); err != nil {
+		return "decode: " + err.Error()
 	}
-	return out
+	return semtest.CanonicalJSON(out)
 }
 
 func findUpdateCompletes(commands []history.Command) []history.Command {

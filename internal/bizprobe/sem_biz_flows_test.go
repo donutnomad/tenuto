@@ -2,14 +2,13 @@ package bizprobe
 
 import (
 	"encoding/json"
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
 	"sort"
 	"strings"
 	"testing"
 
 	"github.com/donutnomad/tenuto/protocol/history"
 )
-
-func bizJSON(t *testing.T, v any) string { return canonicalJSON(t, v) }
 
 func TestBizFlowSaga(t *testing.T) {
 	for _, name := range []string{"BizSaga", "BizSagaSingle"} {
@@ -23,25 +22,13 @@ func TestBizFlowSaga(t *testing.T) {
 			w.complete("release", 0, `{}`)
 			w.wft()
 		}
-		out := w.outcome()
-		t.Logf("%s cold outcome = %s", name, out)
-		var want string
-		if name == "BizSaga" {
-			want = bizJSON(t, BizFlowOut{Text: "compensated: " + bizText(out, "compensated: "), List: []string{"release r-1"}})
-		} else {
-			want = bizJSON(t, BizFlowOut{Text: "undone: " + bizText(out, "undone: ")})
+		// Activity 失败的 err.Error() 是 Failure 的 message（与 Temporal ApplicationError.Error() 相同）。
+		want := semtest.CanonicalJSON(BizFlowOut{Text: "compensated: card declined", List: []string{"release r-1"}})
+		if name == "BizSagaSingle" {
+			want = semtest.CanonicalJSON(BizFlowOut{Text: "undone: card declined"})
 		}
 		w.check(name, want)
 	}
-}
-
-// bizText 从结果 JSON 的 Text 字段取出 prefix 之后的部分（错误文本由 SDK 决定，不属于 Go 语义比较的范围）。
-func bizText(outcome, prefix string) string {
-	var o BizFlowOut
-	if json.Unmarshal([]byte(outcome), &o) != nil {
-		return "<no output>"
-	}
-	return strings.TrimPrefix(o.Text, prefix)
 }
 
 func TestBizFlowFanOut(t *testing.T) {
@@ -51,47 +38,37 @@ func TestBizFlowFanOut(t *testing.T) {
 	w.fail("count", 0, "boom", "Boom", false)
 	w.complete("count", 0, `{"Counts": {"a": 10}, "Amount": 7}`)
 	w.wft()
-	out := w.outcome()
-	var o BizFlowOut
-	_ = json.Unmarshal([]byte(out), &o)
-	errText := "<missing>"
-	if len(o.List) == 1 {
-		errText = o.List[0]
-	}
-	w.check("BizFanOut", bizJSON(t, BizFlowOut{Counts: map[string]int{"a": 11, "b": 2}, Amount: 12, N: 3, List: []string{errText}}))
-	if !strings.HasPrefix(errText, "us: ") {
-		t.Errorf("BizFanOut 错误归属：%s", errText)
-	}
+	w.check("BizFanOut", semtest.CanonicalJSON(BizFlowOut{Counts: map[string]int{"a": 11, "b": 2}, Amount: 12, N: 3, List: []string{"us: boom"}}))
 
 	w = newBizWorld(t, "BizFanOutPlusEq", `{"Regions": ["eu", "us"]}`)
 	w.wft()
 	w.complete("count", 0, `{"Counts": {"a": 1, "b": 2}}`)
 	w.complete("count", 0, `{"Counts": {"a": 10}}`)
 	w.wft()
-	w.check("BizFanOutPlusEq", bizJSON(t, BizFlowOut{Counts: map[string]int{"a": 11, "b": 2}}))
+	w.check("BizFanOutPlusEq", semtest.CanonicalJSON(BizFlowOut{Counts: map[string]int{"a": 11, "b": 2}}))
 }
 
 func TestBizFlowQuoteRace(t *testing.T) {
 	w := newBizWorld(t, "BizQuoteRace", `{"ID": "q"}`)
-	t.Logf("wft1: %s", bizCommandSummary(w.wft()))
+	t.Logf("wft1: %s", semtest.CommandSummary(w.wft()))
 	w.complete("quoteB", 0, `{"Amount": 90}`)
-	t.Logf("wft2: %s", bizCommandSummary(w.wft()))
+	t.Logf("wft2: %s", semtest.CommandSummary(w.wft()))
 	w.complete("quoteA", 0, `{"Amount": 80}`)
-	t.Logf("wft3: %s", bizCommandSummary(w.wft()))
-	w.check("BizQuoteRace/both", bizJSON(t, BizFlowOut{List: []string{"B:90", "A:80"}, Amount: 80, Text: "false"}))
+	t.Logf("wft3: %s", semtest.CommandSummary(w.wft()))
+	w.check("BizQuoteRace/both", semtest.CanonicalJSON(BizFlowOut{List: []string{"B:90", "A:80"}, Amount: 80, Text: "false"}))
 
 	w = newBizWorld(t, "BizQuoteRace", `{"ID": "q"}`)
 	w.wft()
 	w.fireTimers()
-	t.Logf("timeout wft: %s", bizCommandSummary(w.wft()))
-	w.check("BizQuoteRace/timeout", bizJSON(t, BizFlowOut{Amount: -1, Text: "true"}))
+	t.Logf("timeout wft: %s", semtest.CommandSummary(w.wft()))
+	w.check("BizQuoteRace/timeout", semtest.CanonicalJSON(BizFlowOut{Amount: -1, Text: "true"}))
 
 	w = newBizWorld(t, "BizQuoteRace", `{"ID": "q"}`)
 	w.wft()
 	w.complete("quoteA", 0, `{"Amount": 70}`)
 	w.complete("quoteB", 0, `{"Amount": 60}`)
 	w.wft()
-	w.check("BizQuoteRace/same-batch", bizJSON(t, BizFlowOut{List: []string{"A:70", "B:60"}, Amount: 60, Text: "false"}))
+	w.check("BizQuoteRace/same-batch", semtest.CanonicalJSON(BizFlowOut{List: []string{"A:70", "B:60"}, Amount: 60, Text: "false"}))
 }
 
 func TestBizFlowApprovals(t *testing.T) {
@@ -102,12 +79,12 @@ func TestBizFlowApprovals(t *testing.T) {
 	w.wft()
 	w.signal("approve", `{"User": "Bob", "OK": true}`)
 	w.wft()
-	w.check("BizApprovals/ok", bizJSON(t, BizFlowOut{Text: "approved", List: []string{"alice", "dup:alice", "bob"}, N: 2}))
+	w.check("BizApprovals/ok", semtest.CanonicalJSON(BizFlowOut{Text: "approved", List: []string{"alice", "dup:alice", "bob"}, N: 2}))
 
 	w = newBizWorld(t, "BizApprovals", `{"Need": 2}`)
 	w.signal("approve", `{"User": "Carol", "OK": false, "Reason": "budget"}`)
 	w.wft()
-	w.check("BizApprovals/reject", bizJSON(t, BizFlowOut{Text: "rejected by carol: budget", List: []string{"carol"}}))
+	w.check("BizApprovals/reject", semtest.CanonicalJSON(BizFlowOut{Text: "rejected by carol: budget", List: []string{"carol"}}))
 
 	w = newBizWorld(t, "BizApprovalDeadline", `{"Need": 2}`)
 	w.wft()
@@ -115,7 +92,7 @@ func TestBizFlowApprovals(t *testing.T) {
 	w.wft()
 	w.fireTimers()
 	w.wft()
-	w.check("BizApprovalDeadline", bizJSON(t, BizFlowOut{N: 1, List: []string{"u1"}, Text: "true"}))
+	w.check("BizApprovalDeadline", semtest.CanonicalJSON(BizFlowOut{N: 1, List: []string{"u1"}, Text: "true"}))
 }
 
 func TestBizFlowPoll(t *testing.T) {
@@ -131,14 +108,7 @@ func TestBizFlowPoll(t *testing.T) {
 	w.wft()
 	w.complete("poll", 0, `{"Done": true, "Status": "done"}`)
 	w.wft()
-	out := w.outcome()
-	var o BizFlowOut
-	_ = json.Unmarshal([]byte(out), &o)
-	errText := "<missing>"
-	if len(o.List) == 3 {
-		errText = o.List[1]
-	}
-	w.check("BizPoll", bizJSON(t, BizFlowOut{N: 3, Text: "done", List: []string{"running", errText, "done"}}))
+	w.check("BizPoll", semtest.CanonicalJSON(BizFlowOut{N: 3, Text: "done", List: []string{"running", "err:flaky", "done"}}))
 	// 第二个 Timer 的时长：attempt=2 → 4s。
 	var delays []string
 	for _, e := range w.events {
@@ -185,7 +155,7 @@ func TestBizFlowContinueAsNew(t *testing.T) {
 		w.complete("fetch-page", 0, p)
 		w.wft()
 		if i < 2 {
-			want := "continue-as-new  " + canonicalJSON(t, json.RawMessage(wantCAN[i]))
+			want := "continue-as-new  " + semtest.CanonicalJSON(json.RawMessage(wantCAN[i]))
 			w.check("BizCan/run"+jsonInt(int64(i+1)), want)
 			for _, c := range w.last {
 				if c.Type == history.CmdContinueAsNew {
@@ -195,7 +165,7 @@ func TestBizFlowContinueAsNew(t *testing.T) {
 			}
 			continue
 		}
-		w.check("BizCan/final", bizJSON(t, BizFlowOut{N: 3, Counts: st.Seen, List: st.Log}))
+		w.check("BizCan/final", semtest.CanonicalJSON(BizFlowOut{N: 3, Counts: st.Seen, List: st.Log}))
 	}
 }
 
@@ -213,7 +183,7 @@ func TestBizFlowChild(t *testing.T) {
 	w.completeChild(ids[0], `{"Status": "done", "Tags": ["t1"]}`)
 	w.completeChild(ids[1], `{"Status": "running", "Tags": null}`)
 	w.wft()
-	w.check("BizChildAgg", bizJSON(t, BizFlowOut{N: 1, List: []string{"t1"}}))
+	w.check("BizChildAgg", semtest.CanonicalJSON(BizFlowOut{N: 1, List: []string{"t1"}}))
 
 	w = newBizWorld(t, "BizChildTagsAppend", `{}`)
 	w.wft()
@@ -221,7 +191,7 @@ func TestBizFlowChild(t *testing.T) {
 		w.completeChild(id, `{"Tags": ["a"]}`)
 	}
 	w.wft()
-	w.check("BizChildTagsAppend", bizJSON(t, BizFlowOut{List: []string{"a", "parent"}, N: 2}))
+	w.check("BizChildTagsAppend", semtest.CanonicalJSON(BizFlowOut{List: []string{"a", "parent"}, N: 2}))
 }
 
 func TestBizFlowCart(t *testing.T) {
@@ -241,47 +211,47 @@ func TestBizFlowCart(t *testing.T) {
 		}
 	}
 	wantOutcomes := []string{
-		"u1=" + bizJSON(t, BizFlowOut{N: 1, Amount: 2}), "u2=" + bizJSON(t, BizFlowOut{N: 2, Amount: 3}),
-		"u3=" + bizJSON(t, BizFlowOut{N: 2, Amount: 4}), "u4!bad qty 0 for z",
+		"u1=" + semtest.CanonicalJSON(BizFlowOut{N: 1, Amount: 2}), "u2=" + semtest.CanonicalJSON(BizFlowOut{N: 2, Amount: 3}),
+		"u3=" + semtest.CanonicalJSON(BizFlowOut{N: 2, Amount: 4}), "u4!bad qty 0 for z",
 	}
 	if strings.Join(outcomes, " ") != strings.Join(wantOutcomes, " ") {
 		t.Errorf("update outcomes:\n  Go     = %v\n  解释器 = %v", wantOutcomes, outcomes)
 	}
-	if got, want := w.query("cart", map[string]any{}), bizJSON(t, map[string]any{"items": map[string]int{"a": 3, "b": 1}, "history": []string{"a", "b", "a"}, "total": 4}); got != want {
+	if got, want := w.query("cart", map[string]any{}), semtest.CanonicalJSON(map[string]any{"items": map[string]int{"a": 3, "b": 1}, "history": []string{"a", "b", "a"}, "total": 4}); got != want {
 		t.Errorf("query cart:\n  Go     = %s\n  解释器 = %s", want, got)
 	}
 	w.update("checkout", "u5", "")
 	ck := w.wft()
-	t.Logf("checkout wft: %s", bizCommandSummary(ck))
+	t.Logf("checkout wft: %s", semtest.CommandSummary(ck))
 	for _, c := range findUpdateCompletes(ck) {
 		t.Logf("checkout outcome: success=%v failure=%+v", c.UpdateOutcome.Success != nil, c.UpdateOutcome.Failure)
 	}
 	if !w.done {
 		t.Errorf("BizCartFlow: checkout 的 Workflow Task 只完成了 Update，Await 条件已满足但主协程没有返回；再执行一个 Workflow Task：")
 		w.done = false
-		t.Logf("extra wft: %s", bizCommandSummary(w.wft()))
+		t.Logf("extra wft: %s", semtest.CommandSummary(w.wft()))
 	}
-	w.check("BizCartFlow", bizJSON(t, BizFlowOut{N: 4, Counts: map[string]int{"a": 3, "b": 1}, List: []string{"a", "b", "a"}}))
+	w.check("BizCartFlow", semtest.CanonicalJSON(BizFlowOut{N: 4, Counts: map[string]int{"a": 3, "b": 1}, List: []string{"a", "b", "a"}}))
 
 	w = newBizWorld(t, "BizCartPlusEq", `{}`)
 	w.wft()
 	w.update("add", "u1", `{"SKU": "a", "Qty": 2}`)
 	w.update("add", "u2", `{"SKU": "b", "Qty": 1}`)
 	w.wft()
-	w.check("BizCartPlusEq", bizJSON(t, BizFlowOut{N: 3, Counts: map[string]int{"a": 2, "b": 1}}))
+	w.check("BizCartPlusEq", semtest.CanonicalJSON(BizFlowOut{N: 3, Counts: map[string]int{"a": 2, "b": 1}}))
 }
 
 func TestBizFlowCancel(t *testing.T) {
 	w := newBizWorld(t, "BizCancelCleanup", `{"ID": "x"}`)
 	w.wft()
 	w.cancelRequest()
-	t.Logf("after cancel request: %s", bizCommandSummary(w.wft()))
+	t.Logf("after cancel request: %s", semtest.CommandSummary(w.wft()))
 	if _, ok := w.actType[w.firstOpen("cleanup")]; !ok {
 		w.cancelled("long", 0)
-		t.Logf("after ActivityCancelled: %s", bizCommandSummary(w.wft()))
+		t.Logf("after ActivityCancelled: %s", semtest.CommandSummary(w.wft()))
 	}
 	w.complete("cleanup", 0, `{"ID": "c9"}`)
-	t.Logf("after cleanup: %s", bizCommandSummary(w.wft()))
+	t.Logf("after cleanup: %s", semtest.CommandSummary(w.wft()))
 	w.check("BizCancelCleanup", "cancelled")
 }
 
@@ -303,17 +273,17 @@ func TestBizFlowUpdateParamAssign(t *testing.T) {
 	for _, c := range findUpdateCompletes(cmds) {
 		t.Logf("%s success=%v failure=%+v", c.UpdateID, c.UpdateOutcome.Success != nil, c.UpdateOutcome.Failure)
 	}
-	w.check("BizIsoUpdateParamAssign", bizJSON(t, BizFlowOut{N: 2}))
+	w.check("BizIsoUpdateParamAssign", semtest.CanonicalJSON(BizFlowOut{N: 2}))
 }
 
 func TestBizFlowNamedActivity(t *testing.T) {
 	w := newBizWorld(t, "BizNamedActivity", `{"Status": "done"}`)
 	cmds := w.wft()
-	wantInput := bizJSON(t, BizNamedIn{Status: BizStDone, Prio: BizHigh, ByStatus: map[BizSt]int{BizStDone: 1}})
-	if len(cmds) != 1 || bizJSON(t, cmds[0].Input) != wantInput {
-		t.Errorf("activity input:\n  Go     = %s\n  解释器 = %s", wantInput, bizJSON(t, cmds))
+	wantInput := semtest.CanonicalJSON(BizNamedIn{Status: BizStDone, Prio: BizHigh, ByStatus: map[BizSt]int{BizStDone: 1}})
+	if len(cmds) != 1 || semtest.CanonicalJSON(cmds[0].Input) != wantInput {
+		t.Errorf("activity input:\n  Go     = %s\n  解释器 = %s", wantInput, semtest.CanonicalJSON(cmds))
 	}
 	w.complete("classify", 0, `{"Status": "done", "Prio": 2, "ByStatus": {"done": 5}, "Level": 0}`)
 	w.wft()
-	w.check("BizNamedActivity", bizJSON(t, BizNamedOut{Text: "urgent-final", Prio: 3, ByStatus: map[BizSt]int{"done": 5}, Level: 255}))
+	w.check("BizNamedActivity", semtest.CanonicalJSON(BizNamedOut{Text: "urgent-final", Prio: 3, ByStatus: map[BizSt]int{"done": 5}, Level: 255}))
 }

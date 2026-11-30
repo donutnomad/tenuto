@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/donutnomad/tenuto/internal/bizprobe/matrix"
 )
 
 // 已知差异台账：wflang/v1 解释器与原生 Go 结果不同、生成期不报错的写法。每条带 docs/develop/go-subset.md「与 Go
@@ -15,6 +13,9 @@ import (
 // 编译器补偿、台账与文档行；文档多出一行而没有台账，对账测试失败。
 
 const goSubsetDoc = "../../docs/develop/go-subset.md"
+
+// matrixKnownFile 是表达式矩阵的已知差异快照（matrix/matrix_test.go）。
+const matrixKnownFile = "matrix/testdata/known.txt"
 
 type ledgerCase struct {
 	id     string
@@ -39,7 +40,7 @@ var differenceLedger = []ledgerCase{
 	// 指针放进 any 后比较（1）、含指针字段的结构体比较（10）按内容。
 	{"GD-6", SemDifferencePointerContent, `{"Plain": {"a": {"Qty": 1}, "b": {"Qty": 1}}}`, `{"Count":11,"Flag":false,"List":null,"Sum":0,"Text":"","Value":null}`},
 	{"GD-6", SemDifferencePointerInAnyPanics, `{"Ptrs": {"a": {"Qty": 1}, "b": {"Qty": 1}}}`, "panic"},
-	{"GD-7", SemDifferenceScalarPointerDeref, `{"N": 3}`, "panic"},
+	{"GD-7", SemDifferenceScalarPointerDeref, `{"N": 3}`, "defect: E_TYPE"},
 	// 与 3 相等（1）、断言成 int 成立（10）、断言成 *int 成立（100，与 Go 相同）。
 	{"GD-8", SemDifferenceScalarPointerInAny, `{"N": 3}`, `{"Count":111,"Flag":false,"List":null,"Sum":0,"Text":"","Value":null}`},
 }
@@ -123,9 +124,13 @@ func TestKnownDifferencesMatchDocs(t *testing.T) {
 			t.Errorf("台账条目 %s 不在 go-subset.md 的差异表里", c.id)
 		}
 	}
-	for _, rule := range matrix.Ledger {
-		if !documented[rule.ID] {
-			t.Errorf("表达式矩阵规则 %s 不在 go-subset.md 的差异表里", rule.ID)
+	known, err := os.ReadFile(matrixKnownFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(strings.TrimSuffix(string(known), "\n"), "\n") {
+		if fields := strings.Split(line, "\t"); len(fields) < 2 || !documented[fields[1]] {
+			t.Errorf("表达式矩阵快照的行不在 go-subset.md 的差异表里：%s", line)
 		}
 	}
 	var missing []string

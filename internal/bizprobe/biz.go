@@ -5,7 +5,7 @@
 //     tenuto-workflow-gen 相同）；diff.go、probe.go 是自包含的语义探针，按单文件生成。
 //   - 多 Workflow Task 的场景由 sem_biz_flows_test.go 脚本驱动，额外比较 sticky 会话落后若干 Workflow Task 后的追赶。
 //   - sem_ledger_test.go 是已知差异台账，与 docs/develop/go-subset.md「与 Go 的差异」表逐行对账；matrix 子包是表达式矩阵。
-//   - testdata/golden 是每个 Workflow 函数的生成产物与内容版本，testdata/replay 是用 golden Program 录制的 History。
+//   - testdata/golden 是每个 Workflow 函数的生成产物与内容版本，testdata/replay 是冻结了 Program 的录制 History。
 package bizprobe
 
 import (

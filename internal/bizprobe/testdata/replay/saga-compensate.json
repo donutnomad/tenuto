@@ -1,6 +1,619 @@
 {
-  "workflow": "BizSaga",
-  "version": "50b5ceaf0e455a3065efc85d69995e12",
+  "workflow": {
+    "type": "BizSaga",
+    "name": "",
+    "program": {
+      "schema": "wlang/program/v2",
+      "lang": "wflang/v1",
+      "program": [
+        {
+          "let": {
+            "opts": {
+              "struct": [
+                "workflow.ActivityOptions",
+                {
+                  "StartToCloseTimeout": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "60000000000"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "let": {
+            "compensations": {
+              "zero": "array\u003cfunc\u003c(workflow.Context)-\u003eerror\u003e\u003e"
+            }
+          }
+        },
+        {
+          "let": {
+            "log": {
+              "zero": "array\u003cstring\u003e"
+            }
+          }
+        },
+        {
+          "let": {
+            "res": {
+              "zero": "bizprobe.BizRes"
+            }
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "Get": [
+                {
+                  "ExecuteActivity": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "reserve"
+                      }
+                    },
+                    {
+                      "var": "in"
+                    },
+                    {
+                      "var": "opts"
+                    }
+                  ]
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "out": "res"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "let": {
+            "reservation": {
+              "var": "res.ID"
+            }
+          }
+        },
+        {
+          "expr": {
+            "arr.push": [
+              {
+                "var": "compensations"
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "expr": {
+                        "arr.push": [
+                          {
+                            "var": "log"
+                          },
+                          {
+                            "+": [
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "release "
+                                }
+                              },
+                              {
+                                "var": "reservation"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "return": {
+                        "Get": [
+                          {
+                            "ExecuteActivity": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "release"
+                                }
+                              },
+                              {
+                                "var": "reservation"
+                              },
+                              {
+                                "var": "opts"
+                              }
+                            ]
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [
+                    [
+                      "ctx",
+                      "workflow.Context"
+                    ]
+                  ],
+                  "returns": [
+                    "error"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "let": {
+            "charge": {
+              "zero": "bizprobe.BizRes"
+            }
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "Get": [
+                {
+                  "ExecuteActivity": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "charge"
+                      }
+                    },
+                    {
+                      "var": "in"
+                    },
+                    {
+                      "var": "opts"
+                    }
+                  ]
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "out": "charge"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "fori": {
+                  "cond": {
+                    "\u003e=": [
+                      {
+                        "var": "i"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "0"
+                        }
+                      }
+                    ]
+                  },
+                  "do": [
+                    {
+                      "let": {
+                        "zzLoopStep1": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "0"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "comp": {
+                          "arr.get": [
+                            {
+                              "var": "compensations"
+                            },
+                            {
+                              "var": "i"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "cerr": {
+                          "call": {
+                            "args": [
+                              {
+                                "var": "ctx"
+                              }
+                            ],
+                            "fn": {
+                              "var": "comp"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "!=": [
+                            {
+                              "var": "cerr"
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "expr": {
+                              "arr.push": [
+                                {
+                                  "var": "log"
+                                },
+                                {
+                                  "+": [
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "comp failed: "
+                                      }
+                                    },
+                                    {
+                                      "Error": [
+                                        {
+                                          "var": "cerr"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "from": {
+                    "-": [
+                      {
+                        "arr.len": [
+                          {
+                            "var": "compensations"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  },
+                  "post": [
+                    {
+                      "set": {
+                        "i": {
+                          "-": [
+                            {
+                              "var": "i"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ],
+                  "var": "i"
+                }
+              },
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {
+                          "List": {
+                            "var": "log"
+                          },
+                          "Text": {
+                            "+": [
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "compensated: "
+                                }
+                              },
+                              {
+                                "Error": [
+                                  {
+                                    "var": "err"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "return": {
+            "tuple": [
+              {
+                "struct": [
+                  "bizprobe.BizFlowOut",
+                  {
+                    "Amount": {
+                      "var": "charge.Amount"
+                    },
+                    "Text": {
+                      "literal": {
+                        "type": "string",
+                        "value": "ok"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "imports": {
+        "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+      },
+      "types": {
+        "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "*bizprobe.BizRes",
+          "kind": "pointer",
+          "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+        },
+        "[]string": {
+          "id": "[]string",
+          "language_name": "array\u003cstring\u003e",
+          "kind": "slice",
+          "elem": "string",
+          "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+          "language_name": "bizprobe.BizFlowIn",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Regions",
+              "json_name": "Regions",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Need",
+              "json_name": "Need",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+          "language_name": "bizprobe.BizFlowOut",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Text",
+              "json_name": "Text",
+              "type_id": "string"
+            },
+            {
+              "go_name": "N",
+              "json_name": "N",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "List",
+              "json_name": "List",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            }
+          ],
+          "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "bizprobe.BizRes",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Items",
+              "json_name": "Items",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            },
+            {
+              "go_name": "Done",
+              "json_name": "Done",
+              "type_id": "boolean"
+            },
+            {
+              "go_name": "Status",
+              "json_name": "Status",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Tags",
+              "json_name": "Tags",
+              "type_id": "[]string"
+            }
+          ],
+          "fingerprint": "d164a1b40fbe764fe01035ab3093e2f6a6cbbade4160b6e60635d05fe836d415"
+        },
+        "map[string]int64": {
+          "id": "map[string]int64",
+          "language_name": "map\u003cstring,int64\u003e",
+          "kind": "map",
+          "elem": "int64",
+          "key": "string",
+          "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+        }
+      },
+      "entry": {
+        "input_var": "in",
+        "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+      },
+      "handler_abi_schema": "workflow/update-handler-abi/v1"
+    }
+  },
   "events": [
     {
       "id": 1,
@@ -191,138 +804,128 @@
       "committed": 2,
       "commands": [
         {
-          "TargetWorkerIdentity": "",
-          "Type": "ScheduleActivity",
           "ActivityID": "#a1",
           "ActivityType": "reserve",
-          "TaskQueue": "",
-          "ScheduleToStartTimeout": 0,
-          "StartToCloseTimeout": 60000000000,
-          "ScheduleToCloseTimeout": 0,
-          "HeartbeatTimeout": 0,
-          "RetryPolicy": null,
-          "TimerID": "",
-          "Delay": 0,
-          "MarkerName": "",
-          "MarkerID": "",
-          "Name": "",
-          "UpdateID": "",
-          "UpdateOutcome": null,
-          "WorkflowType": "",
           "ChildID": "",
-          "ParentClosePolicy": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
           "Input": {
             "Amount": 100,
             "ID": "o1",
             "Need": 0,
             "Regions": null
           },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
           "Output": null,
-          "Error": "",
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
           "WorkflowFailure": null,
-          "Details": null
+          "WorkflowType": ""
         }
-      ]
+      ],
+      "outcome": "pending: ScheduleActivity(reserve)"
     },
     {
       "through": 8,
       "committed": 2,
       "commands": [
         {
-          "TargetWorkerIdentity": "",
-          "Type": "ScheduleActivity",
           "ActivityID": "#a2",
           "ActivityType": "charge",
-          "TaskQueue": "",
-          "ScheduleToStartTimeout": 0,
-          "StartToCloseTimeout": 60000000000,
-          "ScheduleToCloseTimeout": 0,
-          "HeartbeatTimeout": 0,
-          "RetryPolicy": null,
-          "TimerID": "",
-          "Delay": 0,
-          "MarkerName": "",
-          "MarkerID": "",
-          "Name": "",
-          "UpdateID": "",
-          "UpdateOutcome": null,
-          "WorkflowType": "",
           "ChildID": "",
-          "ParentClosePolicy": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
           "Input": {
             "Amount": 100,
             "ID": "o1",
             "Need": 0,
             "Regions": null
           },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
           "Output": null,
-          "Error": "",
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
           "WorkflowFailure": null,
-          "Details": null
+          "WorkflowType": ""
         }
-      ]
+      ],
+      "outcome": "pending: ScheduleActivity(charge)"
     },
     {
       "through": 13,
       "committed": 2,
       "commands": [
         {
-          "TargetWorkerIdentity": "",
-          "Type": "ScheduleActivity",
           "ActivityID": "#a3",
           "ActivityType": "release",
-          "TaskQueue": "",
-          "ScheduleToStartTimeout": 0,
-          "StartToCloseTimeout": 60000000000,
-          "ScheduleToCloseTimeout": 0,
-          "HeartbeatTimeout": 0,
-          "RetryPolicy": null,
-          "TimerID": "",
-          "Delay": 0,
-          "MarkerName": "",
-          "MarkerID": "",
-          "Name": "",
-          "UpdateID": "",
-          "UpdateOutcome": null,
-          "WorkflowType": "",
           "ChildID": "",
-          "ParentClosePolicy": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
           "Input": {
             "value": "r-1"
           },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
           "Output": null,
-          "Error": "",
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
           "WorkflowFailure": null,
-          "Details": null
+          "WorkflowType": ""
         }
-      ]
+      ],
+      "outcome": "pending: ScheduleActivity(release)"
     },
     {
       "through": 18,
       "committed": 1,
       "commands": [
         {
-          "TargetWorkerIdentity": "",
-          "Type": "CompleteWorkflow",
           "ActivityID": "",
           "ActivityType": "",
-          "TaskQueue": "",
-          "ScheduleToStartTimeout": 0,
-          "StartToCloseTimeout": 0,
-          "ScheduleToCloseTimeout": 0,
-          "HeartbeatTimeout": 0,
-          "RetryPolicy": null,
-          "TimerID": "",
-          "Delay": 0,
-          "MarkerName": "",
-          "MarkerID": "",
-          "Name": "",
-          "UpdateID": "",
-          "UpdateOutcome": null,
-          "WorkflowType": "",
           "ChildID": "",
-          "ParentClosePolicy": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
           "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
           "Output": {
             "Amount": 0,
             "Counts": null,
@@ -332,11 +935,21 @@
             "N": 0,
             "Text": "compensated: card declined"
           },
-          "Error": "",
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflow",
+          "UpdateID": "",
+          "UpdateOutcome": null,
           "WorkflowFailure": null,
-          "Details": null
+          "WorkflowType": ""
         }
-      ]
+      ],
+      "outcome": "{\"Amount\":0,\"Counts\":null,\"List\":[\"release r-1\"],\"N\":0,\"Text\":\"compensated: card declined\"}"
     }
   ]
 }

@@ -1,1 +1,1 @@
-probe.go:151:2: unsupported *ast.IndexExpr: assignment to an element of a computed value is not supported; assign through a local variable
+unsupported *ast.IndexExpr: assignment to an element of a computed value is not supported; assign through a local variable

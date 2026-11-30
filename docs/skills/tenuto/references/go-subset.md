@@ -111,7 +111,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - `make(map[K]V)`；`make([]T, n)`、`make([]T, n, c)` 可写在任意位置：`cap`、超出 `len` 不超过 `cap` 的切片、`append` 复用容量与共享底层数组都与 Go 相同，`c < n` panic。
 - 类型转换：`int` / `int64` 互转、`time.Duration(n)`、具名基础类型与底层类型互转。
 - 取址输出参数 `&ident`、`&selector`，只能直接作为调用实参，用于 `Get(ctx, &out)`。
-- 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`。嵌套数组与对象用 `x.([]any)`、`x.(map[string]any)`、`case []any`、`case map[string]any` 读取，失败语义与 Go 相同（非 comma-ok panic → `workflow_panic`，comma-ok 得 nil 与 `false`）。`var x any = []Order{}` 这类保存在 `any` 变量里的值保留动态类型，与 Go 相同。差异（GD-4）：类型化的 slice、map 或指针（`[]Order`、`[]string`、`map[string]Order`、`*Order`）存进 `map[string]any`、`[]any` 后再取出，断言回它自己的类型不成立（非 comma-ok panic），元素是结构体时对 `[]any` / `map[string]any` 的断言与 case 成立（Go 相反）；不经 `any` 容器传递。
+- 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`。嵌套数组与对象用 `x.([]any)`、`x.(map[string]any)`、`case []any`、`case map[string]any` 读取，失败语义与 Go 相同（非 comma-ok panic → `workflow_panic`，comma-ok 得 nil 与 `false`）。`var x any = []Order{}` 这类保存在 `any` 变量里的值保留动态类型，与 Go 相同。差异（GD-4）：类型化的 slice、map 或指针（`[]Order`、`[]string`、`map[string]Order`、`*Order`）存进 `map[string]any`、`[]any` 后再取出，断言回它自己的类型不成立（非 comma-ok panic），元素是结构体的 slice / map 与 nil 的 `map[string]int` 对 `[]any` / `map[string]any` 的断言与 case 成立（Go 相反）；不经 `any` 容器传递。
 
 ## 生成期拒绝的语法
 
@@ -124,6 +124,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - 带标签、带初始化语句、tag 是 `any` 的 `switch`。
 - 匿名参数的函数字面量。
 - Channel `Receive` 到接口类型目标（`var v any`）：目标写成发送方的具体类型。
+- Activity、Signal、子 Workflow 的 `Get` 目标是基础类型、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`[]string`、`map[string]int`、`*int`）：目标写成结构体或 `map[string]any`。
 - string 下标 `s[i]`、切片 `s[a:b]`；完整切片表达式 `xs[a:b:c]`。
 - 移位与位运算 `<<` `>>` `&` `|` `^` `&^`（常量运算除外）。
 - 计算值上的字段访问与赋值 `xs[i].F`、`f().F`、`xs[i].F = v`：先赋给局部变量。

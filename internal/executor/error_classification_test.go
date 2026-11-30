@@ -7,6 +7,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	wlerrors "github.com/donutnomad/wlang/errors"
+	"github.com/donutnomad/wlang/wflang"
 )
 
 // 非确定性错误与 panic（解释器 panic、对应 Go 运行时 panic 的 wlang 错误码、载荷解码以外的 E_TYPE、E_READONLY_VAR）
@@ -42,5 +43,25 @@ func TestWorkflowTaskBlockedCause(t *testing.T) {
 				t.Fatalf("WorkflowTaskBlockedCause() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// 真实 wlang registry 解码坏载荷得到的错误分类为数据错误（Run 失败）：wlang 改了 codec 的错误措辞时这里失败，
+// 不会悄悄变成 Blocked。
+func TestPayloadDecodeErrorsFromRegistryFailTheRun(t *testing.T) {
+	reg := wflang.DefaultRegistry()
+	for _, tc := range []struct{ typeName, raw string }{
+		{"int64", `"x"`},
+		{"string", `1`},
+		{"boolean", `"true"`},
+		{"int64", ``},
+	} {
+		_, err := DecodeTypedJSON(reg, tc.typeName, []byte(tc.raw))
+		if err == nil {
+			t.Fatalf("decode %s as %s: want error", tc.raw, tc.typeName)
+		}
+		if got := WorkflowTaskBlockedCause(err); got != "" {
+			t.Errorf("decode %s as %s: %v classified as %q, want payload decode error (Run fails)", tc.raw, tc.typeName, err, got)
+		}
 	}
 }

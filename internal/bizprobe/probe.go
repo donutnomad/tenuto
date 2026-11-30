@@ -1059,6 +1059,17 @@ func SemUpdateStatusBranch(ctx workflow.Context, input map[string]any) (SemOut, 
 	return SemOut{}, workflow.Await(ctx, func() bool { return false })
 }
 
+// Update handler 里解引用参数中的 *int（GD-7）：生成器接受、运行期报 [E_TYPE]，Workflow Task 按 workflow_panic 失败，
+// 这个 Update 不完成；参数解码失败（N 不是数字）时 Update 以 DataConversionError 失败。
+func SemUpdateDerefPointer(ctx workflow.Context, input map[string]any) (SemOut, error) {
+	if err := workflow.SetUpdateHandler(ctx, "deref", func(ctx workflow.Context, in SemIntPointer) (SemOut, error) {
+		return SemOut{Count: *in.N}, nil
+	}); err != nil {
+		return SemOut{}, err
+	}
+	return SemOut{}, workflow.Await(ctx, func() bool { return false })
+}
+
 // ---- 预分配容量的 slice ----
 
 type SemBatch struct {

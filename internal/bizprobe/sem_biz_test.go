@@ -1,6 +1,7 @@
 package bizprobe
 
 import (
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
 	"testing"
 	"time"
 )
@@ -14,8 +15,8 @@ func TestBizSDKDependentDifferential(t *testing.T) {
 	}{
 		{"BizErrorWrap", bizOrderInput, runNative(t, BizErrorWrap, bizOrderInput)},
 		{"BizErrorWrap", `{"Order": {"ID": "o", "Lines": [{"SKU": "z", "Qty": 0}]}}`, "error: order o line 0: line z: qty 0 must be positive"},
-		{"BizErrorWrap", `{"Order": {"ID": "o", "Lines": [{"SKU": "z", "Qty": 1, "Cents": -1}]}}`, canonicalJSON(t, BizOut{Text: "app:order o line 0: negative price"})},
-		{"BizTime", bizOrderInput, canonicalJSON(t, BizTimeCalc(time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)))},
+		{"BizErrorWrap", `{"Order": {"ID": "o", "Lines": [{"SKU": "z", "Qty": 1, "Cents": -1}]}}`, semtest.CanonicalJSON(BizOut{Text: "app:order o line 0: negative price"})},
+		{"BizTime", bizOrderInput, semtest.CanonicalJSON(BizTimeCalc(time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)))},
 	} {
 		w := newBizWorld(t, tc.name, tc.input)
 		w.wft()

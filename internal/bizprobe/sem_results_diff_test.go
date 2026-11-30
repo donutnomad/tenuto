@@ -1,15 +1,13 @@
 package bizprobe
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
 	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"testing"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
-	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
@@ -22,21 +20,21 @@ func TestResultNullCollectionsDifferential(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &r); err != nil {
 			t.Fatal(err)
 		}
-		return canonicalJSON(t, summarizeResult(r))
+		return semtest.CanonicalJSON(summarizeResult(r))
 	}
 	untyped := func(raw string) string {
 		var d map[string]any
 		if err := json.Unmarshal([]byte(raw), &d); err != nil {
 			t.Fatal(err)
 		}
-		return canonicalJSON(t, summarizeRawResult(d))
+		return semtest.CanonicalJSON(summarizeRawResult(d))
 	}
 	mapped := func(raw string) string {
 		var d map[string]any
 		if err := json.Unmarshal([]byte(raw), &d); err != nil {
 			t.Fatal(err)
 		}
-		return canonicalJSON(t, summarizeMapNumbers(d))
+		return semtest.CanonicalJSON(summarizeMapNumbers(d))
 	}
 	mixed := func(raw string) string {
 		var s DiffSnowflake
@@ -47,7 +45,7 @@ func TestResultNullCollectionsDifferential(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
 			t.Fatal(err)
 		}
-		return canonicalJSON(t, summarizeMixedTargets(s, m))
+		return semtest.CanonicalJSON(summarizeMixedTargets(s, m))
 	}
 	nilResult, _ := json.Marshal(DiffResult{Inner: &DiffResult{}})
 	for _, tc := range []struct {
@@ -85,77 +83,26 @@ func TestResultNullCollectionsDifferential(t *testing.T) {
 
 // runResultWorkflow 执行一个调度一个 Activity 或子 Workflow 的 Workflow：第一个 Workflow Task 产出调度命令，结果
 // （按存储读回 History 的方式解码：jsonvalue，整数是 int64）到达后第二个 Workflow Task 完成 Workflow。返回冷重放与 sticky
-// 会话的输出。
+// 会话的结果。
 func runResultWorkflow(t *testing.T, result sdkgen.Result, resultJSON string) (cold, sticky string) {
 	t.Helper()
-	var output map[string]any
-	if err := jsonvalue.Unmarshal([]byte(resultJSON), &output); err != nil {
-		t.Fatal(err)
-	}
-	first := []history.Event{
-		executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
-		executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
-		executionSessionEvent(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
-	}
-	commands, err := interpreter.NewWorkflowExecutor(result.Workflow, first).Execute()
-	if err != nil || len(commands) != 1 {
-		t.Fatalf("first workflow task: commands=%+v err=%v", commands, err)
-	}
-	completed := []history.Event{executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker"))}
-	var resultEvents []history.Event
-	switch command := commands[0]; command.Type {
-	case history.CmdScheduleActivity:
-		completed = append(completed, executionSessionEvent(5, history.NewActivityScheduledEvent(history.ActivityScheduledEvent{
-			ActivityID: command.ActivityID, ActivityType: command.ActivityType,
-		})))
-		resultEvents = append(resultEvents, executionSessionEvent(6, history.NewActivityCompletedEvent(history.ActivityCompletedEvent{
-			ActivityID: command.ActivityID, ScheduledEventID: 5, Output: output,
-		})))
-	case history.CmdStartChildWorkflow:
-		completed = append(completed, executionSessionEvent(5, history.NewChildWorkflowStartedEvent(command.WorkflowType, command.ChildID, "child-run", "", nil)))
-		resultEvents = append(resultEvents, executionSessionEvent(6, history.NewChildWorkflowCompletedEvent(command.ChildID, "child-run", 5, output)))
-	default:
-		t.Fatalf("unexpected command %+v", command)
-	}
-	second := append(resultEvents,
-		executionSessionEvent(7, history.NewWorkflowTaskScheduledEvent(0)),
-		executionSessionEvent(8, history.NewWorkflowTaskStartedEvent(7, "worker", "build", 0)))
-
-	all := append(append(append([]history.Event(nil), first...), completed...), second...)
-	coldCommands, err := interpreter.NewWorkflowExecutor(result.Workflow, all).Execute()
-	cold = terminalOutcome(t, coldCommands, err)
-
-	session := interpreter.NewExecutionSession(context.Background(), result.Workflow, 1)
-	t.Cleanup(func() { _ = session.Close() })
-	if _, err := session.Restore(context.Background(), interpreter.NewSliceHistoryIterator(nil)); err != nil {
-		t.Fatal(err)
-	}
-	activation, err := session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "first", ExecutionGeneration: 1, Events: first, ThroughEventID: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := session.Commit(history.WorkflowTaskCompletionAck{
-		Accepted: true, CommittedThroughEventID: 5, CommittedEvents: completed,
-		ActivationID: activation.ActivationID, CommandDigest: activation.CommandDigest, ExecutionGeneration: 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	activation, err = session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "second", ExecutionGeneration: 1, Events: second, ThroughEventID: 8})
-	sticky = terminalOutcome(t, activation.Commands, err)
-	return cold, sticky
-}
-
-func terminalOutcome(t *testing.T, commands []history.Command, err error) string {
-	t.Helper()
-	if err != nil {
-		return "execute: " + err.Error()
-	}
-	for _, command := range commands {
-		if command.Type == history.CmdCompleteWorkflow {
-			return canonicalJSON(t, command.Output)
+	output := decodeStored(t, resultJSON)
+	return runTwoTasks(t, result, func(commands []history.Command) (committed, arrivals []history.Event) {
+		if len(commands) != 1 {
+			t.Fatalf("first workflow task: commands=%+v", commands)
 		}
-	}
-	return fmt.Sprintf("no completion: %+v", commands)
+		// 调度事件是第一个命令事件，编号 5。
+		switch command := commands[0]; command.Type {
+		case history.CmdScheduleActivity:
+			return []history.Event{history.NewActivityScheduledEvent(history.ActivityScheduledEvent{ActivityID: command.ActivityID, ActivityType: command.ActivityType})},
+				[]history.Event{history.NewActivityCompletedEvent(history.ActivityCompletedEvent{ActivityID: command.ActivityID, ScheduledEventID: 5, Output: output})}
+		case history.CmdStartChildWorkflow:
+			return []history.Event{history.NewChildWorkflowStartedEvent(command.WorkflowType, command.ChildID, "child-run", "", nil)},
+				[]history.Event{history.NewChildWorkflowCompletedEvent(command.ChildID, "child-run", 5, output)}
+		}
+		t.Fatalf("unexpected command %+v", commands[0])
+		return nil, nil
+	}, semtest.Outcome)
 }
 
 // TestUpdateArgumentAnyNumbersDifferential：Update 参数是结构体时，any 字段与 map[string]any 字段里的 JSON 数字
@@ -170,19 +117,10 @@ func TestUpdateArgumentAnyNumbersDifferential(t *testing.T) {
 		if err := json.Unmarshal([]byte(args), &in); err != nil {
 			t.Fatal(err)
 		}
-		want := canonicalJSON(t, DiffOut{Sum: anyNumberFlags(in.V, in.M), Value: in.M})
+		want := semtest.CanonicalJSON(DiffOut{Sum: anyNumberFlags(in.V, in.M), Value: in.M})
 
-		started := executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
-		accepted := acceptedArgsEvent(2, "probe", "u-1", protocol.Payloads{{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(args)}})
-		commands, err := interpreter.NewWorkflowExecutor(result.Workflow, []history.Event{started, accepted}).Execute()
-		if err != nil {
-			t.Fatal(err)
-		}
-		completes := findUpdateCompletes(commands)
-		if len(completes) != 1 {
-			t.Fatalf("update args %s: commands = %+v", args, commands)
-		}
-		if got := canonicalJSON(t, updateOutcomeOutput(t, completes[0])); got != want {
+		started := semtest.Event(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
+		if got := updateOutcome(interpreter.NewWorkflowExecutor(result.Workflow, []history.Event{started, semtest.Event(2, acceptedArgsEvent("probe", "u-1", args))}).Execute()); got != want {
 			t.Errorf("update args %s: Go = %s, 解释器 = %s", args, want, got)
 		}
 	}
@@ -209,36 +147,27 @@ func TestMapPayloadNumbersDifferential(t *testing.T) {
 		if err := json.Unmarshal([]byte(payload), &native); err != nil {
 			t.Fatal(err)
 		}
-		want := canonicalJSON(t, summarizeMapNumbers(native))
+		want := semtest.CanonicalJSON(summarizeMapNumbers(native))
 		var stored map[string]any
 		if err := jsonvalue.Unmarshal([]byte(payload), &stored); err != nil {
 			t.Fatal(err)
 		}
 
 		events := []history.Event{
-			executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
-			executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
-			executionSessionEvent(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
-			executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
-			executionSessionEvent(5, history.NewWorkflowSignaledEvent("pay", stored)),
-			executionSessionEvent(6, history.NewWorkflowTaskScheduledEvent(0)),
-			executionSessionEvent(7, history.NewWorkflowTaskStartedEvent(6, "worker", "build", 0)),
+			semtest.Event(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
+			semtest.Event(2, history.NewWorkflowTaskScheduledEvent(0)),
+			semtest.Event(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
+			semtest.Event(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
+			semtest.Event(5, history.NewWorkflowSignaledEvent("pay", stored)),
+			semtest.Event(6, history.NewWorkflowTaskScheduledEvent(0)),
+			semtest.Event(7, history.NewWorkflowTaskStartedEvent(6, "worker", "build", 0)),
 		}
 		commands, err := interpreter.NewWorkflowExecutor(signalFlow.Workflow, events).Execute()
-		if got := terminalOutcome(t, commands, err); got != want {
+		if got := semtest.Outcome(commands, err); got != want {
 			t.Errorf("signal %s: Go = %s, 解释器 = %s", payload, want, got)
 		}
 
-		accepted := acceptedArgsEvent(2, "probe", "u-1", protocol.Payloads{{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(payload)}})
-		commands, err = interpreter.NewWorkflowExecutor(updateFlow.Workflow, []history.Event{events[0], accepted}).Execute()
-		if err != nil {
-			t.Fatal(err)
-		}
-		completes := findUpdateCompletes(commands)
-		if len(completes) != 1 {
-			t.Fatalf("update %s: commands = %+v", payload, commands)
-		}
-		if got := canonicalJSON(t, updateOutcomeOutput(t, completes[0])); got != want {
+		if got := updateOutcome(interpreter.NewWorkflowExecutor(updateFlow.Workflow, []history.Event{events[0], semtest.Event(2, acceptedArgsEvent("probe", "u-1", payload))}).Execute()); got != want {
 			t.Errorf("update %s: Go = %s, 解释器 = %s", payload, want, got)
 		}
 	}
@@ -260,22 +189,22 @@ func TestSignalNestedPayloadDifferential(t *testing.T) {
 		if err := json.Unmarshal([]byte(payload), &native); err != nil {
 			t.Fatal(err)
 		}
-		want := canonicalJSON(t, summarizeNested(native))
+		want := semtest.CanonicalJSON(summarizeNested(native))
 		var stored map[string]any
 		if err := jsonvalue.Unmarshal([]byte(payload), &stored); err != nil {
 			t.Fatal(err)
 		}
 		events := []history.Event{
-			executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
-			executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
-			executionSessionEvent(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
-			executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
-			executionSessionEvent(5, history.NewWorkflowSignaledEvent("order", stored)),
-			executionSessionEvent(6, history.NewWorkflowTaskScheduledEvent(0)),
-			executionSessionEvent(7, history.NewWorkflowTaskStartedEvent(6, "worker", "build", 0)),
+			semtest.Event(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
+			semtest.Event(2, history.NewWorkflowTaskScheduledEvent(0)),
+			semtest.Event(3, history.NewWorkflowTaskStartedEvent(2, "worker", "build", 0)),
+			semtest.Event(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
+			semtest.Event(5, history.NewWorkflowSignaledEvent("order", stored)),
+			semtest.Event(6, history.NewWorkflowTaskScheduledEvent(0)),
+			semtest.Event(7, history.NewWorkflowTaskStartedEvent(6, "worker", "build", 0)),
 		}
 		commands, err := interpreter.NewWorkflowExecutor(result.Workflow, events).Execute()
-		if got := terminalOutcome(t, commands, err); got != want {
+		if got := semtest.Outcome(commands, err); got != want {
 			t.Errorf("signal %s: Go = %s, 解释器 = %s", payload, want, got)
 		}
 	}

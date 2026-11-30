@@ -4,37 +4,43 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
 	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
-// 跨版本重放：选几个多 Workflow Task 的场景，用 golden Program 录制 History 与每个 Workflow Task 的命令
-// （testdata/replay），之后每次提交都在当前解释器上用同一份 golden Program 重放，命令序列与结果必须与录制时相同。
-// 解释器的任何改动都不能改变已部署的 v1 Program 的重放。录制：go test ./internal/bizprobe -run TestReplayRecordedHistories -update。
+// 跨版本重放：几个多 Workflow Task 的场景录制成 testdata/replay，每个文件冻结录制时的 WorkflowConfig、History 与每个
+// Workflow Task 的命令。之后每次提交都在当前解释器上重放这份冻结的 Program，命令序列与结果必须与录制时相同：解释器的
+// 任何改动都不能改变已部署的 v1 Program 的重放。录制文件不随生成器或 golden 更新；
+// go test ./internal/bizprobe -run TestReplayRecordedHistories -record 只录制还没有文件的场景，不覆盖已有录制。
 
 const replayDir = "testdata/replay"
 
+var record = flag.Bool("record", false, "record replay scenarios that have no file in testdata/replay yet")
+
 type recordedHistory struct {
-	Workflow string          `json:"workflow"`
-	Version  string          `json:"version"` // 录制时 golden Program 的内容版本
+	// Workflow 是录制时生成的 WorkflowConfig，按 Worker 读取配置的方式（encoding/json）解码。
+	Workflow json.RawMessage `json:"workflow"`
 	Events   []history.Event `json:"events"`
 	Tasks    []recordedTask  `json:"tasks"`
 }
 
-// recordedTask 是一个 Workflow Task：Through 之前（含）的事件是它看到的 History，Committed 是它完成后写入的事件数。
+// recordedTask 是一个 Workflow Task：Through 之前（含）的事件是它看到的 History，Committed 是它完成后写入的事件数，
+// Commands 是 semtest.EncodeCommands 的结果（只含决定行为的字段）。
 type recordedTask struct {
 	Through   int64           `json:"through"`
 	Committed int             `json:"committed"`
 	Commands  json.RawMessage `json:"commands"`
-	Error     string          `json:"error,omitempty"`
+	Outcome   string          `json:"outcome"`
 }
 
 var replayScenarios = []struct {
@@ -99,63 +105,34 @@ var replayScenarios = []struct {
 	}},
 }
 
-// encodeCommands 编码一个 Workflow Task 的命令；没有命令（nil 或空）一律编码成 []。
-func encodeCommands(t *testing.T, commands []history.Command) json.RawMessage {
-	t.Helper()
-	if commands == nil {
-		commands = []history.Command{}
-	}
-	encoded, err := json.Marshal(commands)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return encoded
-}
-
-func compactJSON(t *testing.T, raw json.RawMessage) string {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := json.Compact(&buf, raw); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
-func errText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
-// recordScenario 用 golden Program 驱动场景，返回录制的 History。
+// recordScenario 用当前生成器的 Program 驱动场景，返回录制的 History。
 func recordScenario(t *testing.T, name, workflow, input string, drive func(w *bizWorld)) recordedHistory {
 	t.Helper()
 	w := newBizWorld(t, workflow, input)
-	w.wf = loadGoldenWorkflow(t, workflow)
 	drive(w)
 	if !w.done {
 		t.Fatalf("%s: 场景没有走到终态：%s", name, w.outcome())
 	}
-	version, err := program.WorkflowConfigVersion(w.wf)
+	config, err := json.Marshal(w.wf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := recordedHistory{Workflow: workflow, Version: version, Events: w.events}
+	rec := recordedHistory{Workflow: config, Events: w.events}
 	for _, b := range w.batches {
-		rec.Tasks = append(rec.Tasks, recordedTask{Through: b.through, Committed: len(b.committed), Commands: encodeCommands(t, b.commands), Error: errText(b.coldErr)})
+		rec.Tasks = append(rec.Tasks, recordedTask{Through: b.through, Committed: len(b.committed),
+			Commands: json.RawMessage(semtest.EncodeCommands(b.commands)), Outcome: semtest.Outcome(b.commands, b.coldErr)})
 	}
 	return rec
 }
 
 // TestReplayRecordedHistories：录制的 History 在当前解释器上冷重放（每个 Workflow Task 新建执行器）与 sticky 会话逐批激活，
-// 每个 Workflow Task 的命令与录制时逐字节相同。
+// 每个 Workflow Task 的命令与结果与录制时相同。
 func TestReplayRecordedHistories(t *testing.T) {
 	for _, sc := range replayScenarios {
 		path := filepath.Join(replayDir, sc.name+".json")
-		if *update {
-			rec := recordScenario(t, sc.name, sc.workflow, sc.input, sc.drive)
-			encoded, err := json.MarshalIndent(rec, "", "  ")
+		raw, err := os.ReadFile(path)
+		if os.IsNotExist(err) && *record {
+			encoded, err := json.MarshalIndent(recordScenario(t, sc.name, sc.workflow, sc.input, sc.drive), "", "  ")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,35 +142,45 @@ func TestReplayRecordedHistories(t *testing.T) {
 			if err := os.WriteFile(path, append(encoded, '\n'), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			t.Logf("录制 %s", path)
 			continue
 		}
-		raw, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("%s: %v（运行 -update 录制）", sc.name, err)
+			t.Fatalf("%s: %v（新场景运行 -record 录制）", sc.name, err)
 		}
 		var rec recordedHistory
 		// 事件按存储读回的方式解码（jsonvalue：整数是 int64）。
 		if err := jsonvalue.Unmarshal(raw, &rec); err != nil {
 			t.Fatal(err)
 		}
-		wf := loadGoldenWorkflow(t, rec.Workflow)
-		if version, err := program.WorkflowConfigVersion(wf); err != nil || version != rec.Version {
-			t.Fatalf("%s: golden Program 的内容版本 %s 与录制时的 %s 不同（%v）：golden 更新后重新录制", sc.name, version, rec.Version, err)
+		var wf program.WorkflowConfig
+		if err := json.Unmarshal(rec.Workflow, &wf); err != nil {
+			t.Fatal(err)
 		}
-		replayCold(t, sc.name, wf, rec)
-		replaySticky(t, sc.name, wf, rec)
+		replayCold(t, sc.name, &wf, rec)
+		replaySticky(t, sc.name, &wf, rec)
 	}
+}
+
+func compact(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		t.Fatal(err)
+	}
+	return semtest.CanonicalJSON(value)
 }
 
 func replayCold(t *testing.T, name string, wf *program.WorkflowConfig, rec recordedHistory) {
 	t.Helper()
 	for i, task := range rec.Tasks {
 		commands, err := interpreter.NewWorkflowExecutor(wf, rec.Events[:task.Through]).Execute()
-		if got := errText(err); got != task.Error {
-			t.Errorf("%s 冷重放 Workflow Task %d: 错误 = %q，录制 = %q", name, i, got, task.Error)
-			continue
+		if got := semtest.Outcome(commands, err); got != task.Outcome {
+			t.Errorf("%s 冷重放 Workflow Task %d: 结果 = %s，录制 = %s", name, i, got, task.Outcome)
 		}
-		if got, want := compactJSON(t, encodeCommands(t, commands)), compactJSON(t, task.Commands); got != want {
+		if got, want := semtest.EncodeCommands(commands), compact(t, task.Commands); got != want {
 			t.Errorf("%s 冷重放 Workflow Task %d 命令不同:\n  重放 = %s\n  录制 = %s", name, i, got, want)
 		}
 	}
@@ -211,11 +198,11 @@ func replaySticky(t *testing.T, name string, wf *program.WorkflowConfig, rec rec
 		act, err := session.Activate(context.Background(), history.WorkflowActivation{
 			ActivationID: fmt.Sprint("a", i), ExecutionGeneration: 1, Events: rec.Events[cursor:task.Through], ThroughEventID: task.Through,
 		})
-		if got := errText(err); got != task.Error {
-			t.Errorf("%s sticky Workflow Task %d: 错误 = %q，录制 = %q", name, i, got, task.Error)
+		if got := semtest.Outcome(act.Commands, err); got != task.Outcome {
+			t.Errorf("%s sticky Workflow Task %d: 结果 = %s，录制 = %s", name, i, got, task.Outcome)
 			return
 		}
-		if got, want := compactJSON(t, encodeCommands(t, act.Commands)), compactJSON(t, task.Commands); got != want {
+		if got, want := semtest.EncodeCommands(act.Commands), compact(t, task.Commands); got != want {
 			t.Errorf("%s sticky Workflow Task %d 命令不同:\n  重放 = %s\n  录制 = %s", name, i, got, want)
 			return
 		}

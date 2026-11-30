@@ -152,6 +152,7 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 - 调用实参之外的 `&x`、`&x.F`，例如 `p := &a`、`return &a`、`Out{P: &a}`：Workflow 程序没有指针别名，经 `p` 的读写不会作用到 `a`；直接使用值。
 - 匿名参数的函数字面量、可变参数函数字面量 `func(xs ...int)`。
 - Channel 的 `Receive` 目标是接口类型（`var v any; ch.Receive(ctx, &v)`）：Channel 传递的值不带 Go 类型，目标写成发送方的具体类型。
+- Activity、Signal、子 Workflow Future 的 `Get` 目标是基础类型（含具名基础类型）、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`var tags []string`、`map[string]int`、`*int`）：这些结果按对象解码，目标写成结构体或 `map[string]any`，单个值包进结构体字段。
 - 改变数值表示的类型转换：`float64(n)`（`n` 为整数）、`int(f)`（`f` 为浮点）、`string(n)`（`n` 为整数或 rune）、`[]byte(s)`、`int32(v)`。
 - string 的下标 `s[i]` 与切片 `s[a:b]`、完整切片表达式 `xs[a:b:c]`。
 - 移位与位运算 `<<`、`>>`、`&`、`|`、`^`、`&^`（常量运算除外）。
@@ -263,7 +264,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | GD-1 | `var x any = int64(3)`、来自 `int64` 字段的 `any`，与 `3` 或装着 `int` 的 `any` 比较 | `false`（动态类型不同） | `true`（`int` 与 `int64` 是同一个类型） | 先断言 `n, ok := x.(int64)` 再比较 |
 | GD-2 | 具名基础类型放进 `any`：`var x any = Status("a")` | `x == "a"` 为 `false`，`x.(string)` 不成立；`var y any = "a"` 时 `y.(Status)` 不成立 | `x == "a"` 为 `true`，`x.(string)` 与 `x.(Status)` 都成立；反过来 `y == Status("a")` 为 `true`、`y.(Status)` 成立 | 先断言成具名类型再比较 |
 | GD-3 | 具名 slice / map 放进 `any`：`var x any = Tags{"a"}` | `x.([]string)` 不成立；`var y any = []string{"a"}` 时 `y.(Tags)` 不成立 | `x.([]string)` 与 `x.(Tags)` 都成立；反过来 `y.(Tags)` 成立 | 断言成具名类型 |
-| GD-4 | 类型化的 slice、map 或指针存进 `map[string]any`、`[]any` 后取出：`m := map[string]any{"items": []Order{...}}; m["items"].([]Order)`（也包括 `[]string`、`map[string]int`、`map[string]Order`、`*Order`） | 断言回它自己的类型成立，type switch 命中它自己的 `case`；断言成 `[]any`、`map[string]any` 不成立 | 断言回它自己的类型不成立（非 comma-ok 形式 panic，`workflow_panic`，Run Blocked），type switch 不命中它自己的 `case`；容器里只保留元素值，元素是结构体时断言成 `[]any`、`map[string]any` 成立，`case []any`、`case map[string]any` 同样命中 | 不经 `any` 容器传递：存进具体类型的变量、结构体字段或 `map[string][]Order` |
+| GD-4 | 类型化的 slice、map 或指针存进 `map[string]any`、`[]any` 后取出：`m := map[string]any{"items": []Order{...}}; m["items"].([]Order)`（也包括 `[]string`、`map[string]int`、`map[string]Order`、`*Order`） | 断言回它自己的类型成立，type switch 命中它自己的 `case`；断言成 `[]any`、`map[string]any` 不成立 | 断言回它自己的类型不成立（非 comma-ok 形式 panic，`workflow_panic`，Run Blocked），type switch 不命中它自己的 `case`；容器里只保留元素值，断言成 `[]any`、`map[string]any` 的结果取决于值：元素是结构体的 slice、map 与 nil 的 `map[string]int` 成立（`case []any`、`case map[string]any` 同样命中），元素是基础类型的非 nil slice、map 不成立 | 不经 `any` 容器传递：存进具体类型的变量、结构体字段或 `map[string][]Order` |
 | GD-5 | 指向基础类型、具名基础类型、slice、map 的指针相互比较（`*int`、`*Status`、`*[]T`，以及从 `map[string]*int` 取出的值） | 按地址 | 按指向的内容：内容相同的两个对象相等 | 改用值字段，或改用指向 struct 的指针（解引用这类指针见 GD-7） |
 | GD-6 | 指针放进 `any` 后比较，或比较含指针字段的结构体 | 按地址 | 按指向的内容；`any` 里的指针指向含 slice、map 字段的结构体时 panic（`workflow_panic`，Run Blocked） | 直接比较指向 struct 的指针 `p == q` |
 | GD-7 | 解引用指向基础类型的指针：`*p`（`p` 来自载荷、结构体字段或 map 的值，例如字段 `Count *int`） | 得到指向的值 | `[E_TYPE] ptr.deref expects pointer`，Workflow Task 以 `workflow_panic` 失败，Run Blocked | 改用值字段；需要区分「未设置」时用指向 struct 的指针，或另加一个 `bool` 字段 |

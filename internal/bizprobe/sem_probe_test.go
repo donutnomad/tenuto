@@ -3,12 +3,13 @@ package bizprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/donutnomad/tenuto/internal/bizprobe/semtest"
+	"strings"
 	"testing"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
 	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
-	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
@@ -18,7 +19,7 @@ func TestNamedBasicTypesInResults(t *testing.T) {
 	for _, name := range []string{"SemActivityStatusBranch", "SemChildStatusBranch"} {
 		result := mustGenerate(t, name)
 		for _, payload := range []string{`{"Status": "paid"}`, `{"Status": "paid", "Prio": 2}`, `{"Status": "pending"}`, `{"Status": "void"}`, `{}`, `{"Status": null}`} {
-			want := canonicalJSON(t, SemOut{Text: nativeRoute(t, payload)})
+			want := semtest.CanonicalJSON(SemOut{Text: nativeRoute(t, payload)})
 			cold, sticky := runResultWorkflow(t, result, payload)
 			if cold != want || sticky != want {
 				t.Errorf("%s 结果 %s：Go = %s，冷重放 = %s，sticky = %s", name, payload, want, cold, sticky)
@@ -31,14 +32,8 @@ func TestNamedBasicTypesInResults(t *testing.T) {
 func TestNamedBasicTypesInSignal(t *testing.T) {
 	result := mustGenerate(t, "SemSignalStatusBranch")
 	for _, payload := range []string{`{"Status": "paid", "Prio": 2}`, `{"Status": "pending"}`, `{}`} {
-		want := canonicalJSON(t, SemOut{Text: nativeRoute(t, payload)})
-		var signal map[string]any
-		if err := jsonvalue.Unmarshal([]byte(payload), &signal); err != nil {
-			t.Fatal(err)
-		}
-		cold, sticky := runSecondTask(t, result, []history.Event{history.NewWorkflowSignaledEvent("task", signal)}, func(commands []history.Command, err error) string {
-			return terminalOutcome(t, commands, err)
-		})
+		want := semtest.CanonicalJSON(SemOut{Text: nativeRoute(t, payload)})
+		cold, sticky := runTwoTasks(t, result, arrive(history.NewWorkflowSignaledEvent("task", decodeStored(t, payload))), semtest.Outcome)
 		if cold != want || sticky != want {
 			t.Errorf("Signal %s：Go = %s，冷重放 = %s，sticky = %s", payload, want, cold, sticky)
 		}
@@ -53,20 +48,36 @@ func TestNamedBasicTypesInUpdate(t *testing.T) {
 		if err := json.Unmarshal([]byte(payload), &task); err != nil {
 			t.Fatal(err)
 		}
-		want := canonicalJSON(t, SemOut{Text: semRoute(task.Status, task.Prio), Count: int(task.Prio) + 1})
-		accepted := acceptedArgsEvent(0, "route", "u-1", protocol.Payloads{{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(payload)}})
-		cold, sticky := runSecondTask(t, result, []history.Event{accepted}, func(commands []history.Command, err error) string {
-			if err != nil {
-				return "execute: " + err.Error()
-			}
-			completes := findUpdateCompletes(commands)
-			if len(completes) != 1 {
-				return "no update completion"
-			}
-			return canonicalJSON(t, updateOutcomeOutput(t, completes[0]))
-		})
+		want := semtest.CanonicalJSON(SemOut{Text: semRoute(task.Status, task.Prio), Count: int(task.Prio) + 1})
+		cold, sticky := runTwoTasks(t, result, arrive(acceptedArgsEvent("route", "u-1", payload)), updateOutcome)
 		if cold != want || sticky != want {
 			t.Errorf("Update %s：Go = %s，冷重放 = %s，sticky = %s", payload, want, cold, sticky)
+		}
+	}
+}
+
+// TestUpdateHandlerErrorClassification：Update handler 里生成器接受、运行期报出的 E_TYPE 让 Workflow Task 以
+// workflow_panic 失败（Run Blocked），不产生 Update 完成命令；参数解码失败是数据错误，Update 以 DataConversionError 失败、
+// Workflow Task 正常完成。冷重放与 sticky 两条路径相同。
+func TestUpdateHandlerErrorClassification(t *testing.T) {
+	result := mustGenerate(t, "SemUpdateDerefPointer")
+	for _, tc := range []struct{ args, wantPrefix string }{
+		{`{"N": 3}`, "defect: E_TYPE"},
+		{`{"N": "x"}`, "failure DataConversionError: decode update argument 1"},
+	} {
+		cold, sticky := runTwoTasks(t, result, arrive(acceptedArgsEvent("deref", "u-1", tc.args)), updateOutcome)
+		if !strings.HasPrefix(cold, tc.wantPrefix) || !strings.HasPrefix(sticky, tc.wantPrefix) {
+			t.Errorf("Update %s：冷重放 = %s，sticky = %s，want prefix %q", tc.args, cold, sticky, tc.wantPrefix)
+		}
+	}
+}
+
+// TestActivityResultDecodeErrorFailsRun：Activity 结果解不进 Get 目标的声明类型（Prio 是 int）是数据错误，Run 失败。
+func TestActivityResultDecodeErrorFailsRun(t *testing.T) {
+	cold, sticky := runResultWorkflow(t, mustGenerate(t, "SemActivityStatusBranch"), `{"Status": "paid", "Prio": "high"}`)
+	for _, got := range []string{cold, sticky} {
+		if !strings.HasPrefix(got, "run-failed: ") || !strings.Contains(got, "decode ") {
+			t.Errorf("冷重放 = %s，sticky = %s，want run-failed payload decode error", cold, sticky)
 		}
 	}
 }
@@ -78,47 +89,6 @@ func nativeRoute(t *testing.T, payload string) string {
 		t.Fatal(err)
 	}
 	return semRoute(task.Status, task.Prio)
-}
-
-// runSecondTask 执行在第一个 Workflow Task 里阻塞、由 arrivals（Signal、Update 等外部事件）唤醒的 Workflow：
-// arrivals 之后是第二个 Workflow Task。返回第二个 Workflow Task 在冷重放与 sticky 会话上经 outcome 得到的结果。
-func runSecondTask(t *testing.T, result sdkgen.Result, arrivals []history.Event, outcome func([]history.Command, error) string) (cold, sticky string) {
-	t.Helper()
-	first := firstWorkflowTask(map[string]any{})
-	if _, err := interpreter.NewWorkflowExecutor(result.Workflow, first).Execute(); err != nil {
-		t.Fatalf("first workflow task: %v", err)
-	}
-	completed := []history.Event{executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker"))}
-	var second []history.Event
-	for _, event := range arrivals {
-		second = append(second, executionSessionEvent(int64(5+len(second)), event))
-	}
-	scheduled := int64(5 + len(second))
-	second = append(second,
-		executionSessionEvent(scheduled, history.NewWorkflowTaskScheduledEvent(0)),
-		executionSessionEvent(scheduled+1, history.NewWorkflowTaskStartedEvent(scheduled, "worker", "build", 0)))
-
-	all := append(append(append([]history.Event(nil), first...), completed...), second...)
-	cold = outcome(interpreter.NewWorkflowExecutor(result.Workflow, all).Execute())
-
-	session := interpreter.NewExecutionSession(context.Background(), result.Workflow, 1)
-	defer session.Close()
-	if _, err := session.Restore(context.Background(), interpreter.NewSliceHistoryIterator(nil)); err != nil {
-		t.Fatal(err)
-	}
-	activation, err := session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "first", ExecutionGeneration: 1, Events: first, ThroughEventID: 3})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := session.Commit(history.WorkflowTaskCompletionAck{
-		Accepted: true, CommittedThroughEventID: 4, CommittedEvents: completed,
-		ActivationID: activation.ActivationID, CommandDigest: activation.CommandDigest, ExecutionGeneration: 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	activation, err = session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "second", ExecutionGeneration: 1, Events: second, ThroughEventID: scheduled + 1})
-	sticky = outcome(activation.Commands, err)
-	return cold, sticky
 }
 
 const sideEffectMapSrc = `package flows
@@ -174,7 +144,7 @@ func TestSideEffectMapValueLiveMatchesReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := firstWorkflowTask(map[string]any{})
+	first := semtest.FirstWorkflowTask(map[string]any{})
 	commands, err := interpreter.NewWorkflowExecutor(result.Workflow, first).Execute()
 	if err != nil {
 		t.Fatal(err)
@@ -195,15 +165,15 @@ func TestSideEffectMapValueLiveMatchesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := append(append([]history.Event(nil), first...),
-		executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
-		executionSessionEvent(5, history.NewMarkerRecordedEvent(marker.MarkerName, marker.MarkerID, stored)),
-		executionSessionEvent(6, history.NewTimerScheduledEvent(timer.TimerID, map[string]any{"delay_ns": int64(timer.Delay)}, timer.Delay.Milliseconds())),
-		executionSessionEvent(7, history.NewTimerFiredEvent(timer.TimerID, 6)),
-		executionSessionEvent(8, history.NewWorkflowTaskScheduledEvent(0)),
-		executionSessionEvent(9, history.NewWorkflowTaskStartedEvent(8, "worker", "build", 0)),
+		semtest.Event(4, history.NewWorkflowTaskCompletedEvent(2, "worker")),
+		semtest.Event(5, history.NewMarkerRecordedEvent(marker.MarkerName, marker.MarkerID, stored)),
+		semtest.Event(6, history.NewTimerScheduledEvent(timer.TimerID, map[string]any{"delay_ns": int64(timer.Delay)}, timer.Delay.Milliseconds())),
+		semtest.Event(7, history.NewTimerFiredEvent(timer.TimerID, 6)),
+		semtest.Event(8, history.NewWorkflowTaskScheduledEvent(0)),
+		semtest.Event(9, history.NewWorkflowTaskStartedEvent(8, "worker", "build", 0)),
 	)
 	coldCommands, err := interpreter.NewWorkflowExecutor(result.Workflow, all).Execute()
-	cold := terminalOutcome(t, coldCommands, err)
+	cold := semtest.Outcome(coldCommands, err)
 
 	session := interpreter.NewExecutionSession(context.Background(), result.Workflow, 1)
 	defer session.Close()
@@ -221,8 +191,8 @@ func TestSideEffectMapValueLiveMatchesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	activation, err = session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "second", ExecutionGeneration: 1, Events: all[6:], ThroughEventID: 9})
-	sticky := terminalOutcome(t, activation.Commands, err)
-	want := canonicalJSON(t, map[string]any{"Flags": 11, "Kind": "float64"})
+	sticky := semtest.Outcome(activation.Commands, err)
+	want := semtest.CanonicalJSON(map[string]any{"Flags": 11, "Kind": "float64"})
 	if cold != sticky || cold != want {
 		t.Errorf("Go = %s\n  sticky（live 执行闭包）= %s\n  冷重放（读回 marker）= %s", want, sticky, cold)
 	}

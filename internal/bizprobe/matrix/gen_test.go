@@ -11,14 +11,14 @@ import (
 )
 
 // 表达式矩阵的源码生成器。matrix.go 由这里生成并提交：原生 Go 直接调用其中的函数，测试再把同一份源码交给生成器
-// 与解释器执行（matrix_test.go）。改动生成规则后运行 go test ./internal/bizprobe/matrix -run TestMatrixSourceUpToDate -update。
+// 与解释器执行（matrix_test.go）。改动生成规则后运行 go test ./internal/bizprobe/matrix -run TestMatrixSourceUpToDate -update-source。
 //
 // 覆盖设计 3.2「差分门禁」第 3 条的组合：值的类型 × 运算 × 值所在的位置。每个 (类型, 位置) 一个 Workflow 函数，
 // 运算由输入的 Op 选择，一次执行只算一个格子：一个格子 panic 不影响其他格子。
 
 const matrixFile = "matrix.go"
 
-var update = flag.Bool("update", false, "rewrite the generated matrix source")
+var updateSource = flag.Bool("update-source", false, "rewrite the generated matrix source")
 
 // mType 是矩阵里的一种值。a 与 b 是该类型两个不同的值（表达式）；a 为 "nil" 表示该类型的 nil 值；json 是载荷里 a 的写法。
 type mType struct {
@@ -318,7 +318,7 @@ type MHolder struct {
 // TestMatrixSourceUpToDate：提交的 matrix/matrix.go 与生成规则一致。
 func TestMatrixSourceUpToDate(t *testing.T) {
 	want := renderMatrixSource()
-	if *update {
+	if *updateSource {
 		if err := os.WriteFile(matrixFile, want, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -329,6 +329,6 @@ func TestMatrixSourceUpToDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("%s 与生成规则不一致；运行 go test ./internal/bizprobe/matrix -run TestMatrixSourceUpToDate -update", matrixFile)
+		t.Fatalf("%s 与生成规则不一致；运行 go test ./internal/bizprobe/matrix -run TestMatrixSourceUpToDate -update-source", matrixFile)
 	}
 }

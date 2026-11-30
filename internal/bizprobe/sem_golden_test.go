@@ -3,12 +3,14 @@ package bizprobe
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -18,9 +20,15 @@ import (
 
 // Program golden：语料库每个 Workflow 函数的生成产物（WorkflowConfig）与内容版本存在 testdata/golden。生成器输出的
 // 任何字节变化都会产生新的内容版本，影响已部署版本的升级判定，所以这里逐字节比较：确有意改动时运行
-// go test ./internal/bizprobe -run TestProgramGolden -update，并在提交说明里写明原因。
+// go test ./internal/bizprobe -run TestProgramGolden -update-golden，并在提交说明里写明原因。跨版本重放的录制
+// （sem_replay_test.go）冻结了录制时的 Program，不读 golden，更新 golden 不影响它。
 
 const goldenDir = "testdata/golden"
+
+var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/golden from the current generator")
+
+// diagnosticPosition 是诊断开头的 file:line:col：golden 只保留诊断消息，源码挪动行不影响它。
+var diagnosticPosition = regexp.MustCompile(`(?m)^[^\s:]+\.go:\d+:\d+: `)
 
 // corpusWorkflows 返回本包非测试源码里全部导出的 Workflow 函数名（第一个参数是 workflow.Context 的顶层函数），按名字排序。
 func corpusWorkflows(t *testing.T) []string {
@@ -60,7 +68,7 @@ func goldenProgram(t *testing.T, name string) (encoded []byte, version, ext stri
 	t.Helper()
 	result, err := generate(t, name)
 	if err != nil {
-		return []byte(err.Error() + "\n"), "-", ".txt"
+		return []byte(diagnosticPosition.ReplaceAllString(err.Error(), "") + "\n"), "-", ".txt"
 	}
 	encoded, err = json.MarshalIndent(result.Workflow, "", "  ")
 	if err != nil {
@@ -81,7 +89,7 @@ func TestProgramGolden(t *testing.T) {
 		encoded, version, ext := goldenProgram(t, name)
 		fmt.Fprintf(&versions, "%s %s\n", name, version)
 		path := filepath.Join(goldenDir, name+ext)
-		if *update {
+		if *updateGolden {
 			if err := os.MkdirAll(goldenDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -92,7 +100,7 @@ func TestProgramGolden(t *testing.T) {
 		}
 		want, err := os.ReadFile(path)
 		if err != nil {
-			t.Errorf("%s: 没有 golden（%v）；新增的 Workflow 函数运行 -update 生成", name, err)
+			t.Errorf("%s: 没有 golden（%v）；新增的 Workflow 函数运行 -update-golden 生成", name, err)
 			continue
 		}
 		if !bytes.Equal(encoded, want) {
@@ -100,7 +108,7 @@ func TestProgramGolden(t *testing.T) {
 		}
 	}
 	versionsPath := filepath.Join(goldenDir, "versions.txt")
-	if *update {
+	if *updateGolden {
 		if err := os.WriteFile(versionsPath, versions.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -125,18 +133,4 @@ func TestProgramGolden(t *testing.T) {
 			t.Errorf("%s 没有对应的 Workflow 函数，删除它", file)
 		}
 	}
-}
-
-// loadGoldenWorkflow 按 Worker 读取配置的方式（encoding/json）解码 golden 里的 WorkflowConfig。
-func loadGoldenWorkflow(t *testing.T, name string) *program.WorkflowConfig {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(goldenDir, name+".json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wf program.WorkflowConfig
-	if err := json.Unmarshal(raw, &wf); err != nil {
-		t.Fatal(err)
-	}
-	return &wf
 }
