@@ -7,6 +7,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 // RunClosedError 返回追加 event 到已结束的 runID 时的错误，它满足 errors.Is(err, ErrRunClosed)。
@@ -155,6 +156,7 @@ type ExecutionManager interface {
 	TimerStateStore
 	ChildWorkflowStateStore
 	WorkflowExecutionStateStore
+	StickySessionStore
 	RunTaskStore
 	// RunInTx 在一个事务里执行 fn。数据库因死锁回滚事务时，后端可以用新事务把 fn 整体再执行一次（MySQL 最多
 	// 3 次）：fn 只经 tx 读写，结果赋给外层变量，并在开头把这些变量重置为零值（重放可能走另一条分支，不能残留
@@ -227,7 +229,13 @@ type ExecutionTx interface {
 	GetWorkflowExecutionStateForUpdate(runID string) (*WorkflowExecutionState, error)
 	// BeginWorkflowActivation 在事务内加锁的 execution state 上执行 BeginActivation，语义见它；
 	// 返回 true 时激活随事务提交。
-	BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error)
+	BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error)
+	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
+	// Run 的 execution state 行锁（L1），不另加锁。
+	GetStickySessionForUpdate(runID string) (sticky.Session, error)
+	// UpdateStickySession 把会话随本事务提交；调用方先用 GetStickySessionForUpdate 读到它。MySQL 上并进提交前写回
+	// execution state 行的那一条 UPDATE，不多一条语句。
+	UpdateStickySession(session sticky.Session) error
 	// HistoryLimits 是存储对每个 Run 的 History 执行的上限；WorkflowTaskStarted 按它给出 continue-as-new 建议。
 	HistoryLimits() history.HistoryLimits
 	// SetResetRunID 的语义同 Store.SetResetRunID；先取 runID 的 execution state 行锁。

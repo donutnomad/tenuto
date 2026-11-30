@@ -22,8 +22,7 @@ func (s *Server) runInTx(ctx context.Context, operation string, fn func(executio
 	return err
 }
 
-// runInTxDeferringIntents 与 runInTx 相同，但把本事务写入的投递意图返回给调用方，由它决定投递时机
-// （WFT 完成路径要在回执分配 sticky 之后投递）。事务失败时返回 nil。
+// runInTxDeferringIntents 与 runInTx 相同，但把本事务写入的投递意图返回给调用方，由它决定投递时机。事务失败时返回 nil。
 func (s *Server) runInTxDeferringIntents(ctx context.Context, operation string, fn func(execution.ExecutionTx) error) ([]*execution.RunTask, error) {
 	wrapped, intents := capturingIntents(fn)
 	if err := s.closeAtHistoryLimit(ctx, s.telemetry.runInTx(ctx, operation, s.mgr, wrapped)); err != nil {

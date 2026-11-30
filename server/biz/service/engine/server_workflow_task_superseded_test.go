@@ -282,7 +282,7 @@ func TestWorkflowTaskCompletion_OpenTaskWithoutStartedIsRejected(t *testing.T) {
 	}
 	token, err := srv.tokens.Encode(protocol.Task{
 		Type: protocol.TaskTypeWorkflow, Namespace: srv.runNamespace(runID), RunID: runID, ScheduledEventID: wftID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
+		ExecutionGeneration: state.ExecutionGeneration,
 	})
 	if err != nil {
 		t.Fatal(err)

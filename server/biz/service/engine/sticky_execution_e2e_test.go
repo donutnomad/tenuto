@@ -14,6 +14,7 @@ import (
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
@@ -106,13 +107,13 @@ func TestStickyExecutionFallsBackToAnotherWorkerAfterOwnerStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := dequeueActivityTask(t, activityTasks)
-	state := waitForStickyOwner(t, mgr, runID, "owner-worker")
+	waitForStickyOwner(t, mgr, runID, "owner-worker")
 	cancel1()
 	worker1.Stop()
 	completeActivityTask(t, server, first, map[string]any{"first": "done"})
 
 	// 下一个 WFT 投给已停止的 owner-worker：sticky schedule-to-start 期限过后回落到普通队列。
-	clk.Advance(execution.StickyScheduleToStartTimeout + time.Second)
+	clk.Advance(sticky.ScheduleToStartTimeout + time.Second)
 	if _, err := server.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -139,9 +140,8 @@ func TestStickyExecutionFallsBackToAnotherWorkerAfterOwnerStops(t *testing.T) {
 	if snapshot := cache2.Snapshot(); snapshot.Admissions != 1 || snapshot.Hits != 0 {
 		t.Fatalf("takeover cache snapshot = %+v", snapshot)
 	}
-	state = waitForStickyOwner(t, mgr, runID, "takeover-worker")
-	if state.StickyGeneration < 2 {
-		t.Fatalf("sticky generation = %d", state.StickyGeneration)
+	if session := waitForStickyOwner(t, mgr, runID, "takeover-worker"); session.Generation < 2 {
+		t.Fatalf("sticky generation = %d", session.Generation)
 	}
 }
 
@@ -193,19 +193,19 @@ func waitForCacheEntries(t *testing.T, cache *executor.ExecutionCache, expected 
 	t.Fatalf("cache entries = %d, want %d", cache.Snapshot().Entries, expected)
 }
 
-func waitForStickyOwner(t *testing.T, mgr *memory.ExecutionManager, runID, owner string) *execution.WorkflowExecutionState {
+func waitForStickyOwner(t *testing.T, mgr *memory.ExecutionManager, runID, owner string) sticky.Session {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		state, err := mgr.GetWorkflowExecutionState(runID)
-		if err == nil && state.StickyWorkerIdentity == owner {
-			return state
+		session, _, err := mgr.GetStickySession(runID)
+		if err == nil && session.WorkerIdentity == owner {
+			return session
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	state, err := mgr.GetWorkflowExecutionState(runID)
-	t.Fatalf("sticky owner = %q err=%v, want %q", state.StickyWorkerIdentity, err, owner)
-	return nil
+	session, _, err := mgr.GetStickySession(runID)
+	t.Fatalf("sticky owner = %q err=%v, want %q", session.WorkerIdentity, err, owner)
+	return session
 }
 
 // TestStickySessionAcceptsChangeVersionUpsertInCommittedTail 验证版本索引事件夹在命令事件之间时，

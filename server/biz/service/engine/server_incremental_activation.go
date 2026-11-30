@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 type workflowCompletionCaptureContextKey struct{}
@@ -91,15 +91,18 @@ func (s *Server) CompleteWorkflowActivation(ctx context.Context, request history
 	return capture.ack, nil
 }
 
-// assignsSticky 报告这次增量完成能否在回执里把 sticky 分配给完成它的 Worker：ABI v1 且带 Worker 标识。
-func (c *workflowCompletionCapture) assignsSticky() bool {
-	return c.activation.Task.ExecutorABIVersion == history.ExecutorABIVersionV1 && c.activation.Task.WorkerIdentity != ""
-}
-
-// completionAssignsSticky 报告 ctx 里的这次完成是否走增量路径并在回执里分配 sticky；全量路径返回 false。
-func completionAssignsSticky(ctx context.Context) bool {
+// stickyWorker 返回 ctx 里这次完成要绑定 sticky 会话的 Worker：增量路径、ABI v1 且带 Worker 标识时是完成它的 Worker；
+// 全量路径返回空，完成事务清除已有的绑定。
+func stickyWorker(ctx context.Context) (identity, buildID string) {
 	capture, ok := ctx.Value(workflowCompletionCaptureContextKey{}).(*workflowCompletionCapture)
-	return ok && capture != nil && capture.assignsSticky()
+	if !ok || capture == nil {
+		return "", ""
+	}
+	task := capture.activation.Task
+	if task.ExecutorABIVersion != history.ExecutorABIVersionV1 || task.WorkerIdentity == "" {
+		return "", ""
+	}
+	return task.WorkerIdentity, task.WorkerBuildID
 }
 
 func hasTerminalCommand(commands []history.Command) bool {
@@ -127,6 +130,7 @@ func (s *Server) captureWorkflowTaskCompletion(
 	closeEvent history.Event,
 	commandEvents []history.Event,
 	commands []history.Command,
+	boundSession *sticky.Session,
 ) error {
 	capture, ok := ctx.Value(workflowCompletionCaptureContextKey{}).(*workflowCompletionCapture)
 	if !ok || capture == nil || !result.ClosedInserted {
@@ -166,25 +170,9 @@ func (s *Server) captureWorkflowTaskCompletion(
 		StickyGeneration:        capture.activation.Task.StickyGeneration,
 		Terminal:                terminal,
 	}
-	if !terminal && capture.assignsSticky() {
-		generation, assigned, err := s.mgr.AssignStickyExecution(
-			capture.activation.Task.RunID,
-			capture.activation.Activation.ExecutionGeneration,
-			capture.activation.Task.StickyGeneration,
-			capture.activation.Task.WorkerIdentity,
-			capture.activation.Task.WorkerBuildID,
-		)
-		// sticky 只是路由优化：分配失败或被 fence 拒绝时回执不带新的 sticky 会话，
-		// 下一个 Workflow Task 走普通队列。
-		switch {
-		case err != nil:
-			s.logger.Warn("assign sticky execution failed; workflow completion is acknowledged without sticky",
-				slog.String("run_id", capture.activation.Task.RunID),
-				slog.Any("err", err),
-			)
-		case assigned:
-			capture.ack.StickyGeneration = generation
-		}
+	// sticky 会话已随完成事务绑定给这个 Worker：回执带上它的代数，Worker 记进缓存元数据。
+	if boundSession != nil {
+		capture.ack.StickyGeneration = boundSession.Generation
 	}
 	capture.captured = true
 	return nil

@@ -55,3 +55,7 @@ func TestGormEventTimestampContract(t *testing.T) {
 		return newMySQLStore(t, Config{Clock: clk}).Executions
 	})
 }
+
+func TestGormStickySessionContract(t *testing.T) {
+	executiontest.StickySessionContract(t, newContractManager)
+}

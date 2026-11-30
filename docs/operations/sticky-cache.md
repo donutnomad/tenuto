@@ -44,7 +44,7 @@ ArtifactFingerprint
 ExecutorABIVersion
 ```
 
-Execution Generation、Sticky Generation、Worker Build ID 和 capability 元数据用于防止旧 session 被错误复用。
+Execution Generation、Worker Build ID 和 capability 元数据用于防止旧 session 被错误复用。session 落后于 History 时（中间的 Workflow Task 由其他 Worker 完成），Worker 按 Workflow Task 分批重放增量里已提交的部分并与它们的命令比对，再执行最后一批，结果与 cold restore 相同。Sticky Generation 只记在缓存元数据里，不参与校验。
 
 ## 容量规划
 
@@ -64,7 +64,7 @@ cache budget = worker memory limit
 | `capacity` | 容量达到上限，按 LRU 逐出空闲 Entry |
 | `ttl` | 超过 IdleTTL |
 | `invalidated` | Run 状态或 artifact 发生失效 |
-| `generation_mismatch` | 新旧 generation fence 不一致 |
+| `generation_mismatch` | Run 的 Execution Generation（reset 后加一）或 Worker Build ID 与 Entry 不一致 |
 | `shutdown` | Worker 正常退出 |
 
 活跃 lease 会保护 Entry，容量压力期间优先逐出空闲 session。
@@ -84,13 +84,16 @@ cache budget = worker memory limit
 
 与 Temporal 相同：
 
-- Worker 完成一个 Workflow Task 后，Run 绑定到这个 Worker（sticky 会话）。绑定不随时间失效，Activity、Timer 或等待 Signal 持续多久，下一个 Workflow Task 仍投给它。
-- 有绑定时调度的 Workflow Task 投到该 Worker 的 sticky 队列，并从**调度时刻**起计 sticky schedule-to-start（固定 5s）。Worker 在期限内领取，Workflow Task 消费缓存里的 session；期限过后仍未领取，Server 清除绑定，把这个 Workflow Task 改投普通队列。
-- Workflow Task 超时或失败（`non_deterministic_error`、`workflow_panic`、`payload_size_limit_exceeded` 等）时清除绑定，下一次执行走普通队列。
-- Workflow Task 由完整 History 完成（Worker 没有配置 Execution Cache、任务的 executor ABI 与 Worker 不一致，或这次任务没有走增量）时同样清除绑定，对应 Temporal 完成请求不带 sticky 属性时的 `ClearStickyTaskQueue`：之后的 Workflow Task 走普通队列，不再先投给上一个增量 Worker。Server 因新事实或恢复写入的重做（`unhandled_events`、`run_resumed`）不是 Worker 的失败，绑定保留。
+- Worker 增量完成一个 Workflow Task 时，Run 在同一个完成事务里绑定到这个 Worker（sticky 会话，对应 Temporal 的 `SetStickyTaskQueue`）。完成同时调度的下一个 Workflow Task 无论由哪个副本投递，都先投给它。绑定不随时间失效，Activity、Timer 或等待 Signal 持续多久，下一个 Workflow Task 仍投给它。
+- 绑定之后调度的 Workflow Task 投到该 Worker 的 sticky 队列。sticky schedule-to-start（固定 5s）从 Workflow Task 的**调度时刻**起算，投递晚了不推后它。Worker 在期限内领取，Workflow Task 消费缓存里的 session；期限过后仍未领取，Server 清除绑定，把这个 Workflow Task 改投普通队列。
+- Workflow Task 超时或失败（`non_deterministic_error`、`workflow_panic`、`payload_size_limit_exceeded` 等）之后绑定失效，下一次执行走普通队列；reset 与 Run 结束同样让绑定失效。失效按 History 判定，不需要单独清除；回落扫描遇到失效的绑定时顺手清除。
+- Workflow Task 由完整 History 完成（Worker 没有配置 Execution Cache、任务的 executor ABI 与 Worker 不一致，或这次任务没有走增量）时，完成事务清除绑定，对应 Temporal 完成请求不带 sticky 属性时的 `ClearStickyTaskQueue`：之后的 Workflow Task 走普通队列，不再先投给上一个增量 Worker。Server 因新事实或恢复写入的重做（`unhandled_events`、`run_resumed`）不是 Worker 的失败，绑定保留。
+- sticky 只决定路由，不参与 Workflow Task 完成的校验：完成按 Execution Generation 与激活 ID 校验，与 Temporal 只校验 scheduled / started event ID 相同。
 
 ## 回退路径
 
 Worker 停止、缓存 miss、Entry 逐出、sticky schedule-to-start 超时或 Workflow Task 超时与失败后，任务回到普通队列并执行 cold restore。Event History 与 mutable state始终是权威数据来源。
 
-sticky 投递的代数或目标 Worker 与 Run 当前的 sticky 会话不一致时（会话在投递交到 Worker 之后被清除或换了 Worker），这份投递按普通投递处理：Workflow Task 仍 open 时照常开始，已关闭时由 Server 确认丢弃。
+sticky 投递的代数或目标 Worker 与 Run 当前的 sticky 会话不一致时（会话在投递交到 Worker 之后被清除或换了 Worker），这份投递按普通投递处理：Workflow Task 仍 open 时照常开始，已关闭时由 Server 确认丢弃。准备投递之后、开始之前会话才变化时，这份投递照常开始。
+
+升级到这一版本后，已有的 sticky 绑定不再有效：每个有绑定的 Run 的下一个 Workflow Task 走普通队列，Worker cold restore 一次，之后重新绑定。

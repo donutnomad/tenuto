@@ -8,6 +8,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/persistence/dispatchrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/executionrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
@@ -534,7 +535,7 @@ func TestRetentionReplayDoesNotReenqueue(t *testing.T) {
 	if _, err := execution.BuildWorkflowExecutionState(run, events); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := beginActivationInTx(store, "run-r", 1, 0, 0, "replay"); err != nil {
+	if _, err := beginActivationInTx(store, "run-r", 1, 0, "replay"); err != nil {
 		t.Fatal(err)
 	}
 	if rows := deletionTasks(t, store); len(rows) != 0 {
@@ -545,7 +546,7 @@ func TestRetentionReplayDoesNotReenqueue(t *testing.T) {
 	if err := store.Executions.DeleteTree("tree-r"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := beginActivationInTx(store, "run-r", 1, 0, 0, "replay"); !errors.Is(err, execution.ErrRunNotFound) {
+	if _, err := beginActivationInTx(store, "run-r", 1, 0, "replay"); !errors.Is(err, execution.ErrRunNotFound) {
 		t.Fatalf("activation on a collected run: err = %v, want ErrRunNotFound", err)
 	}
 	if rows := deletionTasks(t, store); len(rows) != 0 {
@@ -583,15 +584,17 @@ func TestLateCallbacksOnCollectedRunReturnRunNotFound(t *testing.T) {
 			})
 		},
 		"BeginWorkflowActivation": func() error {
-			_, err := beginActivationInTx(store, "run-gone", 1, 1, 1, "late")
+			_, err := beginActivationInTx(store, "run-gone", 1, 1, "late")
 			return err
 		},
-		"AssignStickyExecution": func() error {
-			_, _, err := store.Executions.AssignStickyExecution("run-gone", 1, 1, "worker", "build")
-			return err
+		"CommitWorkflowTaskStickySession": func() error {
+			return store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+				_, err := execution.CommitWorkflowTaskStickySession(tx, "run-gone", 1, "worker", "build")
+				return err
+			})
 		},
-		"ClearStickyExecution": func() error {
-			_, _, err := store.Executions.ClearStickyExecution("run-gone", 1, 1)
+		"ClearStickySession": func() error {
+			_, _, err := store.Executions.ClearStickySession(sticky.Session{RunID: "run-gone", Generation: 1})
 			return err
 		},
 	}
@@ -879,11 +882,11 @@ func TestRetentionFreesCurrentRunSlot(t *testing.T) {
 }
 
 // beginActivationInTx 在一个只开始激活的事务里调用 BeginWorkflowActivation。
-func beginActivationInTx(store *Store, runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error) {
+func beginActivationInTx(store *Store, runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error) {
 	begun := false
 	err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
 		var err error
-		begun, err = tx.BeginWorkflowActivation(runID, scheduledEventID, executionGeneration, stickyGeneration, activationID)
+		begun, err = tx.BeginWorkflowActivation(runID, scheduledEventID, executionGeneration, activationID)
 		return err
 	})
 	return begun, err

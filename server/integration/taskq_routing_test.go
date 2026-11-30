@@ -180,14 +180,15 @@ func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
 	completeRealActivity(t, server, activityQueue, first)
 	keyedTask := waitForPersistedKeyedTask(t, h, "workflow-tasks", 3*time.Second)
 	// 下一个 WFT 投给已停止的 owner-worker，sticky schedule-to-start 从它调度时起算。
-	state, err := workflowStore.Executions.GetWorkflowExecutionState(runID)
+	session, state, err := workflowStore.Executions.GetStickySession(runID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.StickyExpiresAt == nil {
-		t.Fatalf("sticky workflow task has no schedule-to-start deadline: %+v", state)
+	deadline, ok := session.Deadline(state.WorkflowTaskView())
+	if !ok {
+		t.Fatalf("sticky workflow task has no schedule-to-start deadline: session=%+v state=%+v", session, state)
 	}
-	waitUntil(t, state.StickyExpiresAt.Add(50*time.Millisecond))
+	waitUntil(t, deadline.Add(50*time.Millisecond))
 	// 快照取在期限之后：等待期间 TaskQ 可能回收已确认的行，与回落无关。
 	rowsBeforeFallback := persistedTaskQRows(t, h, "workflow-tasks")
 	if _, err := server.ScanDue(ctx); err != nil {
@@ -358,17 +359,17 @@ func waitForRealStickyOwner(t *testing.T, store *persistence.Store, runID, owner
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		state, err := store.Executions.GetWorkflowExecutionState(runID)
-		if err == nil && state.StickyWorkerIdentity == owner {
+		session, _, err := store.Executions.GetStickySession(runID)
+		if err == nil && session.WorkerIdentity == owner {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	state, err := store.Executions.GetWorkflowExecutionState(runID)
+	session, _, err := store.Executions.GetStickySession(runID)
 	if err != nil {
 		t.Fatalf("get sticky owner: %v", err)
 	}
-	t.Fatalf("sticky owner = %q, want %q", state.StickyWorkerIdentity, owner)
+	t.Fatalf("sticky owner = %q, want %q", session.WorkerIdentity, owner)
 }
 
 func waitForCacheHits(t *testing.T, cache *executor.ExecutionCache, hits uint64) {

@@ -53,6 +53,8 @@ func (s tokenStateStore) GetWorkflowExecutionState(string) (*WorkflowExecutionSt
 	return s.state, nil
 }
 
+// sticky 会话不参与 fence：会话换了 Worker（token 里的 sticky 代数旧了）时，持有当前激活的 token 照常通过；
+// 执行代数与激活 ID 不符时拒绝。
 func TestValidateWorkflowTaskTokenFence(t *testing.T) {
 	task := protocol.Task{
 		Type: protocol.TaskTypeWorkflow, RunID: "run-1", ScheduledEventID: 7,
@@ -60,18 +62,15 @@ func TestValidateWorkflowTaskTokenFence(t *testing.T) {
 		WorkflowTaskRoute: protocol.WorkflowTaskRouteSticky,
 		WorkerIdentity:    "worker-a", WorkerBuildID: "build-a",
 	}
-	state := &WorkflowExecutionState{
-		ExecutionGeneration: 2, StickyGeneration: 3, CurrentActivationID: "activation-1",
-		StickyWorkerIdentity: "worker-a", StickyWorkerBuildID: "build-a",
-	}
+	state := &WorkflowExecutionState{ExecutionGeneration: 2, CurrentActivationID: "activation-1"}
 	if err := ValidateWorkflowTaskToken(task, "run-1", 7, tokenStateStore{state}); err != nil {
 		t.Fatal(err)
 	}
-	state.StickyWorkerBuildID = "build-b"
+	state.CurrentActivationID = "activation-2"
 	if err := ValidateWorkflowTaskToken(task, "run-1", 7, tokenStateStore{state}); err == nil {
-		t.Fatal("stale sticky owner was accepted")
+		t.Fatal("stale activation was accepted")
 	}
-	state.StickyWorkerBuildID = "build-a"
+	state.CurrentActivationID = "activation-1"
 	state.ExecutionGeneration++
 	if err := ValidateWorkflowTaskToken(task, "run-1", 7, tokenStateStore{state}); err == nil {
 		t.Fatal("stale execution generation was accepted")

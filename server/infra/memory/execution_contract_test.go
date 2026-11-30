@@ -63,3 +63,7 @@ func TestMemoryEventTimestampContract(t *testing.T) {
 		return memory.NewExecutionManager().WithClock(clk)
 	})
 }
+
+func TestMemoryStickySessionContract(t *testing.T) {
+	executiontest.StickySessionContract(t, newContractManager)
+}

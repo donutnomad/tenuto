@@ -498,7 +498,7 @@ func projectionJSON(t *testing.T, state *execution.WorkflowExecutionState) strin
 	return string(data)
 }
 
-// ExecutionStateContract 断言 execution state 的各条写入路径互不覆盖：sticky 分配、激活开始与事件追加
+// ExecutionStateContract 断言 execution state 的各条写入路径互不覆盖：sticky 会话、激活开始与事件追加
 // 各自只写自己改的字段，每一步之后已存的投影都等于对 History 重新折叠的结果。
 func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) execution.ExecutionManager) {
 	manager := newManager(t)
@@ -541,11 +541,17 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 	}
 	state := requireProjection("workflow task scheduled")
 
-	stickyGeneration, assigned, err := manager.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-1", "build-1")
-	if err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
+	if state.WorkflowTask.OpenScheduledAt == nil || state.WorkflowTask.OpenScheduledAt.IsZero() {
+		t.Errorf("scheduled workflow task has no OpenScheduledAt")
 	}
-	begun, err := beginActivation(manager, runID, scheduledID, state.ExecutionGeneration, stickyGeneration, "activation-1")
+	inTx(t, manager, func(tx execution.ExecutionTx) error {
+		session, err := tx.GetStickySessionForUpdate(runID)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStickySession(session.Assign(state.ExecutionGeneration, 1, "worker-1", "build-1"))
+	})
+	begun, err := beginActivation(manager, runID, scheduledID, state.ExecutionGeneration, "activation-1")
 	if err != nil || !begun {
 		t.Fatalf("begin activation: begun=%v err=%v", begun, err)
 	}
@@ -554,9 +560,8 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 	appendEvent("cancel requested", history.NewWorkflowCancellationRequestedEvent("operator"))
 
 	state = requireProjection("independent writes")
-	// 绑定发生在这个 WFT 调度之后：它不是 sticky 投递，没有 sticky schedule-to-start 期限。
-	if state.StickyWorkerIdentity != "worker-1" || state.StickyWorkerBuildID != "build-1" || state.StickyExpiresAt != nil {
-		t.Errorf("sticky assignment lost after later writes: %q/%q expires=%v", state.StickyWorkerIdentity, state.StickyWorkerBuildID, state.StickyExpiresAt)
+	if session, _, err := manager.GetStickySession(runID); err != nil || session.WorkerIdentity != "worker-1" || session.WorkerBuildID != "build-1" || session.BoundEventID != 1 {
+		t.Errorf("sticky session lost after later writes: %+v err=%v", session, err)
 	}
 	if state.CurrentActivationID != "activation-1" || state.CurrentActivationAttempt != 1 {
 		t.Errorf("activation lost after later writes: %q attempt=%d", state.CurrentActivationID, state.CurrentActivationAttempt)
@@ -565,41 +570,44 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 		t.Errorf("projection fields lost: open_wft=%d attrs=%v cancel=%v", state.OpenWorkflowTaskEventID, state.SearchAttributes, state.CancelRequested)
 	}
 
-	// 失败的 Workflow Task 关闭 open 槽并写入 blocked 投影，并清除 sticky 绑定（Temporal ClearStickyTaskQueue）。
-	if _, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
+	// 失败的 Workflow Task 关闭 open 槽、写入 blocked 投影，并记为被放弃的 WFT：之前绑定的 sticky 会话不再 Bound。
+	failedID, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
 		ScheduledEventID: scheduledID, Cause: "workflow_task_failed", Reason: "panic in workflow code",
-	})); err != nil {
+	}))
+	if err != nil {
 		t.Fatal(err)
 	}
 	state = requireProjection("workflow task failed")
 	if !state.Blocked.Blocked || state.Blocked.ConsecutiveFailures != 1 || state.OpenWorkflowTaskEventID != 0 || state.CurrentActivationID != "" {
 		t.Errorf("failed task projection: blocked=%+v open_wft=%d activation=%q", state.Blocked, state.OpenWorkflowTaskEventID, state.CurrentActivationID)
 	}
-	if state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil {
-		t.Errorf("sticky assignment kept after the workflow task failed: %q expires=%v", state.StickyWorkerIdentity, state.StickyExpiresAt)
+	if state.WorkflowTask.LastAbandonedEventID != failedID || state.WorkflowTask.OpenScheduledAt != nil {
+		t.Errorf("failed task: last abandoned=%d open scheduled at=%v, want %d and nil", state.WorkflowTask.LastAbandonedEventID, state.WorkflowTask.OpenScheduledAt, failedID)
+	}
+	if session, state, err := manager.GetStickySession(runID); err != nil || session.Bound(state.WorkflowTaskView()) {
+		t.Errorf("sticky session still bound after the workflow task failed: %+v err=%v", session, err)
 	}
 	// 关闭之后才到达的重复投递不再为这个 WFT 开始激活，下一个 WFT 不会被陈旧的激活挡住。
-	begun, err = beginActivation(manager, runID, scheduledID, state.ExecutionGeneration, state.StickyGeneration, "activation-late")
+	begun, err = beginActivation(manager, runID, scheduledID, state.ExecutionGeneration, "activation-late")
 	if err != nil || begun {
 		t.Fatalf("begin activation of a closed workflow task: begun=%v err=%v", begun, err)
 	}
 	if state = requireProjection("late activation rejected"); state.CurrentActivationID != "" {
 		t.Errorf("late activation of a closed workflow task stayed current: %q", state.CurrentActivationID)
 	}
-	generation, cleared, err := manager.ClearStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration)
-	if err != nil || !cleared || generation != state.StickyGeneration+1 {
+	session, _, err := manager.GetStickySession(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if generation, cleared, err := manager.ClearStickySession(session); err != nil || !cleared || generation != session.Generation+1 {
 		t.Fatalf("clear sticky: cleared=%v generation=%d err=%v", cleared, generation, err)
 	}
-	state = requireProjection("sticky cleared")
-	if state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil || !state.Blocked.Blocked {
-		t.Errorf("after clearing sticky: identity=%q expires=%v blocked=%+v", state.StickyWorkerIdentity, state.StickyExpiresAt, state.Blocked)
+	if state = requireProjection("sticky cleared"); !state.Blocked.Blocked {
+		t.Errorf("after clearing sticky: blocked=%+v", state.Blocked)
 	}
 
-	// 有 sticky 绑定时调度的 WFT 从调度时刻起计 sticky schedule-to-start；领取时清空这个期限、保留绑定，并记下
-	// start-to-close 截止时间；超时关闭它时清除截止时间并结束 sticky 会话，sticky 代数不变。
-	if _, assigned, err := manager.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-1", "build-1"); err != nil || !assigned {
-		t.Fatalf("assign sticky again: assigned=%v err=%v", assigned, err)
-	}
+	// 调度的 WFT 记下调度时刻（sticky schedule-to-start 从它推导）；领取时清空它并记下 start-to-close 截止时间；
+	// 超时关闭它时清除截止时间，并记为被放弃的 WFT。
 	retryScheduled := history.NewWorkflowTaskScheduledEvent(1000)
 	retryScheduled.Timestamp = contractNow.Add(30 * time.Second)
 	retryID, inserted, err := manager.AppendWorkflowTaskScheduled(runID, runID, runID, retryScheduled)
@@ -607,8 +615,8 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 		t.Fatalf("schedule retry workflow task: inserted=%v err=%v", inserted, err)
 	}
 	state = requireProjection("retry workflow task scheduled")
-	if want := retryScheduled.Timestamp.Add(execution.StickyScheduleToStartTimeout); state.StickyExpiresAt == nil || !state.StickyExpiresAt.Equal(want) {
-		t.Errorf("sticky schedule-to-start deadline = %v, want %v", state.StickyExpiresAt, want)
+	if want := retryScheduled.Timestamp; state.WorkflowTask.OpenScheduledAt == nil || !state.WorkflowTask.OpenScheduledAt.Equal(want) {
+		t.Errorf("open workflow task scheduled at %v, want %v", state.WorkflowTask.OpenScheduledAt, want)
 	}
 	startedAt := contractNow.Add(time.Minute)
 	started := history.NewWorkflowTaskStartedEvent(retryID, "worker-1", "build-1", 0)
@@ -616,23 +624,22 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 	started.WorkflowTaskStarted.TimeoutMs = 10_000
 	appendEvent("workflow task started", started)
 	state = requireProjection("workflow task started")
-	if state.StickyWorkerIdentity != "worker-1" || state.StickyExpiresAt != nil {
-		t.Errorf("started sticky workflow task: identity=%q expires=%v, want the binding kept without a deadline", state.StickyWorkerIdentity, state.StickyExpiresAt)
+	if state.WorkflowTask.OpenScheduledAt != nil {
+		t.Errorf("started workflow task keeps its scheduled time %v", state.WorkflowTask.OpenScheduledAt)
 	}
 	if id, deadline, ok := state.WorkflowTaskTimeoutDeadline(); !ok || id != retryID || !deadline.Equal(startedAt.Add(10*time.Second)) {
 		t.Errorf("start-to-close deadline: id=%d deadline=%v ok=%v, want %d %v", id, deadline, ok, retryID, startedAt.Add(10*time.Second))
 	}
-	stickyGeneration = state.StickyGeneration
-	if _, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskTimedOutEvent(retryID, "workflow task start-to-close timeout")); err != nil {
+	timedOutID, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskTimedOutEvent(retryID, "workflow task start-to-close timeout"))
+	if err != nil {
 		t.Fatal(err)
 	}
 	state = requireProjection("workflow task timed out")
 	if _, _, ok := state.WorkflowTaskTimeoutDeadline(); ok || state.OpenWorkflowTaskEventID != 0 {
 		t.Errorf("timed-out workflow task: open_wft=%d deadline kept=%v", state.OpenWorkflowTaskEventID, ok)
 	}
-	if state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil || state.StickyGeneration != stickyGeneration {
-		t.Errorf("sticky after the timeout: identity=%q expires=%v generation=%d, want cleared at generation %d",
-			state.StickyWorkerIdentity, state.StickyExpiresAt, state.StickyGeneration, stickyGeneration)
+	if state.WorkflowTask.LastAbandonedEventID != timedOutID {
+		t.Errorf("timed-out workflow task: last abandoned=%d, want %d", state.WorkflowTask.LastAbandonedEventID, timedOutID)
 	}
 
 	// 带结束 Run 命令的决策被作废：CloseAttempted 随投影存下，重做的 WFT started 期间 Run 正在关闭。
@@ -660,11 +667,11 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 }
 
 // beginActivation 在一个只开始激活的事务里调用 BeginWorkflowActivation。
-func beginActivation(manager execution.ExecutionManager, runID string, scheduledEventID, executionGeneration, stickyGeneration int64, activationID string) (bool, error) {
+func beginActivation(manager execution.ExecutionManager, runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error) {
 	begun := false
 	err := manager.RunInTx(func(tx execution.ExecutionTx) error {
 		var err error
-		begun, err = tx.BeginWorkflowActivation(runID, scheduledEventID, executionGeneration, stickyGeneration, activationID)
+		begun, err = tx.BeginWorkflowActivation(runID, scheduledEventID, executionGeneration, activationID)
 		return err
 	})
 	return begun, err
@@ -693,7 +700,7 @@ func WorkflowTaskStartContract(t *testing.T, newManager func(t *testing.T) execu
 		err := manager.RunInTx(func(tx execution.ExecutionTx) error {
 			result, err := execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 				RunID: runID, TreeID: runID, BranchID: runID, ScheduledEventID: scheduledID,
-				ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
+				ExecutionGeneration: state.ExecutionGeneration,
 				ActivationID: activationID, WorkerIdentity: "worker-1", ProgramVersion: "v1", Timeout: 10 * time.Second, Now: startedAt,
 			})
 			begun = result.Started

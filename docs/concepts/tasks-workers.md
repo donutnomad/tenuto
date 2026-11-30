@@ -30,7 +30,7 @@ Workflow Task 的输入包含 Program、History 或增量 activation。Activity 
 
 Identity 标识实例，Build ID 标识代码版本。生产环境通常使用 Pod 名称作为 Identity，使用镜像版本或 Git commit 作为 Build ID。
 
-Sticky Execution 会把后续 Workflow Task 优先路由到持有 execution session 的 Worker。owner 到期时，Server 清理 assignment 并回退到普通 Task Queue。
+Sticky Execution 会把后续 Workflow Task 优先路由到持有 execution session 的 Worker：增量完成 Workflow Task 的事务把 Run 绑定到这个 Worker，投递时按绑定决定路由。绑定只影响路由，不参与 Workflow Task 完成的校验。sticky schedule-to-start 从 Workflow Task 调度起 5 秒内没有被领取时，Server 清除绑定并回退到普通 Task Queue。
 
 ## 故障恢复
 
@@ -41,5 +41,6 @@ Sticky Execution 会把后续 Workflow Task 优先路由到持有 execution sess
 - 入队失败时这行推后 2 秒，由兜底扫描重试；Server 重启不会把仍在队列里的任务再入队一次。
 - 一个 Workflow Task 只开始一次。不再属于它的投递（WFT 已关闭、Run 已终态，或另一份投递正在执行）由 Server 在领取时确认丢弃，不交给 Worker、不重投。
 - sticky 投递在交到目标 Worker 之后、开始之前 sticky 会话被清除（schedule-to-start 期限到期、Worker 更替），这份投递按普通投递开始仍 open 的 Workflow Task。
+- Worker 缓存的 session 落后时（中间的 Workflow Task 由其他 Worker 完成），它按 Workflow Task 分批重放已提交的部分、比对命令后再执行，结果与 cold restore 相同。
 
 相关内容：[运行 Worker](/develop/workers)、[Worker 性能调优](/operations/worker-performance)、[Sticky Execution Cache](/operations/sticky-cache)。

@@ -11,6 +11,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/persistence"
 	"github.com/donutnomad/tenuto/server/infra/taskqueue/taskq"
@@ -99,17 +100,22 @@ func TestRealTaskQStickyDeliveryStartsOpenWorkflowTaskAfterStickyClear(t *testin
 		t.Fatal(err)
 	}
 	expires := time.Now().Add(time.Hour)
-	generation, assigned, err := f.store.Executions.AssignStickyExecution(f.runID, state.ExecutionGeneration, state.StickyGeneration, "owner-worker", "workflow-v1")
-	if err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
+	var session sticky.Session
+	if err := f.store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+		var err error
+		session, err = execution.CommitWorkflowTaskStickySession(tx, f.runID, f.wftID-1, "owner-worker", "workflow-v1")
+		return err
+	}); err != nil {
+		t.Fatalf("bind sticky: %v", err)
 	}
+	generation := session.Generation
 	if err := f.queue.EnqueueSticky(context.Background(), "owner-worker", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: f.runID, ScheduledEventID: f.wftID,
 		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: generation, StickyScheduleToStartDeadline: expires,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, cleared, err := f.store.Executions.ClearStickyExecution(f.runID, state.ExecutionGeneration, generation); err != nil || !cleared {
+	if _, cleared, err := f.store.Executions.ClearStickySession(session); err != nil || !cleared {
 		t.Fatalf("clear sticky: cleared=%v err=%v", cleared, err)
 	}
 

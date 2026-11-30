@@ -13,6 +13,7 @@ import (
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
@@ -72,17 +73,15 @@ func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration, assigned, err := mgr.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-1")
-	if err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
-	}
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, cleared, err := mgr.ClearStickyExecution(runID, state.ExecutionGeneration, stickyGeneration); err != nil || !cleared {
+	if _, cleared, err := mgr.ClearStickySession(bound); err != nil || !cleared {
 		t.Fatalf("clear sticky: cleared=%v err=%v", cleared, err)
 	}
 
@@ -229,28 +228,48 @@ func runTasksOfRun(t *testing.T, mgr execution.ExecutionManager, runID string) [
 	return tasks
 }
 
-// clearStickyAfterReadManager 在 armed 之后第一次读 execution state 时，把读到的 sticky 会话清除：
-// lease 按旧代数准备，领取事务看到新代数。
-type clearStickyAfterReadManager struct {
-	*memory.ExecutionManager
-	armed atomic.Bool
-	once  sync.Once
-}
-
-func (m *clearStickyAfterReadManager) GetWorkflowExecutionState(runID string) (*execution.WorkflowExecutionState, error) {
-	state, err := m.ExecutionManager.GetWorkflowExecutionState(runID)
-	if err == nil && m.armed.Load() {
-		m.once.Do(func() {
-			_, _, _ = m.ExecutionManager.ClearStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration)
-		})
+// bindStickyForTest 在一个事务里把 Run 的 sticky 会话绑定给 worker（与增量完成的事务相同），返回会话。绑定事件取
+// open WFT 的前一个事件，open WFT 因此按 sticky 路由。
+func bindStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID, worker string) sticky.Session {
+	t.Helper()
+	state, err := mgr.GetWorkflowExecutionState(runID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return state, err
+	var session sticky.Session
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		var err error
+		session, err = execution.CommitWorkflowTaskStickySession(tx, runID, state.OpenWorkflowTaskEventID-1, worker, "build-1")
+		return err
+	}); err != nil {
+		t.Fatalf("bind sticky: %v", err)
+	}
+	return session
 }
 
-// 修复前领取事务的激活 fence 拒绝这份投递后返回错误，lease 既不确认也不放回，要等队列的可见性超时
-// （TaskQ 默认 60s）才再出现；故障注入里 replica-1 记了 75 次 `workflow activation fence rejected task`。
-func TestStickyClearedBetweenPrepareAndStartRequeuesDelivery(t *testing.T) {
-	mgr := &clearStickyAfterReadManager{ExecutionManager: memory.NewExecutionManager()}
+// afterPrepareReadManager 在 armed 之后第一次读 sticky 会话（准备 lease 时）之后执行 afterRead 一次：lease 按读到的
+// 会话与代数准备，领取事务看到 afterRead 之后的状态。
+type afterPrepareReadManager struct {
+	*memory.ExecutionManager
+	armed     atomic.Bool
+	once      sync.Once
+	afterRead func(runID string, session sticky.Session, state *execution.WorkflowExecutionState)
+}
+
+func (m *afterPrepareReadManager) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	session, state, err := m.ExecutionManager.GetStickySession(runID)
+	if err == nil && m.armed.Load() {
+		m.once.Do(func() { m.afterRead(runID, session, state) })
+	}
+	return session, state, err
+}
+
+// sticky 会话在准备 lease 之后、领取事务之前被清除：sticky 不参与 fence，这份投递照常开始，不需要放回队列重新准备。
+func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
+	mgr := &afterPrepareReadManager{ExecutionManager: memory.NewExecutionManager()}
+	mgr.afterRead = func(runID string, session sticky.Session, _ *execution.WorkflowExecutionState) {
+		_, _, _ = mgr.ExecutionManager.ClearStickySession(session)
+	}
 	workflowTasks := memory.NewTaskQueue(16)
 	srv := assembleServer(mgr, workflowTasks, memory.NewTaskQueue(16))
 	t.Cleanup(srv.Stop)
@@ -262,10 +281,8 @@ func TestStickyClearedBetweenPrepareAndStartRequeuesDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration, assigned, err := mgr.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-1")
-	if err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
-	}
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,
@@ -280,8 +297,8 @@ func TestStickyClearedBetweenPrepareAndStartRequeuesDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("poll: %v", err)
 	}
-	if lease.Task.ScheduledEventID != state.OpenWorkflowTaskEventID || lease.Task.StickyGeneration != stickyGeneration+1 {
-		t.Fatalf("lease = %+v, want the open workflow task re-prepared at sticky generation %d", lease.Task, stickyGeneration+1)
+	if lease.Task.ScheduledEventID != state.OpenWorkflowTaskEventID || lease.Task.StickyGeneration != stickyGeneration {
+		t.Fatalf("lease = %+v, want the open workflow task prepared at sticky generation %d", lease.Task, stickyGeneration)
 	}
 	events, err := mgr.GetEvents(runID)
 	if err != nil {
@@ -290,6 +307,22 @@ func TestStickyClearedBetweenPrepareAndStartRequeuesDelivery(t *testing.T) {
 	if countEngineEvents(events, historypkg.EventWorkflowTaskStarted) != 1 {
 		t.Fatalf("expected one WorkflowTaskStarted, history %+v", events)
 	}
+	if session, _, err := mgr.GetStickySession(runID); err != nil || session.WorkerIdentity != "" {
+		t.Fatalf("session = %+v err=%v, want the clear kept", session, err)
+	}
+}
+
+// bumpExecutionGeneration 让 Run 的执行代数加一（追加一个 ActivityReset 事件），模拟准备 lease 之后的 Activity reset。
+func bumpExecutionGeneration(mgr *memory.ExecutionManager, runID string) {
+	run, err := mgr.Get(runID)
+	if err != nil {
+		return
+	}
+	branch, err := execution.DeserializeBranchToken(run.BranchToken)
+	if err != nil {
+		return
+	}
+	_, _ = mgr.Append(runID, branch.TreeID, branch.BranchID, historypkg.NewActivityResetEvent(historypkg.ActivityResetEvent{ScheduledEventID: 1, Attempt: 1}))
 }
 
 // cancelOnDequeueQueue 在交出 lease 的同时让 poll 的 ctx 到期，Ack/Nack 与 TaskQ frontend 一样拒绝已结束的 ctx。
@@ -323,7 +356,12 @@ func (q *cancelOnDequeueQueue) Nack(ctx context.Context, lease protocol.TaskLeas
 // poll 的期限在 lease 交出时到期：需要放回队列的投递仍立即放回。修复前 Nack 带着已结束的 ctx 失败，这份投递
 // 既不确认也不放回，要等可见性超时（TaskQ 默认 60s），无故障压测里由 reconciler 的兜底约 56 秒后补投。
 func TestPollDeadlineAfterDequeueStillRequeuesDelivery(t *testing.T) {
-	mgr := &clearStickyAfterReadManager{ExecutionManager: memory.NewExecutionManager()}
+	// 准备 lease 之后执行代数变了：领取事务的激活 fence 拒绝这份投递，它要立即放回队列。
+	mgr := &afterPrepareReadManager{}
+	mgr.ExecutionManager = memory.NewExecutionManager()
+	mgr.afterRead = func(runID string, _ sticky.Session, _ *execution.WorkflowExecutionState) {
+		bumpExecutionGeneration(mgr.ExecutionManager, runID)
+	}
 	ctx, cancel := context.WithCancel(stickyWorkerContext("worker-a"))
 	defer cancel()
 	workflowTasks := &cancelOnDequeueQueue{TaskQueue: memory.NewTaskQueue(16), cancel: cancel}
@@ -337,10 +375,8 @@ func TestPollDeadlineAfterDequeueStillRequeuesDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration, assigned, err := mgr.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-1")
-	if err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
-	}
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,

@@ -44,7 +44,7 @@ Workflow 重放只执行编排逻辑。真实数据库、HTTP、MQ 和文件系�
 
 ## Sticky Execution Cache
 
-Worker 首次接收 Run 时执行 cold restore。缓存命中后，后续 Workflow Task 只消费新增 History，复用已恢复的 execution session。缓存逐出、Worker 重启和 sticky 超时会自动回到 cold replay 路径。
+Worker 首次接收 Run 时执行 cold restore。缓存命中后，后续 Workflow Task 只消费新增 History，复用已恢复的 execution session。缓存逐出、Worker 重启和 sticky 超时会自动回到 cold replay 路径。session 落后于 History（中间的 Workflow Task 由其他 Worker 完成）时，Worker 先按 Workflow Task 分批重放已提交的部分并比对命令，再执行新的一批。
 
 ## History 容量
 

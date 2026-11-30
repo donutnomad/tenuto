@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 // lockExecutionState 在事务内取 Run 的 execution state 行锁。修改 activity 或 timer state 行的事务先取这把锁再锁
@@ -49,31 +50,19 @@ type WorkflowExecutionState struct {
 	HistorySizeBytes  int64          `json:"history_size_bytes"`
 	Status            history.Status `json:"status"`
 	// ClosedAt 是终态事件的时间；Run 未结束时为 nil。
-	ClosedAt                 *time.Time        `json:"closed_at,omitempty"`
-	SearchAttributes         map[string]string `json:"search_attributes,omitempty"`
-	CurrentWaiting           WaitingState      `json:"current_waiting,omitempty"`
-	FailureReason            string            `json:"failure_reason,omitempty"`
-	IsReset                  bool              `json:"is_reset,omitempty"`
-	Blocked                  BlockedInfo       `json:"blocked"`
-	OpenWorkflowTaskEventID  int64             `json:"open_workflow_task_event_id,omitempty"`
-	ExecutionGeneration      int64             `json:"execution_generation"`
-	CurrentActivationID      string            `json:"current_activation_id,omitempty"`
-	CurrentActivationAttempt int               `json:"current_activation_attempt,omitempty"`
-	StickyWorkerIdentity     string            `json:"sticky_worker_identity,omitempty"`
-	StickyWorkerBuildID      string            `json:"sticky_worker_build_id,omitempty"`
-	StickyGeneration         int64             `json:"sticky_generation"`
-	// StickyExpiresAt 是投给 sticky Worker 的 open WFT 的 sticky schedule-to-start 期限：WFT 调度时设为调度时刻加
-	// StickyScheduleToStartTimeout，WFT started 时清空。sticky 绑定（StickyWorkerIdentity）本身不随时间失效，
-	// 保留到 WFT 超时或失败（Temporal ClearStickyTaskQueue）。nil 表示当前没有待领取的 sticky 投递。
-	// 非指针 time.Time 的零值落 MySQL 会写成 '0000-00-00'，而 MySQL 8 默认 sql_mode 含
-	// NO_ZERO_DATE + STRICT_TRANS_TABLES，会直接报 Error 1292 拒绝写入（即使列 nullable）。
-	// 用指针后清 sticky 写的是 SQL NULL，这是"无值"的正确表达。
-	// 附带修正：omitempty 对非零大小的 struct 本就不生效，原先零值会被序列化成
-	// "0001-01-01T00:00:00Z"；改指针后 nil 才真正被 omitempty 省略。
-	StickyExpiresAt *time.Time             `json:"sticky_expires_at,omitempty"`
-	StateVersion    int64                  `json:"state_version"`
-	UpdatedAt       time.Time              `json:"updated_at"`
-	OpenWaits       map[int64]WaitingState `json:"-"`
+	ClosedAt                 *time.Time             `json:"closed_at,omitempty"`
+	SearchAttributes         map[string]string      `json:"search_attributes,omitempty"`
+	CurrentWaiting           WaitingState           `json:"current_waiting,omitempty"`
+	FailureReason            string                 `json:"failure_reason,omitempty"`
+	IsReset                  bool                   `json:"is_reset,omitempty"`
+	Blocked                  BlockedInfo            `json:"blocked"`
+	OpenWorkflowTaskEventID  int64                  `json:"open_workflow_task_event_id,omitempty"`
+	ExecutionGeneration      int64                  `json:"execution_generation"`
+	CurrentActivationID      string                 `json:"current_activation_id,omitempty"`
+	CurrentActivationAttempt int                    `json:"current_activation_attempt,omitempty"`
+	StateVersion             int64                  `json:"state_version"`
+	UpdatedAt                time.Time              `json:"updated_at"`
+	OpenWaits                map[int64]WaitingState `json:"-"`
 	// WorkflowTask 是 WFT 生命周期的投影，见 WorkflowTaskProjection。
 	WorkflowTask WorkflowTaskProjection `json:"workflow_task"`
 	// HasWorkflowStarted 表示 History 已有 WorkflowStarted 事件。
@@ -103,18 +92,39 @@ type WorkflowTaskProjection struct {
 	// CloseAttempted 表示最近关闭的 WFT 带着结束 Run 的命令、因 unhandled_events 作废：Run 正在关闭。
 	// 下一个 WFT 关闭时清除。
 	CloseAttempted bool `json:"close_attempted,omitempty"`
+	// OpenScheduledAt 是 open 且尚未 started 的 WFT 的 WorkflowTaskScheduled 时间；WFT started、关闭或 Run 结束时清空。
+	// sticky schedule-to-start 期限从它推导（sticky.Session），MySQL 上另存一列供回落扫描按索引选取。
+	OpenScheduledAt *time.Time `json:"open_scheduled_at,omitempty"`
+	// LastAbandonedEventID 是最近一个 WorkflowTaskTimedOut 或非重做 WorkflowTaskFailed 的事件 ID：在它之前绑定的
+	// sticky 会话不再接手后续的 WFT（对标 Temporal 在 WFT 超时与失败时 ClearStickyTaskQueue）。
+	LastAbandonedEventID int64 `json:"last_abandoned_event_id,omitempty"`
 }
 
 // WorkflowExecutionStateStore 读写 execution state。Run 不存在时各方法返回 ErrRunNotFound。
 type WorkflowExecutionStateStore interface {
 	GetWorkflowExecutionState(runID string) (*WorkflowExecutionState, error)
 	ListWorkflowExecutionStates(runIDs []string) (map[string]*WorkflowExecutionState, error)
-	// ListExpiredStickyExecutions 返回运行中、sticky schedule-to-start 期限已过且仍有 open WFT 的 execution state，判据是
-	// Status == Running && StickyWorkerIdentity != "" && StickyExpiresAt != nil && !StickyValidAt(now) && OpenWorkflowTaskEventID != 0；
-	// limit > 0 时封顶。
-	ListExpiredStickyExecutions(now time.Time, limit int) ([]*WorkflowExecutionState, error)
-	AssignStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string) (int64, bool, error)
-	ClearStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64) (int64, bool, error)
+}
+
+// StickySessionStore 读写 Run 的 sticky 会话（sticky.Session）。会话与 execution state 存在同一行，但不经
+// reducer：只有 WFT 完成事务（ExecutionTx.UpdateStickySession）与回落扫描（ClearStickySession）改写它。Run 不存在时
+// 各方法返回 ErrRunNotFound。
+type StickySessionStore interface {
+	// GetStickySession 返回 Run 的 sticky 会话与同一次读取得到的 execution state。
+	GetStickySession(runID string) (sticky.Session, *WorkflowExecutionState, error)
+	// ClearStickySession 在 Run 的会话仍是读到的 seen（代数与 BoundEventID 都没变）时清除它（sticky.Session.Cleared），
+	// 返回当前代数与是否清除。同一个 Worker 重新绑定不改代数、只改 BoundEventID，所以两项都要比较，扫描不会清掉刚建立的
+	// 绑定。不在事务里：MySQL 上是一条带 sticky_generation 与 sticky_bound_event_id 条件的 UPDATE，只锁这一行。
+	ClearStickySession(seen sticky.Session) (int64, bool, error)
+	// ListStickyFallbackCandidates 返回会话有 Worker、Run 运行中、open WFT 尚未领取且在 scheduledBefore 或之前调度的 Run，
+	// 按调度时间升序，limit > 0 时封顶。调用方按 sticky.Session 的谓词复核。
+	ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]StickyFallbackCandidate, error)
+}
+
+// StickyFallbackCandidate 是回落扫描选出的一个 Run：会话与同一次读取得到的 execution state。
+type StickyFallbackCandidate struct {
+	Session sticky.Session
+	State   *WorkflowExecutionState
 }
 
 func NewWorkflowExecutionState(run *Run) *WorkflowExecutionState {
@@ -124,7 +134,6 @@ func NewWorkflowExecutionState(run *Run) *WorkflowExecutionState {
 		Status:              run.Status,
 		SearchAttributes:    cloneStringMap(run.SearchAttributes),
 		ExecutionGeneration: 1,
-		StickyGeneration:    1,
 		OpenWaits:           make(map[int64]WaitingState),
 		UpdatedAt:           run.CreatedAt,
 	}
@@ -161,6 +170,10 @@ func cloneWorkflowTaskProjection(task WorkflowTaskProjection) WorkflowTaskProjec
 		deadline := *task.StartToCloseDeadline
 		task.StartToCloseDeadline = &deadline
 	}
+	if task.OpenScheduledAt != nil {
+		scheduledAt := *task.OpenScheduledAt
+		task.OpenScheduledAt = &scheduledAt
+	}
 	task.LastFailureTraceContext = cloneStringMap(task.LastFailureTraceContext)
 	return task
 }
@@ -183,16 +196,11 @@ func (s *WorkflowExecutionState) SyncFromRun(run *Run, now time.Time) {
 // IsTerminal 报告 Run 是否已有终态。
 func (s *WorkflowExecutionState) IsTerminal() bool { return history.IsTerminalStatus(s.Status) }
 
-// sessionMatches 报告调用方持有的 execution 与 sticky 代数是否仍是当前值。
-func (s *WorkflowExecutionState) sessionMatches(executionGeneration, stickyGeneration int64) bool {
-	return s.ExecutionGeneration == executionGeneration && s.StickyGeneration == stickyGeneration
-}
-
 // BeginActivation 为 scheduledEventID 的 WFT 把 activationID 记为当前激活并累加尝试次数。该 WFT 已关闭、
 // 代数已变，或另一个激活正在进行时返回 false，状态不变。WFT 是否仍 open 与写入激活在同一次状态修改里判定：
 // 重复投递的 WFT 在另一份完成之后才走到这里时，不会在下一个 WFT 上留下陈旧的激活。
-func (s *WorkflowExecutionState) BeginActivation(scheduledEventID, executionGeneration, stickyGeneration int64, activationID string, now time.Time) bool {
-	if !s.WorkflowTaskOpen(scheduledEventID) || !s.sessionMatches(executionGeneration, stickyGeneration) {
+func (s *WorkflowExecutionState) BeginActivation(scheduledEventID, executionGeneration int64, activationID string, now time.Time) bool {
+	if !s.WorkflowTaskOpen(scheduledEventID) || s.ExecutionGeneration != executionGeneration {
 		return false
 	}
 	if s.CurrentActivationID != "" && s.CurrentActivationID != activationID {
@@ -205,34 +213,16 @@ func (s *WorkflowExecutionState) BeginActivation(scheduledEventID, executionGene
 	return true
 }
 
-// AssignSticky 把 sticky 会话交给 Worker；换了 Worker 或 build 时 sticky 代数加一。代数已变时返回 false，状态不变。
-// 绑定不带期限：下一个 WFT 调度时才开始计 sticky schedule-to-start（见 StickyExpiresAt）。
-func (s *WorkflowExecutionState) AssignSticky(executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string, now time.Time) bool {
-	if !s.sessionMatches(executionGeneration, expectedStickyGeneration) {
-		return false
+// WorkflowTaskView 返回判定 sticky 会话所需的 WFT 事实（sticky.Session 的谓词）。
+func (s *WorkflowExecutionState) WorkflowTaskView() sticky.WorkflowTaskView {
+	return sticky.WorkflowTaskView{
+		Running:                 s.Status == history.StatusRunning,
+		ExecutionGeneration:     s.ExecutionGeneration,
+		LastAbandonedEventID:    s.WorkflowTask.LastAbandonedEventID,
+		OpenScheduledEventID:    s.OpenWorkflowTaskEventID,
+		OpenScheduledAt:         s.WorkflowTask.OpenScheduledAt,
+		StartedScheduledEventID: s.WorkflowTask.StartedScheduledEventID,
 	}
-	if s.StickyWorkerIdentity != "" && (s.StickyWorkerIdentity != workerIdentity || s.StickyWorkerBuildID != workerBuildID) {
-		s.setStickyGeneration(s.StickyGeneration + 1)
-	}
-	s.setStickyWorkerIdentity(workerIdentity)
-	s.setStickyWorkerBuildID(workerBuildID)
-	s.setStateVersion(s.StateVersion + 1)
-	s.setUpdatedAt(now)
-	return true
-}
-
-// ClearSticky 结束 sticky 会话并把 sticky 代数加一。代数已变时返回 false，状态不变。
-func (s *WorkflowExecutionState) ClearSticky(executionGeneration, expectedStickyGeneration int64, now time.Time) bool {
-	if !s.sessionMatches(executionGeneration, expectedStickyGeneration) {
-		return false
-	}
-	s.setStickyGeneration(s.StickyGeneration + 1)
-	s.setStickyWorkerIdentity("")
-	s.setStickyWorkerBuildID("")
-	s.setStickyExpiresAt(nil)
-	s.setStateVersion(s.StateVersion + 1)
-	s.setUpdatedAt(now)
-	return true
 }
 
 // WorkflowTaskOpen 报告 scheduledEventID 对应的 WFT 是否已调度且尚未关闭。
@@ -392,29 +382,6 @@ func ApplyEventToExecutionState(state *WorkflowExecutionState, event history.Eve
 		state.setSearchAttributes(state.SearchAttributes)
 	case event.ActivityReset != nil:
 		invalidateExecutionSession(state)
-	case event.WorkflowTaskScheduled != nil:
-		// sticky schedule-to-start 从 WFT 调度时起算（Temporal GenerateScheduleWorkflowTaskTasks）。
-		if state.StickyWorkerIdentity != "" {
-			deadline := event.Timestamp.Add(StickyScheduleToStartTimeout)
-			state.setStickyExpiresAt(&deadline)
-		}
-	case event.WorkflowTaskStarted != nil:
-		// 已被领取：这份 sticky 投递不再有 schedule-to-start 期限，绑定保留。
-		if state.StickyExpiresAt != nil {
-			state.setStickyExpiresAt(nil)
-		}
-	case event.WorkflowTaskTimedOut != nil:
-		// 超时的 WFT 不再交给原 sticky Worker：下一个 WFT 走普通队列，任何 Worker 都能领取。sticky 代数不变，
-		// 原 Worker 迟到的上报仍能通过代数校验，按已关闭的 WFT 处理。
-		clearStickyRoute(state)
-	case event.WorkflowTaskFailed != nil && !isRedoWorkflowTaskFailure(event.WorkflowTaskFailed.Cause):
-		// 失败的 WFT 同样清除 sticky 绑定（Temporal failWorkflowTask 的 ClearStickyTaskQueue）：重试走普通队列。
-		// 由新事实或恢复触发的重做不是 Worker 的失败，绑定保留。
-		clearStickyRoute(state)
-	}
-	if history.IsWorkflowTerminalEventType(event.EventType()) {
-		// 已结束的 Run 不再有 Workflow Task：sticky 会话随之结束，sticky 回落扫描不再选中它。
-		clearStickyRoute(state)
 	}
 
 	applyWaitingEvent(state, event)
@@ -502,6 +469,8 @@ func applyBlockedEvent(state *WorkflowExecutionState, event history.Event) {
 func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) {
 	task := state.WorkflowTask
 	typ := event.EventType()
+	// sticky 会话判定所需的两个事实（sticky.Session）：待领取 WFT 的调度时间与最近一次被放弃的 WFT。
+	routingChanged := applyWorkflowTaskRoutingFacts(&task, event)
 	// 带结束 Run 命令的决策因 unhandled_events 作废时进入正在关闭状态（对标 Temporal 的 workflowCloseAttempted），
 	// 其余 WFT 关闭清除它。
 	if history.IsWorkflowTaskCloseEventType(typ) {
@@ -529,6 +498,9 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 	case isWorkflowTaskLifecycleEvent(typ):
 		task.ActivationPending = false
 	default:
+		if routingChanged {
+			state.setWorkflowTask(task)
+		}
 		return
 	}
 	switch typ {
@@ -554,29 +526,36 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 	state.setWorkflowTask(task)
 }
 
+// applyWorkflowTaskRoutingFacts 折叠 OpenScheduledAt 与 LastAbandonedEventID，报告是否改了 task。
+func applyWorkflowTaskRoutingFacts(task *WorkflowTaskProjection, event history.Event) bool {
+	typ := event.EventType()
+	switch {
+	case typ == history.EventWorkflowTaskScheduled:
+		scheduledAt := event.Timestamp
+		task.OpenScheduledAt = &scheduledAt
+	case typ == history.EventWorkflowTaskStarted || history.IsWorkflowTaskCloseEventType(typ) || history.IsWorkflowTerminalEventType(typ):
+		if task.OpenScheduledAt == nil && !abandonsWorkflowTask(event) {
+			return false
+		}
+		task.OpenScheduledAt = nil
+	default:
+		return false
+	}
+	if abandonsWorkflowTask(event) {
+		task.LastAbandonedEventID = event.ID
+	}
+	return true
+}
+
+// abandonsWorkflowTask 报告 event 是否放弃了一个 WFT：超时，或 Worker 的失败（新事实、恢复与 reset 引起的重做不算）。
+func abandonsWorkflowTask(event history.Event) bool {
+	return event.WorkflowTaskTimedOut != nil || event.WorkflowTaskFailed != nil && !isRedoWorkflowTaskFailure(event.WorkflowTaskFailed.Cause)
+}
+
 func invalidateExecutionSession(state *WorkflowExecutionState) {
 	state.setExecutionGeneration(state.ExecutionGeneration + 1)
 	state.setCurrentActivationID("")
 	state.setCurrentActivationAttempt(0)
-	state.setStickyGeneration(state.StickyGeneration + 1)
-	clearStickyRoute(state)
-}
-
-// StickyScheduleToStartTimeout 是 sticky 投递等待 sticky Worker 领取的时长，与 Temporal 的缺省值相同：到期后
-// sticky 绑定被清除，WFT 改投普通队列。
-const StickyScheduleToStartTimeout = 5 * time.Second
-
-// clearStickyRoute 结束 sticky 会话，之后的 WFT 走普通队列。
-func clearStickyRoute(state *WorkflowExecutionState) {
-	state.setStickyWorkerIdentity("")
-	state.setStickyWorkerBuildID("")
-	state.setStickyExpiresAt(nil)
-}
-
-// StickyValidAt 报告 open WFT 在 now 时刻是否仍可投给 sticky Worker：sticky schedule-to-start 期限存在且未到。
-// nil（没有待领取的 sticky 投递）视为不可投递，派发走普通队列。
-func (s *WorkflowExecutionState) StickyValidAt(now time.Time) bool {
-	return s.StickyExpiresAt != nil && s.StickyExpiresAt.After(now)
 }
 
 func latestWaiting(open map[int64]WaitingState) WaitingState {

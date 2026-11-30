@@ -106,10 +106,7 @@ func TestServerTimesOutStartedWorkflowTaskWhenWorkerVanishes(t *testing.T) {
 	if started == nil || started.TimeoutMs != testWorkflowTaskTimeout.Milliseconds() {
 		t.Fatalf("WorkflowTaskStarted must record the worker's timeout: %+v", started)
 	}
-	state, _ := mgr.GetWorkflowExecutionState(runID)
-	if _, assigned, err := mgr.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-1"); err != nil || !assigned {
-		t.Fatalf("assign sticky: assigned=%v err=%v", assigned, err)
-	}
+	bindStickyForTest(t, mgr, runID, "worker-a")
 
 	clk.Advance(testWorkflowTaskTimeout - time.Millisecond)
 	if got := countWorkflowTaskTimeouts(t, mgr, runID); got != 0 {
@@ -127,8 +124,8 @@ func TestServerTimesOutStartedWorkflowTaskWhenWorkerVanishes(t *testing.T) {
 	if state.WorkflowTaskOpen(firstWFT) || state.OpenWorkflowTaskEventID == 0 {
 		t.Fatalf("after timeout: first WFT open=%v, open WFT=%d; want a new open WFT", state.WorkflowTaskOpen(firstWFT), state.OpenWorkflowTaskEventID)
 	}
-	if state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil {
-		t.Fatalf("sticky routing survived the timeout: %q expires=%v", state.StickyWorkerIdentity, state.StickyExpiresAt)
+	if session, current, err := mgr.GetStickySession(runID); err != nil || session.Bound(current.WorkflowTaskView()) {
+		t.Fatalf("sticky session still bound after the timeout: %+v err=%v", session, err)
 	}
 	queued := workflowTasks.snapshot()
 	if len(queued) != 1 || queued[0].Task.ScheduledEventID != state.OpenWorkflowTaskEventID ||

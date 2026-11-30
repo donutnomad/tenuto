@@ -178,64 +178,6 @@ func TestResetRunningChildKeepsParentLink(t *testing.T) {
 	}
 }
 
-var errStickyStoreDown = errors.New("sticky store down")
-
-type stickyAssignFailingManager struct{ execution.ExecutionManager }
-
-func (*stickyAssignFailingManager) AssignStickyExecution(string, int64, int64, string, string) (int64, bool, error) {
-	return 0, false, errStickyStoreDown
-}
-
-// sticky 分配失败时 WFT 完成照常被确认，事务外动作（这里是 durable timer）已经执行。
-func TestCompleteWorkflowActivationAcksWhenStickyAssignmentFails(t *testing.T) {
-	mgr := &stickyAssignFailingManager{ExecutionManager: memory.NewExecutionManager()}
-	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
-	t.Cleanup(srv.Stop)
-	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "sticky-assign-fails", Program: programtest.Noop()})
-	wftID := openWorkflowTaskForTest(t, mgr, runID)
-	ctx := srv.WorkflowTaskContext(context.Background(), runID, wftID)
-	state, err := mgr.GetWorkflowExecutionState(runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events, err := mgr.GetEvents(runID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task := protocol.Task{
-		Type: protocol.TaskTypeWorkflow, Namespace: protocol.DefaultNamespace, RunID: runID, ScheduledEventID: wftID,
-		WorkerIdentity: "worker-1", ExecutorABIVersion: history.ExecutorABIVersionV1,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
-	}
-	commands := []history.Command{{Type: history.CmdScheduleTimer, TimerID: "sleep-1", Delay: time.Hour}}
-	digest, err := history.DigestCommands(commands)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ack, err := srv.CompleteWorkflowActivation(ctx, history.WorkflowTaskCompletionRequest{
-		Task: task,
-		Activation: history.ActivationResult{
-			ActivationID: history.WorkflowActivationID(task), ExecutionGeneration: state.ExecutionGeneration,
-			CommandDigest: digest, ActivatedThroughEventID: events[len(events)-1].ID,
-		},
-		Commands: commands,
-	})
-	if err != nil {
-		t.Fatalf("completion must be acknowledged without sticky: %v", err)
-	}
-	if !ack.Accepted || ack.StickyGeneration != state.StickyGeneration {
-		t.Fatalf("ack = %+v, want accepted with sticky generation %d", ack, state.StickyGeneration)
-	}
-	timers, err := mgr.ListTimerStates(runID)
-	if err != nil || len(timers) != 1 {
-		t.Fatalf("timer states = %d, err = %v", len(timers), err)
-	}
-	if !timerArmed(srv, timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: timers[0].ScheduledEventID}) {
-		t.Fatal("durable timer was not armed after the commit")
-	}
-}
-
 // 已 started 的 WFT 被重新投递时沿用 started 时选中的 Program 版本，期间注册的新版本留给下一个 WFT。
 func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
 	mgr := memory.NewExecutionManager()
@@ -254,10 +196,10 @@ func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
 	if _, err := srv.SetRunPolicy(context.Background(), "", runID, execution.RunPolicyAutoUpgrade); err != nil {
 		t.Fatal(err)
 	}
-	// set-policy 重写 open 且未 started 的 WFT 的投递意图，快路径再投一份：队列里有同一个 WFT 的两份投递。
+	// Run 没有暂停：set-policy 不重写 open 且未 started 的 WFT 的投递意图，队列里只有启动时的那一份投递。
 	queued := workflowTasks.snapshot()
-	if len(queued) != 2 || queued[0].Task.ScheduledEventID != queued[1].Task.ScheduledEventID {
-		t.Fatalf("queued workflow tasks = %+v, want two deliveries of the open workflow task", queued)
+	if len(queued) != 1 {
+		t.Fatalf("queued workflow tasks = %+v, want the one delivery of the open workflow task", queued)
 	}
 	pollCtx := protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "worker-1", BuildID: "build-1", WorkflowCapabilities: program.CurrentWLangCapabilities()})
 	first, err := srv.PollWorkflowTask(pollCtx)

@@ -12,6 +12,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
@@ -101,6 +102,14 @@ func (m *flakyExecutionStateManager) GetWorkflowExecutionState(runID string) (*e
 		return nil, errStorageUnavailable
 	}
 	return m.ExecutionManager.GetWorkflowExecutionState(runID)
+}
+
+// GetStickySession 与 execution state 是同一次读取，同样计入失败次数。
+func (m *flakyExecutionStateManager) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	if atomic.AddInt32(&m.failures, -1) >= 0 {
+		return sticky.Session{}, nil, errStorageUnavailable
+	}
+	return m.ExecutionManager.GetStickySession(runID)
 }
 
 // redeliveringTaskQueue 按真实队列的租约语义工作：Nack 立即重投，没有确认的租约在 expireLeases（租约到期）时重投，

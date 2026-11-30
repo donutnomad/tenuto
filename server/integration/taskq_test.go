@@ -1484,7 +1484,7 @@ func workflowTaskContext(t testing.TB, ctx context.Context, server *engine.Serve
 	}
 	token, err := server.TaskTokens().Encode(protocol.Task{
 		Type: protocol.TaskTypeWorkflow, RunID: runID, ScheduledEventID: scheduledEventID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
+		ExecutionGeneration: state.ExecutionGeneration,
 	})
 	if err != nil {
 		t.Errorf("sign workflow task token of %s: %v", runID, err)
@@ -1517,8 +1517,8 @@ func startWorkflowTaskLikePoll(t testing.TB, mgr execution.ExecutionManager, run
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
 		_, err := execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 			RunID: runID, TreeID: branch.TreeID, BranchID: branch.BranchID, ScheduledEventID: scheduledEventID,
-			ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
-			ProgramVersion: run.WorkflowConfigVersion, Now: time.Now(),
+			ExecutionGeneration: state.ExecutionGeneration,
+			ProgramVersion:      run.WorkflowConfigVersion, Now: time.Now(),
 		})
 		return err
 	}); err != nil {

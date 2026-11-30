@@ -34,7 +34,7 @@ func TestStartWorkflowTaskBuildsHistorySnapshot(t *testing.T) {
 	startedAt := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	startWorkflowTask(t, store, execution.WorkflowTaskStart{
 		RunID: current.ID, TreeID: current.ID, BranchID: current.ID, ScheduledEventID: scheduledID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration, ActivationID: "activation-a",
+		ExecutionGeneration: state.ExecutionGeneration, ActivationID: "activation-a",
 		WorkerIdentity: "worker-a", WorkerBuildID: "build-a", ProgramVersion: current.WorkflowConfigVersion,
 		Timeout: 3 * time.Second, Now: startedAt,
 	})
@@ -78,16 +78,9 @@ func startedWorkflowTask(t *testing.T, store *memory.ExecutionManager, runID str
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := store.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-a", "build-a"); err != nil || !ok {
-		t.Fatalf("assign sticky: ok=%v err=%v", ok, err)
-	}
-	state, err = store.GetWorkflowExecutionState(runID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	startWorkflowTask(t, store, execution.WorkflowTaskStart{
 		RunID: runID, TreeID: runID, BranchID: runID, ScheduledEventID: scheduledID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration, ActivationID: "activation-a",
+		ExecutionGeneration: state.ExecutionGeneration, ActivationID: "activation-a",
 		WorkerIdentity: "worker-a", ProgramVersion: "v1", Timeout: timeout, Now: startedAt,
 	})
 	return scheduledID
@@ -141,7 +134,7 @@ func TestStartWorkflowTaskLeavesNoActivationWhenStartedWriteFails(t *testing.T) 
 	startedAt := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	start := execution.WorkflowTaskStart{
 		RunID: run.ID, TreeID: run.ID, BranchID: run.ID, ScheduledEventID: scheduledID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration, ActivationID: "activation-crashed",
+		ExecutionGeneration: state.ExecutionGeneration, ActivationID: "activation-crashed",
 		WorkerIdentity: "worker-a", ProgramVersion: "v1", Timeout: 5 * time.Second, Now: startedAt,
 	}
 	err = store.RunInTx(func(tx execution.ExecutionTx) error {
@@ -198,7 +191,7 @@ func TestTimeoutWorkflowTaskWaitsForPersistedDeadline(t *testing.T) {
 		t.Fatal("a timer ahead of the persisted deadline closed the workflow task")
 	}
 
-	// Happy Path: 截止时间已过，WFT 记为超时并关闭，sticky 会话结束。
+	// Happy Path: 截止时间已过，WFT 记为超时并关闭，并记为被放弃的 WFT（之前绑定的 sticky 会话不再 Bound）。
 	timeout.Now = startedAt.Add(10 * time.Second)
 	if result := timeoutWorkflowTask(t, store, timeout); !result.Inserted {
 		t.Fatal("an expired workflow task was not timed out")
@@ -207,8 +200,8 @@ func TestTimeoutWorkflowTaskWaitsForPersistedDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.WorkflowTaskOpen(scheduledID) || state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil {
-		t.Fatalf("after timeout: open=%v sticky=%q expires=%v", state.WorkflowTaskOpen(scheduledID), state.StickyWorkerIdentity, state.StickyExpiresAt)
+	if state.WorkflowTaskOpen(scheduledID) || state.WorkflowTask.LastAbandonedEventID != state.LastEventID {
+		t.Fatalf("after timeout: open=%v last abandoned=%d last event=%d", state.WorkflowTaskOpen(scheduledID), state.WorkflowTask.LastAbandonedEventID, state.LastEventID)
 	}
 	if _, _, ok := state.WorkflowTaskTimeoutDeadline(); ok {
 		t.Fatal("a closed workflow task keeps its timeout deadline")
@@ -272,7 +265,7 @@ func TestStartWorkflowTaskSuggestsContinueAsNewByStoreLimits(t *testing.T) {
 	}
 	startWorkflowTask(t, store, execution.WorkflowTaskStart{
 		RunID: run.ID, TreeID: run.ID, BranchID: run.ID, ScheduledEventID: scheduledID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration, ActivationID: "a",
+		ExecutionGeneration: state.ExecutionGeneration, ActivationID: "a",
 		ProgramVersion: "v1", Timeout: time.Second, Now: time.Now(),
 	})
 	events, err := store.GetEvents(run.ID)

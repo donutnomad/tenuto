@@ -215,8 +215,11 @@ func TestFullHistoryCompletionClearsStickyBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	// worker-1 经增量路径完成时回执分配的 sticky。
-	if _, ok, err := mgr.AssignStickyExecution(runID, state.ExecutionGeneration, state.StickyGeneration, "worker-1", "build-1"); err != nil || !ok {
-		t.Fatalf("assign sticky: ok=%v err=%v", ok, err)
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		_, err := execution.CommitWorkflowTaskStickySession(tx, runID, state.LastEventID, "worker-1", "build-1")
+		return err
+	}); err != nil {
+		t.Fatalf("bind sticky: %v", err)
 	}
 	clk.Advance(10 * time.Minute)
 	if _, err := server.SignalWorkflow(ctx, "", workflowType, "", "tick", "", nil); err != nil {
@@ -226,12 +229,12 @@ func TestFullHistoryCompletionClearsStickyBinding(t *testing.T) {
 	if _, err := server.SignalWorkflow(ctx, "", workflowType, "", "tick", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	state, err = mgr.GetWorkflowExecutionState(runID)
+	session, _, err := mgr.GetStickySession(runID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.StickyWorkerIdentity != "" || state.StickyExpiresAt != nil {
-		t.Fatalf("after a full-history completion by worker-2: sticky=%q expires=%v, want the binding cleared", state.StickyWorkerIdentity, state.StickyExpiresAt)
+	if session.WorkerIdentity != "" {
+		t.Fatalf("after a full-history completion by worker-2: sticky=%+v, want the binding cleared", session)
 	}
 }
 

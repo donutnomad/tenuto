@@ -65,25 +65,26 @@ func (r *Run) OverridePolicy(policy string) error {
 // GetRunForUpdate 读到的 Run；它已结束时返回 InvalidRequest，事务不做修改。Run 因 ConfigError 暂停时，
 // 暂停期间已被 Worker 领取的 Workflow Task 在同一事务里以 run_resumed 关闭：它的 WorkflowTaskStarted 记录着暂停前
 // 选中的 Program，重新投递同一个任务时 Server 仍按那一版 Program 处理；调用方随后调度的新 WFT 在新的任务边界按新策略
-// 选版。还没有被领取的任务没有选版记录，保持打开。
-func OverrideRunPolicy(tx ExecutionTx, run *Run, policy, treeID, branchID string, traceContext map[string]string) error {
+// 选版。还没有被领取的任务没有选版记录，保持打开。返回 Run 是否从暂停中恢复：调用方只在恢复时按 Resume 调度
+// （重写暂停时删掉的投递意图），没有暂停的 Run 已有的投递意图保持原样。
+func OverrideRunPolicy(tx ExecutionTx, run *Run, policy, treeID, branchID string, traceContext map[string]string) (resumed bool, err error) {
 	state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if state.Status != history.StatusRunning {
-		return protocol.InvalidRequestf("cannot set policy: workflow %s is %s", run.ID, state.Status)
+		return false, protocol.InvalidRequestf("cannot set policy: workflow %s is %s", run.ID, state.Status)
 	}
 	paused := run.ConfigError != ""
 	if err := run.OverridePolicy(policy); err != nil {
-		return err
+		return false, err
 	}
 	if err := tx.UpdateRun(run); err != nil || !paused {
-		return err
+		return false, err
 	}
 	open := state.OpenWorkflowTaskEventID
 	if open == 0 || state.WorkflowTask.StartedScheduledEventID != open {
-		return nil
+		return true, nil
 	}
 	_, _, err = tx.AppendWorkflowTaskClosed(run.ID, treeID, branchID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
 		ScheduledEventID: open,
@@ -91,7 +92,7 @@ func OverrideRunPolicy(tx ExecutionTx, run *Run, policy, treeID, branchID string
 		Reason:           "run resumed by set-policy; the next workflow task selects the program again",
 		TraceContext:     cloneStringMap(traceContext),
 	}))
-	return err
+	return true, err
 }
 
 // adoptProgramVersion 在 Workflow Task 成功提交时把 current 提升为本次采用的版本并清除上一次

@@ -78,7 +78,7 @@ func E2EGuardFlow(ctx workflow.Context, input map[string]any) error {
 	}
 	task, err := testTaskTokens().Attach(protocol.Task{
 		Type: protocol.TaskTypeWorkflow, RunID: run.ID, ScheduledEventID: openScheduledID,
-		ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: state.StickyGeneration,
+		ExecutionGeneration: state.ExecutionGeneration,
 	})
 	if err != nil {
 		t.Fatal(err)

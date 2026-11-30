@@ -19,14 +19,13 @@ func WorkflowTaskStartToCloseTimeout(declared time.Duration) time.Duration {
 	return declared
 }
 
-// WorkflowTaskStart 描述一次 Workflow Task 领取。ExecutionGeneration、StickyGeneration 与 ActivationID 标识
+// WorkflowTaskStart 描述一次 Workflow Task 领取。ExecutionGeneration 与 ActivationID 标识
 // 这次激活，按 BeginActivation 的规则校验。ProgramVersion 是调用方在事务之前按 Run 的读取结果为这次领取准备的
 // Program 版本，Candidate 是它所依据的升级候选。Timeout 是这次领取的 start-to-close 超时，从 Now 起算。
 type WorkflowTaskStart struct {
 	RunID, TreeID, BranchID string
 	ScheduledEventID        int64
 	ExecutionGeneration     int64
-	StickyGeneration        int64
 	ActivationID            string
 	WorkerIdentity          string
 	WorkerBuildID           string
@@ -60,7 +59,7 @@ func StartWorkflowTask(tx ExecutionTx, start WorkflowTaskStart) (WorkflowTaskSta
 	if choice.ConfigError != "" || choice.Version != start.ProgramVersion {
 		return result, nil
 	}
-	begun, err := tx.BeginWorkflowActivation(start.RunID, start.ScheduledEventID, start.ExecutionGeneration, start.StickyGeneration, start.ActivationID)
+	begun, err := tx.BeginWorkflowActivation(start.RunID, start.ScheduledEventID, start.ExecutionGeneration, start.ActivationID)
 	if err != nil || !begun {
 		return result, err
 	}

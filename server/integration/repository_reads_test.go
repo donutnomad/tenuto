@@ -17,6 +17,7 @@ import (
 	wfsdk "github.com/donutnomad/tenuto/sdk/activity"
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
@@ -104,9 +105,9 @@ func (m countingExecutions) AppendWorkflowTaskScheduled(runID, treeID, branchID 
 	return m.ExecutionManager.AppendWorkflowTaskScheduled(runID, treeID, branchID, event)
 }
 
-func (m countingExecutions) AssignStickyExecution(runID string, executionGeneration, expectedStickyGeneration int64, workerIdentity, workerBuildID string) (int64, bool, error) {
+func (m countingExecutions) ClearStickySession(seen sticky.Session) (int64, bool, error) {
 	m.calls.add("tx")
-	return m.ExecutionManager.AssignStickyExecution(runID, executionGeneration, expectedStickyGeneration, workerIdentity, workerBuildID)
+	return m.ExecutionManager.ClearStickySession(seen)
 }
 
 func (m countingExecutions) RunInTx(fn func(tx execution.ExecutionTx) error) error {

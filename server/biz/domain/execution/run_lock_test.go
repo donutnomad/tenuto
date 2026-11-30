@@ -40,7 +40,8 @@ func pinRun(t *testing.T, store *memory.ExecutionManager, runID string) {
 		if err != nil {
 			return err
 		}
-		return execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, runID, runID, nil)
+		_, err = execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, runID, runID, nil)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,8 @@ func TestOverrideRunPolicyRejectsClosedRun(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, "run-closed", "run-closed", nil)
+		_, err = execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, "run-closed", "run-closed", nil)
+		return err
 	})
 	if !errors.Is(err, protocol.ErrInvalidRequest) {
 		t.Fatalf("set policy on a terminated run: err = %v, want an invalid request", err)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
 type ChildWorkflowTarget struct {
@@ -222,4 +223,29 @@ func checkActivityIDs(state *WorkflowExecutionState, commands []history.Command)
 		open[command.ActivityID] = true
 	}
 	return nil
+}
+
+// CommitWorkflowTaskStickySession 在 WFT 完成事务里写 Run 的 sticky 会话（对标 Temporal RespondWorkflowTaskCompleted：带
+// StickyAttributes 时 SetStickyTaskQueue，不带时 ClearStickyTaskQueue）。workerIdentity 非空表示完成它的是增量 Worker：
+// 会话绑定给它，绑定所依据的是 closedEventID 这个 WorkflowTaskCompleted 与事务内的执行代数；为空时（全量路径）清除已有的
+// 绑定。会话与 execution state 同一行，完成事务已持有这把行锁，不另加锁。返回写入后的会话。终态命令的完成不调用它：
+// Run 结束后会话不再 Bound。
+func CommitWorkflowTaskStickySession(tx ExecutionTx, runID string, closedEventID int64, workerIdentity, workerBuildID string) (sticky.Session, error) {
+	session, err := tx.GetStickySessionForUpdate(runID)
+	if err != nil {
+		return sticky.Session{}, err
+	}
+	if workerIdentity == "" {
+		if session.WorkerIdentity == "" {
+			return session, nil
+		}
+		session = session.Cleared()
+	} else {
+		state, err := tx.GetWorkflowExecutionStateForUpdate(runID)
+		if err != nil {
+			return sticky.Session{}, err
+		}
+		session = session.Assign(state.ExecutionGeneration, closedEventID, workerIdentity, workerBuildID)
+	}
+	return session, tx.UpdateStickySession(session)
 }

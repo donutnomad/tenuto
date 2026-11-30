@@ -124,14 +124,14 @@ func (s *Server) pollWorkflowTaskOnce(ctx context.Context) (polledWorkflowTask, 
 	if runErr != nil {
 		return unprepared(runErr)
 	}
-	taskExecutionState, stateErr := s.mgr.GetWorkflowExecutionState(run.ID)
+	session, taskExecutionState, stateErr := s.mgr.GetStickySession(run.ID)
 	if stateErr != nil {
 		return unprepared(stateErr)
 	}
 	pollState := &dispatch.WorkflowTaskState{
 		ExecutionGeneration:  taskExecutionState.ExecutionGeneration,
-		StickyGeneration:     taskExecutionState.StickyGeneration,
-		StickyWorkerIdentity: taskExecutionState.StickyWorkerIdentity,
+		StickyGeneration:     session.Generation,
+		StickyWorkerIdentity: session.WorkerIdentity,
 	}
 	// 已 started 的 Workflow Task 被重新投递时沿用 started 时选中的 Program 版本：
 	// WorkflowTaskStarted 先到先得，提交时按它记录的版本校验。
@@ -217,9 +217,9 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 		var err error
 		result, err = execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 			RunID: lease.Task.RunID, TreeID: tid, BranchID: bid, ScheduledEventID: scheduledEventID,
-			ExecutionGeneration: lease.Task.ExecutionGeneration, StickyGeneration: lease.Task.StickyGeneration,
-			ActivationID:   lease.Task.ActivationID,
-			WorkerIdentity: workerInfo.Identity, WorkerBuildID: workerInfo.BuildID,
+			ExecutionGeneration: lease.Task.ExecutionGeneration,
+			ActivationID:        lease.Task.ActivationID,
+			WorkerIdentity:      workerInfo.Identity, WorkerBuildID: workerInfo.BuildID,
 			ProgramVersion: lease.Task.ProgramVersion, Candidate: polled.candidate,
 			Timeout: timeout, Now: now,
 		})
@@ -251,8 +251,7 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 			return protocol.TaskLease{}, false, s.wfQueue.Ack(ctx, lease)
 		}
 		if current.CurrentActivationID == "" || current.CurrentActivationID == lease.Task.ActivationID {
-			// 准备 lease 之后 sticky 或 execution 代数变了（例如 sticky 期限扫描清除了会话）：放回队列，下一次领取
-			// 按当前代数重新准备。不确认也不放回时，这份投递要等队列的可见性超时（TaskQ 默认 60s）才再出现。
+			// 准备 lease 之后执行代数变了（Activity reset 或 reset）：放回队列，下一次领取按当前代数重新准备。不确认也不放回时，这份投递要等队列的可见性超时（TaskQ 默认 60s）才再出现。
 			return protocol.TaskLease{}, false, s.wfQueue.Nack(ctx, lease)
 		}
 		// 另一份投递正在执行这个 WFT：交给 Worker 只会在完成时被激活 fence 拒绝后重投。由 Server 确认

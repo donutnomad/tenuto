@@ -11,6 +11,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/definition"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
@@ -37,6 +38,12 @@ func (m *readCountingManager) Get(runID string) (*execution.Run, error) {
 func (m *readCountingManager) GetWorkflowExecutionState(runID string) (*execution.WorkflowExecutionState, error) {
 	m.stateReads.Add(1)
 	return m.ExecutionManager.GetWorkflowExecutionState(runID)
+}
+
+// GetStickySession 读的是 execution state 那一行（会话与它同一行），计为一次 execution state 读取。
+func (m *readCountingManager) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	m.stateReads.Add(1)
+	return m.ExecutionManager.GetStickySession(runID)
 }
 
 // configReadCounter 统计 Program 配置的读取。

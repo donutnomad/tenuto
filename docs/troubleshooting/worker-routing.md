@@ -29,7 +29,9 @@ status: Stable
 
 ## Owner Worker 下线
 
-Server 在 sticky assignment 到期后提升 Sticky Generation、清除 owner，并将 open Workflow Task 回退普通队列。新 Worker cold restore History 后建立新的 session。
+open Workflow Task 从调度起 5 秒没有被 owner 领取时，leader 的兜底扫描清除 sticky 绑定（Sticky Generation 加一），把它回退普通队列。新 Worker cold restore History，完成这个 Workflow Task 时绑定到自己。Workflow Task 超时或失败、reset 与 Run 结束之后绑定失效，下一个 Workflow Task 直接走普通队列。
+
+sticky 不参与 Workflow Task 完成的校验，日志里不再有 `workflow task sticky owner fence is stale`；`workflow task token generation fence is stale` 只表示 Execution Generation 变了（reset 或 Activity reset）。滚动升级期间上一版本的副本仍可能记这两条，属于预期。
 
 ## Capability 不匹配
 
