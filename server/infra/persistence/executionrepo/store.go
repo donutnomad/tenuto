@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/donutnomad/gsql"
 	"github.com/donutnomad/tenuto/protocol"
@@ -324,19 +326,28 @@ func (t *gormExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID st
 	if state.OpenWorkflowTaskEventID > 0 {
 		return state.OpenWorkflowTaskEventID, false, nil
 	}
+	// WorkflowTaskScheduled 必须排在 flush 之后：没有 open WFT 时缓冲区应已为空，否则按兜底处理。
+	if err := t.flushStrandedBuffer(state); err != nil {
+		return 0, false, err
+	}
 	return t.appendEvent(runID, treeID, branchID, event, nil)
 }
 
-func (s *Repository) GetEventIDByDedupeKey(_, branchID, dedupeKey string) (int64, bool, error) {
+// GetEventIDByDedupeKey 先查 branch 上的 History，再查 Run 的缓冲区；缓冲中的事件 ID 为 0。
+func (s *Repository) GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (int64, bool, error) {
 	row, err := gsql.From[EventPO](EventSchema).
 		Where(
 			EventSchema.BranchID.Eq(branchID),
 			EventSchema.DedupeKey.Eq(&dedupeKey),
 		).Take(s.db)
-	if err != nil || row == nil {
+	if err != nil {
 		return 0, false, err
 	}
-	return row.NodeID, true, nil
+	if row != nil {
+		return row.NodeID, true, nil
+	}
+	buffered, err := bufferedEventsByDedupeKeys(s.db, runID, []string{dedupeKey})
+	return 0, len(buffered) > 0, err
 }
 
 func (s *Repository) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
@@ -369,8 +380,10 @@ func (t *gormExecutionTx) appendWorkflowTaskCompleted(runID, treeID, branchID st
 	result := execution.WorkflowTaskCompletionResult{
 		CommandEvents: make([]execution.WorkflowTaskCommandEventResult, 0, len(commandEvents)),
 	}
-	// 同一次提交的事件共用一个时刻。
+	// 同一次提交的事件共用一个时刻。缓冲区在命令事件之后 flush（终态命令事件之前由 appendEvent 先 flush）。
 	now := t.store.clock.Now()
+	t.deferFlush = true
+	defer func() { t.deferFlush = false }()
 	closeEventID, inserted, err := t.AppendWorkflowTaskClosed(runID, treeID, branchID, execution.StampEvent(closeEvent, now))
 	if err != nil {
 		return result, err
@@ -395,7 +408,11 @@ func (t *gormExecutionTx) appendWorkflowTaskCompleted(runID, treeID, branchID st
 			Inserted: cmdInserted,
 		})
 	}
-	return result, nil
+	state, err := t.lockedState(runID)
+	if err != nil {
+		return result, err
+	}
+	return result, t.flushBuffered(state, treeID, branchID)
 }
 
 // RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；仓储自带的单写入便捷方法
@@ -423,6 +440,11 @@ func (s *Repository) inTx(fn func(tx *gormExecutionTx) error) error {
 			tx := &gormExecutionTx{store: s, db: db, locks: execution.NewLockTracker()}
 			if err := fn(tx); err != nil {
 				return err
+			}
+			for _, runID := range slices.Sorted(maps.Keys(tx.states)) {
+				if err := tx.flushStrandedBuffer(tx.states[runID]); err != nil {
+					return err
+				}
 			}
 			if tx.checkSchedule {
 				if err := tx.checkWorkflowTasksScheduled(); err != nil {
@@ -454,6 +476,8 @@ type gormExecutionTx struct {
 	// WFT 投递意图的 Run（删除后记 false）。
 	checkSchedule     bool
 	wroteWorkflowTask map[string]bool
+	// deferFlush 为 true 时 WFT 关闭事件不随即 flush 缓冲区：appendWorkflowTaskCompleted 在命令事件之后 flush。
+	deferFlush bool
 }
 
 func (t *gormExecutionTx) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {

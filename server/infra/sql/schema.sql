@@ -408,6 +408,21 @@ CREATE TABLE `tenuto_run_tasks` (
   INDEX `idx_run_tasks_fire_at` (`fire_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+-- tenuto_buffered_events 是 Run 的缓冲事件（buffered events）：Workflow Task started 期间到达的事实，WFT 关闭时按
+-- seq 顺序写入 tenuto_events 并删除。锁层级 L2：只在持有 Run 的 execution state 行锁之后读写，flush 一律加锁读。
+CREATE TABLE `tenuto_buffered_events` (
+  `run_id`           VARCHAR(191) NOT NULL,
+  `seq`              BIGINT       NOT NULL,
+  `type`             VARCHAR(128) NOT NULL,
+  `dedupe_key`       VARCHAR(400),
+  `timestamp`        DATETIME(3)  NOT NULL,
+  -- event_size_bytes 是准入时按最大事件 ID 估算的尺寸，计入 History 硬上限。
+  `event_size_bytes` BIGINT       NOT NULL DEFAULT 0,
+  `event_json`       LONGBLOB     NOT NULL,
+  PRIMARY KEY (`run_id`, `seq`),
+  UNIQUE INDEX `idx_buffered_events_run_dedupe` (`run_id`, `dedupe_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS `tenuto_leader_lock` (
   `lock_name`   VARCHAR(64)     NOT NULL COMMENT '锁名称/组件名',
   `leader_ip`   VARCHAR(64)     NOT NULL COMMENT '当前持有锁的节点IP和端口',

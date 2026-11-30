@@ -2,6 +2,7 @@ package executionrepo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -22,6 +23,10 @@ type executionStateProjectionJSON struct {
 	WorkflowTask       execution.WorkflowTaskProjection `json:"workflow_task"`
 	HasWorkflowStarted bool                             `json:"has_workflow_started,omitempty"`
 	CancelRequested    bool                             `json:"cancel_requested,omitempty"`
+	// BufferedEventCount 与 BufferedSizeBytes 是 Run 缓冲区（tenuto_buffered_events）的事件数与估算字节数；
+	// 缓冲区为空时省略，不准入缓冲的上一版本读到的 JSON 不变。
+	BufferedEventCount int64 `json:"buffered_event_count,omitempty"`
+	BufferedSizeBytes  int64 `json:"buffered_size_bytes,omitempty"`
 }
 
 func executionStateToRow(state *execution.WorkflowExecutionState) (*WorkflowExecutionStatePO, error) {
@@ -40,6 +45,7 @@ func executionStateToRow(state *execution.WorkflowExecutionState) (*WorkflowExec
 	blocked, err := json.Marshal(executionStateProjectionJSON{
 		BlockedInfo: state.Blocked, WorkflowTask: state.WorkflowTask,
 		HasWorkflowStarted: state.HasWorkflowStarted, CancelRequested: state.CancelRequested,
+		BufferedEventCount: state.BufferedEventCount, BufferedSizeBytes: state.BufferedSizeBytes,
 	})
 	if err != nil {
 		return nil, err
@@ -89,6 +95,8 @@ func executionStateRowToState(row *WorkflowExecutionStatePO) (*execution.Workflo
 		state.WorkflowTask = projection.WorkflowTask
 		state.HasWorkflowStarted = projection.HasWorkflowStarted
 		state.CancelRequested = projection.CancelRequested
+		state.BufferedEventCount = projection.BufferedEventCount
+		state.BufferedSizeBytes = projection.BufferedSizeBytes
 	}
 	return state, nil
 }
@@ -252,7 +260,7 @@ func createExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 }
 
 // updateExecutionState 把 state 经 setter 改过的字段写回，没有改动时不写库；搜索属性改过时同时改写 tenuto_run_search_attributes。
-// blocked_json 由四个投影字段合成，其中任何一个改过就重写这一列；needs_workflow_task 随 WFT 状态与 open WFT 重算，
+// blocked_json 由六个投影字段合成，其中任何一个改过就重写这一列；needs_workflow_task 随 WFT 状态与 open WFT 重算，
 // open_workflow_task_scheduled_at 随 WFT 投影重写。
 func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, storedAttributes map[string]string, session *txStickySession) error {
 	row, err := executionStateToRow(state)
@@ -270,7 +278,8 @@ func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 	if changed.OpenWaits.IsPresent() {
 		patch["open_waits_json"] = row.OpenWaitsJSON
 	}
-	if changed.Blocked.IsPresent() || changed.WorkflowTask.IsPresent() || changed.HasWorkflowStarted.IsPresent() || changed.CancelRequested.IsPresent() {
+	if changed.Blocked.IsPresent() || changed.WorkflowTask.IsPresent() || changed.HasWorkflowStarted.IsPresent() || changed.CancelRequested.IsPresent() ||
+		changed.BufferedEventCount.IsPresent() || changed.BufferedSizeBytes.IsPresent() {
 		patch["blocked_json"] = row.BlockedJSON
 	}
 	if changed.WorkflowTask.IsPresent() || changed.OpenWorkflowTaskEventID.IsPresent() {
@@ -363,9 +372,10 @@ func (t *gormExecutionTx) flushStates() error {
 	return nil
 }
 
-// appendEvent 在本事务持有行锁的 execution state 上追加一个事件：插入事件行，把事件投影到 state（随 flushStates 写回）。
+// appendEvent 在本事务持有行锁的 execution state 上追加一个事件：经事实准入（execution.AdmitFact）写进缓冲区，或插入
+// 事件行并把事件投影到 state（随 flushStates 写回）。写入 History 时终态事件之前先 flush 缓冲区，WFT 关闭事件之后随即
+// flush（deferFlush 时由 appendWorkflowTaskCompleted 在命令事件之后 flush）。
 func (t *gormExecutionTx) appendEvent(runID, treeID, branchID string, event history.Event, dedupeKey *string) (int64, bool, error) {
-	s, db := t.store, t.db
 	state, err := t.lockedState(runID)
 	if err != nil {
 		return 0, false, err
@@ -373,7 +383,7 @@ func (t *gormExecutionTx) appendEvent(runID, treeID, branchID string, event hist
 	// 终态之后只认已记录过的去重事件（重复的终态写入等），其余追加拒绝。
 	if state.IsTerminal() {
 		if dedupeKey != nil {
-			if id, found, err := findDedupedEventID(db, branchID, *dedupeKey); err != nil || found {
+			if id, found, err := findDedupedEventID(t.db, branchID, *dedupeKey); err != nil || found {
 				return id, false, err
 			}
 		}
@@ -381,18 +391,58 @@ func (t *gormExecutionTx) appendEvent(runID, treeID, branchID string, event hist
 	}
 	// 两个后端的写入顺序相同：没有时间的事件取仓储时钟的当前时刻，归一化失败载荷，带上 ID，编码成 JSON。
 	// 存下的就是这份 JSON，event_size_bytes 与历史限额记账用的是它的长度，读回的事件与它一一对应。
-	event, err = execution.NormalizeEventFailures(execution.StampEvent(event, s.clock.Now()))
+	event, err = execution.NormalizeEventFailures(execution.StampEvent(event, t.store.clock.Now()))
 	if err != nil {
 		return 0, false, err
 	}
+	admission, err := execution.AdmitFact(state, event)
+	if err != nil {
+		return 0, false, err
+	}
+	if admission == execution.FactToBuffer {
+		return t.bufferEvent(state, branchID, event, dedupeKey)
+	}
+	typ := event.EventType()
+	if history.IsWorkflowTerminalEventType(typ) {
+		if err := t.flushBuffered(state, treeID, branchID); err != nil {
+			return 0, false, err
+		}
+	}
+	id, inserted, err := t.insertEvent(state, treeID, branchID, event, dedupeKey, true)
+	if err != nil || !inserted {
+		return id, inserted, err
+	}
+	if history.IsWorkflowTaskCloseEventType(typ) && !t.deferFlush {
+		if err := t.flushBuffered(state, treeID, branchID); err != nil {
+			return 0, false, err
+		}
+	}
+	return id, true, nil
+}
+
+// checkHistoryBudget 按「已提交 + 缓冲区 + 本条」检查 History 上限：缓冲事件在准入时计入，flush 时不再检查。
+func (t *gormExecutionTx) checkHistoryBudget(state *execution.WorkflowExecutionState, size int64, serverClose bool) error {
+	metrics := history.HistoryMetrics{
+		EventCount: state.HistoryEventCount + state.BufferedEventCount,
+		SizeBytes:  state.HistorySizeBytes + state.BufferedSizeBytes,
+	}
+	return history.CheckHistoryBudget(state.RunID, metrics, []int64{size}, t.store.historyLimits, serverClose)
+}
+
+// insertEvent 以 state.NextEventID 插入一条已准入 History 的事件，把它投影到 state；checkBudget 为 false 时不检查
+// History 上限（flush 的缓冲事件已在准入时计入）。撞去重键时返回已有事件的 ID 与 inserted=false。
+func (t *gormExecutionTx) insertEvent(state *execution.WorkflowExecutionState, treeID, branchID string, event history.Event, dedupeKey *string, checkBudget bool) (int64, bool, error) {
+	s, db, runID := t.store, t.db, state.RunID
 	event.ID = state.NextEventID
 	eventJSON, err := history.CanonicalEventJSON(event)
 	if err != nil {
 		return 0, false, err
 	}
 	size := int64(len(eventJSON))
-	if err := history.CheckHistoryBudget(runID, history.HistoryMetrics{EventCount: state.HistoryEventCount, SizeBytes: state.HistorySizeBytes}, []int64{size}, s.historyLimits, history.UsesReservedHistoryCloseBudget(event)); err != nil {
-		return 0, false, err
+	if checkBudget {
+		if err := t.checkHistoryBudget(state, size, history.UsesReservedHistoryCloseBudget(event)); err != nil {
+			return 0, false, err
+		}
 	}
 	row := eventToRow(runID, treeID, branchID, event, eventJSON, dedupeKey)
 	// 撞唯一键时不写入，下面按 RowsAffected 判断 dedupe 是否命中。
@@ -443,8 +493,56 @@ func runNamespace(db *gorm.DB, runID string) (string, error) {
 	return row.Namespace, nil
 }
 
-func (t *gormExecutionTx) GetEventIDByDedupeKey(_, branchID, dedupeKey string) (int64, bool, error) {
-	return findDedupedEventID(t.db, branchID, dedupeKey)
+// GetEventIDByDedupeKey 先加锁查 branch 上的 History，再查 Run 的缓冲区（返回 BufferedEventID）。缓冲区是否为空看持有
+// 行锁的 state，为空时不读缓冲表；Run 不存在时报告没有找到。
+func (t *gormExecutionTx) GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (int64, bool, error) {
+	if id, found, err := findDedupedEventID(t.db, branchID, dedupeKey); err != nil || found {
+		return id, found, err
+	}
+	state, err := t.lockedState(runID)
+	if errors.Is(err, execution.ErrRunNotFound) {
+		return 0, false, nil
+	}
+	if err != nil || state.BufferedEventCount == 0 {
+		return 0, false, err
+	}
+	if err := t.locks.BufferedEventRows(runID); err != nil {
+		return 0, false, err
+	}
+	found, err := bufferedDedupeExists(t.db, runID, dedupeKey)
+	if err != nil || !found {
+		return 0, false, err
+	}
+	return execution.BufferedEventID, true, nil
+}
+
+// ListEventsAfter 按 node_id 逐个加锁读取 Run 自己 branch 上 (afterEventID, LastEventID] 的事件：LastEventID 取自持有行锁的
+// state，唯一索引 (branch_id, node_id) 上的等值加锁读只锁这些行、不锁间隙，读到的是最新提交的行（含本事务写入的）。
+func (t *gormExecutionTx) ListEventsAfter(runID, branchID string, afterEventID int64) ([]history.Event, error) {
+	state, err := t.lockedState(runID)
+	if err != nil || state.LastEventID <= afterEventID {
+		return nil, err
+	}
+	nodeIDs := make([]int64, 0, state.LastEventID-afterEventID)
+	for id := afterEventID + 1; id <= state.LastEventID; id++ {
+		nodeIDs = append(nodeIDs, id)
+	}
+	rows, err := infradb.Find(t.db, gsql.From[EventPO](EventSchema).
+		Where(EventSchema.BranchID.Eq(branchID), EventSchema.NodeID.In(nodeIDs...)).
+		Order(EventSchema.NodeID).
+		ForUpdate())
+	if err != nil {
+		return nil, err
+	}
+	events := make([]history.Event, 0, len(rows))
+	for _, row := range rows {
+		event, err := rowToEvent(row)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, *event)
+	}
+	return events, nil
 }
 
 // dedupedEventID 返回 branch 上已有的同 dedupe key 事件的 node_id。加锁读取最新已提交的行，

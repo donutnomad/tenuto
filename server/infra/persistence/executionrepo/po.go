@@ -146,6 +146,41 @@ CREATE TABLE IF NOT EXISTS tenuto_events (
 `
 }
 
+// BufferedEventPO 一行是 Run 缓冲区里的一条事件（execution 的 buffered events）：Workflow Task started 期间到达、
+// 这个 WFT 关闭时写入 History 的事实。seq 是到达顺序；event_json 里的事件 ID 为 0，flush 时分配；dedupe_key 与
+// tenuto_events 的去重键相同，去重范围是 Run（缓冲只属于这个 Run 自己的 branch）。锁层级 L2：只在持有 Run 的
+// execution state 行锁之后读写，flush 一律加锁读。
+// @Gsql
+// @Setter(setter=false, patch=v2)
+type BufferedEventPO struct {
+	RunID          string    `gorm:"column:run_id"`
+	Seq            int64     `gorm:"column:seq"`
+	Type           string    `gorm:"column:type"`
+	DedupeKey      *string   `gorm:"column:dedupe_key"`
+	Timestamp      time.Time `gorm:"column:timestamp"`
+	EventSizeBytes int64     `gorm:"column:event_size_bytes"`
+	EventJSON      []byte    `gorm:"column:event_json"`
+}
+
+func (BufferedEventPO) TableName() string { return "tenuto_buffered_events" }
+
+func (BufferedEventPO) MysqlCreateTable() string {
+	return `
+CREATE TABLE IF NOT EXISTS tenuto_buffered_events (
+  run_id           VARCHAR(191) NOT NULL,
+  seq              BIGINT       NOT NULL,
+  type             VARCHAR(128) NOT NULL,
+  dedupe_key       VARCHAR(400),
+  timestamp        DATETIME(3)  NOT NULL,
+  -- event_size_bytes 是准入时按最大事件 ID 估算的尺寸，计入 History 硬上限。
+  event_size_bytes BIGINT       NOT NULL DEFAULT 0,
+  event_json       LONGBLOB     NOT NULL,
+  PRIMARY KEY (run_id, seq),
+  UNIQUE INDEX idx_buffered_events_run_dedupe (run_id, dedupe_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+`
+}
+
 // HistoryTreePO
 // @Gsql
 // @Setter(setter=false, patch=v2)

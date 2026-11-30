@@ -18,7 +18,7 @@ import (
 )
 
 // Worker 上报 Workflow Task 失败时只能用 Worker 的原因（non_deterministic_error、execution_session_invalid）。
-// Server 自己写的「重做」原因（unhandled_events、run_resumed、reset_workflow）不计连续失败、不退避，Worker 上报
+// Server 自己写的原因（重做的 unhandled_events、run_resumed、reset_workflow 与伴随服务端关闭 Run 的 force_close）不计连续失败、不退避，Worker 上报
 // 它们与未知原因都以 400 拒绝，History 不变。
 func TestWorkflowTaskFailedRejectsCausesWorkersCannotReport(t *testing.T) {
 	mgr := memory.NewExecutionManager()
@@ -50,7 +50,7 @@ func TestWorkflowTaskFailedRejectsCausesWorkersCannotReport(t *testing.T) {
 		return countRuntimeEvents(events, historypkg.EventWorkflowTaskFailed)
 	}
 
-	for _, cause := range []string{"unhandled_events", "run_resumed", "reset_workflow", "", "made_up"} {
+	for _, cause := range []string{"unhandled_events", "run_resumed", "reset_workflow", "force_close", "", "made_up"} {
 		t.Run("Error Case: cause "+cause, func(t *testing.T) {
 			err := report(cause)
 			var status *wireStatusError

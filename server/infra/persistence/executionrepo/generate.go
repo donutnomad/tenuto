@@ -185,6 +185,84 @@ var ActivityStateSchema = ActivityStateSchemaType{
 	fieldType:                ActivityStatePO{},
 }
 
+type BufferedEventSchemaType struct {
+	RunID          gsql.StringField   // string
+	Seq            gsql.IntField      // int64
+	Type           gsql.StringField   // string
+	DedupeKey      gsql.StringField   // *string
+	Timestamp      gsql.DateTimeField // time.Time
+	EventSizeBytes gsql.IntField      // int64
+	EventJSON      gsql.StringField   // []byte
+	fieldType      BufferedEventPO
+	alias          string
+	tableName      string
+}
+
+func (t BufferedEventSchemaType) TableName() string {
+	return t.tableName
+}
+
+func (t BufferedEventSchemaType) Alias() string {
+	return t.alias
+}
+
+func (t *BufferedEventSchemaType) WithTable(tableName string) {
+	tn := gsql.TN(tableName)
+	t.RunID = t.RunID.WithTable(&tn)
+	t.Seq = t.Seq.WithTable(&tn)
+	t.Type = t.Type.WithTable(&tn)
+	t.DedupeKey = t.DedupeKey.WithTable(&tn)
+	t.Timestamp = t.Timestamp.WithTable(&tn)
+	t.EventSizeBytes = t.EventSizeBytes.WithTable(&tn)
+	t.EventJSON = t.EventJSON.WithTable(&tn)
+}
+
+func (t BufferedEventSchemaType) As(alias string) BufferedEventSchemaType {
+	var ret = t
+	ret.alias = alias
+	ret.WithTable(alias)
+	return ret
+}
+
+func (t BufferedEventSchemaType) ModelType() *BufferedEventPO {
+	return &t.fieldType
+}
+
+func (t BufferedEventSchemaType) ModelTypeAny() any {
+	return &t.fieldType
+}
+
+func (t BufferedEventSchemaType) AllFields() field.BaseFields {
+	return field.BaseFields{
+		t.RunID,
+		t.Seq,
+		t.Type,
+		t.DedupeKey,
+		t.Timestamp,
+		t.EventSizeBytes,
+		t.EventJSON,
+	}
+}
+
+func (t BufferedEventSchemaType) Star() field.IField {
+	if t.alias != "" {
+		return gsql.StarWith(t.alias)
+	}
+	return gsql.StarWith(t.tableName)
+}
+
+var BufferedEventSchema = BufferedEventSchemaType{
+	tableName:      "tenuto_buffered_events",
+	RunID:          gsql.StringFieldOf[string]("tenuto_buffered_events", "run_id"),
+	Seq:            gsql.IntFieldOf[int64]("tenuto_buffered_events", "seq"),
+	Type:           gsql.StringFieldOf[string]("tenuto_buffered_events", "type"),
+	DedupeKey:      gsql.StringFieldOf[*string]("tenuto_buffered_events", "dedupe_key"),
+	Timestamp:      gsql.DateTimeFieldOf[time.Time]("tenuto_buffered_events", "timestamp"),
+	EventSizeBytes: gsql.IntFieldOf[int64]("tenuto_buffered_events", "event_size_bytes"),
+	EventJSON:      gsql.StringFieldOf[[]byte]("tenuto_buffered_events", "event_json"),
+	fieldType:      BufferedEventPO{},
+}
+
 type ChildWorkflowStateSchemaType struct {
 	RunID                 gsql.StringField   // string
 	ScheduledEventID      gsql.IntField      // int64

@@ -727,6 +727,23 @@ func IsWorkflowTaskCloseEventType(typ EventType) bool {
 	}
 }
 
+// IsBufferable 报告 typ 类型的事实在 Workflow Task started 期间到达时是否进 Run 的缓冲区（buffered events），
+// 等这个 WFT 关闭时再写入 History（对标 Temporal historybuilder 的 bufferEvent）。不缓冲的是 Run 状态变化
+// （WorkflowStarted 与终态事件）、WFT 自身的事件，以及只随 WFT 完成写入的命令事件；其余事实（Signal、Update 接受、
+// 取消请求、Activity 的开始与结果、Timer 触发、子 Workflow 结束、外部 API 的搜索属性写入）都缓冲。
+// 命令产生的 SearchAttributesUpserted 只在 WorkflowTaskCompleted 之后写入，那时 WFT 已不是 started。
+func IsBufferable(typ EventType) bool {
+	switch typ {
+	case EventWorkflowStarted,
+		EventWorkflowTaskScheduled, EventWorkflowTaskStarted, EventWorkflowTaskCompleted, EventWorkflowTaskTimedOut, EventWorkflowTaskFailed,
+		EventActivityScheduled, EventActivityCancelRequested, EventTimerScheduled, EventTimerCancelled,
+		EventChildWorkflowStarted, EventChildWorkflowCancelRequested, EventMarkerRecorded, EventWorkflowUpdateCompleted:
+		return false
+	default:
+		return !IsWorkflowTerminalEventType(typ)
+	}
+}
+
 // FlatScheduledEventID 返回事件所关联的调度事件 ID；Event 是 tagged union，取自唯一非 nil 的子事件。
 func (e *Event) FlatScheduledEventID() int64 {
 	switch {

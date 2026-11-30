@@ -796,7 +796,15 @@ func TestServerIgnoresWorkflowTaskTimeoutAfterTerminalHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	taskCtx := server.WorkflowTaskContext(ctx, run.ID, scheduledEventID)
-	if _, err := mgr.Append(run.ID, run.ID, run.ID, historypkg.NewWorkflowCancelledEvent(nil)); err != nil {
+	// 另一个副本已关闭 Run：服务端关闭先以 WorkflowTaskFailed(force_close) 关闭 started 的 WFT，再写终态。
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		locked, err := tx.GetRunForUpdate(run.ID)
+		if err != nil {
+			return err
+		}
+		_, err = execution.Terminate(tx, locked, run.ID, run.ID, "elsewhere")
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 

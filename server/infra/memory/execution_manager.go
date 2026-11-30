@@ -37,7 +37,9 @@ type ExecutionManager struct {
 
 	txMu sync.Mutex
 	// runTasks 是已提交的投递意图（outbox），由 txMu 保护：事务在 commit 时写入，RunTaskStore 的方法取 txMu 读写。
-	runTasks        map[execution.RunTaskKey]*execution.RunTask
+	runTasks map[execution.RunTaskKey]*execution.RunTask
+	// buffered 是已提交的 Run 缓冲区（buffered events），由 txMu 保护：事务在 commit 时写入。
+	buffered        map[string][]bufferedEvent
 	historyTokenKey []byte
 	historyLimits   history.HistoryLimits
 	// clock 是存储的时间来源：事件时间、execution state 的时间字段与分页令牌有效期都取自它。
@@ -69,6 +71,7 @@ func newExecutionManager(limits history.HistoryLimits) *ExecutionManager {
 		ChildWorkflowStateStore:     NewChildWorkflowStateStore(),
 		WorkflowExecutionStateStore: executionStates,
 		runTasks:                    make(map[execution.RunTaskKey]*execution.RunTask),
+		buffered:                    make(map[string][]bufferedEvent),
 		historyTokenKey:             tokenKey,
 		historyLimits:               limits,
 		clock:                       systemclock.Clock{},
@@ -210,8 +213,21 @@ func (m *ExecutionManager) GetEventsRange(runID string, afterExclusive, throughI
 	return m.EventStore.getEventsRange(runID, afterExclusive, throughInclusive), nil
 }
 
+// GetEventsByDedupeKeys 先查 History，再查 Run 的缓冲区（缓冲中的事件 ID 为 0，排在 History 事件之后）。
 func (m *ExecutionManager) GetEventsByDedupeKeys(runID string, keys []string) ([]history.Event, error) {
-	return m.EventStore.eventsByDedupeKeys(runID, keys), nil
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	return append(m.EventStore.eventsByDedupeKeys(runID, keys), m.bufferedEventsByDedupeKeys(runID, keys)...), nil
+}
+
+// GetEventIDByDedupeKey 先查 Run 自己 branch 上的 History，再查 Run 的缓冲区；缓冲中的事件 ID 为 0。
+func (m *ExecutionManager) GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (int64, bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if id, found := m.EventStore.findDedupe(runID, dedupeKey); found {
+		return id, true, nil
+	}
+	return 0, len(m.bufferedEventsByDedupeKeys(runID, []string{dedupeKey})) > 0, nil
 }
 
 func (m *ExecutionManager) GetEventPage(request execution.HistoryPageRequest) (execution.HistoryPage, error) {
@@ -318,12 +334,18 @@ func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.Exec
 		runs:            m.RunStore,
 		executionStates: m.WorkflowExecutionStateStore,
 		runTasks:        m.runTasks,
+		buffered:        m.buffered,
 		historyLimits:   m.historyLimits,
 		clock:           m.clock,
 		locks:           execution.NewLockTracker(),
 	}
 	if err := fn(tx); err != nil {
 		return err // 未 commit，缓冲丢弃 → 回滚
+	}
+	for _, runID := range tx.touchedRunIDs() {
+		if err := tx.flushStrandedBuffer(runID); err != nil {
+			return err
+		}
 	}
 	if checkSchedule {
 		if err := tx.checkWorkflowTasksScheduled(); err != nil {
@@ -344,10 +366,15 @@ type memExecutionTx struct {
 	runs            *RunStore
 	executionStates *WorkflowExecutionStateStore
 	runTasks        map[execution.RunTaskKey]*execution.RunTask
+	buffered        map[string][]bufferedEvent
 	historyLimits   history.HistoryLimits
 	clock           clock.Clock
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
 	locks *execution.LockTracker
+	// deferFlush 为 true 时 WFT 关闭事件不随即 flush 缓冲区：AppendWorkflowTaskCompleted 在命令事件之后 flush。
+	deferFlush bool
+	// pendingBufferOps 按调用顺序记录本事务对缓冲区的准入与 flush，提交时应用（commitBufferOps）。
+	pendingBufferOps []pendingBufferOp
 
 	pendingEvents         []pendingEvent
 	pendingStates         []*execution.ActivityState
@@ -411,7 +438,8 @@ func (t *memExecutionTx) prepareEvent(event history.Event) (history.Event, error
 	return normalized, nil
 }
 
-// GetEventIDByDedupeKey 先看本 Run branch 上已提交的事件，再看本事务缓冲。
+// GetEventIDByDedupeKey 先看本 Run branch 上已提交的事件，再看本事务待提交的事件，最后看 Run 的缓冲区
+// （返回 BufferedEventID）。
 func (t *memExecutionTx) GetEventIDByDedupeKey(runID, _, dedupeKey string) (int64, bool, error) {
 	if id, found := t.events.findDedupe(runID, dedupeKey); found {
 		return id, true, nil
@@ -424,7 +452,63 @@ func (t *memExecutionTx) GetEventIDByDedupeKey(runID, _, dedupeKey string) (int6
 			return pe.event.ID, true, nil
 		}
 	}
+	if t.findBufferedDedupe(runID, dedupeKey) {
+		return execution.BufferedEventID, true, nil
+	}
 	return 0, false, nil
+}
+
+// ListEventsAfter 返回 Run 已提交与本事务待提交的事件里 ID 大于 afterEventID 的部分，按 ID 升序。
+func (t *memExecutionTx) ListEventsAfter(runID, _ string, afterEventID int64) ([]history.Event, error) {
+	if err := t.lockState(runID); err != nil {
+		return nil, err
+	}
+	events := t.events.getEventsRange(runID, afterEventID, 0)
+	for _, pe := range t.pendingEvents {
+		if pe.runID == runID && pe.event.ID > afterEventID {
+			events = append(events, pe.event)
+		}
+	}
+	return events, nil
+}
+
+// appendEvent 是 Append、AppendIdempotent 与 AppendWorkflowTaskClosed 共用的准入与写入（去重命中的事件在调用前已返回）：
+// execution.AdmitFact 判定缓冲时写进缓冲区；写入 History 时终态事件之前先 flush 缓冲区，WFT 关闭事件之后随即 flush
+// （deferFlush 时由 AppendWorkflowTaskCompleted 在命令事件之后 flush）。
+func (t *memExecutionTx) appendEvent(runID, treeID, branchID string, event history.Event) (int64, error) {
+	state, err := t.GetWorkflowExecutionStateForUpdate(runID)
+	if err != nil {
+		return 0, err
+	}
+	admission, err := execution.AdmitFact(state, event)
+	if err != nil {
+		return 0, err
+	}
+	if admission == execution.FactToBuffer {
+		return t.bufferEvent(runID, event)
+	}
+	typ := event.EventType()
+	if history.IsWorkflowTerminalEventType(typ) {
+		if err := t.flushBuffered(runID, treeID, branchID); err != nil {
+			return 0, err
+		}
+	}
+	id := t.nextEventID(runID)
+	event.ID = id
+	event, size, err := storedEvent(event)
+	if err != nil {
+		return 0, err
+	}
+	if err := t.checkHistoryBudget(runID, []int64{size}, history.UsesReservedHistoryCloseBudget(event)); err != nil {
+		return 0, err
+	}
+	t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: event, size: size})
+	if history.IsWorkflowTaskCloseEventType(typ) && !t.deferFlush {
+		if err := t.flushBuffered(runID, treeID, branchID); err != nil {
+			return 0, err
+		}
+	}
+	return id, nil
 }
 
 func (t *memExecutionTx) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
@@ -444,19 +528,10 @@ func (t *memExecutionTx) AppendIdempotent(runID, treeID, branchID string, event 
 			return id, false, nil
 		}
 	}
-	if err := t.checkOpen(runID, event); err != nil {
-		return 0, false, err
-	}
-	id := t.nextEventID(runID)
-	event.ID = id
-	event, size, err := storedEvent(event)
+	id, err := t.appendEvent(runID, treeID, branchID, event)
 	if err != nil {
 		return 0, false, err
 	}
-	if err := t.checkHistoryBudget(runID, []int64{size}, history.UsesReservedHistoryCloseBudget(event)); err != nil {
-		return 0, false, err
-	}
-	t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: event, size: size})
 	return id, true, nil
 }
 
@@ -471,21 +546,7 @@ func (t *memExecutionTx) Append(runID, treeID, branchID string, event history.Ev
 	if err != nil {
 		return 0, err
 	}
-	event = normalized
-	if err := t.checkOpen(runID, event); err != nil {
-		return 0, err
-	}
-	id := t.nextEventID(runID)
-	event.ID = id
-	event, size, err := storedEvent(event)
-	if err != nil {
-		return 0, err
-	}
-	if err := t.checkHistoryBudget(runID, []int64{size}, history.UsesReservedHistoryCloseBudget(event)); err != nil {
-		return 0, err
-	}
-	t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: event, size: size})
-	return id, nil
+	return t.appendEvent(runID, treeID, branchID, normalized)
 }
 
 func (t *memExecutionTx) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
@@ -508,19 +569,10 @@ func (t *memExecutionTx) AppendWorkflowTaskClosed(runID, treeID, branchID string
 			return existing.ID, false, nil
 		}
 	}
-	if err := t.checkOpen(runID, event); err != nil {
-		return 0, false, err
-	}
-	id := t.nextEventID(runID)
-	event.ID = id
-	event, size, err := storedEvent(event)
+	id, err := t.appendEvent(runID, treeID, branchID, event)
 	if err != nil {
 		return 0, false, err
 	}
-	if err := t.checkHistoryBudget(runID, []int64{size}, true); err != nil {
-		return 0, false, err
-	}
-	t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: event, size: size})
 	return id, true, nil
 }
 
@@ -536,6 +588,10 @@ func (t *memExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID str
 	}
 	if state.OpenWorkflowTaskEventID > 0 {
 		return state.OpenWorkflowTaskEventID, false, nil
+	}
+	// WorkflowTaskScheduled 必须排在 flush 之后：没有 open WFT 时缓冲区应已为空，否则按兜底处理。
+	if err := t.flushStrandedBuffer(runID); err != nil {
+		return 0, false, err
 	}
 	eventID, err := t.Append(runID, treeID, branchID, event)
 	if err != nil {
@@ -553,8 +609,10 @@ func (t *memExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID str
 	if closeEvent.EventType() != history.EventWorkflowTaskCompleted {
 		return execution.WorkflowTaskCompletionResult{}, fmt.Errorf("workflow task completed event type required: %s", closeEvent.EventType())
 	}
-	// 同一次提交的事件共用一个时刻。
+	// 同一次提交的事件共用一个时刻。缓冲区在命令事件之后 flush（终态命令事件之前由 appendEvent 先 flush）。
 	now := t.clock.Now()
+	t.deferFlush = true
+	defer func() { t.deferFlush = false }()
 	closeID, inserted, err := t.AppendWorkflowTaskClosed(runID, treeID, branchID, execution.StampEvent(closeEvent, now))
 	if err != nil {
 		return execution.WorkflowTaskCompletionResult{}, err
@@ -570,7 +628,7 @@ func (t *memExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID str
 		}
 		result.CommandEvents = append(result.CommandEvents, execution.WorkflowTaskCommandEventResult{EventID: id, Inserted: inserted})
 	}
-	return result, nil
+	return result, t.flushBuffered(runID, treeID, branchID)
 }
 
 // GetWorkflowExecutionStateForUpdate 返回本事务可见的 execution state：已提交的 state 叠加本事务内
@@ -605,6 +663,9 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 		if pending.runID == runID {
 			execution.ApplyEventToExecutionState(state, pending.event, pending.size)
 		}
+	}
+	if t.touchesBuffer(runID) {
+		state.SetBufferedEvents(bufferedTotals(t.bufferedEvents(runID)))
 	}
 	return state, nil
 }
@@ -651,19 +712,6 @@ func (t *memExecutionTx) UpdateStickySession(session sticky.Session) error {
 }
 
 // requireRun 接受已提交的 run 与本事务内 CreateRun 的 run。
-// checkOpen 与 gorm 后端的 appendEvent 对齐：本事务可见的 execution state 已终态时拒绝追加 event。
-// 去重命中的事件在调用前已返回。
-func (t *memExecutionTx) checkOpen(runID string, event history.Event) error {
-	state, err := t.GetWorkflowExecutionStateForUpdate(runID)
-	if err != nil {
-		return err
-	}
-	if state.IsTerminal() {
-		return execution.RunClosedError(runID, event)
-	}
-	return nil
-}
-
 func (t *memExecutionTx) requireRun(runID string) error {
 	for _, run := range t.pendingRuns {
 		if run.ID == runID {
@@ -673,6 +721,7 @@ func (t *memExecutionTx) requireRun(runID string) error {
 	return requireRun(t.runs, runID)
 }
 
+// checkHistoryBudget 按「已提交 + 本事务待提交 + 缓冲区 + 本次」检查 History 上限：缓冲事件在准入时计入，flush 时不再检查。
 func (t *memExecutionTx) checkHistoryBudget(runID string, eventSizes []int64, serverClose bool) error {
 	metrics := committedHistoryMetrics(t.executionStates, runID)
 	for _, pending := range t.pendingEvents {
@@ -681,6 +730,9 @@ func (t *memExecutionTx) checkHistoryBudget(runID string, eventSizes []int64, se
 			metrics.SizeBytes += pending.size
 		}
 	}
+	count, size := bufferedTotals(t.bufferedEvents(runID))
+	metrics.EventCount += count
+	metrics.SizeBytes += size
 	return history.CheckHistoryBudget(runID, metrics, eventSizes, t.historyLimits, serverClose)
 }
 
@@ -830,11 +882,14 @@ func (t *memExecutionTx) ListTimerStates(runID string) ([]*execution.TimerState,
 	return out, nil
 }
 
-// checkWorkflowTasksScheduled 对本事务写过 History、Run 或激活的每个 Run 做 execution.CheckWorkflowTaskScheduled。
-func (t *memExecutionTx) checkWorkflowTasksScheduled() error {
+// touchedRunIDs 返回本事务写过 History、缓冲区、Run 或激活的 Run，升序。
+func (t *memExecutionTx) touchedRunIDs() []string {
 	runIDs := map[string]bool{}
 	for _, pe := range t.pendingEvents {
 		runIDs[pe.runID] = true
+	}
+	for _, op := range t.pendingBufferOps {
+		runIDs[op.runID] = true
 	}
 	for _, run := range t.pendingRuns {
 		runIDs[run.ID] = true
@@ -845,6 +900,11 @@ func (t *memExecutionTx) checkWorkflowTasksScheduled() error {
 	for _, activation := range t.pendingActivations {
 		runIDs[activation.runID] = true
 	}
+	return slices.Sorted(maps.Keys(runIDs))
+}
+
+// checkWorkflowTasksScheduled 对本事务写过 History、Run 或激活的每个 Run 做 execution.CheckWorkflowTaskScheduled。
+func (t *memExecutionTx) checkWorkflowTasksScheduled() error {
 	wrote := map[string]bool{}
 	for _, op := range t.pendingRunTaskOps {
 		switch {
@@ -856,7 +916,7 @@ func (t *memExecutionTx) checkWorkflowTasksScheduled() error {
 			wrote[op.key.RunID] = false
 		}
 	}
-	for _, runID := range slices.Sorted(maps.Keys(runIDs)) {
+	for _, runID := range t.touchedRunIDs() {
 		state, err := t.GetWorkflowExecutionStateForUpdate(runID)
 		if err != nil {
 			return err
@@ -1170,6 +1230,9 @@ func (t *memExecutionTx) commit() error {
 		t.events.appendPrebuilt(pe.runID, pe.event)
 		execution.ApplyEventToExecutionState(state, pe.event, pe.size)
 		t.executionStates.put(state)
+	}
+	if err := t.commitBufferOps(); err != nil {
+		return err
 	}
 	// 会话与 execution state 同一行：在这一行的事件之后写入。事务持有 txMu，期间没有别的写入改它（见 ClearStickySession）。
 	for _, session := range t.pendingSessions {

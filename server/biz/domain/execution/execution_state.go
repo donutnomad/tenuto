@@ -69,7 +69,11 @@ type WorkflowExecutionState struct {
 	HasWorkflowStarted bool `json:"has_workflow_started,omitempty"`
 	// CancelRequested 表示 History 已有 WorkflowCancellationRequested 事件。
 	CancelRequested bool `json:"cancel_requested,omitempty"`
-	patch           WorkflowExecutionStatePatch
+	// BufferedEventCount 与 BufferedSizeBytes 是 Run 缓冲区（buffered events，见 buffered_events.go）里的事件数与
+	// 按最大事件 ID 估算的字节数，准入时计入 History 硬上限。缓冲区只在 Workflow Task started 期间非空。
+	BufferedEventCount int64 `json:"buffered_event_count,omitempty"`
+	BufferedSizeBytes  int64 `json:"buffered_size_bytes,omitempty"`
+	patch              WorkflowExecutionStatePatch
 }
 
 // WorkflowTaskProjection 记录调度与恢复 WFT 所需的当前事实。

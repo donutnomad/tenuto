@@ -106,7 +106,7 @@ const WorkflowTaskFailedCauseWorkflowPanic = "workflow_panic"
 const WorkflowTaskFailedCausePayloadSizeLimitExceeded = "payload_size_limit_exceeded"
 
 // IsWorkerWorkflowTaskFailureCause 报告 cause 是否是 Worker 可以上报的 Workflow Task 失败原因。其余原因（如
-// unhandled_events、run_resumed、reset_workflow）只由 Server 写入，Worker 上报时被拒绝。
+// unhandled_events、run_resumed、reset_workflow、force_close）只由 Server 写入，Worker 上报时被拒绝。
 func IsWorkerWorkflowTaskFailureCause(cause string) bool {
 	return cause == WorkflowTaskFailedCauseNonDeterministic || cause == WorkflowTaskFailedCauseSessionInvalid ||
 		cause == WorkflowTaskFailedCauseWorkflowPanic || cause == WorkflowTaskFailedCausePayloadSizeLimitExceeded

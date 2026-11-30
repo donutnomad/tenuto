@@ -339,6 +339,11 @@ func (s *Repository) deleteRunRows(tx *gorm.DB, runIDs []string) error {
 		Where(RunTaskSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
 		return fmt.Errorf("run tasks: %w", err)
 	}
+	// 终态 Run 的缓冲区按不变式为空；按 run_id 顺手删一次，不让异常残留的行比它的 Run 活得久。
+	if err := gsql.From[BufferedEventPO](BufferedEventSchema).
+		Where(BufferedEventSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
+		return fmt.Errorf("buffered events: %w", err)
+	}
 	if err := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
 		Where(WorkflowExecutionStateSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
 		return fmt.Errorf("workflow execution state: %w", err)

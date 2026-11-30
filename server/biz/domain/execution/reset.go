@@ -169,10 +169,23 @@ type ResetRunCommit struct {
 	// state 行建在新 Run 上。
 	Pending ResetPendingWork
 	// ReapplyEvents 是 reset 点之后要搬到新 Run 的外部输入（见 ResetReapplyEvents），写在 Pending 的事件之后。
+	// 它按事务外读到的 base History 算出；Reapply 让事务在锁下补上读取之后才写入 base History 的那部分。
 	ReapplyEvents []history.Event
+	Reapply       ResetReapplyScope
 	// Terminate 是被新 Run 取代、仍在运行的 Run：被 reset 的 Run 与 reset 历史代时的 current。
 	Terminate []ResetTermination
 	Now       time.Time
+}
+
+// ResetReapplyScope 是 ReapplyEvents 依据的事务外读取：base History 读到 SeenThroughEventID 为止，reset 点是 ResetNodeID，
+// 排除 ExcludeTypes。读取之后、reset 事务取得 base Run 的行锁之前落库的 Signal 与 Update，以及终止 base Run 时随
+// WorkflowTaskFailed(force_close) 写入的缓冲事件，都在 SeenThroughEventID 之后：CommitResetRun 在锁下读出它们，
+// 按同一规则（ResetReapplyEvents）追加到 ReapplyEvents 之后（对标 Temporal workflow_resetter 重放终止时产生的事件）。
+// SeenThroughEventID 为 0 表示调用方没有给出读取位置（History 至少有 WorkflowStarted），不补读。
+type ResetReapplyScope struct {
+	SeenThroughEventID int64
+	ResetNodeID        int64
+	ExcludeTypes       []string
 }
 
 // ResetTermination 是 reset 在同一事务里终止的一个 Run。
@@ -227,10 +240,20 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 	if err := repointChildLink(tx, request.NewRun, request.Now); err != nil {
 		return err
 	}
+	reapply := request.ReapplyEvents
 	for _, replaced := range request.Terminate {
 		if _, err := Terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason); err != nil {
 			return err
 		}
+		if replaced.RunID != request.BaseRunID || request.Reapply.SeenThroughEventID == 0 {
+			continue
+		}
+		// base Run 在事务外读取 History 时仍在运行：之后落库的事件与终止时 flush 的缓冲事件在读取位置之后。
+		late, err := tx.ListEventsAfter(replaced.RunID, replaced.BranchID, request.Reapply.SeenThroughEventID)
+		if err != nil {
+			return err
+		}
+		reapply = append(slices.Clip(reapply), ResetReapplyEvents(late, request.Reapply.ResetNodeID, request.Reapply.ExcludeTypes)...)
 	}
 	if err := tx.CreateRun(request.NewRun); err != nil {
 		return err
@@ -248,7 +271,7 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 	// 与正常路径一样带去重键写入：搬运来的 UpdateAccepted 与带 RequestID 的 Signal 在新 Run 上按 Update ID 与
 	// RequestID 查得到，同一个 Update 不会被再接受一次。
 	events := append([]history.Event{request.FailedEvent}, request.Pending.Events...)
-	for _, event := range append(events, request.ReapplyEvents...) {
+	for _, event := range append(events, reapply...) {
 		if _, _, err := tx.AppendIdempotent(request.NewRun.ID, request.TreeID, request.BranchID, event); err != nil {
 			return err
 		}

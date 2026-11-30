@@ -8,7 +8,9 @@ import (
 // StartActivity records the current attempt's start. When the effective retry
 // policy allows another attempt, the start stays transient until the attempt
 // closes, when it is backfilled into History together with the outcome; an
-// Activity limited to one attempt writes ActivityStarted immediately.
+// Activity limited to one attempt writes ActivityStarted immediately, unless
+// the Run buffers facts (its Workflow Task is started), in which case it stays
+// transient as well.
 func StartActivity(tx ExecutionTx, start ActivityTransition, workerIdentity, workerBuildID, requestID string) (bool, error) {
 	state, ok, err := currentActivityAttempt(tx, start)
 	if err != nil || !ok || state.StartedEventID != EmptyEventID {
@@ -18,7 +20,13 @@ func StartActivity(tx ExecutionTx, start ActivityTransition, workerIdentity, wor
 		return false, protocol.InvalidRequestf("activity targets worker %q; caller is %q", state.TargetWorkerIdentity, workerIdentity)
 	}
 	startedID := TransientEventID
-	if EffectiveActivityRetryPolicy(state.RetryPolicy).MaxAttempts == 1 {
+	// Run 的 WFT started 期间开始的 attempt 一律 transient：ActivityStarted 与结果一起在缓冲区里回填，flush 时在同一批
+	// 之内接上 StartedEventID（WireBufferedEvents），不需要回写 Activity state。
+	runState, err := tx.GetWorkflowExecutionStateForUpdate(start.RunID)
+	if err != nil {
+		return false, err
+	}
+	if EffectiveActivityRetryPolicy(state.RetryPolicy).MaxAttempts == 1 && !runState.BuffersFacts() {
 		id, inserted, err := tx.AppendIdempotent(start.RunID, start.TreeID, start.BranchID, history.NewActivityStartedEvent(history.ActivityStartedEvent{
 			ActivityID: state.ActivityID, ScheduledEventID: start.ScheduledEventID,
 			Attempt: history.NormalizeActivityAttempt(start.Attempt), Stamp: state.Stamp,

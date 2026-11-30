@@ -36,10 +36,14 @@ type WorkflowTaskCommit struct {
 // CommitWorkflowTask writes a workflow decision and every resulting mutable
 // state in one transaction. Queue delivery and timers start after commit.
 //
+// Facts that arrive while the task is started wait in the Run's buffer and are
+// written after the command events, in the same transaction
+// (buffered_events.go). In History written before the buffer existed they sit
+// between WorkflowTaskStarted and WorkflowTaskCompleted instead:
 // CloseEvent.WorkflowTaskCompleted.SeenThroughEventID is the last event the
-// worker saw. Facts that landed after it were not part of the decision; they
-// stay before WorkflowTaskCompleted in History and replay puts them into the
-// next decision batch (executor.SplitBatches). A non-terminal decision commits
+// worker saw, and replay puts the later facts into the next decision batch
+// (executor.SplitBatches). Either way they were not part of the decision. A
+// non-terminal decision commits
 // and leaves them to the next workflow task (result.UnseenFacts). A decision
 // that closes the Workflow would drop them, so it is closed as failed with
 // unhandled_events and the caller schedules a new task, like Temporal's
@@ -67,7 +71,10 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 		return WorkflowTaskCompletionResult{}, nil
 	}
 	scheduledEventID := commit.CloseEvent.FlatScheduledEventID()
-	unseen := state.WorkflowTaskOpen(scheduledEventID) && state.UnseenFacts(commit.CloseEvent.WorkflowTaskCompleted.SeenThroughEventID)
+	// 新事实有两个来源：缓冲区里有任何事件（对标 Temporal HasBufferedEvents，Run 的 WFT 是本次完成的这一个），或旧布局
+	// 下写在 History 里、Worker 没有看到的激活事实（升级前 started 的 WFT，以及不准入缓冲的版本）。
+	unseen := state.WorkflowTaskOpen(scheduledEventID) &&
+		(state.BufferedEventCount > 0 || state.UnseenFacts(commit.CloseEvent.WorkflowTaskCompleted.SeenThroughEventID))
 	if unseen && slices.ContainsFunc(commit.Commands, func(command history.Command) bool { return command.Type.ClosesWorkflow() }) {
 		_, inserted, err := tx.AppendWorkflowTaskClosed(run.ID, commit.TreeID, commit.BranchID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
 			ScheduledEventID: scheduledEventID,

@@ -68,7 +68,7 @@ func AcceptUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID
 
 // recordInteraction 先按去重键找已记下的同一请求（重发返回第一次的事件 ID），再做关闭检查，最后写入；顺序与 Temporal
 // signalworkflow 先 IsSignalRequested、后关闭检查相同：应答丢失后的重发在 Run 正在关闭时仍然成功，不会落到接续 Run
-// 再记一次。没有去重键（不带 requestID 的 Signal）时直接写入。
+// 再记一次。没有去重键（不带 requestID 的 Signal）时直接写入。事件还在缓冲区里时返回 0（ExternalEventID）。
 func recordInteraction(tx ExecutionTx, current *Run, treeID, branchID string, event history.Event) (int64, error) {
 	if err := EnsureActive(current); err != nil {
 		return 0, err
@@ -76,17 +76,20 @@ func recordInteraction(tx ExecutionTx, current *Run, treeID, branchID string, ev
 	key, idempotent := history.DedupeKey(event)
 	if idempotent {
 		if id, found, err := tx.GetEventIDByDedupeKey(current.ID, branchID, key); err != nil || found {
-			return id, err
+			return ExternalEventID(id), err
 		}
 	}
 	if err := ensureNotClosing(tx, current); err != nil {
 		return 0, err
 	}
-	if !idempotent {
-		return tx.Append(current.ID, treeID, branchID, event)
+	var id int64
+	var err error
+	if idempotent {
+		id, _, err = tx.AppendIdempotent(current.ID, treeID, branchID, event)
+	} else {
+		id, err = tx.Append(current.ID, treeID, branchID, event)
 	}
-	id, _, err := tx.AppendIdempotent(current.ID, treeID, branchID, event)
-	return id, err
+	return ExternalEventID(id), err
 }
 
 func mergeSearchAttributes(current, attrs map[string]string) map[string]string {

@@ -40,6 +40,9 @@ func (t *workflowTaskTestTx) GetEventIDByDedupeKey(string, string, string) (int6
 func (t *workflowTaskTestTx) Append(string, string, string, history.Event) (int64, error) {
 	return 0, nil
 }
+func (t *workflowTaskTestTx) ListEventsAfter(string, string, int64) ([]history.Event, error) {
+	return nil, nil
+}
 func (t *workflowTaskTestTx) AppendWorkflowTaskCompleted(string, string, string, history.Event, []history.Event) (WorkflowTaskCompletionResult, error) {
 	return WorkflowTaskCompletionResult{}, nil
 }

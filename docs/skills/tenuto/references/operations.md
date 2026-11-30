@@ -25,7 +25,7 @@ Blocked 期间到达的 Signal、Update、Activity 结果、Timer 触发与取�
 | `status` 是 `running`、无错误、`__stack_trace` 的 `waiting.type` 是 `timer`，或 `waiting` 为空（等 Signal、`Await` 条件） | 正常等待 | 推进它等待的事件 |
 | `status` 是 `failed` | 终态 | `terminal_failure`，或 `c.GetWorkflow(...).Get` 的错误 `errors.As` 到 `*apperror.Error` 看 Type 与 details；需要重跑时 Reset |
 
-`WorkflowTaskFailed` 的 `cause`：Worker 上报的只有 `non_deterministic_error`、`execution_session_invalid`（Execution Cache 的 session 校验失败，下一次从完整 History 恢复）与 `workflow_panic`（Workflow 代码越界、nil 解引用、`panic` 或解释器 panic），计入连续失败并退避；`unhandled_events`、`run_resumed`、`reset_workflow` 由 Server 写入，表示 Workflow Task 需要重做，不计连续失败、不退避。`POST /runtime/workflow-task/failed` 收到其他取值（含后三个）返回 400。`unhandled_events` 只在一批含结束 Workflow 的命令（Complete、Fail、Cancel、ContinueAsNew）、而 Workflow Task 执行期间到达了 Worker 没有看到的事实时写入；其他命令照常提交，新事实交给下一个 Workflow Task。
+`WorkflowTaskFailed` 的 `cause`：Worker 上报的只有 `non_deterministic_error`、`execution_session_invalid`（Execution Cache 的 session 校验失败，下一次从完整 History 恢复）与 `workflow_panic`（Workflow 代码越界、nil 解引用、`panic` 或解释器 panic），计入连续失败并退避；`unhandled_events`、`run_resumed`、`reset_workflow` 由 Server 写入，表示 Workflow Task 需要重做，不计连续失败、不退避；`force_close` 由 Server 在不经过 Workflow Task 关闭 Run（Terminate、execution / run 超时、History 超限、Reset 终止被取代的 Run、父关闭策略终止子 Run）时写入，关闭已 started 的 Workflow Task，紧跟着终态事件。`POST /runtime/workflow-task/failed` 收到其他取值（含后四个）返回 400。`unhandled_events` 只在一批含结束 Workflow 的命令（Complete、Fail、Cancel、ContinueAsNew）、而 Workflow Task 执行期间到达了 Worker 没有看到的事实时写入；其他命令照常提交，新事实交给下一个 Workflow Task。
 
 错误原文与成因：
 
@@ -97,7 +97,7 @@ HTTP `reset`：`{"run_id":"...","reason":"...","reset_type":"last_workflow_task"
 | `reset_type` | `first_workflow_task`（从头重跑）、`last_workflow_task`（重做最后一轮决策） |
 | `reset_event_id` | 一个 Workflow Task 边界事件的 ID：`WorkflowTaskStarted` / `Completed` / `Failed` / `TimedOut`；后三种映射到同一轮的 `WorkflowTaskStarted` |
 
-`ReapplyExcludeTypes`（`reapply_exclude_types`）：Reset 缺省把重置点之后收到的 Signal 与 Update 重新应用到新 Run；传 `client.ResetReapplyExcludeTypeSignal`（`"signal"`）、`client.ResetReapplyExcludeTypeUpdate`（`"update"`）或两者排除它们。重新应用的 Update 在新 Run 上按 Update ID 去重，同一个 Update ID 再发来时返回已接受的记录。
+`ReapplyExcludeTypes`（`reapply_exclude_types`）：Reset 缺省把重置点之后收到的 Signal 与 Update 重新应用到新 Run（含 Reset 读取原 Run History 之后、提交之前才到达的，提交事务在原 Run 的行锁下补读）；传 `client.ResetReapplyExcludeTypeSignal`（`"signal"`）、`client.ResetReapplyExcludeTypeUpdate`（`"update"`）或两者排除它们。重新应用的 Update 在新 Run 上按 Update ID 去重，同一个 Update ID 再发来时返回已接受的记录。
 
 `RequestID`（`request_id`，可选，最长 128 字节）：同一个 Run 最近一次 Reset 来自同一个 `RequestID` 时不再 fork，返回那次 Reset 出的 Run ID（对应 Temporal 的 `request_id`）；带它的 Reset 遇到 502 / 连接中断可以直接重发。批量 Reset 自动为每个 Run 生成确定性的 `request_id`（Batch ID + Run ID）。
 

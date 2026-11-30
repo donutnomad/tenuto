@@ -35,6 +35,7 @@ var poModels = []any{
 	&executionrepo.ChildWorkflowStatePO{},
 	&executionrepo.DeletionTaskPO{},
 	&executionrepo.RunTaskPO{},
+	&executionrepo.BufferedEventPO{},
 	&definitionrepo.WorkflowConfigPO{},
 	&definitionrepo.WorkflowConfigActivePO{},
 	&dispatchrepo.TaskDispatchPO{},
