@@ -21,8 +21,9 @@ type WorkflowTaskCommandEventResult struct {
 }
 
 type WorkflowTaskCompletionResult struct {
-	// Superseded 表示本批含终态命令、而 Worker 没有看到 Workflow Task 进行期间到达的新事实：本次完成没有提交，
-	// 已写入 WorkflowTaskFailed(unhandled_events)，调用方立即重新调度。
+	// Superseded 表示本批含终态命令、而 Worker 没有看到 Workflow Task 进行期间到达的新事实（缓冲区非空，或旧布局下
+	// History 里有它没看到的激活事实）：本次完成没有提交，已写入 WorkflowTaskFailed(unhandled_events) 并 flush 缓冲区，
+	// 同一事务按 ActivationPending 调度下一个 WFT。
 	Superseded bool
 	// UnseenFacts 表示本次完成已提交，Workflow Task 进行期间到达的事实留给下一个 Workflow Task，调用方提交后调度它。
 	UnseenFacts    bool
@@ -164,10 +165,15 @@ type ExecutionManager interface {
 	RunInTx(fn func(tx ExecutionTx) error) error
 }
 
+// ExecutionTx 的事件追加都经事实准入（AdmitFact，见 buffered_events.go）：Run 有 started 的 WFT 且事件可缓冲时，
+// Append 与 AppendIdempotent 把事件写进 Run 的缓冲区，返回 BufferedEventID；去重跨 History 与缓冲区。WFT 关闭事件
+// 插入成功的那次追加 flush 缓冲区（AppendWorkflowTaskClosed 紧随关闭事件，AppendWorkflowTaskCompleted 在命令事件之后），
+// 终态事件之前先 flush；终态事件遇到 started 的 WFT 时返回 ErrStartedWorkflowTaskOpen。提交前与追加
+// WorkflowTaskScheduled 前按 CheckBufferedEventsFlushed 兜底。
 type ExecutionTx interface {
 	AppendIdempotent(runID, treeID, branchID string, event history.Event) (eventID int64, inserted bool, err error)
 	// GetEventIDByDedupeKey 返回 Run 的 branch 上去重键（history.DedupeKey）为 dedupeKey 的事件 ID，包含本事务
-	// 写入的事件。MySQL 上加锁读取，与 AppendIdempotent 的去重判定一致。
+	// 写入的事件；事件在 Run 的缓冲区里时返回 BufferedEventID。MySQL 上加锁读取，与 AppendIdempotent 的去重判定一致。
 	GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (eventID int64, found bool, err error)
 	Append(runID, treeID, branchID string, event history.Event) (eventID int64, err error)
 	// AppendWorkflowTaskScheduled 在持有 execution state 行锁的事务里追加 WorkflowTaskScheduled；Run 已有 open WFT 时
@@ -175,6 +181,9 @@ type ExecutionTx interface {
 	AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (eventID int64, inserted bool, err error)
 	AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (eventID int64, inserted bool, err error)
 	AppendWorkflowTaskCompleted(runID, treeID, branchID string, closeEvent history.Event, commandEvents []history.Event) (WorkflowTaskCompletionResult, error)
+	// ListEventsAfter 返回 Run 自己的 branch 上 ID 大于 afterEventID 的事件（含本事务写入的），按 ID 升序。调用方已持有
+	// 这个 Run 的 execution state 行锁；MySQL 上按 node_id 加锁读取最新提交的行，不受较早建立的一致性读快照影响。
+	ListEventsAfter(runID, branchID string, afterEventID int64) ([]history.Event, error)
 	UpsertActivityState(state *ActivityState) error
 	// UpdateActivityState 只写已存在的 Activity state 经 setter 改过的列，MySQL 上是一条 UPDATE。
 	// state 来自本事务的 GetActivityStateForUpdate，行已存在且已加锁。

@@ -30,11 +30,11 @@ original branch: 1 ─ 2 ─ 3 ─ 4 ─ 5
 new branch:      1 ─ 2 ─ 3 ─ R ─ ...
 ```
 
-原 Run 进入终态（`WorkflowTerminated`，reason `reset`），新 Run 继承 Workflow ID、Workflow Type、必要输入和 Search Attributes。终止原 Run（以及 reset 历史代时仍在运行的 current Run）、创建新 Run、切换 current、写入 reset 标记、分叉点上未结束的 Activity 与 Timer 在新 Run 里的 state 与补写的关闭事件、重新应用的 Signal / Update 在同一个事务里提交：写入失败时原 Run 保持运行，没有新 Run。
+原 Run 进入终态（`WorkflowTerminated`，reason `reset`；原 Run 的 Workflow Task 已被 Worker 领取、尚未完成时，终态之前先写 `WorkflowTaskFailed(force_close)`），新 Run 继承 Workflow ID、Workflow Type、必要输入和 Search Attributes。终止原 Run（以及 reset 历史代时仍在运行的 current Run）、创建新 Run、切换 current、写入 reset 标记、分叉点上未结束的 Activity 与 Timer 在新 Run 里的 state 与补写的关闭事件、重新应用的 Signal / Update 在同一个事务里提交：写入失败时原 Run 保持运行，没有新 Run。
 
 ## Reapply
 
-Reset 可以重新应用锚点后的 Signal 和 Update。`ReapplyExcludeTypes` 支持排除 `signal` 或 `update`。执行前应逐项检查外部消息是否仍具业务效力。重新应用的 Update 与带 request ID 的 Signal 在新 Run 上保留去重：同一个 Update ID 发到新 Run 时返回已接受的记录，不会再接受一次。
+Reset 可以重新应用锚点后的 Signal 和 Update，包括 Reset 请求读取原 Run 的 History 之后、提交之前才到达原 Run 的那些：提交事务在原 Run 的行锁下补读它们，与先读到的一起按原顺序写进新 Run。`ReapplyExcludeTypes` 支持排除 `signal` 或 `update`。执行前应逐项检查外部消息是否仍具业务效力。重新应用的 Update 与带 request ID 的 Signal 在新 Run 上保留去重：同一个 Update ID 发到新 Run 时返回已接受的记录，不会再接受一次。
 
 ### request_id 去重
 

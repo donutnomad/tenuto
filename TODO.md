@@ -47,6 +47,10 @@
 - [ ] 解耦改造步 3 的下一版迁移：删除 `tenuto_execution_states.sticky_expires_at` 与索引 `idx_wf_exec_states_sticky_fallback`（步 3 起新副本不读这一列与索引，只在写会话时把列置 NULL，给滚动升级期间的上一版本副本）；同时删掉 `WorkflowExecutionStatePO.StickyExpiresAt` 与 `stickySessionColumns` 里的这一项。
 - [ ] 解耦改造步 4（buffered events）与 sticky：WFT 完成事务已经写 sticky 会话（`execution.CommitWorkflowTaskStickySession`），刷出缓冲、调度下一个 WFT 的事务就是它，不需要再挪调用位置；`UnseenFacts` 删除后会话的 `BoundEventID` 仍取完成事件 ID，`Routable` 的「绑定之后调度」判据不变。
 - [ ] 解耦改造步 6（sticky 第二阶段）：持久定时队列落地后，sticky 回落从兜底扫描（`ListStickyFallbackCandidates`）改为调度时写入的持久 timer；是否把会话搬到独立表按测得的行锁争用决定（第一阶段写会话不额外加锁，只有回落扫描的一条带代数与绑定事件 ID 条件的 UPDATE）。
+- [ ] 解耦改造步 4 的 N+1 版（buffered events 准入）：全部副本与独立 Workflow Worker 都是 N 之后，把 `execution.bufferAdmissionDefault` 改为 true；引擎收尾：`withWorkflowLease` 在事实进缓冲时不再尝试调度、提交后的调度改读 flush 结果；文档写 D1（缓冲中的 Signal `event_id` 与 Update `accepted_event_id` 为 0）与 D2（Query 只看 History，WFT 进行期间的 Signal 在它完成前查不到），重写 `docs/concepts/event-history.md` 的「Workflow Task 执行期间到达的事实」一段；`cmd/tenuto-cluster` 的 `checkHistory` 加「N+1 之后启动的 Run，`WorkflowTaskStarted` 之后紧跟关闭事件」。
+- [ ] 解耦改造步 4 的 N+2 版：确认没有 Run 满足 `LastActivationEventID > WorkflowTask.StartedEventID` 且 WFT 仍 started 之后，删除 `LastActivationEventID`、`UnseenFacts` 与完成时 `ActivationPending` 的 seen 重算（设计 A §6）。
+- [ ] Reset 历史代（base 不是 current）时，同一事务终止的实际 current Run 上的 Signal / Update 不重新应用到新 Run，只搬 base 的。对标 Temporal 需要按 current 的 History 选出重新应用的事件。
+- [x] Reset 漏搬 Signal（解耦改造步 4 修复）：事务外读 History 之后、Reset 事务之前落库的 Signal / Update 不会搬到新 Run。现在提交事务在原 Run 的行锁下按读取位置补读（`ExecutionTx.ListEventsAfter`，原 Run 期间自己结束了也补读），终止原 Run 时 flush 出的缓冲事件一并搬运。
 - [x] sticky 第一阶段（解耦改造步 3）：sticky 会话移出 reducer（`sticky.Session`，有效性按 `OpenScheduledAt`、`LastAbandonedEventID` 等折叠事实惰性判定），绑定写进 WFT 完成事务，fence 只看执行代数与激活 ID。
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
 - [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。

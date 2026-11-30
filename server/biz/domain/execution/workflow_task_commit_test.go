@@ -233,9 +233,11 @@ func TestCommitWorkflowTaskRejectsTerminalRun(t *testing.T) {
 	if result.ClosedInserted || result.Superseded || len(result.CommandEvents) != 0 {
 		t.Fatalf("commit on a terminated run = %+v, want nothing inserted", result)
 	}
+	// 终止先以 WorkflowTaskFailed(force_close) 关闭 started 的 WFT，再写终态。
 	events, err := store.GetEvents("run-1")
-	if err != nil || len(events) != 4 || events[3].WorkflowTerminated == nil {
-		t.Fatalf("history = %+v, err = %v; want it to end with WorkflowTerminated", events, err)
+	if err != nil || len(events) != 5 || events[3].WorkflowTaskFailed == nil ||
+		events[3].WorkflowTaskFailed.Cause != execution.WorkflowTaskFailedCauseForceClose || events[4].WorkflowTerminated == nil {
+		t.Fatalf("history = %+v, err = %v; want WorkflowTaskFailed(force_close) then WorkflowTerminated", events, err)
 	}
 	state, err := store.GetWorkflowExecutionState("run-1")
 	if err != nil || state.Status != history.StatusTerminated {
@@ -381,7 +383,16 @@ func TestCommitWorkflowTaskRejectsActivityIDOfOpenActivity(t *testing.T) {
 
 // 带结束 Run 命令的决策因 unhandled_events 作废后，Run 进入正在关闭状态：重做的 WFT 调度后仍接受 Signal，
 // started 之后 Signal 与新 Update 以 ErrWorkflowClosing 拒绝；重做的 WFT 关闭时清除（对标 Temporal 的 workflowCloseAttempted）。
+// 准入缓冲与否行为相同：作废它的事实或在 History 里（旧判据），或在缓冲区里（D5）。
 func TestSupersededCloseCommandMarksRunClosing(t *testing.T) {
+	for _, admission := range []bool{false, true} {
+		restore := execution.SetBufferAdmissionForTest(admission)
+		testSupersededCloseCommandMarksRunClosing(t)
+		restore()
+	}
+}
+
+func testSupersededCloseCommandMarksRunClosing(t *testing.T) {
 	store := newStoreWithRun(t, "run-1")
 	seedStartedWorkflowTask(t, store, "run-1")
 	run := mustGetRun(t, store, "run-1")
@@ -483,8 +494,9 @@ func TestSupersededCloseCommandMarksRunClosing(t *testing.T) {
 	if err := update("u-1"); !errors.Is(err, execution.ErrWorkflowClosing) {
 		t.Fatalf("update while closing: err = %v, want ErrWorkflowClosing", err)
 	}
-	// 已记下的请求重发：先去重、后关闭检查（同 Temporal signalworkflow），返回第一次的事件 ID，History 只有一条。
-	if id, err := signalWithID("req-1"); err != nil || id != firstID {
+	// 已记下的请求重发：先去重、后关闭检查（同 Temporal signalworkflow），返回已记下的事件 ID，History 只有一条。
+	// 第一次到达时它在缓冲区里（应答 0），作废时 flush 进 History，重发应答它的真实 ID。
+	if id, err := signalWithID("req-1"); err != nil || id == 0 || firstID != 0 && id != firstID {
 		t.Fatalf("resent signal while closing: id = %d, err = %v, want the first event %d", id, err, firstID)
 	}
 	if _, err := signalWithID("req-2"); !errors.Is(err, execution.ErrWorkflowClosing) {

@@ -16,7 +16,8 @@ import (
 // 一个事务里的行锁按层级获取，两个事务按同一顺序取锁就不会互相等待成环：
 //
 //   - L1：Run 的 execution state 行。事务对 Run 的 History 追加、Run 行读写都先取它。
-//   - L2：Run 的 Activity / timer / child state 行。事务若要取同一个 Run 的 L1，必须先取 L1；持有任何 Run 的
+//   - L2：Run 的 Activity / timer / child state 行与缓冲事件行（tenuto_buffered_events，只在持有这个 Run 的 L1 之后
+//     访问）。事务若要取同一个 Run 的 L1，必须先取 L1；持有任何 Run 的
 //     L2 之后不再取另一个已存在 Run 的 L1。只取 L2 的事务（Activity 心跳）只持有这一种行。
 //   - L3：Run 的投递意图（outbox，tenuto_run_tasks）行。持有 L3 之后不再取任何已存在 Run 的 L1；取 L2 只允许
 //     本事务已持有 L1 的 Run 与本事务创建的 Run：同一 Run 的 L1 已让写它的事务串行，扫描器与快路径的单语句 UPDATE
@@ -148,6 +149,16 @@ func (t *LockTracker) ChildRow(runID string) error {
 		return t.violate("activity / timer / child rows of run %s locked after run task (outbox) rows", runID)
 	}
 	return nil
+}
+
+// BufferedEventRows 记录读写 runID 的缓冲事件行（L2，见 buffered_events.go）。缓冲行只在持有这个 Run 的 L1 之后访问：
+// 同一 Run 的缓冲操作由 state 行锁串行，flush 的加锁读才读得到最新提交的行。
+func (t *LockTracker) BufferedEventRows(runID string) error {
+	if !t.stateOf[runID] && !t.created[runID] {
+		t.l2[runID] = true
+		return t.violate("buffered event rows of run %s accessed without its state row lock", runID)
+	}
+	return t.ChildRow(runID)
 }
 
 // Leaf 记录取投递意图（outbox）行锁（L3）。之后再取已存在 Run 的 L1 违例，取未持有 L1 的 Run 的 L2 违例。

@@ -59,3 +59,7 @@ func TestGormEventTimestampContract(t *testing.T) {
 func TestGormStickySessionContract(t *testing.T) {
 	executiontest.StickySessionContract(t, newContractManager)
 }
+
+func TestGormBufferedEventsContract(t *testing.T) {
+	executiontest.BufferedEventsContract(t, newContractManager)
+}

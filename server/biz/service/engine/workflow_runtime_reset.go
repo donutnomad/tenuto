@@ -195,8 +195,11 @@ func (s *Server) prepareReset(req execution.ResetWorkflowRequest) (commit execut
 		NewRun: newRun, ExpectedCurrent: expectedCurrent, BaseRunID: req.RunID, ExpectedBaseResetRunID: oldRun.ResetRunID,
 		TreeID: newTreeID, BranchID: newBranchIDVal, FailedEvent: wftFailedEvent, Pending: pending,
 		ReapplyEvents: execution.ResetReapplyEvents(events, resetNodeID, req.ReapplyExcludeTypes),
-		Terminate:     terminate,
-		Now:           now,
+		Reapply: execution.ResetReapplyScope{
+			SeenThroughEventID: events[len(events)-1].ID, ResetNodeID: resetNodeID, ExcludeTypes: req.ReapplyExcludeTypes,
+		},
+		Terminate: terminate,
+		Now:       now,
 	}, "", nil
 }
 

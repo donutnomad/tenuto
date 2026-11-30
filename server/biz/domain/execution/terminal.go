@@ -63,11 +63,16 @@ func ReconcileRunStatus(tx ExecutionTx, run *Run, event history.Event, status hi
 }
 
 // Terminate commits the terminal History event and status in one transaction.
+// A started Workflow Task is closed first as WorkflowTaskFailed(force_close),
+// which flushes the Run's buffered events before the terminal event.
 // inserted=false means History already holds a terminal event, which may be of
 // another type (completed, failed, cancelled, continued-as-new). The status
 // projection then stays untouched: recovery derives it from the event that
 // actually closed the Run (ReconcileRunStatus).
 func Terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string) (bool, error) {
+	if err := closeStartedWorkflowTask(tx, run.ID, treeID, branchID, "workflow terminated: "+reason); err != nil {
+		return false, err
+	}
 	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, history.NewWorkflowTerminatedEvent(reason))
 	if err != nil || !inserted {
 		return false, err
@@ -97,6 +102,8 @@ func TerminationReason(reason string) string {
 
 // AppendWorkflowFailed writes the terminal WorkflowFailed event inside the
 // caller's transaction and marks the Run failed in the same transaction. A
+// Workflow Task still started (a server-side failure such as a Run timeout or
+// the History limit) is closed first as WorkflowTaskFailed(force_close). A
 // failure that is retried (NewExecutionRunID set) leaves the Run to
 // CommitRetryRun, which the caller runs in the same transaction: it creates the
 // retry Run and closes this one. inserted=false means History already holds a
@@ -104,6 +111,9 @@ func TerminationReason(reason string) string {
 func AppendWorkflowFailed(tx ExecutionTx, run *Run, treeID, branchID string, failed history.Event) (inserted bool, err error) {
 	if failed.WorkflowFailed == nil {
 		return false, fmt.Errorf("workflow failed event required for run %s", run.ID)
+	}
+	if err := closeStartedWorkflowTask(tx, run.ID, treeID, branchID, "workflow failed: "+failed.WorkflowFailed.Error); err != nil {
+		return false, err
 	}
 	_, inserted, err = tx.AppendIdempotent(run.ID, treeID, branchID, failed)
 	if err != nil || !inserted || failed.WorkflowFailed.NewExecutionRunID != "" {

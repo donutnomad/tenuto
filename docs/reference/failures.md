@@ -34,6 +34,15 @@ Tenuto 将程序失败、业务拒绝、超时、取消和确定性错误映射�
 - Update handler 里的 panic 同样让 Workflow Task 以 `workflow_panic` 失败，这个 Update 不完成，修复后重新执行 handler（Temporal Go SDK 的 Update handler panic 也按 WorkflowPanicPolicy 处理）；handler 显式返回的 error 让这个 Update 以失败完成。
 - `_ = items[i]`、`_ = p.Field` 与 Go 一样求值右侧，越界或 `p` 为 nil 时同样是 `workflow_panic`。
 
+## 服务端关闭 Run 时的 Workflow Task
+
+Server 不经过 Workflow Task 关闭 Run 时——Terminate、Workflow 的 execution 或 run 超时、History 超过硬上限、Reset 终止被取代的 Run、父关闭策略终止子 Run——如果这个 Run 的 Workflow Task 已被 Worker 领取（History 里最后是 `WorkflowTaskStarted`）、还没有完成，Server 先写一条 `WorkflowTaskFailed`，`cause` 为 `force_close`，再写终态事件（`WorkflowTerminated` 或 `WorkflowFailed`），二者在同一个事务里提交。与 Temporal 关闭 Run 时以 `WORKFLOW_TASK_FAILED_CAUSE_FORCE_CLOSE_COMMAND` 失败 started 的 Workflow Task 相同。
+
+- 这条事件只在 Workflow Task 已 started 时出现；没有 open 的 Workflow Task，或它只调度、还没有被领取时，终态事件直接写入。
+- `force_close` 只由 Server 写入，Worker 上报这个 cause 返回 400；它伴随终态，不计入 `blocked`，不重做也不退避。
+- 正在执行这个 Workflow Task 的 Worker 之后上报的完成或失败按 Run 已结束丢弃。
+- 读 History 的工具与告警规则把它与终态事件放在一起理解：它表示「这次 Workflow Task 被 Run 的关闭打断」，与 Workflow 代码无关。
+
 ## 引擎产生的 Failure Type
 
 | Type | 来源 |

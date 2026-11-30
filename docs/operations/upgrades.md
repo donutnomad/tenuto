@@ -27,6 +27,21 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 旧 Server 不识别 `CmdUpsertSearchAttributes`。新 Worker 首次走到 GetVersion 的 Workflow Task 会提交该命令，在旧 Server 上报 `workflow task command result missing` 并持续重试，直到 Server 升级完成。
 
+## 分两版上线的改动
+
+改变存储结构的功能分两个版本发布，滚动升级期间新旧副本混跑不会互相看不懂对方写下的数据：版本 N 能读、能处理新结构，但不产生它；版本 N+1 才开始产生。升级必须经过 N：全部副本（含独立 Workflow Worker）都是 N 之后才能发布 N+1；N+1 只能回滚到 N，不能直接回滚到 N 之前的版本。
+
+### Buffered events（迁移 `0004_buffered_events`）
+
+Workflow Task 被 Worker 领取之后、完成之前到达的事实（Signal、Update 接受、Activity 结果、Timer 触发、子 Workflow 结果、取消请求）将写进 Run 的缓冲区（表 `tenuto_buffered_events`），在这个 Workflow Task 关闭时按到达顺序写入 History（对标 Temporal 的 buffered events）。
+
+| 版本 | 行为 | 混跑与回滚 |
+| --- | --- | --- |
+| N（本版本） | 迁移建表；能读缓冲区、在 Workflow Task 关闭与 Run 关闭时写入 History、按去重键查缓冲区，但不把事实写进缓冲区，事实照常直接写 History（N+1 回滚到 N 后，某个 Run 的缓冲区还有事实时，N 在这个 Workflow Task 关闭前继续缓冲，事实顺序不乱）。新增的用户可见变化只有 `WorkflowTaskFailed(force_close)`（见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)） | 与上一版本混跑、回滚到上一版本都安全：缓冲表一直为空，上一版本不读它；上一版本能读 `force_close` 事件 |
+| N+1 | 开始把事实写进缓冲区 | 只能与 N 混跑、只能回滚到 N：上一版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失 |
+
+N 之后的检查：`SELECT COUNT(*) FROM tenuto_buffered_events` 恒为 0。发布 N+1 之前确认全部副本与独立 Workflow Worker 都已是 N（readiness 的版本信息或部署清单）。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

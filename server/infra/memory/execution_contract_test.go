@@ -67,3 +67,7 @@ func TestMemoryEventTimestampContract(t *testing.T) {
 func TestMemoryStickySessionContract(t *testing.T) {
 	executiontest.StickySessionContract(t, newContractManager)
 }
+
+func TestMemoryBufferedEventsContract(t *testing.T) {
+	executiontest.BufferedEventsContract(t, newContractManager)
+}

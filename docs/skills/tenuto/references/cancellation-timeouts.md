@@ -92,7 +92,7 @@ err := c.TerminateWorkflow(ctx, workflowID, runID, "manual intervention")
 // 之后 Get 返回的错误 errors.As 到 *client.TerminatedError{Reason: "manual intervention"}
 ```
 
-HTTP：`POST /runtime/workflow/terminate`，body 同取消。终止立即结束 Run，不经过 Workflow Task。用于泄漏、死循环、错误版本、人工止损；已发出的外部副作用由幂等的补偿任务处理。
+HTTP：`POST /runtime/workflow/terminate`，body 同取消。终止立即结束 Run，不经过 Workflow Task；Worker 已领取、尚未完成的 Workflow Task 先以 `WorkflowTaskFailed(force_close)` 关闭，同一事务再写 `WorkflowTerminated`（同 Temporal；execution / run 超时与 History 超限写 `WorkflowFailed` 时同样如此），该 Worker 之后的上报按 Run 已结束丢弃。用于泄漏、死循环、错误版本、人工止损；已发出的外部副作用由幂等的补偿任务处理。
 
 批量取消、终止见 `operations.md` 的 Batch。
 

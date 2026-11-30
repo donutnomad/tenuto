@@ -48,7 +48,8 @@ const (
 	// 请求只读一次 Run，已加锁读出的 Activity 与 Timer state 只 UPDATE 不再先 INSERT，推算少 86 条（SELECT 65、
 	// UPDATE 14、INSERT 7），约 259 条。2026-11-30 解耦改造步 2c 退役派发记录（每次投递少 Acquire 的 INSERT 与回读、
 	// Mark 的 UPDATE 共 3 条，5 次 WFT 与 3 次 Activity 投递少 24 条）：步 2b 实测 274.3 条，步 2c 实测 249.8 条。步 3 把
-	// sticky 绑定并进 WFT 完成事务（并进那一条 state UPDATE，不再另开事务加锁读与写回）：实测 241.6 条。
+	// sticky 绑定并进 WFT 完成事务（并进那一条 state UPDATE，不再另开事务加锁读与写回）：实测 241.6 条。步 4 版本 N
+	// （buffered events 只读、只 flush）：缓冲区为空时 flush 与事务内去重不读缓冲表，实测 240.2–241.8 条，不变。
 	statementBudgetPerWorkflow = 300
 	// budgetIdlePartitions 是测试里载入的 TaskQ 分区：workflow-tasks 与 activity-tasks 各 4 个，Activity 路由的缺省
 	// 物理队列按全局缺省 4 个。

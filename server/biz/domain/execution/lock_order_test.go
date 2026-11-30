@@ -7,7 +7,7 @@ import (
 
 func TestLockTrackerRules(t *testing.T) {
 	type step struct {
-		op      string // plan | created | state | child | leaf
+		op      string // plan | created | state | child | buffer | leaf
 		runIDs  []string
 		wantErr bool
 	}
@@ -36,6 +36,10 @@ func TestLockTrackerRules(t *testing.T) {
 		{"outbox 之后取未持有 state 的 Run 的 child", []step{{op: "state", runIDs: []string{"a"}}, {op: "leaf"}, {op: "child", runIDs: []string{"b"}, wantErr: true}}},
 		{"只锁 outbox 之后取 child", []step{{op: "leaf"}, {op: "child", runIDs: []string{"a"}, wantErr: true}}},
 		{"outbox 之后取本事务创建的 Run", []step{{op: "leaf"}, {op: "created", runIDs: []string{"new"}}, {op: "state", runIDs: []string{"new"}}, {op: "child", runIDs: []string{"new"}}}},
+		{"先 state 后缓冲行", []step{{op: "state", runIDs: []string{"a"}}, {op: "buffer", runIDs: []string{"a"}}, {op: "leaf"}}},
+		{"没有 state 行锁就访问缓冲行", []step{{op: "buffer", runIDs: []string{"a"}, wantErr: true}}},
+		{"缓冲行之后再取另一个 Run 的 state", []step{{op: "plan", runIDs: []string{"a", "b"}}, {op: "state", runIDs: []string{"a"}}, {op: "buffer", runIDs: []string{"a"}}, {op: "state", runIDs: []string{"b"}, wantErr: true}}},
+		{"本事务创建的 Run 的缓冲行", []step{{op: "created", runIDs: []string{"new"}}, {op: "buffer", runIDs: []string{"new"}}}},
 		{"声明两次", []step{{op: "plan", runIDs: []string{"a"}}, {op: "plan", runIDs: []string{"b"}, wantErr: true}}},
 	}
 	for _, tc := range cases {
@@ -52,6 +56,8 @@ func TestLockTrackerRules(t *testing.T) {
 					err = tracker.StateRow(s.runIDs[0])
 				case "child":
 					err = tracker.ChildRow(s.runIDs[0])
+				case "buffer":
+					err = tracker.BufferedEventRows(s.runIDs[0])
 				case "leaf":
 					tracker.Leaf()
 				}

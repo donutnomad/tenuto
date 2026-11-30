@@ -586,6 +586,8 @@ type WorkflowExecutionStatePatch struct {
 	WorkflowTask             mo.Option[WorkflowTaskProjection]
 	HasWorkflowStarted       mo.Option[bool]
 	CancelRequested          mo.Option[bool]
+	BufferedEventCount       mo.Option[int64]
+	BufferedSizeBytes        mo.Option[int64]
 }
 
 func (w *WorkflowExecutionState) setRunID(runID string) {
@@ -696,6 +698,16 @@ func (w *WorkflowExecutionState) setHasWorkflowStarted(hasWorkflowStarted bool) 
 func (w *WorkflowExecutionState) setCancelRequested(cancelRequested bool) {
 	w.CancelRequested = cancelRequested
 	w.patch.CancelRequested = mo.Some(cancelRequested)
+}
+
+func (w *WorkflowExecutionState) setBufferedEventCount(bufferedEventCount int64) {
+	w.BufferedEventCount = bufferedEventCount
+	w.patch.BufferedEventCount = mo.Some(bufferedEventCount)
+}
+
+func (w *WorkflowExecutionState) setBufferedSizeBytes(bufferedSizeBytes int64) {
+	w.BufferedSizeBytes = bufferedSizeBytes
+	w.patch.BufferedSizeBytes = mo.Some(bufferedSizeBytes)
 }
 
 func (w *WorkflowExecutionState) ClearPatch() {
