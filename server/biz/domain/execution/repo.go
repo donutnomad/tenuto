@@ -192,6 +192,8 @@ type ExecutionTx interface {
 	GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*ChildWorkflowState, bool, error)
 	// UpsertRunTask 写入投递意图（见 run_task.go）；同键已有行时改写 namespace、attempt、stamp、fire_at、trace，
 	// 补投记账（deliveries、last_delivered_at、last_error）归零，created_at 保留。死锁重放时同键再写一次，结果相同。
+	// 写入前把传入的 task 改成写入的样子（task.Normalize：namespace 规范化、FireAt 截到毫秒、补投记账归零），调用方之后可以直接把它
+	// 交给 RecordRunTaskDelivery。
 	UpsertRunTask(task *RunTask) error
 	// DeleteRunTask 删除一条投递意图；不存在时什么也不做。领取 WFT / Activity 的事务调用。
 	DeleteRunTask(key RunTaskKey) error

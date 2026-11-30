@@ -3,6 +3,7 @@ package executiontest
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 			t.Fatalf("first upsert = %+v", first)
 		}
 		delivered := base.Add(time.Second)
-		if hit, err := manager.RecordRunTaskDelivery(k, 0, base.Add(time.Minute), delivered); err != nil || !hit {
+		if hit, err := manager.RecordRunTaskDelivery(first, base.Add(time.Minute), delivered); err != nil || !hit {
 			t.Fatalf("record delivery = (%v, %v), want hit", hit, err)
 		}
 		if err := manager.DeferRunTask(k, base.Add(2*time.Minute), "queue unavailable"); err != nil {
@@ -169,19 +170,28 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 	t.Run("RecordDeliveryIsCompareAndSwap", func(t *testing.T) {
 		manager := newManager(t)
 		k := key("run-a", execution.RunTaskActivityTask, 5)
-		upsert(t, manager, task(k, base))
+		// UpsertRunTask 把传入的 task 改成写入的样子：事务里拿到的快照直接可用于 CAS。
+		written := &execution.RunTask{RunTaskKey: k, Namespace: "default", FireAt: base, Deliveries: 9}
+		upsert(t, manager, written)
 		first, second := base.Add(time.Second), base.Add(2*time.Second)
-		if hit, err := manager.RecordRunTaskDelivery(k, 1, base.Add(time.Minute), first); err != nil || hit {
-			t.Fatalf("record with a stale expectation = (%v, %v), want miss", hit, err)
+		staleDeliveries := *written
+		staleDeliveries.Deliveries = 1
+		if hit, err := manager.RecordRunTaskDelivery(&staleDeliveries, base.Add(time.Minute), first); err != nil || hit {
+			t.Fatalf("record with stale deliveries = (%v, %v), want miss", hit, err)
 		}
-		if hit, err := manager.RecordRunTaskDelivery(k, 0, base.Add(time.Minute), first); err != nil || !hit {
-			t.Fatalf("first record = (%v, %v), want hit", hit, err)
+		staleFireAt := *written
+		staleFireAt.FireAt = base.Add(time.Millisecond)
+		if hit, err := manager.RecordRunTaskDelivery(&staleFireAt, base.Add(time.Minute), first); err != nil || hit {
+			t.Fatalf("record with a stale fire_at = (%v, %v), want miss", hit, err)
 		}
-		if hit, err := manager.RecordRunTaskDelivery(k, 0, base.Add(time.Hour), first); err != nil || hit {
-			t.Fatalf("second record expecting 0 = (%v, %v), want miss", hit, err)
+		if hit, err := manager.RecordRunTaskDelivery(written, base.Add(time.Minute), first); err != nil || !hit {
+			t.Fatalf("record with the snapshot from UpsertRunTask = (%v, %v), want hit", hit, err)
 		}
-		if hit, err := manager.RecordRunTaskDelivery(k, 1, base.Add(2*time.Minute), second); err != nil || !hit {
-			t.Fatalf("record expecting 1 = (%v, %v), want hit", hit, err)
+		if hit, err := manager.RecordRunTaskDelivery(written, base.Add(time.Hour), first); err != nil || hit {
+			t.Fatalf("second record with the same snapshot = (%v, %v), want miss", hit, err)
+		}
+		if hit, err := manager.RecordRunTaskDelivery(onlyRunTask(t, manager), base.Add(2*time.Minute), second); err != nil || !hit {
+			t.Fatalf("record with a fresh snapshot = (%v, %v), want hit", hit, err)
 		}
 		got := onlyRunTask(t, manager)
 		if got.Deliveries != 2 || !got.FireAt.Equal(base.Add(2*time.Minute)) || got.LastDeliveredAt == nil || !got.LastDeliveredAt.Equal(second) {
@@ -190,7 +200,7 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 
 		// 领取事务删除行之后，迟到的投递记账不命中，也不把行写回来。
 		inTx(t, manager, func(tx execution.ExecutionTx) error { return tx.DeleteRunTask(k) })
-		if hit, err := manager.RecordRunTaskDelivery(k, 2, base.Add(3*time.Minute), second); err != nil || hit {
+		if hit, err := manager.RecordRunTaskDelivery(got, base.Add(3*time.Minute), second); err != nil || hit {
 			t.Fatalf("record after the row was claimed = (%v, %v), want miss", hit, err)
 		}
 		if err := manager.DeferRunTask(k, base.Add(time.Hour), "late"); err != nil {
@@ -198,6 +208,54 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 		}
 		if rows := allRunTasks(t, manager); len(rows) != 0 {
 			t.Fatalf("claimed row came back: %v", runTaskKeys(rows))
+		}
+
+		// ABA：删除后以同键重新写入（deliveries 又是 0、fire_at 不同），删除前的快照不命中，新行不变。
+		before := &execution.RunTask{RunTaskKey: k, Namespace: "default", FireAt: base.Add(10 * time.Second)}
+		upsert(t, manager, before)
+		inTx(t, manager, func(tx execution.ExecutionTx) error { return tx.DeleteRunTask(k) })
+		retried := base.Add(40 * time.Second)
+		upsert(t, manager, task(k, retried))
+		if hit, err := manager.RecordRunTaskDelivery(before, base.Add(time.Hour), second); err != nil || hit {
+			t.Fatalf("record with a snapshot from before the row was rewritten = (%v, %v), want miss", hit, err)
+		}
+		if row := onlyRunTask(t, manager); row.Deliveries != 0 || !row.FireAt.Equal(retried) {
+			t.Fatalf("rewritten row after a stale record = %+v, want deliveries 0 fire_at %s", row, retried)
+		}
+	})
+
+	t.Run("StoresMillisecondTimesAndBoundedErrors", func(t *testing.T) {
+		manager := newManager(t)
+		k := key("run-a", execution.RunTaskWorkflowTask, 2)
+		written := task(k, base.Add(1500*time.Microsecond))
+		upsert(t, manager, written)
+		if want := base.Add(time.Millisecond); !written.FireAt.Equal(want) {
+			t.Fatalf("UpsertRunTask left FireAt %s on the caller's task, want %s", written.FireAt, want)
+		}
+		if due, err := manager.ListDueRunTasks(base.Add(999999*time.Nanosecond), 100); err != nil || len(due) != 0 {
+			t.Fatalf("rows due just before the stored fire_at = (%v, %v), want none", runTaskKeys(due), err)
+		}
+		due, err := manager.ListDueRunTasks(base.Add(time.Millisecond), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(due) != 1 || !due[0].FireAt.Equal(base.Add(time.Millisecond)) {
+			t.Fatalf("rows due at the stored fire_at = %+v, want one with fire_at %s", due, base.Add(time.Millisecond))
+		}
+		if hit, err := manager.RecordRunTaskDelivery(written, base.Add(2700*time.Microsecond), base.Add(3900*time.Microsecond)); err != nil || !hit {
+			t.Fatalf("record = (%v, %v), want hit", hit, err)
+		}
+		got := onlyRunTask(t, manager)
+		if !got.FireAt.Equal(base.Add(2*time.Millisecond)) || got.LastDeliveredAt == nil || !got.LastDeliveredAt.Equal(base.Add(3*time.Millisecond)) {
+			t.Fatalf("after a sub-millisecond record: fire_at %s, last_delivered_at %v", got.FireAt, got.LastDeliveredAt)
+		}
+		long := strings.Repeat("x", execution.MaxRunTaskErrorBytes+500)
+		if err := manager.DeferRunTask(k, base.Add(4400*time.Microsecond), long); err != nil {
+			t.Fatal(err)
+		}
+		got = onlyRunTask(t, manager)
+		if !got.FireAt.Equal(base.Add(4*time.Millisecond)) || got.LastError != long[:execution.MaxRunTaskErrorBytes] {
+			t.Fatalf("after a sub-millisecond defer: fire_at %s, last_error %d bytes", got.FireAt, len(got.LastError))
 		}
 	})
 

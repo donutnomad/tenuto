@@ -5,15 +5,13 @@ import (
 	"time"
 
 	"github.com/donutnomad/gsql"
-	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 	"gorm.io/gorm/clause"
 )
 
 // 投递意图（outbox，tenuto_run_tasks）：事务内的写入由 gormExecutionTx 实现，扫描器与快路径的单语句读写由
-// Repository 实现。fire_at 与 last_delivered_at 写入前截断到毫秒：DATETIME(3) 会把亚毫秒部分四舍五入，
-// 进位后的 fire_at 晚于调用方给的时刻，按这个时刻扫描会漏掉它。
+// Repository 实现。时间列与 last_error 按领域层的 execution.RunTaskTime、RunTaskError 写入，与内存后端一致。
 
 var _ execution.RunTaskStore = (*Repository)(nil)
 
@@ -25,6 +23,7 @@ var runTaskUpsertColumns = []string{
 // UpsertRunTask 是一条 INSERT … ON DUPLICATE KEY UPDATE：补投记账归零，created_at 保留。
 func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 	t.locks.Leaf()
+	task.Normalize()
 	traceContext, err := marshalStringMap(task.TraceContext)
 	if err != nil {
 		return fmt.Errorf("run task trace context: %w", err)
@@ -34,10 +33,10 @@ func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 		RunID:            task.RunID,
 		Kind:             string(task.Kind),
 		ScheduledEventID: task.ScheduledEventID,
-		Namespace:        protocol.NormalizeNamespace(task.Namespace),
+		Namespace:        task.Namespace,
 		Attempt:          task.Attempt,
 		Stamp:            task.Stamp,
-		FireAt:           task.FireAt.Truncate(time.Millisecond),
+		FireAt:           task.FireAt,
 		TraceContextJSON: traceContext,
 		CreatedAt:        now,
 		UpdatedAt:        now,
@@ -58,13 +57,14 @@ func (t *gormExecutionTx) DeleteRunTasks(runID string) error {
 	return gsql.From[RunTaskPO](RunTaskSchema).Where(RunTaskSchema.RunID.Eq(runID)).Delete(t.db).Error
 }
 
-// ListDueRunTasks 命中 idx_run_tasks_fire_at：二级索引带主键列，(fire_at, 主键) 的排序不需要额外排序。
+// ListDueRunTasks 先把 dueBefore 截到毫秒：MySQL 拿 DATETIME(3) 列与亚毫秒参数比较时会把参数四舍五入，
+// 进位后会多返回 fire_at 晚于 dueBefore 的行。命中 idx_run_tasks_fire_at：二级索引带主键列，(fire_at, 主键) 的排序不需要额外排序。
 func (s *Repository) ListDueRunTasks(dueBefore time.Time, limit int) ([]*execution.RunTask, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("run task scan limit must be positive")
 	}
 	rows, err := infradb.Find(s.db, gsql.From[RunTaskPO](RunTaskSchema).
-		Where(RunTaskSchema.FireAt.Lte(dueBefore)).
+		Where(RunTaskSchema.FireAt.Lte(execution.RunTaskTime(dueBefore))).
 		Order(RunTaskSchema.FireAt).
 		Order(RunTaskSchema.RunID).
 		Order(RunTaskSchema.Kind).
@@ -84,15 +84,17 @@ func (s *Repository) ListDueRunTasks(dueBefore time.Time, limit int) ([]*executi
 	return tasks, nil
 }
 
-// RecordRunTaskDelivery 是一条带 deliveries = expect 条件的 UPDATE；行已被领取事务删除时匹配 0 行。
-// deliveries 每次命中都加一，命中的行一定有列被改写，affected rows 即是否命中。
-func (s *Repository) RecordRunTaskDelivery(key execution.RunTaskKey, expect int, next, now time.Time) (bool, error) {
+// RecordRunTaskDelivery 是一条带 deliveries = ? AND fire_at = ? 条件的 UPDATE；行已被领取事务删除、或删除后
+// 以同键重新写入时匹配 0 行。deliveries 每次命中都加一，命中的行一定有列被改写，affected rows 即是否命中。
+func (s *Repository) RecordRunTaskDelivery(seen *execution.RunTask, next, now time.Time) (bool, error) {
 	result := gsql.From[RunTaskPO](RunTaskSchema).
-		Where(append(runTaskKeyIs(key), RunTaskSchema.Deliveries.Eq(expect))...).
+		Where(append(runTaskKeyIs(seen.RunTaskKey),
+			RunTaskSchema.Deliveries.Eq(seen.Deliveries),
+			RunTaskSchema.FireAt.Eq(seen.FireAt))...).
 		Update(s.db, map[string]any{
 			"deliveries":        RunTaskSchema.Deliveries.Add(1),
-			"fire_at":           next.Truncate(time.Millisecond),
-			"last_delivered_at": now.Truncate(time.Millisecond),
+			"fire_at":           execution.RunTaskTime(next),
+			"last_delivered_at": execution.RunTaskTime(now),
 			"updated_at":        s.clock.Now(),
 		})
 	if result.Error != nil {
@@ -105,8 +107,8 @@ func (s *Repository) DeferRunTask(key execution.RunTaskKey, at time.Time, errMsg
 	return gsql.From[RunTaskPO](RunTaskSchema).
 		Where(runTaskKeyIs(key)...).
 		Update(s.db, map[string]any{
-			"fire_at":    at.Truncate(time.Millisecond),
-			"last_error": truncateLastError(errMsg),
+			"fire_at":    execution.RunTaskTime(at),
+			"last_error": execution.RunTaskError(errMsg),
 			"updated_at": s.clock.Now(),
 		}).Error
 }

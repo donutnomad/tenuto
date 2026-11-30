@@ -119,15 +119,15 @@ func (s *Repository) DeferDeletionTask(treeID string, fireAt time.Time, countAtt
 		updates["attempts"] = DeletionTaskSchema.Attempts.Add(1)
 	}
 	if cause != nil {
-		updates["last_error"] = truncateLastError(cause.Error())
+		updates["last_error"] = truncateDeletionError(cause.Error())
 	}
 	return gsql.From[DeletionTaskPO](DeletionTaskSchema).
 		Where(DeletionTaskSchema.TreeID.Eq(treeID)).
 		Update(s.db, updates).Error
 }
 
-// truncateLastError 限制 last_error 的长度（deletion task 与 run task 共用），避免一条巨大的驱动错误撑爆行。
-func truncateLastError(msg string) string {
+// truncateDeletionError 限制 last_error 的长度，避免一条巨大的驱动错误撑爆行。
+func truncateDeletionError(msg string) string {
 	const limit = 2000
 	if len(msg) <= limit {
 		return msg

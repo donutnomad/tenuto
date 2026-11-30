@@ -1108,12 +1108,11 @@ func (t *memExecutionTx) commit() error {
 	return nil
 }
 
-// UpsertRunTask 在提交时写入投递意图：补投记账归零，同键已有行时保留它的 CreatedAt。
+// UpsertRunTask 在提交时写入投递意图（task.Normalize 之后的样子），同键已有行时保留它的 CreatedAt。
 func (t *memExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 	t.locks.Leaf()
+	task.Normalize()
 	pending := cloneRunTask(task)
-	pending.Namespace = protocol.NormalizeNamespace(pending.Namespace)
-	pending.Deliveries, pending.LastDeliveredAt, pending.LastError = 0, nil, ""
 	t.pendingRunTaskOps = append(t.pendingRunTaskOps, pendingRunTaskOp{task: pending})
 	return nil
 }
@@ -1135,6 +1134,7 @@ func (m *ExecutionManager) ListDueRunTasks(dueBefore time.Time, limit int) ([]*e
 	if limit <= 0 {
 		return nil, fmt.Errorf("run task scan limit must be positive")
 	}
+	dueBefore = execution.RunTaskTime(dueBefore)
 	m.txMu.Lock()
 	defer m.txMu.Unlock()
 	var due []*execution.RunTask
@@ -1161,16 +1161,16 @@ func (m *ExecutionManager) ListDueRunTasks(dueBefore time.Time, limit int) ([]*e
 	return due, nil
 }
 
-func (m *ExecutionManager) RecordRunTaskDelivery(key execution.RunTaskKey, expect int, next, now time.Time) (bool, error) {
+func (m *ExecutionManager) RecordRunTaskDelivery(seen *execution.RunTask, next, now time.Time) (bool, error) {
 	m.txMu.Lock()
 	defer m.txMu.Unlock()
-	task, ok := m.runTasks[key]
-	if !ok || task.Deliveries != expect {
+	task, ok := m.runTasks[seen.RunTaskKey]
+	if !ok || task.Deliveries != seen.Deliveries || !task.FireAt.Equal(seen.FireAt) {
 		return false, nil
 	}
-	delivered := now
+	delivered := execution.RunTaskTime(now)
 	task.Deliveries++
-	task.FireAt, task.LastDeliveredAt, task.UpdatedAt = next, &delivered, m.clock.Now()
+	task.FireAt, task.LastDeliveredAt, task.UpdatedAt = execution.RunTaskTime(next), &delivered, m.clock.Now()
 	return true, nil
 }
 
@@ -1178,7 +1178,7 @@ func (m *ExecutionManager) DeferRunTask(key execution.RunTaskKey, at time.Time, 
 	m.txMu.Lock()
 	defer m.txMu.Unlock()
 	if task, ok := m.runTasks[key]; ok {
-		task.FireAt, task.LastError, task.UpdatedAt = at, errMsg, m.clock.Now()
+		task.FireAt, task.LastError, task.UpdatedAt = execution.RunTaskTime(at), execution.RunTaskError(errMsg), m.clock.Now()
 	}
 	return nil
 }
