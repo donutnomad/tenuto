@@ -18,6 +18,8 @@ import (
 //   - L1：Run 的 execution state 行。事务对 Run 的 History 追加、Run 行读写都先取它。
 //   - L2：Run 的 Activity / timer / child state 行。事务若要取同一个 Run 的 L1，必须先取 L1；持有任何 Run 的
 //     L2 之后不再取另一个已存在 Run 的 L1。只取 L2 的事务（Activity 心跳）只持有这一种行。
+//   - L3：Run 的投递意图（outbox，tenuto_run_tasks）行，是叶子：持有 L3 之后不再取任何 Run 的 L1 或 L2
+//     （本事务创建的 Run 除外）。事务在末尾写投递意图；扫描器与快路径的单语句 UPDATE 不在事务里，只持有这一行。
 //
 // 一个事务对多个已存在的 Run 取 L1 时，先用 ExecutionTx.LockRuns 声明顺序：子 Workflow 关闭向父 Run 传播时
 // 先子后父（ChildThenParent），同一 Workflow 的多个 Run 按 Run ID 升序（SameWorkflow）。本事务 CreateRun 的
@@ -72,6 +74,7 @@ type LockTracker struct {
 	stateOf  map[string]bool
 	l1       []string
 	l2       map[string]bool
+	leaf     bool
 }
 
 // NewLockTracker 创建一个事务的检查器：测试二进制里违例返回 ErrLockOrder，生产只记 WARN。
@@ -113,6 +116,9 @@ func (t *LockTracker) StateRow(runID string) error {
 }
 
 func (t *LockTracker) checkStateRow(runID string) error {
+	if t.leaf {
+		return t.violate("state row of run %s locked after run task (outbox) rows", runID)
+	}
 	if t.l2[runID] {
 		return t.violate("state row of run %s locked after its activity / timer / child rows", runID)
 	}
@@ -133,9 +139,18 @@ func (t *LockTracker) checkStateRow(runID string) error {
 	return nil
 }
 
-// ChildRow 记录取 runID 的 Activity / timer / child state 行锁（L2）。
-func (t *LockTracker) ChildRow(runID string) {
+// ChildRow 记录取 runID 的 Activity / timer / child state 行锁（L2）。持有 L3 之后再取已存在 Run 的 L2 是违例。
+func (t *LockTracker) ChildRow(runID string) error {
 	t.l2[runID] = true
+	if t.leaf && !t.created[runID] {
+		return t.violate("activity / timer / child rows of run %s locked after run task (outbox) rows", runID)
+	}
+	return nil
+}
+
+// Leaf 记录取投递意图（outbox）行锁（L3）。L3 是叶子，之后再取 L1 或 L2 都违例。
+func (t *LockTracker) Leaf() {
+	t.leaf = true
 }
 
 func (t *LockTracker) violate(format string, args ...any) error {

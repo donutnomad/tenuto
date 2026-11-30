@@ -765,6 +765,108 @@ var RunSearchAttributeSchema = RunSearchAttributeSchemaType{
 	fieldType: RunSearchAttributePO{},
 }
 
+type RunTaskSchemaType struct {
+	RunID            gsql.StringField   // string
+	Kind             gsql.StringField   // string
+	ScheduledEventID gsql.IntField      // int64
+	Namespace        gsql.StringField   // string
+	Attempt          gsql.IntField      // int
+	Stamp            gsql.IntField      // int64
+	FireAt           gsql.DateTimeField // time.Time
+	Deliveries       gsql.IntField      // int
+	LastDeliveredAt  gsql.DateTimeField // *time.Time
+	LastError        gsql.StringField   // string
+	TraceContextJSON gsql.StringField   // []byte
+	CreatedAt        gsql.DateTimeField // time.Time
+	UpdatedAt        gsql.DateTimeField // time.Time
+	fieldType        RunTaskPO
+	alias            string
+	tableName        string
+}
+
+func (t RunTaskSchemaType) TableName() string {
+	return t.tableName
+}
+
+func (t RunTaskSchemaType) Alias() string {
+	return t.alias
+}
+
+func (t *RunTaskSchemaType) WithTable(tableName string) {
+	tn := gsql.TN(tableName)
+	t.RunID = t.RunID.WithTable(&tn)
+	t.Kind = t.Kind.WithTable(&tn)
+	t.ScheduledEventID = t.ScheduledEventID.WithTable(&tn)
+	t.Namespace = t.Namespace.WithTable(&tn)
+	t.Attempt = t.Attempt.WithTable(&tn)
+	t.Stamp = t.Stamp.WithTable(&tn)
+	t.FireAt = t.FireAt.WithTable(&tn)
+	t.Deliveries = t.Deliveries.WithTable(&tn)
+	t.LastDeliveredAt = t.LastDeliveredAt.WithTable(&tn)
+	t.LastError = t.LastError.WithTable(&tn)
+	t.TraceContextJSON = t.TraceContextJSON.WithTable(&tn)
+	t.CreatedAt = t.CreatedAt.WithTable(&tn)
+	t.UpdatedAt = t.UpdatedAt.WithTable(&tn)
+}
+
+func (t RunTaskSchemaType) As(alias string) RunTaskSchemaType {
+	var ret = t
+	ret.alias = alias
+	ret.WithTable(alias)
+	return ret
+}
+
+func (t RunTaskSchemaType) ModelType() *RunTaskPO {
+	return &t.fieldType
+}
+
+func (t RunTaskSchemaType) ModelTypeAny() any {
+	return &t.fieldType
+}
+
+func (t RunTaskSchemaType) AllFields() field.BaseFields {
+	return field.BaseFields{
+		t.RunID,
+		t.Kind,
+		t.ScheduledEventID,
+		t.Namespace,
+		t.Attempt,
+		t.Stamp,
+		t.FireAt,
+		t.Deliveries,
+		t.LastDeliveredAt,
+		t.LastError,
+		t.TraceContextJSON,
+		t.CreatedAt,
+		t.UpdatedAt,
+	}
+}
+
+func (t RunTaskSchemaType) Star() field.IField {
+	if t.alias != "" {
+		return gsql.StarWith(t.alias)
+	}
+	return gsql.StarWith(t.tableName)
+}
+
+var RunTaskSchema = RunTaskSchemaType{
+	tableName:        "tenuto_run_tasks",
+	RunID:            gsql.StringFieldOf[string]("tenuto_run_tasks", "run_id"),
+	Kind:             gsql.StringFieldOf[string]("tenuto_run_tasks", "kind"),
+	ScheduledEventID: gsql.IntFieldOf[int64]("tenuto_run_tasks", "scheduled_event_id"),
+	Namespace:        gsql.StringFieldOf[string]("tenuto_run_tasks", "namespace"),
+	Attempt:          gsql.IntFieldOf[int]("tenuto_run_tasks", "attempt"),
+	Stamp:            gsql.IntFieldOf[int64]("tenuto_run_tasks", "stamp"),
+	FireAt:           gsql.DateTimeFieldOf[time.Time]("tenuto_run_tasks", "fire_at"),
+	Deliveries:       gsql.IntFieldOf[int]("tenuto_run_tasks", "deliveries"),
+	LastDeliveredAt:  gsql.DateTimeFieldOf[*time.Time]("tenuto_run_tasks", "last_delivered_at"),
+	LastError:        gsql.StringFieldOf[string]("tenuto_run_tasks", "last_error"),
+	TraceContextJSON: gsql.StringFieldOf[[]byte]("tenuto_run_tasks", "trace_context_json"),
+	CreatedAt:        gsql.DateTimeFieldOf[time.Time]("tenuto_run_tasks", "created_at"),
+	UpdatedAt:        gsql.DateTimeFieldOf[time.Time]("tenuto_run_tasks", "updated_at"),
+	fieldType:        RunTaskPO{},
+}
+
 type TimerStateSchemaType struct {
 	RunID            gsql.StringField   // string
 	ScheduledEventID gsql.IntField      // int64

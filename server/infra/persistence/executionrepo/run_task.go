@@ -1,0 +1,144 @@
+package executionrepo
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/donutnomad/gsql"
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	infradb "github.com/donutnomad/tenuto/server/infra/db"
+	"gorm.io/gorm/clause"
+)
+
+// 投递意图（outbox，tenuto_run_tasks）：事务内的写入由 gormExecutionTx 实现，扫描器与快路径的单语句读写由
+// Repository 实现。fire_at 与 last_delivered_at 写入前截断到毫秒：DATETIME(3) 会把亚毫秒部分四舍五入，
+// 进位后的 fire_at 晚于调用方给的时刻，按这个时刻扫描会漏掉它。
+
+var _ execution.RunTaskStore = (*Repository)(nil)
+
+// runTaskUpsertColumns 是撞主键时改写的列：除主键与 created_at 外的全部列。
+var runTaskUpsertColumns = []string{
+	"namespace", "attempt", "stamp", "fire_at", "deliveries", "last_delivered_at", "last_error", "trace_context_json", "updated_at",
+}
+
+// UpsertRunTask 是一条 INSERT … ON DUPLICATE KEY UPDATE：补投记账归零，created_at 保留。
+func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
+	t.locks.Leaf()
+	traceContext, err := marshalStringMap(task.TraceContext)
+	if err != nil {
+		return fmt.Errorf("run task trace context: %w", err)
+	}
+	now := t.store.clock.Now()
+	row := &RunTaskPO{
+		RunID:            task.RunID,
+		Kind:             string(task.Kind),
+		ScheduledEventID: task.ScheduledEventID,
+		Namespace:        protocol.NormalizeNamespace(task.Namespace),
+		Attempt:          task.Attempt,
+		Stamp:            task.Stamp,
+		FireAt:           task.FireAt.Truncate(time.Millisecond),
+		TraceContextJSON: traceContext,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	return t.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "run_id"}, {Name: "kind"}, {Name: "scheduled_event_id"}},
+		DoUpdates: clause.AssignmentColumns(runTaskUpsertColumns),
+	}).Create(row).Error
+}
+
+func (t *gormExecutionTx) DeleteRunTask(key execution.RunTaskKey) error {
+	t.locks.Leaf()
+	return gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Delete(t.db).Error
+}
+
+func (t *gormExecutionTx) DeleteRunTasks(runID string) error {
+	t.locks.Leaf()
+	return gsql.From[RunTaskPO](RunTaskSchema).Where(RunTaskSchema.RunID.Eq(runID)).Delete(t.db).Error
+}
+
+// ListDueRunTasks 命中 idx_run_tasks_fire_at：二级索引带主键列，(fire_at, 主键) 的排序不需要额外排序。
+func (s *Repository) ListDueRunTasks(dueBefore time.Time, limit int) ([]*execution.RunTask, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("run task scan limit must be positive")
+	}
+	rows, err := infradb.Find(s.db, gsql.From[RunTaskPO](RunTaskSchema).
+		Where(RunTaskSchema.FireAt.Lte(dueBefore)).
+		Order(RunTaskSchema.FireAt).
+		Order(RunTaskSchema.RunID).
+		Order(RunTaskSchema.Kind).
+		Order(RunTaskSchema.ScheduledEventID).
+		Limit(limit))
+	if err != nil {
+		return nil, err
+	}
+	tasks := make([]*execution.RunTask, 0, len(rows))
+	for _, row := range rows {
+		task, err := runTaskRowToTask(row)
+		if err != nil {
+			return nil, err
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, nil
+}
+
+// RecordRunTaskDelivery 是一条带 deliveries = expect 条件的 UPDATE；行已被领取事务删除时匹配 0 行。
+// deliveries 每次命中都加一，命中的行一定有列被改写，affected rows 即是否命中。
+func (s *Repository) RecordRunTaskDelivery(key execution.RunTaskKey, expect int, next, now time.Time) (bool, error) {
+	result := gsql.From[RunTaskPO](RunTaskSchema).
+		Where(append(runTaskKeyIs(key), RunTaskSchema.Deliveries.Eq(expect))...).
+		Update(s.db, map[string]any{
+			"deliveries":        RunTaskSchema.Deliveries.Add(1),
+			"fire_at":           next.Truncate(time.Millisecond),
+			"last_delivered_at": now.Truncate(time.Millisecond),
+			"updated_at":        s.clock.Now(),
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+func (s *Repository) DeferRunTask(key execution.RunTaskKey, at time.Time, errMsg string) error {
+	return gsql.From[RunTaskPO](RunTaskSchema).
+		Where(runTaskKeyIs(key)...).
+		Update(s.db, map[string]any{
+			"fire_at":    at.Truncate(time.Millisecond),
+			"last_error": truncateLastError(errMsg),
+			"updated_at": s.clock.Now(),
+		}).Error
+}
+
+func runTaskKeyIs(key execution.RunTaskKey) []clause.Expression {
+	return []clause.Expression{
+		RunTaskSchema.RunID.Eq(key.RunID),
+		RunTaskSchema.Kind.Eq(string(key.Kind)),
+		RunTaskSchema.ScheduledEventID.Eq(key.ScheduledEventID),
+	}
+}
+
+func runTaskRowToTask(row *RunTaskPO) (*execution.RunTask, error) {
+	traceContext, err := unmarshalStringMap(row.TraceContextJSON)
+	if err != nil {
+		return nil, fmt.Errorf("run task trace context: %w", err)
+	}
+	return &execution.RunTask{
+		RunTaskKey: execution.RunTaskKey{
+			RunID:            row.RunID,
+			Kind:             execution.RunTaskKind(row.Kind),
+			ScheduledEventID: row.ScheduledEventID,
+		},
+		Namespace:       row.Namespace,
+		Attempt:         row.Attempt,
+		Stamp:           row.Stamp,
+		FireAt:          row.FireAt,
+		Deliveries:      row.Deliveries,
+		LastDeliveredAt: row.LastDeliveredAt,
+		LastError:       row.LastError,
+		TraceContext:    traceContext,
+		CreatedAt:       row.CreatedAt,
+		UpdatedAt:       row.UpdatedAt,
+	}, nil
+}

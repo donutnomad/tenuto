@@ -157,6 +157,7 @@ type ExecutionManager interface {
 	TimerStateStore
 	ChildWorkflowStateStore
 	WorkflowExecutionStateStore
+	RunTaskStore
 	// RunInTx 在一个事务里执行 fn。数据库因死锁回滚事务时，后端可以用新事务把 fn 整体再执行一次（MySQL 最多
 	// 3 次）：fn 只经 tx 读写，结果赋给外层变量，并在开头把这些变量重置为零值（重放可能走另一条分支，不能残留
 	// 上一次尝试的值）；提交后的副作用（调度、timer、通知）放在 RunInTx 返回之后。
@@ -189,6 +190,13 @@ type ExecutionTx interface {
 	CloseOpenActivities(runID string) error
 	UpsertChildWorkflowState(state *ChildWorkflowState) error
 	GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*ChildWorkflowState, bool, error)
+	// UpsertRunTask 写入投递意图（见 run_task.go）；同键已有行时改写 namespace、attempt、stamp、fire_at、trace，
+	// 补投记账（deliveries、last_delivered_at、last_error）归零，created_at 保留。死锁重放时同键再写一次，结果相同。
+	UpsertRunTask(task *RunTask) error
+	// DeleteRunTask 删除一条投递意图；不存在时什么也不做。领取 WFT / Activity 的事务调用。
+	DeleteRunTask(key RunTaskKey) error
+	// DeleteRunTasks 删除 Run 的全部投递意图（含本事务写入的）。Run 结束的事务调用。
+	DeleteRunTasks(runID string) error
 	// CreateRun 在 Run ID 已存在时返回满足 errors.Is(err, ErrRunAlreadyExists) 的错误，
 	// Run 没有 branch token 时返回满足 errors.Is(err, ErrRunBranchTokenMissing) 的错误。
 	CreateRun(run *Run) error

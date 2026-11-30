@@ -483,12 +483,16 @@ func (t *gormExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID st
 }
 
 func (t *gormExecutionTx) UpsertActivityState(state *execution.ActivityState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	return t.store.upsertActivityState(t.db, state)
 }
 
 func (t *gormExecutionTx) UpdateActivityState(state *execution.ActivityState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	return t.store.updateActivityState(t.db, state)
 }
 
@@ -496,7 +500,9 @@ func (t *gormExecutionTx) UpdateActivityState(state *execution.ActivityState) er
 // 事务内"读+校验+写"串行化，
 // 杜绝并发 Handle* 的读-改-写 TOCTOU（🔴-3 方案 b）。
 func (t *gormExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventID int64) (*execution.ActivityState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	rows, err := infradb.Find(t.db, gsql.From[ActivityStatePO](ActivityStateSchema).
 		Where(ActivityStateSchema.RunID.Eq(runID), ActivityStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())
@@ -514,19 +520,25 @@ func (t *gormExecutionTx) GetActivityStateForUpdate(runID string, scheduledEvent
 }
 
 func (t *gormExecutionTx) UpsertTimerState(state *execution.TimerState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	return t.store.upsertTimerState(t.db, state)
 }
 
 func (t *gormExecutionTx) UpdateTimerState(state *execution.TimerState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	return updateTimerState(t.db, state)
 }
 
 // GetTimerStateForUpdate 在事务内带行级锁读 timer state（SELECT ... FOR UPDATE），
 // TimerFired 在 RunInTx 内先读再校验非终态再写，杜绝重复 fire 竞态（照 activity 模式）。
 func (t *gormExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID int64) (*execution.TimerState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	rows, err := infradb.Find(t.db, gsql.From[TimerStatePO](TimerStateSchema).
 		Where(TimerStateSchema.RunID.Eq(runID), TimerStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())
@@ -545,7 +557,9 @@ func (t *gormExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID 
 
 // CloseScheduledTimers 是一条 UPDATE：runID 仍为 scheduled 的 timer 置为 run_closed。
 func (t *gormExecutionTx) CloseScheduledTimers(runID string) error {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return err
+	}
 	return gsql.From[TimerStatePO](TimerStateSchema).
 		Where(TimerStateSchema.RunID.Eq(runID), TimerStateSchema.Status.Eq(string(execution.TimerStatusEnums.Scheduled))).
 		Update(t.db, map[string]any{
@@ -557,7 +571,9 @@ func (t *gormExecutionTx) CloseScheduledTimers(runID string) error {
 // CloseOpenActivities 是一条 UPDATE：runID 仍为 scheduled 或 started 的 Activity 置为 run_closed，清掉到期索引
 // timeout_at（终态 Activity 没有生效的超时）。
 func (t *gormExecutionTx) CloseOpenActivities(runID string) error {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return err
+	}
 	return gsql.From[ActivityStatePO](ActivityStateSchema).
 		Where(ActivityStateSchema.RunID.Eq(runID), ActivityStateSchema.Status.In(
 			string(execution.ActivityStatusEnums.Scheduled), string(execution.ActivityStatusEnums.Started))).
@@ -569,7 +585,9 @@ func (t *gormExecutionTx) CloseOpenActivities(runID string) error {
 }
 
 func (t *gormExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflowState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	return t.store.upsertChildWorkflowState(t.db, state)
 }
 
@@ -577,7 +595,9 @@ func (t *gormExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflo
 // 照 GetActivityStateForUpdate 范式。子→父传播 close 在 RunInTx 内"读+校验非终态+写"串行化，
 // 杜绝并发/重复 close 的读-改-写竞态。
 func (t *gormExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*execution.ChildWorkflowState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	rows, err := infradb.Find(t.db, gsql.From[ChildWorkflowStatePO](ChildWorkflowStateSchema).
 		Where(ChildWorkflowStateSchema.RunID.Eq(runID), ChildWorkflowStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())

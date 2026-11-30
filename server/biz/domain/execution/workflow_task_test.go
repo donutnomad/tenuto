@@ -51,8 +51,11 @@ func (t *workflowTaskTestTx) UpsertChildWorkflowState(*ChildWorkflowState) error
 func (t *workflowTaskTestTx) GetChildWorkflowStateForUpdate(string, int64) (*ChildWorkflowState, bool, error) {
 	return nil, false, nil
 }
-func (t *workflowTaskTestTx) CreateRun(*Run) error { return nil }
-func (t *workflowTaskTestTx) UpdateRun(*Run) error { return nil }
+func (t *workflowTaskTestTx) UpsertRunTask(*RunTask) error   { return nil }
+func (t *workflowTaskTestTx) DeleteRunTask(RunTaskKey) error { return nil }
+func (t *workflowTaskTestTx) DeleteRunTasks(string) error    { return nil }
+func (t *workflowTaskTestTx) CreateRun(*Run) error           { return nil }
+func (t *workflowTaskTestTx) UpdateRun(*Run) error           { return nil }
 func (t *workflowTaskTestTx) GetRunForUpdate(runID string) (*Run, error) {
 	return nil, fmt.Errorf("run %s: %w", runID, ErrRunNotFound)
 }

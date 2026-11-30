@@ -10,7 +10,8 @@ import (
 // 新增迁移时在这里追加它的 checksum（测试失败信息里给出），已有的值不改。
 var appliedChecksums = map[string]map[string]string{
 	"tenuto": {
-		"0001_init": "8dea9b99d89e83c2d954a5d5381e0873801f5a98425a51efbb537e342bffc943",
+		"0001_init":      "8dea9b99d89e83c2d954a5d5381e0873801f5a98425a51efbb537e342bffc943",
+		"0002_run_tasks": "a5ced85aa32ccc9496415fc1a8146d51a034802e08e7ee46c2a3d13e4b2097df",
 	},
 	"taskq": {
 		"0001_init": "8fb9cecc9a83a709b4fc302c70e457813d48d5c362ca65d5775f3286b170020e",
