@@ -513,6 +513,11 @@ func TestPendingActivityContractWindow(t *testing.T) {
 		if !deferred {
 			t.Fatalf("intents after refusal = %+v, want the activity intent deferred with the mismatch", rows)
 		}
+		// 拒绝释放派发记录：随后的周期补偿立即重投（它会停掉拒绝挂的 timer，派发记录挡住时就什么也不投）。
+		if _, _, err := controlled.Server.Reconcile(context.Background(), 30*time.Second, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		task = dequeueContractActivityWithin(t, controlled.Activities, "example.c", 4*time.Second)
 		registerContractWorkerReporting(t, controlled.Server, true, false)
 		if refused, err := controlled.Server.RefuseIncompatibleActivityClaim(context.Background(), task, run); err != nil || refused {
 			t.Fatalf("new-input worker claim refused=%v err=%v, want accepted", refused, err)
@@ -657,8 +662,13 @@ func completeContractActivity(t *testing.T, server *engine.Server, router *memor
 // dequeueContractActivity 以 contract-worker 的身份从 contract-replay 队列领取下一个任务，断言它的类型。
 func dequeueContractActivity(t *testing.T, router *memory.ActivityQueueRouter, activityType string) protocol.Task {
 	t.Helper()
+	return dequeueContractActivityWithin(t, router, activityType, 10*time.Second)
+}
+
+func dequeueContractActivityWithin(t *testing.T, router *memory.ActivityQueueRouter, activityType string, wait time.Duration) protocol.Task {
+	t.Helper()
 	worker := protocol.WorkerRoutingInfo{Namespace: protocol.DefaultNamespace, Identity: "contract-worker", BuildID: "contract-build"}
-	ctx, cancel := context.WithTimeout(protocol.WithWorkerRoutingInfo(protocol.WithNamespace(context.Background(), protocol.DefaultNamespace), worker), 10*time.Second)
+	ctx, cancel := context.WithTimeout(protocol.WithWorkerRoutingInfo(protocol.WithNamespace(context.Background(), protocol.DefaultNamespace), worker), wait)
 	defer cancel()
 	lease, err := router.Dequeue(ctx, "contract-replay")
 	if err != nil {

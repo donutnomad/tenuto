@@ -447,8 +447,12 @@ func (s *Server) recoverActivityRetries(ctx context.Context, runID string, force
 			}
 		}
 		if disposition == execution.ActivityRecoveryAwaitRetry {
-			// Scheduled 的 Activity 每轮都是候选（读它不省查询），重试退避不受 horizon 限制。
-			s.timers.Arm(activityTimerRef(timerActivityTask, runID, st.ScheduledEventID), *st.NextAttemptAt)
+			// Scheduled 的 Activity 每轮都是候选（读它不省查询），重试退避不受 horizon 限制。本进程已为同一个到期时刻
+			// 挂着投递 timer 时不替换：快路径挂的那个带着投递意图的快照，到期会记一次投递（RecordRunTaskDelivery）。
+			ref := activityTimerRef(timerActivityTask, runID, st.ScheduledEventID)
+			if deadline, armed := s.timers.Deadline(ref); !armed || !deadline.Equal(*st.NextAttemptAt) {
+				s.timers.Arm(ref, *st.NextAttemptAt)
+			}
 			continue
 		}
 
