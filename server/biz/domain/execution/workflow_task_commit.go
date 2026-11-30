@@ -43,8 +43,9 @@ type WorkflowTaskCommit struct {
 // CloseEvent.WorkflowTaskCompleted.SeenThroughEventID is the last event the
 // worker saw, and replay puts the later facts into the next decision batch
 // (executor.SplitBatches). Either way they were not part of the decision. A
-// non-terminal decision commits
-// and leaves them to the next workflow task (result.UnseenFacts). A decision
+// non-terminal decision commits and leaves them to the next workflow task: the
+// flushed activation facts set ActivationPending, and the caller's
+// EnsureWorkflowTaskScheduled in the same transaction schedules it. A decision
 // that closes the Workflow would drop them, so it is closed as failed with
 // unhandled_events and the caller schedules a new task, like Temporal's
 // UNHANDLED_COMMAND. The failure marks the Run closing
@@ -92,7 +93,6 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 	if err != nil || !result.ClosedInserted {
 		return result, err
 	}
-	result.UnseenFacts = unseen
 	runChanged := run.adoptProgramVersion(commit.ProgramVersion)
 	if slices.ContainsFunc(commit.Commands, func(command history.Command) bool { return command.Type == history.CmdUpsertSearchAttributes }) {
 		if err := tx.SyncRunSearchAttributes(run.ID); err != nil {

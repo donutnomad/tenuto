@@ -12,7 +12,10 @@ import (
 // LeaseAction 是 withWorkflowLease 中 fn 返回的"后续动作"声明（对标 Temporal UpdateWorkflowAction）。
 // fn 只描述意图，由骨架在同一事务的末尾统一执行——保持 fn 体纯业务。
 type LeaseAction struct {
-	ScheduleWFT bool // 需要调度一次 WorkflowTask（仅当 run 仍 Running），见 execution.EnsureWorkflowTaskScheduled
+	// ScheduleWFT 表示需要调度一次 WorkflowTask（仅当 run 仍 Running），见 execution.EnsureWorkflowTaskScheduled。Run 已有
+	// open WFT 时它不写任何东西：WFT 已 started 时 fn 写下的事实进了缓冲区，由这个 WFT 的关闭事务 flush 后调度下一个
+	// WFT，这里既不调度也不重投。
+	ScheduleWFT bool
 	// AfterSignal 表示这次调度由 Signal 触发：重试 Run 仍在首个 Workflow Task 的退避期内时不调度，
 	// 见 execution.ScheduleWorkflowTaskOptions.RespectRetryBackoff。
 	AfterSignal bool

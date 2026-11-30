@@ -166,7 +166,9 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 
 `start` 在该 Workflow ID 已有进行中的 Run 时返回 `current run conflict`；`signal-with-start` 与 `update-with-start` 复用进行中的 Run。三者在 current Run 已结束时都启动新 Run，新 Run 使用该 Workflow Type 当前 active 的 Program。
 
-`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答第一次的 `event_id`。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答这条 Signal 的 `event_id`。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+
+`signal` 的应答是 `{event_id}`。`event_id`（`signal` 与 `signal-with-start`）是这条 `WorkflowSignaled` 的事件 ID；Signal 在 Workflow Task 进行期间（已被 Worker 领取、尚未关闭）到达时为 0：它已经持久化、在缓冲区里，这个 Workflow Task 关闭时才写入 History、分配事件 ID，见 [Event History](/concepts/event-history#执行期间到达的事实)。同一个 `request_id` 的重发在写入 History 之前应答 0，之后应答真实的事件 ID。
 
 ## 载荷中的数字
 
@@ -183,7 +185,7 @@ complete · activation · complete-activation · timed-out · failed
 
 `config`、`events`、`status` 的请求体是 `{task_token, program_version?}`，读取 token 所属的 Run。`complete` 提交按完整 History 重放得到的命令；`activation` 与 `complete-activation` 是 Execution Cache 命中时的增量激活与提交。两组端点都只接受 Workflow Task 的 token。
 
-`failed` 的请求体是 `{task_token, cause, reason}`，`cause` 只接受 Worker 的失败原因：`non_deterministic_error`（重放与 History 不一致）、`execution_session_invalid`（Execution Cache 的 session 校验失败，下一次从完整 History 恢复）、`workflow_panic`（Workflow 代码或解释器 panic，见 [Failure 参考](/reference/failures#workflow-代码的-panic)）、`payload_size_limit_exceeded`（命令总量超过上限，或 `complete` 被 413 拒绝，见 [容量上限](/operations/capacity-limits#载荷大小)）。`unhandled_events`、`run_resumed`、`reset_workflow` 由 Server 写入（Workflow Task 需要重做，不计连续失败、不退避），`force_close` 由 Server 在不经过 Workflow Task 关闭 Run 时写入（伴随终态事件，见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)），Worker 上报它们或其他取值返回 400。`unhandled_events` 只在一批含结束 Workflow 的命令（Complete、Fail、Cancel、ContinueAsNew）、而 Workflow Task 执行期间到达了 Worker 没有看到的事实时写入；其他命令照常提交，新事实交给下一个 Workflow Task。
+`failed` 的请求体是 `{task_token, cause, reason}`，`cause` 只接受 Worker 的失败原因：`non_deterministic_error`（重放与 History 不一致）、`execution_session_invalid`（Execution Cache 的 session 校验失败，下一次从完整 History 恢复）、`workflow_panic`（Workflow 代码或解释器 panic，见 [Failure 参考](/reference/failures#workflow-代码的-panic)）、`payload_size_limit_exceeded`（命令总量超过上限，或 `complete` 被 413 拒绝，见 [容量上限](/operations/capacity-limits#载荷大小)）。`unhandled_events`、`run_resumed`、`reset_workflow` 由 Server 写入（Workflow Task 需要重做，不计连续失败、不退避），`force_close` 由 Server 在不经过 Workflow Task 关闭 Run 时写入（伴随终态事件，见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)），Worker 上报它们或其他取值返回 400。`unhandled_events` 只在一批含结束 Workflow 的命令（Complete、Fail、Cancel、ContinueAsNew）、而 Workflow Task 执行期间有事实进了缓冲区时写入；其他命令照常提交，缓冲的事实随完成写入 History、交给下一个 Workflow Task。
 
 ## Update 请求体
 
@@ -216,7 +218,7 @@ complete · activation · complete-activation · timed-out · failed
 }
 ```
 
-`args` / `update_args` 按 Handler 业务参数的顺序排列，零参数 Handler 传空数组。`wait_stage` 取 `Accepted` 或 `Completed`（区分大小写），省略为 `Accepted`；其他取值返回 400。响应是 `{update_id, run_id, accepted_event_id, stage, outcome}`；`run_id` 是接受这次 Update 的 Run，之后按它等待结果；`outcome` 在 Update 完成后出现，只含 `success`（结果 Payload）或 `failure`（`message`、`type`、`timeoutType`、`nonRetryable`、`details`、`cause`）之一。
+`args` / `update_args` 按 Handler 业务参数的顺序排列，零参数 Handler 传空数组。`wait_stage` 取 `Accepted` 或 `Completed`（区分大小写），省略为 `Accepted`；其他取值返回 400。响应是 `{update_id, run_id, accepted_event_id, stage, outcome}`；`run_id` 是接受这次 Update 的 Run，之后按它等待结果；`accepted_event_id` 是 `WorkflowUpdateAccepted` 的事件 ID，Update 在 Workflow Task 进行期间被接受时为 0（已持久化、在缓冲区里，这个 Workflow Task 关闭时写入 History，见 [Event History](/concepts/event-history#执行期间到达的事实)），同一个 Update ID 的重发在写入 History 之后应答真实的事件 ID；`outcome` 在 Update 完成后出现，只含 `success`（结果 Payload）或 `failure`（`message`、`type`、`timeoutType`、`nonRetryable`、`details`、`cause`）之一。
 
 ## 等待 Run 结束
 

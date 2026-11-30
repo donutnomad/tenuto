@@ -25,8 +25,6 @@ type WorkflowTaskCompletionResult struct {
 	// History 里有它没看到的激活事实）：本次完成没有提交，已写入 WorkflowTaskFailed(unhandled_events) 并 flush 缓冲区，
 	// 同一事务按 ActivationPending 调度下一个 WFT。
 	Superseded bool
-	// UnseenFacts 表示本次完成已提交，Workflow Task 进行期间到达的事实留给下一个 Workflow Task，调用方提交后调度它。
-	UnseenFacts    bool
 	ClosedInserted bool
 	ClosedEventID  int64
 	CommandEvents  []WorkflowTaskCommandEventResult

@@ -29,8 +29,8 @@ import (
 //
 // 缓冲行属锁层级 L2（LockTracker.BufferedEventRows）：只在持有 Run 的 execution state 行锁之后访问。
 //
-// 本版本（N）具备读取、去重、flush 与 force-close，但生产不准入缓冲（bufferAdmissionDefault 为 false），滚动升级期间
-// 与上一版本混跑时不会产生上一版本不认识的缓冲行；下一版本（N+1）打开准入，只能回滚到 N。
+// 本版本（N+1）打开准入（bufferAdmissionDefault 为 true）。上一版本（N）具备读取、去重、flush 与 force-close 但不准入，
+// 所以本版本只能与 N 混跑、只能回滚到 N；更早的版本不认识缓冲区，会让缓冲中的事实滞留或丢失。
 // ============================================
 
 // BufferedEventID 是缓冲事件的占位 ID：事件进了缓冲区、还没有 History 事件 ID 时，Append、AppendIdempotent 与事务内的
@@ -38,8 +38,9 @@ import (
 // 对外的应答（Signal 的 event_id、Update 的 accepted_event_id）把它写成 0（ExternalEventID）。
 const BufferedEventID int64 = -123
 
-// bufferAdmissionDefault 是生产的准入开关：版本 N 为 false，N+1 改为 true。
-const bufferAdmissionDefault = false
+// bufferAdmissionDefault 是生产的准入开关：版本 N 为 false，N+1（本版本）为 true。测试用 SetBufferAdmissionForTest(false)
+// 模拟 N 版副本。
+const bufferAdmissionDefault = true
 
 var bufferAdmission atomic.Bool
 
