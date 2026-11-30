@@ -38,6 +38,8 @@
 
 ### 其他
 
+- [ ] 落后的 sticky session 追赶增量时（修复见 51f55316），重放比对失败的错误文案里 `Workflow Task <n>` 是相对增量的序号，与冷路径的序号不同；事件 ID 正确。要改成绝对序号需要 session 记录已完成的 WFT 数。
+- [ ] 可选加固：sticky 缓存命中时比较 `StickyGeneration`，或服务端在 `GetWorkflowActivation` 标记游标落后（增量里含其他 Worker 完成的 WFT），用于观测。Worker 端已能正确追赶，暂不做。
 - [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（Activity）或 Workflow Task 超时才重投。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
 - [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。
 - [ ] update handler 优先运行（SDKPriorityUpdateHandling）没有按 History 设开关。等到需要兼容已部署的 Run 时再补。
