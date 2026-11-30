@@ -67,8 +67,8 @@ func (s *Server) planNewRun(namespace, workflowType, workflowID string, input ma
 }
 
 // commitStart 在一个事务里写入 Run、current 指针和 WorkflowStarted，并执行 with 写入的
-// 同事务内容（SignalWithStart 的 Signal、UpdateWithStart 的 UpdateAccepted）；提交后调度首个
-// Workflow Task 并注册超时 timer。
+// 同事务内容（SignalWithStart 的 Signal、UpdateWithStart 的 UpdateAccepted）与首个 Workflow Task 的调度；提交后
+// 投递它并注册超时 timer。
 func (s *Server) commitStart(ctx context.Context, plan *startPlan, with func(tx execution.ExecutionTx) error) (err error) {
 	run := plan.run
 	ctx, span := s.telemetry.start(ctx, "StartWorkflow", workflowSpanAttributes(run.Namespace, run.WorkflowID, run.ID, run.WorkflowType)...)
@@ -79,13 +79,16 @@ func (s *Server) commitStart(ctx context.Context, plan *startPlan, with func(tx 
 			return err
 		}
 		if with != nil {
-			return with(tx)
+			if err := with(tx); err != nil {
+				return err
+			}
 		}
-		return nil
+		return s.ensureWorkflowTask(ctx, tx, run.ID, run)
 	}); err != nil {
 		return err
 	}
-	return s.activateStartedRun(context.WithoutCancel(ctx), run)
+	s.armRunTimers(run)
+	return nil
 }
 
 // StartWorkflow 按 Workflow Type 启动一个 Run。
@@ -369,15 +372,6 @@ func (s *Server) prepareStartedRun(run *execution.Run) (string, string, history.
 	}
 	applyRunTimeouts(run, cfg, s.clock.Now())
 	return execution.PrepareStartedRun(run, cfg.Name, execution.ExecutionTimeoutMs(cfg.ExecutionTimeout))
-}
-
-func (s *Server) activateStartedRun(ctx context.Context, run *execution.Run) error {
-	// 事务外（本质非事务）：队列入队 + 内存 timer。截止时间已随 Run 写入。
-	if err := s.scheduleWorkflowTask(ctx, run.ID); err != nil {
-		return err
-	}
-	s.armRunTimers(run)
-	return nil
 }
 
 func (s *Server) continuedWorkflowType(runID string, requestedType string) (string, error) {

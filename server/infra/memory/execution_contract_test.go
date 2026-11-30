@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
@@ -8,6 +9,12 @@ import (
 	"github.com/donutnomad/tenuto/server/biz/domain/execution/executiontest"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
+
+// TestMain 关闭提交前的 WFT 调度核对：这里的契约与单元测试直接驱动存储和领域函数，不经过引擎的写路径。
+func TestMain(m *testing.M) {
+	execution.SkipWorkflowTaskScheduleCheckForTest()
+	os.Exit(m.Run())
+}
 
 func newContractManager(*testing.T) execution.ExecutionManager { return memory.NewExecutionManager() }
 

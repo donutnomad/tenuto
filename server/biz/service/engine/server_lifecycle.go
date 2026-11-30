@@ -20,7 +20,7 @@ func (s *Server) cancelRun(runID, reason string) error {
 	if already {
 		return nil
 	}
-	if err := s.runInTx(context.Background(), "request_cancellation", func(tx execution.ExecutionTx) error {
+	return s.runInTx(context.Background(), "request_cancellation", func(tx execution.ExecutionTx) error {
 		run, err := tx.GetRunForUpdate(runID)
 		if err != nil {
 			return err
@@ -29,11 +29,11 @@ func (s *Server) cancelRun(runID, reason string) error {
 		if err != nil {
 			return err
 		}
-		return execution.RequestCancellation(tx, run, treeID, branchID, reason)
-	}); err != nil {
-		return err
-	}
-	return s.scheduleWorkflowTask(context.Background(), runID)
+		if err := execution.RequestCancellation(tx, run, treeID, branchID, reason); err != nil {
+			return err
+		}
+		return s.ensureWorkflowTask(context.Background(), tx, runID, run)
+	})
 }
 
 // CancelWorkflow 请求协作式取消请求寻址的 Run（runID 为空时按 workflowID 解析 current），拿 per-(namespace, workflowID) 锁。

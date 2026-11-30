@@ -161,7 +161,7 @@ func (s *Server) SetRunPolicy(ctx context.Context, namespace, runID, policy stri
 		return nil, err
 	}
 	defer release()
-	// 策略与恢复时关闭的 Workflow Task 在同一事务提交。
+	// 策略、恢复时关闭的 Workflow Task 与恢复调度的 Workflow Task 在同一事务提交。
 	// 请求的 ctx 只用于入口的取消检查；写入与调度不随请求取消。
 	writeCtx := context.Background()
 	var updated *execution.Run
@@ -175,12 +175,15 @@ func (s *Server) SetRunPolicy(ctx context.Context, namespace, runID, policy stri
 			return err
 		}
 		updated = run
-		return execution.OverrideRunPolicy(tx, run, policy, treeID, branchID, s.telemetry.inject(writeCtx))
+		if err := execution.OverrideRunPolicy(tx, run, policy, treeID, branchID, s.telemetry.inject(writeCtx)); err != nil {
+			return err
+		}
+		// 显式恢复入口：策略与恢复的 WFT 同事务提交，不看 blocked 退避；暂停时删掉的 open WFT 投递意图在这里重新写入。
+		opts := s.workflowTaskScheduleOptions(writeCtx, run)
+		opts.Resume = true
+		_, err = execution.EnsureWorkflowTaskScheduled(tx, run.ID, opts)
+		return err
 	}); err != nil {
-		return nil, err
-	}
-	// 显式恢复入口：暂停中的 Run 在策略更新后重新调度 WFT；未暂停的 Run 无影响。
-	if err := s.resumeWorkflowTask(writeCtx, ref.ID); err != nil {
 		return nil, err
 	}
 	return updated, nil

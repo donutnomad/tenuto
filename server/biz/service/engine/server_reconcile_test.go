@@ -321,7 +321,7 @@ func TestStopCancelsPendingWorkflowTaskReschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv.scheduleWorkflowTaskAfter(context.Background(), run.ID, 20*time.Millisecond)
+	srv.scheduleWorkflowTaskAfter(run.ID, 20*time.Millisecond)
 	srv.Stop()
 	time.Sleep(80 * time.Millisecond)
 

@@ -147,16 +147,17 @@ func (s *Server) completeActivityAttempt(ctx context.Context, runID string, bran
 			RunID: runID, TreeID: tid, BranchID: bid,
 			ScheduledEventID: scheduledEventID, Attempt: attempt, Stamp: stamp, Now: now,
 		}, output)
-		return err
+		if err != nil || !completed {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); err != nil {
 		return err
 	}
-	if !completed {
-		return nil
+	if completed {
+		s.stopActivityTimers(runID, scheduledEventID) // 终态后停内存 timer（事务外，无锁交叉）
 	}
-	s.stopActivityTimers(runID, scheduledEventID) // 终态后停内存 timer（事务外，无锁交叉）
-	postCommitCtx := context.WithoutCancel(ctx)
-	return s.scheduleWorkflowTask(postCommitCtx, runID)
+	return nil
 }
 
 // ActivityTaskToken 是异步完成时外部系统交回的 Activity Task Token。
@@ -257,25 +258,27 @@ func (s *Server) failActivityAttempt(ctx context.Context, runID string, branch r
 			RunID: runID, TreeID: tid, BranchID: bid,
 			ScheduledEventID: scheduledEventID, Attempt: attempt, Stamp: stamp, Now: now,
 		}, failure)
-		return txErr
+		if txErr != nil || !result.Terminal {
+			return txErr
+		}
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); err != nil {
 		return err
 	}
-
-	return s.settleActivityFailure(ctx, runID, scheduledEventID, result)
+	s.settleActivityFailure(runID, scheduledEventID, result)
+	return nil
 }
 
-func (s *Server) settleActivityFailure(ctx context.Context, runID string, scheduledEventID int64, failure execution.ActivityFailureResult) error {
+// settleActivityFailure 是失败或超时提交后的进程内动作：重试时挂退避 timer，不再重试时停掉 Activity 的 timer
+// （下一个 WFT 已随失败同事务调度）。
+func (s *Server) settleActivityFailure(runID string, scheduledEventID int64, failure execution.ActivityFailureResult) {
 	if failure.RetryState != nil {
 		s.scheduleActivityRetryTimer(failure.RetryState)
-		return nil
+		return
 	}
 	if failure.Terminal {
 		s.stopActivityTimers(runID, scheduledEventID)
-		postCommitCtx := context.WithoutCancel(ctx)
-		return s.scheduleWorkflowTask(postCommitCtx, runID)
 	}
-	return nil
 }
 
 // ResetActivity 把一个 pending（Scheduled/Started/重试中）的 activity 的 attempt 重置回 1
@@ -371,13 +374,17 @@ func (s *Server) releaseActivityAttempt(ctx context.Context, runID string, branc
 			RunID: runID, TreeID: tid, BranchID: bid,
 			ScheduledEventID: scheduledEventID, Attempt: history.NormalizeActivityAttempt(attempt), Stamp: stamp, Now: s.clock.Now(),
 		})
-		return err
+		if err != nil || !release.Cancelled {
+			return err
+		}
+		// 已请求取消的 Activity 随交还以 ActivityCancelled 结束，同事务调度 WFT。
+		return s.ensureWorkflowTask(ctx, tx, runID, nil)
 	}); err != nil {
 		return err
 	}
 	if release.Cancelled {
 		s.stopActivityTimers(runID, scheduledEventID)
-		return s.scheduleWorkflowTask(context.WithoutCancel(ctx), runID)
+		return nil
 	}
 	released := release.Redispatch
 	if released == nil {

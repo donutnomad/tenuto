@@ -151,7 +151,8 @@ func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 			}
 			server.Stop()
 
-			// timeoutWorkflowTask 的事务提交，紧接着的调度因进程退出没有执行。
+			// 旧版本留下的窗口：timeoutWorkflowTask 的事务提交，紧接着的调度因进程退出没有执行（现在调度与超时同事务
+			// 提交，这里绕过提交前的调度核对构造这个状态）。
 			clk.Advance(protocol.DefaultWorkflowTaskTimeout + time.Second)
 			run, err := mgr.Get(runID)
 			if err != nil {
@@ -161,6 +162,7 @@ func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			restore := execution.SkipWorkflowTaskScheduleCheckForTest()
 			if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
 				_, err := execution.TimeoutWorkflowTask(tx, execution.WorkflowTaskTimeout{
 					RunID: runID, TreeID: treeID, BranchID: branchID, ScheduledEventID: open,
@@ -170,6 +172,7 @@ func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
+			restore()
 			state, err := mgr.GetWorkflowExecutionState(runID)
 			if err != nil || !state.NeedsWorkflowTask() {
 				t.Fatalf("after the timeout: needs_workflow_task=%v err=%v, want the run to need a workflow task", state.NeedsWorkflowTask(), err)

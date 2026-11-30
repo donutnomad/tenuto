@@ -19,12 +19,15 @@ func closeRun(tx ExecutionTx, run *Run, status history.Status, output map[string
 }
 
 // closePendingStates 在 Run 结束的事务里关闭它仍未触发的 timer 与仍未结束的 Activity（RunClosed，不写事件，
-// 与 Temporal 关闭 Run 时随 mutable state 丢弃 pending timer 与 activity 一致）。
+// 与 Temporal 关闭 Run 时随 mutable state 丢弃 pending timer 与 activity 一致），并删除它的全部投递意图。
 func closePendingStates(tx ExecutionTx, runID string) error {
 	if err := tx.CloseScheduledTimers(runID); err != nil {
 		return err
 	}
-	return tx.CloseOpenActivities(runID)
+	if err := tx.CloseOpenActivities(runID); err != nil {
+		return err
+	}
+	return tx.DeleteRunTasks(runID)
 }
 
 // MarkTerminal sets the Run's terminal status, and its output for a completed

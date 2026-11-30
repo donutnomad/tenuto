@@ -38,7 +38,15 @@ func PauseRun(tx ExecutionTx, run *Run, message string) error {
 	if !run.MarkConfigError(message) {
 		return nil
 	}
-	return tx.UpdateRun(run)
+	if err := tx.UpdateRun(run); err != nil {
+		return err
+	}
+	// 暂停的 Run 不派发 WFT：删除 open WFT 的投递意图，set-policy 恢复时重新写入（EnsureWorkflowTaskScheduled 的 Resume）。
+	state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
+	if err != nil || state.OpenWorkflowTaskEventID == 0 {
+		return err
+	}
+	return tx.DeleteRunTask(workflowTaskIntentKey(run.ID, state.OpenWorkflowTaskEventID))
 }
 
 // OverridePolicy 写入运行中策略 override，并清除升级诊断与暂停状态；current 内容不变。

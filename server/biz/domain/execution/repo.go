@@ -170,6 +170,9 @@ type ExecutionTx interface {
 	// 写入的事件。MySQL 上加锁读取，与 AppendIdempotent 的去重判定一致。
 	GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (eventID int64, found bool, err error)
 	Append(runID, treeID, branchID string, event history.Event) (eventID int64, err error)
+	// AppendWorkflowTaskScheduled 在持有 execution state 行锁的事务里追加 WorkflowTaskScheduled；Run 已有 open WFT 时
+	// 不追加，返回它的 ID 与 inserted=false。调度判定见 EnsureWorkflowTaskScheduled。
+	AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (eventID int64, inserted bool, err error)
 	AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (eventID int64, inserted bool, err error)
 	AppendWorkflowTaskCompleted(runID, treeID, branchID string, closeEvent history.Event, commandEvents []history.Event) (WorkflowTaskCompletionResult, error)
 	UpsertActivityState(state *ActivityState) error
@@ -182,6 +185,9 @@ type ExecutionTx interface {
 	// state 来自本事务的 GetTimerStateForUpdate，行已存在且已加锁。
 	UpdateTimerState(state *TimerState) error
 	GetTimerStateForUpdate(runID string, scheduledEventID int64) (*TimerState, bool, error)
+	// ListTimerStates 带行锁读 Run 的全部 timer state（含本事务写入的），按调度事件 ID 升序；调用方已持有这个 Run 的
+	// execution state 行锁。
+	ListTimerStates(runID string) ([]*TimerState, error)
 	// CloseScheduledTimers 把 Run 仍为 Scheduled 的 timer（含本事务写入的）置为 RunClosed，UpdatedAt 取存储的时钟；
 	// MySQL 上是一条 UPDATE。Run 结束的事务调用它。
 	CloseScheduledTimers(runID string) error

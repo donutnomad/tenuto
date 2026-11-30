@@ -10,11 +10,11 @@ import (
 )
 
 // LeaseAction 是 withWorkflowLease 中 fn 返回的"后续动作"声明（对标 Temporal UpdateWorkflowAction）。
-// fn 只描述意图，由骨架在事务外、锁内统一执行——保持 fn 体纯业务。
+// fn 只描述意图，由骨架在同一事务的末尾统一执行——保持 fn 体纯业务。
 type LeaseAction struct {
-	ScheduleWFT bool // 需要调度一次 WorkflowTask（仅当 run 仍 Running）
+	ScheduleWFT bool // 需要调度一次 WorkflowTask（仅当 run 仍 Running），见 execution.EnsureWorkflowTaskScheduled
 	// AfterSignal 表示这次调度由 Signal 触发：重试 Run 仍在首个 Workflow Task 的退避期内时不调度，
-	// 见 scheduleWorkflowTaskAfterSignal。
+	// 见 execution.ScheduleWorkflowTaskOptions.RespectRetryBackoff。
 	AfterSignal bool
 }
 
@@ -78,7 +78,7 @@ var errLeasedCurrentRunClosed = errors.New("leased current run is closed")
 // withWorkflowLease 是写操作的统一骨架（对标 Temporal GetAndUpdateWorkflowWithNew）。
 //
 // 流程：拿 per-(namespace, workflowID) 锁 → 锁内解析 current（runID=="" 时，防解析后漂移）→ 在 RunInTx 内用
-// GetRunForUpdate 读取 run 并调 fn 原子写回 → 锁内、事务外按 LeaseAction 调度 WFT → defer release。fn 拿到的
+// GetRunForUpdate 读取 run 并调 fn 原子写回，同一事务末尾按 LeaseAction 调度 WFT → 提交后投递 → defer release。fn 拿到的
 // run 是持有 execution state 行锁时读到的，其它副本已提交的改动都在里面。
 //
 // ⚠️ key 用 workflowLockKey(namespace, workflowID)（per-(namespace, workflowID) 粒度）：
@@ -125,7 +125,12 @@ func (s *Server) withWorkflowLease(ctx context.Context, namespace, workflowID, r
 			if checkCurrent && history.IsTerminalStatus(run.Status) {
 				return errLeasedCurrentRunClosed
 			}
-			act, e = fn(tx, run)
+			if act, e = fn(tx, run); e != nil || !act.ScheduleWFT {
+				return e
+			}
+			opts := s.workflowTaskScheduleOptions(ctx, run)
+			opts.RespectRetryBackoff = act.AfterSignal
+			_, e = execution.EnsureWorkflowTaskScheduled(tx, run.ID, opts)
 			return e
 		})
 		if !errors.Is(txErr, errLeasedCurrentRunClosed) {
@@ -143,14 +148,6 @@ func (s *Server) withWorkflowLease(ctx context.Context, namespace, workflowID, r
 			attempt = maxCurrentRunLeaseAttempts
 		}
 		ref = current
-	}
-
-	if act.ScheduleWFT { // 锁内、事务外调度
-		postCommitCtx := context.WithoutCancel(ctx)
-		if act.AfterSignal {
-			return s.scheduleWorkflowTaskAfterSignal(postCommitCtx, ref.ID)
-		}
-		return s.scheduleWorkflowTask(postCommitCtx, ref.ID)
 	}
 	return nil
 }
@@ -214,9 +211,7 @@ func (s *Server) startOrAcceptUpdate(
 		return plan.run.ID, nil
 	}
 
-	var scheduled bool
 	if txErr := s.runInTx(ctx, "workflow_lease", func(tx execution.ExecutionTx) error {
-		scheduled = false // 死锁重放时上一次尝试的结果作废。
 		current, e := tx.GetRunForUpdate(currentID)
 		if e != nil {
 			return e
@@ -239,15 +234,12 @@ func (s *Server) startOrAcceptUpdate(
 			return e
 		}
 		*result = accepted
-		scheduled = sched
-		return nil
+		if !sched {
+			return nil
+		}
+		return s.ensureWorkflowTask(ctx, tx, currentID, current)
 	}); txErr != nil {
 		return "", txErr
-	}
-	if scheduled {
-		if e := s.scheduleWorkflowTask(context.WithoutCancel(ctx), currentID); e != nil {
-			return "", e
-		}
 	}
 	return currentID, nil
 }
@@ -326,15 +318,14 @@ func (s *Server) startOrSignal(
 		if e != nil {
 			return e
 		}
-		eventID, e = execution.RecordSignal(tx, current, treeID, branchID, signalName, requestID, signalInput)
-		return e
+		if eventID, e = execution.RecordSignal(tx, current, treeID, branchID, signalName, requestID, signalInput); e != nil {
+			return e
+		}
+		// 同事务调度（已有 open WFT 时不写）。重试 Run 的退避期内也立即调度：同 Temporal
+		// signalwithstartworkflow 在 EnableSignalWithStartWorkflowTaskBackoff 默认关闭时的行为，与普通 Signal 不同。
+		return s.ensureWorkflowTask(ctx, tx, currentID, current)
 	}); txErr != nil {
 		return "", 0, txErr
-	}
-	// 锁内、事务外调度（幂等：已有 open WFT 则 no-op）。重试 Run 的退避期内也立即调度：同 Temporal
-	// signalwithstartworkflow 在 EnableSignalWithStartWorkflowTaskBackoff 默认关闭时的行为，与普通 Signal 不同。
-	if e := s.scheduleWorkflowTask(context.WithoutCancel(ctx), currentID); e != nil {
-		return "", 0, e
 	}
 	return currentID, eventID, nil
 }

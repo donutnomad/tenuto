@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/donutnomad/tenuto/protocol"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
@@ -389,113 +390,104 @@ func (s *Server) DispatchPendingTasks(ctx context.Context) (dispatch.WorkflowDis
 	return result, err
 }
 
-// scheduleWorkflowTask 在新事实写入之后调度 Workflow Task：Run 不在 Running 时不调度；Run 处于 WFT 失败退避期内
-// （blocked）时也不调度，事实留在 History 里（ActivationPending），由退避到期时的重试一并处理，与 Temporal 在
-// WFT 失败后保留 transient WFT、新事件并入下一次尝试一致。退避到期与显式恢复走 resumeWorkflowTask。
-func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string) error {
-	state, err := s.mgr.GetWorkflowExecutionState(runID)
-	if err != nil {
-		return err
+// workflowTaskScheduleOptions 是本 Server 的 WFT 调度参数：当前时刻、ctx 的 trace 与 WFT 失败退避；run 是事务内读到的
+// Run（可以为 nil）。
+func (s *Server) workflowTaskScheduleOptions(ctx context.Context, run *execution.Run) execution.ScheduleWorkflowTaskOptions {
+	return execution.ScheduleWorkflowTaskOptions{
+		Run: run, Now: s.clock.Now(), TraceContext: s.telemetry.inject(ctx),
+		BackoffBase: s.wftBackoffBase, BackoffCap: s.wftBackoffCap,
 	}
-	if state.Status != history.StatusRunning {
-		return nil
-	}
-	if retryAt, blocked := state.BlockedRetryAt(s.wftBackoffBase, s.wftBackoffCap); blocked && retryAt.After(s.clock.Now()) {
-		return nil
-	}
-	return s.appendWorkflowTask(ctx, runID)
 }
 
-// resumeWorkflowTask 在 WFT 失败退避到期或显式恢复（set-policy）时调度 Workflow Task，不看 blocked 退避。
-func (s *Server) resumeWorkflowTask(ctx context.Context, runID string) error {
-	status, err := s.GetRunStatus(runID)
-	if err != nil {
-		return err
-	}
-	if status != history.StatusRunning {
-		return nil
-	}
-	return s.appendWorkflowTask(ctx, runID)
+// ensureWorkflowTask 在产生事实的事务末尾按 execution.EnsureWorkflowTaskScheduled 调度 Workflow Task；写入的投递意图
+// 由 runInTx 在提交后投递。
+func (s *Server) ensureWorkflowTask(ctx context.Context, tx execution.ExecutionTx, runID string, run *execution.Run) error {
+	_, err := execution.EnsureWorkflowTaskScheduled(tx, runID, s.workflowTaskScheduleOptions(ctx, run))
+	return err
 }
 
-// appendWorkflowTask 写入 WorkflowTaskScheduled（已有 open WFT 时复用它）并派发。
-func (s *Server) appendWorkflowTask(ctx context.Context, runID string) error {
-	// ConfigError 暂停推进：等待人工修复后显式 set-policy 恢复。期间到达的
-	// signal/activity 完成只留在 history，恢复后由新的 WFT 统一 replay。
-	// UpgradeError 不阻塞调度，失败重试由 WFT 退避机制负责重调度。
-	// Run 读一次：ConfigError 判定、History 分支与 namespace 都取自它（后两者在 Run 创建后不变）。
-	current, err := s.mgr.Get(runID)
-	if err != nil {
+// scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿与 WFT 失败退避到期这类没有新事实、
+// 只是时间到了的场合使用。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
+func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string, mode execution.ScheduleWorkflowTaskOptions) error {
+	return s.runInTx(ctx, "schedule_workflow_task", func(tx execution.ExecutionTx) error {
+		opts := s.workflowTaskScheduleOptions(ctx, nil)
+		opts.Resume, opts.RespectRetryBackoff = mode.Resume, mode.RespectRetryBackoff
+		_, err := execution.EnsureWorkflowTaskScheduled(tx, runID, opts)
+		return err
+	})
+}
+
+// intentTx 记下事务写入的 WFT 投递意图，供提交后的快路径投递。死锁重放的每一次尝试用新的 intentTx。
+type intentTx struct {
+	execution.ExecutionTx
+	tasks []*execution.RunTask
+}
+
+func (t *intentTx) UpsertRunTask(task *execution.RunTask) error {
+	if err := t.ExecutionTx.UpsertRunTask(task); err != nil {
 		return err
 	}
-	if current.ConfigError != "" {
-		return nil
-	}
-	treeID, branchID, err := runBranchInfoFromRun(current)
-	if err != nil {
-		return err
-	}
-	event := history.NewWorkflowTaskScheduledEvent(protocol.DefaultWorkflowTaskTimeout.Milliseconds())
-	event.WorkflowTaskScheduled.TraceContext = s.telemetry.inject(ctx)
-	eventID, inserted, err := s.appendWorkflowTaskScheduled(runID, treeID, branchID, event)
-	if err != nil {
-		return err
-	}
-	traceContext := event.WorkflowTaskScheduled.TraceContext
-	if !inserted {
-		persisted, ok, err := s.mgr.GetWorkflowTaskScheduledEvent(runID, eventID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fmt.Errorf("workflow task scheduled event %d missing for run %s", eventID, runID)
-		}
-		traceContext = persisted.WorkflowTaskScheduled.TraceContext
-	}
-	// dispatched=false 且 err=nil 是去重门控命中（该 WFT 已在队列或已派发），属正常路径，
-	// 不记录。非 nil err 才是真故障：本函数被多处 post-commit 路径调用，改为返回错误会把
-	// 已提交的状态变更误报为失败，且 reconciler 有兜底重投，故只记日志不改控制流。
-	if _, err := s.dispatchWorkflowTask(ctx, protocol.Task{
-		Namespace:        protocol.NormalizeNamespace(current.Namespace),
-		Type:             protocol.TaskTypeWorkflow,
-		RunID:            runID,
-		ScheduledEventID: eventID,
-		TraceContext:     cloneStringMap(traceContext),
-	}); err != nil {
-		s.logger.Error("workflow task dispatch failed; reconciler will redispatch",
-			slog.String("run_id", runID),
-			slog.Int64("scheduled_event_id", eventID),
-			slog.Any("err", err),
-		)
+	if task.Kind == execution.RunTaskWorkflowTask {
+		t.tasks = slices.DeleteFunc(t.tasks, func(other *execution.RunTask) bool { return other.RunTaskKey == task.RunTaskKey })
+		t.tasks = append(t.tasks, task)
 	}
 	return nil
 }
 
-// scheduleWorkflowTaskAfterSignal 在 Signal 写入之后调度 Workflow Task。重试 Run 仍在首个 Workflow Task 的退避期内时
-// 不调度：Signal 留在 History 里，由退避到期时的 Workflow Task 一并处理。与 Temporal signalworkflow 的
-// createWorkflowTask := !IsWorkflowPendingOnWorkflowTaskBackoff() 一致；取消请求、Update 与 SignalWithStart 不看退避，立即调度。
-func (s *Server) scheduleWorkflowTaskAfterSignal(ctx context.Context, runID string) error {
-	state, err := s.mgr.GetWorkflowExecutionState(runID)
-	if err != nil {
-		return err
-	}
-	if pending, err := s.pendingOnWorkflowTaskBackoff(state); err != nil || pending {
-		return err
-	}
-	return s.scheduleWorkflowTask(ctx, runID)
+func (t *intentTx) DeleteRunTask(key execution.RunTaskKey) error {
+	t.tasks = slices.DeleteFunc(t.tasks, func(task *execution.RunTask) bool { return task.RunTaskKey == key })
+	return t.ExecutionTx.DeleteRunTask(key)
 }
 
-// pendingOnWorkflowTaskBackoff 见 execution.WorkflowExecutionState.PendingOnWorkflowTaskBackoff；调度过
-// Workflow Task 的 Run 不读 timer。
-func (s *Server) pendingOnWorkflowTaskBackoff(state *execution.WorkflowExecutionState) (bool, error) {
-	if state.HadOrHasWorkflowTask() {
-		return false, nil
+func (t *intentTx) DeleteRunTasks(runID string) error {
+	t.tasks = slices.DeleteFunc(t.tasks, func(task *execution.RunTask) bool { return task.RunID == runID })
+	return t.ExecutionTx.DeleteRunTasks(runID)
+}
+
+// capturingIntents 包装 fn，返回的 intents 在事务成功后是本事务（最后一次尝试）写入的 WFT 投递意图。
+func capturingIntents(fn func(execution.ExecutionTx) error) (wrapped func(execution.ExecutionTx) error, intents func() []*execution.RunTask) {
+	var last *intentTx
+	return func(tx execution.ExecutionTx) error {
+			last = &intentTx{ExecutionTx: tx}
+			return fn(last)
+		}, func() []*execution.RunTask {
+			if last == nil {
+				return nil
+			}
+			return last.tasks
+		}
+}
+
+// deliverWorkflowTasks 是 WFT 投递意图的快路径：事务提交后立即经 dispatch.Service 投递，成功时按事务里写入的快照
+// 记一次投递（RecordRunTaskDelivery，推后下次补投时刻），失败时推后意图并记下错误（DeferRunTask）。派发记录
+// （tenuto_task_dispatches）与 reconciler 的补投在扫描器上线之前继续兜底，这里的失败只记日志。
+func (s *Server) deliverWorkflowTasks(ctx context.Context, tasks []*execution.RunTask) {
+	ctx = context.WithoutCancel(ctx)
+	for _, task := range tasks {
+		_, err := s.dispatchWorkflowTask(ctx, protocol.Task{
+			Namespace:        task.Namespace,
+			Type:             protocol.TaskTypeWorkflow,
+			RunID:            task.RunID,
+			ScheduledEventID: task.ScheduledEventID,
+			TraceContext:     cloneStringMap(task.TraceContext),
+		})
+		now := s.clock.Now()
+		if err != nil {
+			s.logger.Error("workflow task dispatch failed; reconciler will redispatch",
+				slog.String("run_id", task.RunID),
+				slog.Int64("scheduled_event_id", task.ScheduledEventID),
+				slog.Any("err", err),
+			)
+			if deferErr := s.mgr.DeferRunTask(task.RunTaskKey, now.Add(execution.RunTaskFastPathGrace), err.Error()); deferErr != nil {
+				s.logger.Warn("defer workflow task intent failed", slog.String("run_id", task.RunID), slog.Any("err", deferErr))
+			}
+			continue
+		}
+		next := now.Add(dispatch.RedeliveryWait(taskDispatchLeaseTTL, task.Deliveries+1))
+		if _, err := s.mgr.RecordRunTaskDelivery(task, next, now); err != nil {
+			s.logger.Warn("record workflow task delivery failed", slog.String("run_id", task.RunID), slog.Any("err", err))
+		}
 	}
-	timers, err := s.mgr.ListTimerStates(state.RunID)
-	if err != nil {
-		return false, err
-	}
-	return state.PendingOnWorkflowTaskBackoff(timers), nil
 }
 
 func (s *Server) dispatchWorkflowTask(ctx context.Context, task protocol.Task) (dispatched bool, err error) {

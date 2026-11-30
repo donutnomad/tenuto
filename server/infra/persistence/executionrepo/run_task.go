@@ -2,6 +2,8 @@ package executionrepo
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/donutnomad/gsql"
@@ -28,6 +30,7 @@ func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 	if err != nil {
 		return fmt.Errorf("run task trace context: %w", err)
 	}
+	t.recordWorkflowTaskIntent(task.RunTaskKey, true)
 	now := t.store.clock.Now()
 	row := &RunTaskPO{
 		RunID:            task.RunID,
@@ -49,11 +52,13 @@ func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 
 func (t *gormExecutionTx) DeleteRunTask(key execution.RunTaskKey) error {
 	t.locks.Leaf()
+	t.recordWorkflowTaskIntent(key, false)
 	return gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Delete(t.db).Error
 }
 
 func (t *gormExecutionTx) DeleteRunTasks(runID string) error {
 	t.locks.Leaf()
+	t.recordWorkflowTaskIntent(execution.RunTaskKey{RunID: runID, Kind: execution.RunTaskWorkflowTask}, false)
 	return gsql.From[RunTaskPO](RunTaskSchema).Where(RunTaskSchema.RunID.Eq(runID)).Delete(t.db).Error
 }
 
@@ -143,4 +148,28 @@ func runTaskRowToTask(row *RunTaskPO) (*execution.RunTask, error) {
 		CreatedAt:       row.CreatedAt,
 		UpdatedAt:       row.UpdatedAt,
 	}, nil
+}
+
+// recordWorkflowTaskIntent 为提交前的 WFT 调度核对记下本事务对 WFT 投递意图的最后一次写入。
+func (t *gormExecutionTx) recordWorkflowTaskIntent(key execution.RunTaskKey, wrote bool) {
+	if key.Kind != execution.RunTaskWorkflowTask {
+		return
+	}
+	if t.wroteWorkflowTask == nil {
+		t.wroteWorkflowTask = make(map[string]bool)
+	}
+	t.wroteWorkflowTask[key.RunID] = wrote
+}
+
+// checkWorkflowTasksScheduled 对本事务持有行锁的每个 Run 做 execution.CheckWorkflowTaskScheduled。
+func (t *gormExecutionTx) checkWorkflowTasksScheduled() error {
+	for _, runID := range slices.Sorted(maps.Keys(t.states)) {
+		if err := execution.CheckWorkflowTaskScheduled(t.states[runID], t.wroteWorkflowTask[runID],
+			func() (*execution.Run, error) { return t.GetRunForUpdate(runID) },
+			func() ([]*execution.TimerState, error) { return t.ListTimerStates(runID) },
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }

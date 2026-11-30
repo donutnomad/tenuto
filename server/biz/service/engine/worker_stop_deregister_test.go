@@ -110,11 +110,14 @@ func TestPurgeExpiredActivityWorkerVersionsKeepsWorkersTargetedByRunningRuns(t *
 		t.Fatal(err)
 	}
 	started := history.NewWorkflowStartedEvent(nil, run.ID, "", run.WorkflowID, "Workflow", 0)
+	// 只需要一个运行中的 Run，不调度它的 WFT。
+	restore := execution.SkipWorkflowTaskScheduleCheckForTest()
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
 		return execution.CommitStartedRun(tx, run, "", run.ID, run.ID, started)
 	}); err != nil {
 		t.Fatal(err)
 	}
+	restore()
 	clk.Advance(expiredWorkerVersionRetention + time.Second)
 	if purged, err := server.PurgeExpiredActivityWorkerVersions(); err != nil || purged != 1 {
 		t.Fatalf("purge = %d, %v; want only the route of gone-pod", purged, err)

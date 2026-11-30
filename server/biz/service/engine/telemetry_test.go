@@ -161,7 +161,9 @@ func TestDelayedWorkflowTaskPreservesTraceContext(t *testing.T) {
 	}
 
 	rootCtx, root := tracerProvider.Tracer("test").Start(context.Background(), "root")
-	server.scheduleWorkflowTaskAfter(rootCtx, run.ID, 0)
+	if err := server.scheduleWorkflowTask(rootCtx, run.ID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
+		t.Fatal(err)
+	}
 	root.End()
 
 	events, err := mgr.GetEvents(run.ID)
@@ -174,44 +176,6 @@ func TestDelayedWorkflowTaskPreservesTraceContext(t *testing.T) {
 	got := traceContextFromCarrier(propagator, events[0].WorkflowTaskScheduled.TraceContext)
 	if got.TraceID() != root.SpanContext().TraceID() {
 		t.Fatalf("delayed task trace ID = %s, want %s", got.TraceID(), root.SpanContext().TraceID())
-	}
-}
-
-func TestReusedWorkflowTaskUsesPersistedTraceContext(t *testing.T) {
-	tracerProvider := sdktrace.NewTracerProvider()
-	propagator := propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
-	providers := tenutotel.Providers{TracerProvider: tracerProvider, Propagator: propagator}
-	t.Cleanup(func() { _ = tracerProvider.Shutdown(context.Background()) })
-
-	mgr := memory.NewExecutionManager()
-	queue := newTestTaskQueue()
-	server := assembleServer(mgr, queue, newTestTaskQueue(), WithTelemetry(providers))
-	run := &execution.Run{ID: "run-reused-trace", WorkflowID: "wf-reused-trace", WorkflowType: "wf-reused-trace", Status: history.StatusRunning}
-	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) }); err != nil {
-		t.Fatal(err)
-	}
-
-	firstCtx, first := tracerProvider.Tracer("test").Start(context.Background(), "first-parent")
-	firstCarrier := propagation.MapCarrier{}
-	propagator.Inject(firstCtx, firstCarrier)
-	event := history.NewWorkflowTaskScheduledEvent(worker.DefaultWorkflowTaskTimeout.Milliseconds())
-	event.WorkflowTaskScheduled.TraceContext = cloneStringMap(firstCarrier)
-	if _, err := mgr.Append(run.ID, run.ID, run.ID, event); err != nil {
-		t.Fatal(err)
-	}
-	first.End()
-
-	secondCtx, second := tracerProvider.Tracer("test").Start(context.Background(), "second-parent")
-	if err := server.scheduleWorkflowTask(secondCtx, run.ID); err != nil {
-		t.Fatal(err)
-	}
-	second.End()
-	if len(queue.tasks) != 1 {
-		t.Fatalf("queued tasks = %d", len(queue.tasks))
-	}
-	got := traceContextFromCarrier(propagator, queue.tasks[0].Task.TraceContext)
-	if got.TraceID() != first.SpanContext().TraceID() {
-		t.Fatalf("reused task trace ID = %s, want persisted %s", got.TraceID(), first.SpanContext().TraceID())
 	}
 }
 

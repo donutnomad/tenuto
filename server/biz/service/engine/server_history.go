@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -25,14 +24,6 @@ func runBranchInfoFromRun(run *execution.Run) (treeID, branchID string, err erro
 		return "", "", fmt.Errorf("run %s: %w", run.ID, err)
 	}
 	return branch.TreeID, branch.BranchID, nil
-}
-
-func (s *Server) appendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
-	if event.WorkflowTaskScheduled == nil {
-		event.WorkflowTaskScheduled = &history.WorkflowTaskScheduledEvent{}
-	}
-	eventID, inserted, err := execution.AppendEvent(s.mgr, runID, treeID, branchID, event)
-	return eventID, inserted, s.closeAtHistoryLimit(context.Background(), err)
 }
 
 // workflowAlreadyTerminated 报告 Run 是否已有终态，读 execution state。

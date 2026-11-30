@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -139,7 +140,7 @@ func (m *ExecutionManager) ListRecoveryRunIDs(dueBefore time.Time) ([]string, er
 
 func (m *ExecutionManager) Append(runID, treeID, branchID string, event history.Event) (int64, error) {
 	var eventID int64
-	err := m.RunInTx(func(tx execution.ExecutionTx) error {
+	err := m.runInTx(false, func(tx execution.ExecutionTx) error {
 		id, err := tx.Append(runID, treeID, branchID, event)
 		eventID = id
 		return err
@@ -150,7 +151,7 @@ func (m *ExecutionManager) Append(runID, treeID, branchID string, event history.
 func (m *ExecutionManager) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
 	var eventID int64
 	var inserted bool
-	err := m.RunInTx(func(tx execution.ExecutionTx) error {
+	err := m.runInTx(false, func(tx execution.ExecutionTx) error {
 		id, ok, err := tx.AppendIdempotent(runID, treeID, branchID, event)
 		eventID, inserted = id, ok
 		return err
@@ -160,7 +161,7 @@ func (m *ExecutionManager) AppendIdempotent(runID, treeID, branchID string, even
 
 func (m *ExecutionManager) AppendWorkflowTaskCompletedWithEvents(runID, treeID, branchID string, closeEvent history.Event, commandEvents []history.Event) (execution.WorkflowTaskCompletionResult, error) {
 	var result execution.WorkflowTaskCompletionResult
-	err := m.RunInTx(func(tx execution.ExecutionTx) error {
+	err := m.runInTx(false, func(tx execution.ExecutionTx) error {
 		var err error
 		result, err = tx.AppendWorkflowTaskCompleted(runID, treeID, branchID, closeEvent, commandEvents)
 		return err
@@ -168,25 +169,13 @@ func (m *ExecutionManager) AppendWorkflowTaskCompletedWithEvents(runID, treeID, 
 	return result, err
 }
 
-// AppendWorkflowTaskScheduled 在 Run 没有 open 的 Workflow Task 时追加 scheduled 事件；已有时返回它的 ID
-// 与 inserted=false。open 的 Workflow Task 由 execution state 记录，与 gorm 后端在状态行锁内的判定一致。
+// AppendWorkflowTaskScheduled 在一个事务里调用 memExecutionTx.AppendWorkflowTaskScheduled。
 func (m *ExecutionManager) AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
-	if event.WorkflowTaskScheduled == nil {
-		event.WorkflowTaskScheduled = &history.WorkflowTaskScheduledEvent{}
-	}
 	var eventID int64
 	var inserted bool
-	err := m.RunInTx(func(tx execution.ExecutionTx) error {
-		state, err := tx.GetWorkflowExecutionStateForUpdate(runID)
-		if err != nil {
-			return err
-		}
-		if state.OpenWorkflowTaskEventID > 0 {
-			eventID = state.OpenWorkflowTaskEventID
-			return nil
-		}
-		eventID, err = tx.Append(runID, treeID, branchID, event)
-		inserted = err == nil
+	err := m.runInTx(false, func(tx execution.ExecutionTx) error {
+		var err error
+		eventID, inserted, err = tx.AppendWorkflowTaskScheduled(runID, treeID, branchID, event)
 		return err
 	})
 	return eventID, inserted, err
@@ -195,7 +184,7 @@ func (m *ExecutionManager) AppendWorkflowTaskScheduled(runID, treeID, branchID s
 func (m *ExecutionManager) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
 	var eventID int64
 	var inserted bool
-	err := m.RunInTx(func(tx execution.ExecutionTx) error {
+	err := m.runInTx(false, func(tx execution.ExecutionTx) error {
 		id, ok, err := tx.AppendWorkflowTaskClosed(runID, treeID, branchID, event)
 		eventID, inserted = id, ok
 		return err
@@ -302,7 +291,13 @@ func (m *ExecutionManager) ForkBranch(req execution.ForkBranchRequest) (*executi
 	return &execution.ForkBranchResponse{BranchToken: token}, nil
 }
 
+// RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；存储自带的单写入便捷方法
+// （Append、AppendIdempotent 等）不核对，它们只供测试与工具直接构造 History。
 func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
+	return m.runInTx(execution.WorkflowTaskScheduleCheckEnabled(), fn)
+}
+
+func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.ExecutionTx) error) error {
 	m.txMu.Lock()
 	defer m.txMu.Unlock()
 
@@ -320,6 +315,11 @@ func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) erro
 	}
 	if err := fn(tx); err != nil {
 		return err // 未 commit，缓冲丢弃 → 回滚
+	}
+	if checkSchedule {
+		if err := tx.checkWorkflowTasksScheduled(); err != nil {
+			return err
+		}
 	}
 	return tx.commit()
 }
@@ -512,6 +512,26 @@ func (t *memExecutionTx) AppendWorkflowTaskClosed(runID, treeID, branchID string
 	}
 	t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: event, size: size})
 	return id, true, nil
+}
+
+// AppendWorkflowTaskScheduled 在 Run 没有 open 的 Workflow Task 时追加 scheduled 事件；已有时返回它的 ID
+// 与 inserted=false。open 的 Workflow Task 取本事务可见的 execution state，与 gorm 后端在状态行锁内的判定一致。
+func (t *memExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
+	if event.WorkflowTaskScheduled == nil {
+		event.WorkflowTaskScheduled = &history.WorkflowTaskScheduledEvent{}
+	}
+	state, err := t.GetWorkflowExecutionStateForUpdate(runID)
+	if err != nil {
+		return 0, false, err
+	}
+	if state.OpenWorkflowTaskEventID > 0 {
+		return state.OpenWorkflowTaskEventID, false, nil
+	}
+	eventID, err := t.Append(runID, treeID, branchID, event)
+	if err != nil {
+		return 0, false, err
+	}
+	return eventID, true, nil
 }
 
 // AppendWorkflowTaskCompleted 在事务缓冲内写 WFT close 与命令事件（幂等）。去重判定同时看本 Run
@@ -746,6 +766,77 @@ func (t *memExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID i
 		}
 	}
 	return t.timers.GetTimerState(runID, scheduledEventID)
+}
+
+// ListTimerStates 返回 runID 已提交的 timer 叠加本事务的写入与关闭，按调度事件 ID 升序。
+func (t *memExecutionTx) ListTimerStates(runID string) ([]*execution.TimerState, error) {
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, err
+	}
+	committed, err := t.timers.ListTimerStates(runID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]*execution.TimerState, len(committed))
+	for _, st := range committed {
+		byID[st.ScheduledEventID] = st
+	}
+	for _, st := range t.pendingTimers {
+		if st.RunID == runID {
+			byID[st.ScheduledEventID] = cloneTimerState(st)
+		}
+	}
+	if slices.Contains(t.pendingTimerCloses, runID) {
+		for _, st := range byID {
+			if st.IsScheduled() {
+				st.Status = execution.TimerStatusEnums.RunClosed
+			}
+		}
+	}
+	out := slices.Collect(maps.Values(byID))
+	slices.SortFunc(out, func(a, b *execution.TimerState) int { return cmp.Compare(a.ScheduledEventID, b.ScheduledEventID) })
+	return out, nil
+}
+
+// checkWorkflowTasksScheduled 对本事务写过 History、Run 或激活的每个 Run 做 execution.CheckWorkflowTaskScheduled。
+func (t *memExecutionTx) checkWorkflowTasksScheduled() error {
+	runIDs := map[string]bool{}
+	for _, pe := range t.pendingEvents {
+		runIDs[pe.runID] = true
+	}
+	for _, run := range t.pendingRuns {
+		runIDs[run.ID] = true
+	}
+	for _, run := range t.pendingRunUpdates {
+		runIDs[run.ID] = true
+	}
+	for _, activation := range t.pendingActivations {
+		runIDs[activation.runID] = true
+	}
+	wrote := map[string]bool{}
+	for _, op := range t.pendingRunTaskOps {
+		switch {
+		case op.task != nil && op.task.Kind == execution.RunTaskWorkflowTask:
+			wrote[op.task.RunID] = true
+		case op.runID != "":
+			wrote[op.runID] = false
+		case op.key.Kind == execution.RunTaskWorkflowTask:
+			wrote[op.key.RunID] = false
+		}
+	}
+	for _, runID := range slices.Sorted(maps.Keys(runIDs)) {
+		state, err := t.GetWorkflowExecutionStateForUpdate(runID)
+		if err != nil {
+			return err
+		}
+		if err := execution.CheckWorkflowTaskScheduled(state, wrote[runID],
+			func() (*execution.Run, error) { return t.GetRunForUpdate(runID) },
+			func() ([]*execution.TimerState, error) { return t.ListTimerStates(runID) },
+		); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *memExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflowState) error {

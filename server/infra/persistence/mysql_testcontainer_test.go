@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/persistence/executionrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 	"gorm.io/driver/mysql"
@@ -19,7 +20,9 @@ import (
 // server/infra/memory 上同样运行，默认的 go test ./... 覆盖内存后端。
 
 // TestMain 负责在全部测试结束后销毁共享容器。
+// TestMain 关闭提交前的 WFT 调度核对：这里的契约测试直接驱动存储，不经过引擎的写路径。
 func TestMain(m *testing.M) {
+	execution.SkipWorkflowTaskScheduleCheckForTest()
 	code := m.Run()
 	mysqltest.Terminate()
 	os.Exit(code)

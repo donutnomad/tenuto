@@ -273,23 +273,19 @@ func (s *Server) reconcileRunStatus(ctx context.Context, runID string, event his
 	})
 }
 
-// recoverWorkflowActivation 为「有新事实、没有 open WFT」的 run 补调度 WFT：
-// 覆盖事件已提交、随后调度 WFT 失败的窗口（activity/timer/child 关闭、signal 等）。
+// recoverWorkflowActivation 为「有新事实、没有 open WFT」的 run 补调度 WFT。WFT 的调度与事实同事务提交之后这种状态
+// 不再由写路径产生，这里补救旧版本留下的（事件已提交、随后的事务外调度失败）与升级混跑期间旧副本产生的 Run。
 func (s *Server) recoverWorkflowActivation(ctx context.Context, runID string, state *execution.WorkflowExecutionState, force bool) error {
 	retryAt, blocked := state.BlockedRetryAt(s.wftBackoffBase, s.wftBackoffCap)
 	if state.NeedsWorkflowTask() && (!blocked || !retryAt.After(s.clock.Now())) {
 		// 重试 run 的首个 WFT 由 RetryBackoff timer 到期时调度，退避期内不提前补调度。
-		if pending, err := s.pendingOnWorkflowTaskBackoff(state); err != nil || pending {
-			return err
-		}
-		return s.scheduleWorkflowTask(ctx, runID)
+		return s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{RespectRetryBackoff: true})
 	}
 	// Block 后 run 处于「Running 且无 open WFT，末个 WFT lifecycle 是 WorkflowTaskFailed」，退避期内到达的事实
 	// 也等这次重试。启动恢复在此按退避重挂延迟 timer；
 	// 周期补偿时进程内 timer 仍在，退避到期后由 FireOverdueTimers 接管。
 	if force && blocked {
-		ctx = s.telemetry.extract(ctx, state.WorkflowTask.LastFailureTraceContext)
-		s.scheduleWorkflowTaskAfter(ctx, runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
+		s.scheduleWorkflowTaskAfter(runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
 	}
 	return nil
 }
