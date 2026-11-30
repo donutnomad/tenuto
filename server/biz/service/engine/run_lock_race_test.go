@@ -78,7 +78,8 @@ func TestWorkflowTaskStartHonoursPolicySetByAnotherTransaction(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, treeID, branchID, nil)
+		_, err = execution.OverrideRunPolicy(tx, run, execution.RunPolicyPinned, treeID, branchID, nil)
+		return err
 	})
 
 	if _, started, err := server.startWorkflowTask(ctx, polled); err != nil || started {

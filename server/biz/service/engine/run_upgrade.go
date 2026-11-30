@@ -175,12 +175,15 @@ func (s *Server) SetRunPolicy(ctx context.Context, namespace, runID, policy stri
 			return err
 		}
 		updated = run
-		if err := execution.OverrideRunPolicy(tx, run, policy, treeID, branchID, s.telemetry.inject(writeCtx)); err != nil {
+		resumed, err := execution.OverrideRunPolicy(tx, run, policy, treeID, branchID, s.telemetry.inject(writeCtx))
+		if err != nil {
 			return err
 		}
-		// 显式恢复入口：策略与恢复的 WFT 同事务提交，不看 blocked 退避；暂停时删掉的 open WFT 投递意图在这里重新写入。
+		// 显式恢复入口：Run 从暂停中恢复时，策略与恢复的 WFT 同事务提交，不看 blocked 退避，暂停时删掉的 open WFT
+		// 投递意图在这里重新写入。没有暂停的 Run 只做普通的调度判定：open WFT 的投递意图还在、已投递过，不再重写，
+		// 也就不多投一份。
 		opts := s.workflowTaskScheduleOptions(writeCtx, run)
-		opts.Resume = true
+		opts.Resume = resumed
 		_, err = execution.EnsureWorkflowTaskScheduled(tx, run.ID, opts)
 		return err
 	}); err != nil {

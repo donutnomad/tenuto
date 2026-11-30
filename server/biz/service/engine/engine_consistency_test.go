@@ -196,10 +196,10 @@ func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
 	if _, err := srv.SetRunPolicy(context.Background(), "", runID, execution.RunPolicyAutoUpgrade); err != nil {
 		t.Fatal(err)
 	}
-	// set-policy 重写 open 且未 started 的 WFT 的投递意图，快路径再投一份：队列里有同一个 WFT 的两份投递。
+	// Run 没有暂停：set-policy 不重写 open 且未 started 的 WFT 的投递意图，队列里只有启动时的那一份投递。
 	queued := workflowTasks.snapshot()
-	if len(queued) != 2 || queued[0].Task.ScheduledEventID != queued[1].Task.ScheduledEventID {
-		t.Fatalf("queued workflow tasks = %+v, want two deliveries of the open workflow task", queued)
+	if len(queued) != 1 {
+		t.Fatalf("queued workflow tasks = %+v, want the one delivery of the open workflow task", queued)
 	}
 	pollCtx := protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "worker-1", BuildID: "build-1", WorkflowCapabilities: program.CurrentWLangCapabilities()})
 	first, err := srv.PollWorkflowTask(pollCtx)
