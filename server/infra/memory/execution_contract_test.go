@@ -43,6 +43,10 @@ func TestMemoryHistoryBranchContract(t *testing.T) {
 	executiontest.HistoryBranchContract(t, newContractManager)
 }
 
+func TestMemoryRunTaskContract(t *testing.T) {
+	executiontest.RunTaskContract(t, newContractManager)
+}
+
 func TestMemoryRunReadUnderLockContract(t *testing.T) {
 	executiontest.RunReadUnderLockContract(t, newContractManager)
 }

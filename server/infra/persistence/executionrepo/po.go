@@ -474,3 +474,48 @@ CREATE TABLE IF NOT EXISTS tenuto_deletion_tasks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 `
 }
+
+// RunTaskPO 是一条已提交、尚未被领取的投递意图（execution.RunTask，outbox）。
+// @Gsql
+// @Setter(setter=false, patch=v2)
+type RunTaskPO struct {
+	RunID            string     `gorm:"column:run_id"`
+	Kind             string     `gorm:"column:kind"`
+	ScheduledEventID int64      `gorm:"column:scheduled_event_id"`
+	Namespace        string     `gorm:"column:namespace"`
+	Attempt          int        `gorm:"column:attempt"`
+	Stamp            int64      `gorm:"column:stamp"`
+	FireAt           time.Time  `gorm:"column:fire_at"`
+	Deliveries       int        `gorm:"column:deliveries"`
+	LastDeliveredAt  *time.Time `gorm:"column:last_delivered_at"`
+	LastError        string     `gorm:"column:last_error"`
+	TraceContextJSON []byte     `gorm:"column:trace_context_json"`
+	CreatedAt        time.Time  `gorm:"column:created_at"`
+	UpdatedAt        time.Time  `gorm:"column:updated_at"`
+}
+
+func (RunTaskPO) TableName() string { return "tenuto_run_tasks" }
+
+func (RunTaskPO) MysqlCreateTable() string {
+	return `
+CREATE TABLE IF NOT EXISTS tenuto_run_tasks (
+  run_id             VARCHAR(191) NOT NULL,
+  -- workflow_task、activity_task
+  kind               VARCHAR(32)  NOT NULL,
+  scheduled_event_id BIGINT       NOT NULL,
+  namespace          VARCHAR(191) NOT NULL DEFAULT 'default',
+  attempt            INT          NOT NULL DEFAULT 0,
+  stamp              BIGINT       NOT NULL DEFAULT 0,
+  -- 扫描器处理它的时刻：新写入 = 提交时刻 + 快路径宽限；延迟任务 = NextAttemptAt；投递后 = 下次补投时刻。
+  fire_at            DATETIME(3)  NOT NULL,
+  deliveries         INT          NOT NULL DEFAULT 0,
+  last_delivered_at  DATETIME(3)  NULL,
+  last_error         TEXT,
+  trace_context_json BLOB,
+  created_at         DATETIME(3)  NOT NULL,
+  updated_at         DATETIME(3)  NOT NULL,
+  PRIMARY KEY (run_id, kind, scheduled_event_id),
+  INDEX idx_run_tasks_fire_at (fire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+`
+}

@@ -216,7 +216,7 @@ const forkCommitGrace = time.Hour
 // 删除顺序：
 //
 //	Step 0 锁住 tree 行，校验整树终态（以历史事件为准）且没有进行中的 fork
-//	Step 1 删 task_dispatches
+//	Step 1 删 task_dispatches 与 run_tasks
 //	Step 2 删 runs（含 is_current/current_marker）+ execution/activity/timer/child 状态
 //	Step 3 删 events + history_tree 行
 //	Step 4 删 deletion task 自身
@@ -326,13 +326,17 @@ func (s *Repository) DeleteTree(treeID string) error {
 
 // deleteRunRows 在事务内删掉一批 run 的 dispatch、附属状态与 run 行。
 //
-// 顺序固定：task_dispatches 最先 —— 它是唯一会把已删 run 重新拉回执行路径的表，中间态里
-// dispatcher 不能捞到一个状态已被删掉的 run；随后是附属状态，最后是 run 行。
+// 顺序固定：task_dispatches 与 run_tasks（投递意图）最先 —— 它们会把已删 run 重新拉回执行路径，中间态里
+// dispatcher 与扫描器不能捞到一个状态已被删掉的 run；随后是附属状态，最后是 run 行。
 // runs 行带 is_current/current_marker，删掉它即释放该 workflowID 的 current 槽位。
 // 附属状态表以 run_id 关联，tenuto_runs 的主键列是 id。
 func (s *Repository) deleteRunRows(tx *gorm.DB, runIDs []string) error {
 	if err := dispatchrepo.DeleteRunDispatches(tx, runIDs); err != nil {
 		return fmt.Errorf("task dispatches: %w", err)
+	}
+	if err := gsql.From[RunTaskPO](RunTaskSchema).
+		Where(RunTaskSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
+		return fmt.Errorf("run tasks: %w", err)
 	}
 	if err := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
 		Where(WorkflowExecutionStateSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {

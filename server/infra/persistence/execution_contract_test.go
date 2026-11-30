@@ -42,6 +42,10 @@ func TestGormHistoryBranchContract(t *testing.T) {
 	executiontest.HistoryBranchContract(t, newContractManager)
 }
 
+func TestGormRunTaskContract(t *testing.T) {
+	executiontest.RunTaskContract(t, newContractManager)
+}
+
 func TestGormRunReadUnderLockContract(t *testing.T) {
 	executiontest.RunReadUnderLockContract(t, newContractManager)
 }

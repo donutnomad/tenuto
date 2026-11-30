@@ -1,9 +1,11 @@
 package memory
 
 import (
+	"cmp"
 	"crypto/rand"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,7 +33,9 @@ type ExecutionManager struct {
 	*ChildWorkflowStateStore
 	*WorkflowExecutionStateStore
 
-	txMu            sync.Mutex
+	txMu sync.Mutex
+	// runTasks 是已提交的投递意图（outbox），由 txMu 保护：事务在 commit 时写入，RunTaskStore 的方法取 txMu 读写。
+	runTasks        map[execution.RunTaskKey]*execution.RunTask
 	historyTokenKey []byte
 	historyLimits   history.HistoryLimits
 	// clock 是存储的时间来源：事件时间、execution state 的时间字段与分页令牌有效期都取自它。
@@ -62,6 +66,7 @@ func newExecutionManager(limits history.HistoryLimits) *ExecutionManager {
 		TimerStateStore:             NewTimerStateStore(),
 		ChildWorkflowStateStore:     NewChildWorkflowStateStore(),
 		WorkflowExecutionStateStore: executionStates,
+		runTasks:                    make(map[execution.RunTaskKey]*execution.RunTask),
 		historyTokenKey:             tokenKey,
 		historyLimits:               limits,
 		clock:                       systemclock.Clock{},
@@ -308,6 +313,7 @@ func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) erro
 		children:        m.ChildWorkflowStateStore,
 		runs:            m.RunStore,
 		executionStates: m.WorkflowExecutionStateStore,
+		runTasks:        m.runTasks,
 		historyLimits:   m.historyLimits,
 		clock:           m.clock,
 		locks:           execution.NewLockTracker(),
@@ -328,6 +334,7 @@ type memExecutionTx struct {
 	children        *ChildWorkflowStateStore
 	runs            *RunStore
 	executionStates *WorkflowExecutionStateStore
+	runTasks        map[execution.RunTaskKey]*execution.RunTask
 	historyLimits   history.HistoryLimits
 	clock           clock.Clock
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
@@ -345,6 +352,15 @@ type memExecutionTx struct {
 	pendingResetRunIDs    []pendingResetRunID
 	pendingCurrentCASes   []pendingCurrentRunCAS
 	pendingActivations    []pendingActivation
+	// pendingRunTaskOps 按调用顺序记录本事务对投递意图的写入：同一事务里先删后写（或先写后删）以最后一次为准。
+	pendingRunTaskOps []pendingRunTaskOp
+}
+
+// pendingRunTaskOp 是事务内对投递意图的一次写入：task 非空是 upsert，否则按 key 删一条或按 runID 删整个 Run。
+type pendingRunTaskOp struct {
+	task  *execution.RunTask
+	key   execution.RunTaskKey
+	runID string
 }
 
 // pendingActivation 是事务内开始的一次 Workflow Task 激活，先于同一事务追加的事件应用。
@@ -657,7 +673,9 @@ func (t *memExecutionTx) branchAndPending(runID string) []history.Event {
 }
 
 func (t *memExecutionTx) UpsertActivityState(state *execution.ActivityState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	t.pendingStates = append(t.pendingStates, cloneActivityState(state))
 	state.ClearPatch()
 	return nil
@@ -671,7 +689,9 @@ func (t *memExecutionTx) UpdateActivityState(state *execution.ActivityState) err
 // GetActivityStateForUpdate 在 txMu 临界区内读 state（RunInTx 已持 txMu，故天然串行——
 // 这就是 memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventID int64) (*execution.ActivityState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	for i := len(t.pendingStates) - 1; i >= 0; i-- {
 		st := t.pendingStates[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {
@@ -682,7 +702,9 @@ func (t *memExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventI
 }
 
 func (t *memExecutionTx) UpsertTimerState(state *execution.TimerState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	t.pendingTimers = append(t.pendingTimers, cloneTimerState(state))
 	state.ClearPatch()
 	return nil
@@ -695,14 +717,18 @@ func (t *memExecutionTx) UpdateTimerState(state *execution.TimerState) error {
 
 // CloseScheduledTimers 在提交时关闭 runID 仍为 Scheduled 的 timer，排在本事务的 timer 写入之后。
 func (t *memExecutionTx) CloseScheduledTimers(runID string) error {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return err
+	}
 	t.pendingTimerCloses = append(t.pendingTimerCloses, runID)
 	return nil
 }
 
 // CloseOpenActivities 在提交时关闭 runID 仍为 Scheduled 或 Started 的 Activity，排在本事务的 Activity 写入之后。
 func (t *memExecutionTx) CloseOpenActivities(runID string) error {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return err
+	}
 	t.pendingActivityCloses = append(t.pendingActivityCloses, runID)
 	return nil
 }
@@ -710,7 +736,9 @@ func (t *memExecutionTx) CloseOpenActivities(runID string) error {
 // GetTimerStateForUpdate 在 txMu 临界区内读 timer state（RunInTx 已持 txMu，故天然串行——
 // 这就是 memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID int64) (*execution.TimerState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	for i := len(t.pendingTimers) - 1; i >= 0; i-- {
 		st := t.pendingTimers[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {
@@ -721,7 +749,9 @@ func (t *memExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID i
 }
 
 func (t *memExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflowState) error {
-	t.locks.ChildRow(state.RunID)
+	if err := t.locks.ChildRow(state.RunID); err != nil {
+		return err
+	}
 	t.pendingChildStates = append(t.pendingChildStates, cloneChildWorkflowState(state))
 	state.ClearPatch()
 	return nil
@@ -962,7 +992,9 @@ func (t *memExecutionTx) runStateSnapshot() map[string]runSnapshot {
 // GetChildWorkflowStateForUpdate 在 txMu 临界区内读 child state（RunInTx 已持 txMu，天然串行——
 // memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*execution.ChildWorkflowState, bool, error) {
-	t.locks.ChildRow(runID)
+	if err := t.locks.ChildRow(runID); err != nil {
+		return nil, false, err
+	}
 	for i := len(t.pendingChildStates) - 1; i >= 0; i-- {
 		st := t.pendingChildStates[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {
@@ -1053,5 +1085,110 @@ func (t *memExecutionTx) commit() error {
 			return err
 		}
 	}
+	now := t.clock.Now()
+	for _, op := range t.pendingRunTaskOps {
+		switch {
+		case op.task != nil:
+			task := op.task
+			task.CreatedAt, task.UpdatedAt = now, now
+			if existing, ok := t.runTasks[task.RunTaskKey]; ok {
+				task.CreatedAt = existing.CreatedAt
+			}
+			t.runTasks[task.RunTaskKey] = task
+		case op.runID != "":
+			for key := range t.runTasks {
+				if key.RunID == op.runID {
+					delete(t.runTasks, key)
+				}
+			}
+		default:
+			delete(t.runTasks, op.key)
+		}
+	}
 	return nil
+}
+
+// UpsertRunTask 在提交时写入投递意图（task.Normalize 之后的样子），同键已有行时保留它的 CreatedAt。
+func (t *memExecutionTx) UpsertRunTask(task *execution.RunTask) error {
+	t.locks.Leaf()
+	task.Normalize()
+	pending := cloneRunTask(task)
+	t.pendingRunTaskOps = append(t.pendingRunTaskOps, pendingRunTaskOp{task: pending})
+	return nil
+}
+
+func (t *memExecutionTx) DeleteRunTask(key execution.RunTaskKey) error {
+	t.locks.Leaf()
+	t.pendingRunTaskOps = append(t.pendingRunTaskOps, pendingRunTaskOp{key: key})
+	return nil
+}
+
+func (t *memExecutionTx) DeleteRunTasks(runID string) error {
+	t.locks.Leaf()
+	t.pendingRunTaskOps = append(t.pendingRunTaskOps, pendingRunTaskOp{runID: runID})
+	return nil
+}
+
+// ListDueRunTasks 与 MySQL 后端同序：fire_at 升序，再按主键 (run_id, kind, scheduled_event_id)。
+func (m *ExecutionManager) ListDueRunTasks(dueBefore time.Time, limit int) ([]*execution.RunTask, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("run task scan limit must be positive")
+	}
+	dueBefore = execution.RunTaskTime(dueBefore)
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	var due []*execution.RunTask
+	for _, task := range m.runTasks {
+		if !task.FireAt.After(dueBefore) {
+			due = append(due, cloneRunTask(task))
+		}
+	}
+	slices.SortFunc(due, func(a, b *execution.RunTask) int {
+		if c := a.FireAt.Compare(b.FireAt); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.RunID, b.RunID); c != 0 {
+			return c
+		}
+		if c := strings.Compare(string(a.Kind), string(b.Kind)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ScheduledEventID, b.ScheduledEventID)
+	})
+	if len(due) > limit {
+		due = due[:limit]
+	}
+	return due, nil
+}
+
+func (m *ExecutionManager) RecordRunTaskDelivery(seen *execution.RunTask, next, now time.Time) (bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	task, ok := m.runTasks[seen.RunTaskKey]
+	if !ok || task.Deliveries != seen.Deliveries || !task.FireAt.Equal(seen.FireAt) {
+		return false, nil
+	}
+	delivered := execution.RunTaskTime(now)
+	task.Deliveries++
+	task.FireAt, task.LastDeliveredAt, task.UpdatedAt = execution.RunTaskTime(next), &delivered, m.clock.Now()
+	return true, nil
+}
+
+func (m *ExecutionManager) DeferRunTask(key execution.RunTaskKey, at time.Time, errMsg string) error {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if task, ok := m.runTasks[key]; ok {
+		task.FireAt, task.LastError, task.UpdatedAt = execution.RunTaskTime(at), execution.RunTaskError(errMsg), m.clock.Now()
+	}
+	return nil
+}
+
+func cloneRunTask(task *execution.RunTask) *execution.RunTask {
+	cloned := *task
+	cloned.TraceContext = cloneStringMap(task.TraceContext)
+	if task.LastDeliveredAt != nil {
+		delivered := *task.LastDeliveredAt
+		cloned.LastDeliveredAt = &delivered
+	}
+	return &cloned
 }
