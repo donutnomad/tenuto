@@ -954,34 +954,37 @@ var TimerStateSchema = TimerStateSchemaType{
 }
 
 type WorkflowExecutionStateSchemaType struct {
-	RunID                    gsql.StringField   // string
-	NextEventID              gsql.IntField      // int64
-	LastEventID              gsql.IntField      // int64
-	HistoryEventCount        gsql.IntField      // int64
-	HistorySizeBytes         gsql.IntField      // int64
-	Status                   gsql.StringField   // string
-	ClosedAt                 gsql.DateTimeField // *time.Time
-	SearchAttributesJSON     gsql.StringField   // []byte
-	CurrentWaitingJSON       gsql.StringField   // []byte
-	OpenWaitsJSON            gsql.StringField   // []byte
-	FailureReason            gsql.StringField   // string
-	IsReset                  gsql.IntField      // bool
-	BlockedJSON              gsql.StringField   // []byte
-	Blocked                  gsql.IntField      // bool
-	NeedsWorkflowTask        gsql.IntField      // bool
-	OpenWorkflowTaskEventID  gsql.IntField      // int64
-	ExecutionGeneration      gsql.IntField      // int64
-	CurrentActivationID      gsql.StringField   // string
-	CurrentActivationAttempt gsql.IntField      // int
-	StickyWorkerIdentity     gsql.StringField   // string
-	StickyWorkerBuildID      gsql.StringField   // string
-	StickyGeneration         gsql.IntField      // int64
-	StickyExpiresAt          gsql.DateTimeField // *time.Time
-	StateVersion             gsql.IntField      // int64
-	UpdatedAt                gsql.DateTimeField // time.Time
-	fieldType                WorkflowExecutionStatePO
-	alias                    string
-	tableName                string
+	RunID                       gsql.StringField   // string
+	NextEventID                 gsql.IntField      // int64
+	LastEventID                 gsql.IntField      // int64
+	HistoryEventCount           gsql.IntField      // int64
+	HistorySizeBytes            gsql.IntField      // int64
+	Status                      gsql.StringField   // string
+	ClosedAt                    gsql.DateTimeField // *time.Time
+	SearchAttributesJSON        gsql.StringField   // []byte
+	CurrentWaitingJSON          gsql.StringField   // []byte
+	OpenWaitsJSON               gsql.StringField   // []byte
+	FailureReason               gsql.StringField   // string
+	IsReset                     gsql.IntField      // bool
+	BlockedJSON                 gsql.StringField   // []byte
+	Blocked                     gsql.IntField      // bool
+	NeedsWorkflowTask           gsql.IntField      // bool
+	OpenWorkflowTaskEventID     gsql.IntField      // int64
+	OpenWorkflowTaskScheduledAt gsql.DateTimeField // *time.Time
+	ExecutionGeneration         gsql.IntField      // int64
+	CurrentActivationID         gsql.StringField   // string
+	CurrentActivationAttempt    gsql.IntField      // int
+	StickyWorkerIdentity        gsql.StringField   // string
+	StickyWorkerBuildID         gsql.StringField   // string
+	StickyGeneration            gsql.IntField      // int64
+	StickyExecutionGeneration   gsql.IntField      // int64
+	StickyBoundEventID          gsql.IntField      // int64
+	StickyExpiresAt             gsql.DateTimeField // *time.Time
+	StateVersion                gsql.IntField      // int64
+	UpdatedAt                   gsql.DateTimeField // time.Time
+	fieldType                   WorkflowExecutionStatePO
+	alias                       string
+	tableName                   string
 }
 
 func (t WorkflowExecutionStateSchemaType) TableName() string {
@@ -1010,12 +1013,15 @@ func (t *WorkflowExecutionStateSchemaType) WithTable(tableName string) {
 	t.Blocked = t.Blocked.WithTable(&tn)
 	t.NeedsWorkflowTask = t.NeedsWorkflowTask.WithTable(&tn)
 	t.OpenWorkflowTaskEventID = t.OpenWorkflowTaskEventID.WithTable(&tn)
+	t.OpenWorkflowTaskScheduledAt = t.OpenWorkflowTaskScheduledAt.WithTable(&tn)
 	t.ExecutionGeneration = t.ExecutionGeneration.WithTable(&tn)
 	t.CurrentActivationID = t.CurrentActivationID.WithTable(&tn)
 	t.CurrentActivationAttempt = t.CurrentActivationAttempt.WithTable(&tn)
 	t.StickyWorkerIdentity = t.StickyWorkerIdentity.WithTable(&tn)
 	t.StickyWorkerBuildID = t.StickyWorkerBuildID.WithTable(&tn)
 	t.StickyGeneration = t.StickyGeneration.WithTable(&tn)
+	t.StickyExecutionGeneration = t.StickyExecutionGeneration.WithTable(&tn)
+	t.StickyBoundEventID = t.StickyBoundEventID.WithTable(&tn)
 	t.StickyExpiresAt = t.StickyExpiresAt.WithTable(&tn)
 	t.StateVersion = t.StateVersion.WithTable(&tn)
 	t.UpdatedAt = t.UpdatedAt.WithTable(&tn)
@@ -1054,12 +1060,15 @@ func (t WorkflowExecutionStateSchemaType) AllFields() field.BaseFields {
 		t.Blocked,
 		t.NeedsWorkflowTask,
 		t.OpenWorkflowTaskEventID,
+		t.OpenWorkflowTaskScheduledAt,
 		t.ExecutionGeneration,
 		t.CurrentActivationID,
 		t.CurrentActivationAttempt,
 		t.StickyWorkerIdentity,
 		t.StickyWorkerBuildID,
 		t.StickyGeneration,
+		t.StickyExecutionGeneration,
+		t.StickyBoundEventID,
 		t.StickyExpiresAt,
 		t.StateVersion,
 		t.UpdatedAt,
@@ -1074,33 +1083,36 @@ func (t WorkflowExecutionStateSchemaType) Star() field.IField {
 }
 
 var WorkflowExecutionStateSchema = WorkflowExecutionStateSchemaType{
-	tableName:                "tenuto_execution_states",
-	RunID:                    gsql.StringFieldOf[string]("tenuto_execution_states", "run_id"),
-	NextEventID:              gsql.IntFieldOf[int64]("tenuto_execution_states", "next_event_id"),
-	LastEventID:              gsql.IntFieldOf[int64]("tenuto_execution_states", "last_event_id"),
-	HistoryEventCount:        gsql.IntFieldOf[int64]("tenuto_execution_states", "history_event_count"),
-	HistorySizeBytes:         gsql.IntFieldOf[int64]("tenuto_execution_states", "history_size_bytes"),
-	Status:                   gsql.StringFieldOf[string]("tenuto_execution_states", "status"),
-	ClosedAt:                 gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "closed_at"),
-	SearchAttributesJSON:     gsql.StringFieldOf[[]byte]("tenuto_execution_states", "search_attributes_json"),
-	CurrentWaitingJSON:       gsql.StringFieldOf[[]byte]("tenuto_execution_states", "current_waiting_json"),
-	OpenWaitsJSON:            gsql.StringFieldOf[[]byte]("tenuto_execution_states", "open_waits_json"),
-	FailureReason:            gsql.StringFieldOf[string]("tenuto_execution_states", "failure_reason"),
-	IsReset:                  gsql.IntFieldOf[bool]("tenuto_execution_states", "is_reset"),
-	BlockedJSON:              gsql.StringFieldOf[[]byte]("tenuto_execution_states", "blocked_json"),
-	Blocked:                  gsql.IntFieldOf[bool]("tenuto_execution_states", "blocked"),
-	NeedsWorkflowTask:        gsql.IntFieldOf[bool]("tenuto_execution_states", "needs_workflow_task"),
-	OpenWorkflowTaskEventID:  gsql.IntFieldOf[int64]("tenuto_execution_states", "open_workflow_task_event_id"),
-	ExecutionGeneration:      gsql.IntFieldOf[int64]("tenuto_execution_states", "execution_generation"),
-	CurrentActivationID:      gsql.StringFieldOf[string]("tenuto_execution_states", "current_activation_id"),
-	CurrentActivationAttempt: gsql.IntFieldOf[int]("tenuto_execution_states", "current_activation_attempt"),
-	StickyWorkerIdentity:     gsql.StringFieldOf[string]("tenuto_execution_states", "sticky_worker_identity"),
-	StickyWorkerBuildID:      gsql.StringFieldOf[string]("tenuto_execution_states", "sticky_worker_build_id"),
-	StickyGeneration:         gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_generation"),
-	StickyExpiresAt:          gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "sticky_expires_at"),
-	StateVersion:             gsql.IntFieldOf[int64]("tenuto_execution_states", "state_version"),
-	UpdatedAt:                gsql.DateTimeFieldOf[time.Time]("tenuto_execution_states", "updated_at"),
-	fieldType:                WorkflowExecutionStatePO{},
+	tableName:                   "tenuto_execution_states",
+	RunID:                       gsql.StringFieldOf[string]("tenuto_execution_states", "run_id"),
+	NextEventID:                 gsql.IntFieldOf[int64]("tenuto_execution_states", "next_event_id"),
+	LastEventID:                 gsql.IntFieldOf[int64]("tenuto_execution_states", "last_event_id"),
+	HistoryEventCount:           gsql.IntFieldOf[int64]("tenuto_execution_states", "history_event_count"),
+	HistorySizeBytes:            gsql.IntFieldOf[int64]("tenuto_execution_states", "history_size_bytes"),
+	Status:                      gsql.StringFieldOf[string]("tenuto_execution_states", "status"),
+	ClosedAt:                    gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "closed_at"),
+	SearchAttributesJSON:        gsql.StringFieldOf[[]byte]("tenuto_execution_states", "search_attributes_json"),
+	CurrentWaitingJSON:          gsql.StringFieldOf[[]byte]("tenuto_execution_states", "current_waiting_json"),
+	OpenWaitsJSON:               gsql.StringFieldOf[[]byte]("tenuto_execution_states", "open_waits_json"),
+	FailureReason:               gsql.StringFieldOf[string]("tenuto_execution_states", "failure_reason"),
+	IsReset:                     gsql.IntFieldOf[bool]("tenuto_execution_states", "is_reset"),
+	BlockedJSON:                 gsql.StringFieldOf[[]byte]("tenuto_execution_states", "blocked_json"),
+	Blocked:                     gsql.IntFieldOf[bool]("tenuto_execution_states", "blocked"),
+	NeedsWorkflowTask:           gsql.IntFieldOf[bool]("tenuto_execution_states", "needs_workflow_task"),
+	OpenWorkflowTaskEventID:     gsql.IntFieldOf[int64]("tenuto_execution_states", "open_workflow_task_event_id"),
+	OpenWorkflowTaskScheduledAt: gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "open_workflow_task_scheduled_at"),
+	ExecutionGeneration:         gsql.IntFieldOf[int64]("tenuto_execution_states", "execution_generation"),
+	CurrentActivationID:         gsql.StringFieldOf[string]("tenuto_execution_states", "current_activation_id"),
+	CurrentActivationAttempt:    gsql.IntFieldOf[int]("tenuto_execution_states", "current_activation_attempt"),
+	StickyWorkerIdentity:        gsql.StringFieldOf[string]("tenuto_execution_states", "sticky_worker_identity"),
+	StickyWorkerBuildID:         gsql.StringFieldOf[string]("tenuto_execution_states", "sticky_worker_build_id"),
+	StickyGeneration:            gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_generation"),
+	StickyExecutionGeneration:   gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_execution_generation"),
+	StickyBoundEventID:          gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_bound_event_id"),
+	StickyExpiresAt:             gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "sticky_expires_at"),
+	StateVersion:                gsql.IntFieldOf[int64]("tenuto_execution_states", "state_version"),
+	UpdatedAt:                   gsql.DateTimeFieldOf[time.Time]("tenuto_execution_states", "updated_at"),
+	fieldType:                   WorkflowExecutionStatePO{},
 }
 
 // ================ settergen ================
@@ -1353,11 +1365,11 @@ func (t *TimerStatePO) ToPatch(input *execution.TimerState) map[string]any {
 	return values
 }
 
-// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json
+// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation
 func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionState) map[string]any {
 	b := w.ToPO(input)
 	fields := input.ExportPatch()
-	values := make(map[string]any, 20)
+	values := make(map[string]any, 21)
 	if fields.RunID.IsPresent() {
 		values["run_id"] = b.RunID
 	}
@@ -1391,6 +1403,10 @@ func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionSta
 	}
 	if fields.OpenWorkflowTaskEventID.IsPresent() {
 		values["open_workflow_task_event_id"] = b.OpenWorkflowTaskEventID
+	}
+	// OneToMany: WorkflowTask
+	if fields.WorkflowTask.IsPresent() {
+		values["open_workflow_task_scheduled_at"] = b.OpenWorkflowTaskScheduledAt
 	}
 	if fields.ExecutionGeneration.IsPresent() {
 		values["execution_generation"] = b.ExecutionGeneration

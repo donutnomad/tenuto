@@ -103,6 +103,12 @@ type WorkflowTaskProjection struct {
 	// CloseAttempted 表示最近关闭的 WFT 带着结束 Run 的命令、因 unhandled_events 作废：Run 正在关闭。
 	// 下一个 WFT 关闭时清除。
 	CloseAttempted bool `json:"close_attempted,omitempty"`
+	// OpenScheduledAt 是 open 且尚未 started 的 WFT 的 WorkflowTaskScheduled 时间；WFT started、关闭或 Run 结束时清空。
+	// sticky schedule-to-start 期限从它推导（dispatch.StickySession），MySQL 上另存一列供回落扫描按索引选取。
+	OpenScheduledAt *time.Time `json:"open_scheduled_at,omitempty"`
+	// LastAbandonedEventID 是最近一个 WorkflowTaskTimedOut 或非重做 WorkflowTaskFailed 的事件 ID：在它之前绑定的
+	// sticky 会话不再接手后续的 WFT（对标 Temporal 在 WFT 超时与失败时 ClearStickyTaskQueue）。
+	LastAbandonedEventID int64 `json:"last_abandoned_event_id,omitempty"`
 }
 
 // WorkflowExecutionStateStore 读写 execution state。Run 不存在时各方法返回 ErrRunNotFound。
@@ -160,6 +166,10 @@ func cloneWorkflowTaskProjection(task WorkflowTaskProjection) WorkflowTaskProjec
 	if task.StartToCloseDeadline != nil {
 		deadline := *task.StartToCloseDeadline
 		task.StartToCloseDeadline = &deadline
+	}
+	if task.OpenScheduledAt != nil {
+		scheduledAt := *task.OpenScheduledAt
+		task.OpenScheduledAt = &scheduledAt
 	}
 	task.LastFailureTraceContext = cloneStringMap(task.LastFailureTraceContext)
 	return task
@@ -502,6 +512,8 @@ func applyBlockedEvent(state *WorkflowExecutionState, event history.Event) {
 func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) {
 	task := state.WorkflowTask
 	typ := event.EventType()
+	// sticky 会话判定所需的两个事实（dispatch.StickySession）：待领取 WFT 的调度时间与最近一次被放弃的 WFT。
+	routingChanged := applyWorkflowTaskRoutingFacts(&task, event)
 	// 带结束 Run 命令的决策因 unhandled_events 作废时进入正在关闭状态（对标 Temporal 的 workflowCloseAttempted），
 	// 其余 WFT 关闭清除它。
 	if history.IsWorkflowTaskCloseEventType(typ) {
@@ -529,6 +541,9 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 	case isWorkflowTaskLifecycleEvent(typ):
 		task.ActivationPending = false
 	default:
+		if routingChanged {
+			state.setWorkflowTask(task)
+		}
 		return
 	}
 	switch typ {
@@ -552,6 +567,32 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 		task.StartToCloseDeadline = nil
 	}
 	state.setWorkflowTask(task)
+}
+
+// applyWorkflowTaskRoutingFacts 折叠 OpenScheduledAt 与 LastAbandonedEventID，报告是否改了 task。
+func applyWorkflowTaskRoutingFacts(task *WorkflowTaskProjection, event history.Event) bool {
+	typ := event.EventType()
+	switch {
+	case typ == history.EventWorkflowTaskScheduled:
+		scheduledAt := event.Timestamp
+		task.OpenScheduledAt = &scheduledAt
+	case typ == history.EventWorkflowTaskStarted || history.IsWorkflowTaskCloseEventType(typ) || history.IsWorkflowTerminalEventType(typ):
+		if task.OpenScheduledAt == nil && !abandonsWorkflowTask(event) {
+			return false
+		}
+		task.OpenScheduledAt = nil
+	default:
+		return false
+	}
+	if abandonsWorkflowTask(event) {
+		task.LastAbandonedEventID = event.ID
+	}
+	return true
+}
+
+// abandonsWorkflowTask 报告 event 是否放弃了一个 WFT：超时，或 Worker 的失败（新事实、恢复与 reset 引起的重做不算）。
+func abandonsWorkflowTask(event history.Event) bool {
+	return event.WorkflowTaskTimedOut != nil || event.WorkflowTaskFailed != nil && !isRedoWorkflowTaskFailure(event.WorkflowTaskFailed.Cause)
 }
 
 func invalidateExecutionSession(state *WorkflowExecutionState) {

@@ -176,28 +176,34 @@ CREATE TABLE IF NOT EXISTS tenuto_history_tree (
 // @Gsql
 // @Setter(setter=false, patch=v2)
 type WorkflowExecutionStatePO struct {
-	RunID                    string     `gorm:"column:run_id"`
-	NextEventID              int64      `gorm:"column:next_event_id"`
-	LastEventID              int64      `gorm:"column:last_event_id"`
-	HistoryEventCount        int64      `gorm:"column:history_event_count"`
-	HistorySizeBytes         int64      `gorm:"column:history_size_bytes"`
-	Status                   string     `gorm:"column:status"`
-	ClosedAt                 *time.Time `gorm:"column:closed_at"`
-	SearchAttributesJSON     []byte     `gorm:"column:search_attributes_json"`
-	CurrentWaitingJSON       []byte     `gorm:"column:current_waiting_json"`
-	OpenWaitsJSON            []byte     `gorm:"column:open_waits_json"`
-	FailureReason            string     `gorm:"column:failure_reason"`
-	IsReset                  bool       `gorm:"column:is_reset"`
-	BlockedJSON              []byte     `gorm:"column:blocked_json"`
-	Blocked                  bool       `gorm:"column:blocked"`
-	NeedsWorkflowTask        bool       `gorm:"column:needs_workflow_task"`
-	OpenWorkflowTaskEventID  int64      `gorm:"column:open_workflow_task_event_id"`
-	ExecutionGeneration      int64      `gorm:"column:execution_generation"`
-	CurrentActivationID      string     `gorm:"column:current_activation_id"`
-	CurrentActivationAttempt int        `gorm:"column:current_activation_attempt"`
-	StickyWorkerIdentity     string     `gorm:"column:sticky_worker_identity"`
-	StickyWorkerBuildID      string     `gorm:"column:sticky_worker_build_id"`
-	StickyGeneration         int64      `gorm:"column:sticky_generation"`
+	RunID                   string     `gorm:"column:run_id"`
+	NextEventID             int64      `gorm:"column:next_event_id"`
+	LastEventID             int64      `gorm:"column:last_event_id"`
+	HistoryEventCount       int64      `gorm:"column:history_event_count"`
+	HistorySizeBytes        int64      `gorm:"column:history_size_bytes"`
+	Status                  string     `gorm:"column:status"`
+	ClosedAt                *time.Time `gorm:"column:closed_at"`
+	SearchAttributesJSON    []byte     `gorm:"column:search_attributes_json"`
+	CurrentWaitingJSON      []byte     `gorm:"column:current_waiting_json"`
+	OpenWaitsJSON           []byte     `gorm:"column:open_waits_json"`
+	FailureReason           string     `gorm:"column:failure_reason"`
+	IsReset                 bool       `gorm:"column:is_reset"`
+	BlockedJSON             []byte     `gorm:"column:blocked_json"`
+	Blocked                 bool       `gorm:"column:blocked"`
+	NeedsWorkflowTask       bool       `gorm:"column:needs_workflow_task"`
+	OpenWorkflowTaskEventID int64      `gorm:"column:open_workflow_task_event_id"`
+	// OpenWorkflowTaskScheduledAt 投影 WorkflowTaskProjection.OpenScheduledAt，供 sticky 回落扫描按索引选取。
+	OpenWorkflowTaskScheduledAt *time.Time `gorm:"column:open_workflow_task_scheduled_at"`
+	ExecutionGeneration         int64      `gorm:"column:execution_generation"`
+	CurrentActivationID         string     `gorm:"column:current_activation_id"`
+	CurrentActivationAttempt    int        `gorm:"column:current_activation_attempt"`
+	StickyWorkerIdentity        string     `gorm:"column:sticky_worker_identity"`
+	StickyWorkerBuildID         string     `gorm:"column:sticky_worker_build_id"`
+	StickyGeneration            int64      `gorm:"column:sticky_generation"`
+	// StickyExecutionGeneration 与 StickyBoundEventID 是 sticky 会话绑定时 Run 的执行代数与绑定所依据的
+	// WorkflowTaskCompleted 事件 ID（dispatch.StickySession）。
+	StickyExecutionGeneration int64 `gorm:"column:sticky_execution_generation"`
+	StickyBoundEventID        int64 `gorm:"column:sticky_bound_event_id"`
 	// Nil represents no sticky lease; a zero time.Time is invalid for strict MySQL dates.
 	StickyExpiresAt *time.Time `gorm:"column:sticky_expires_at"`
 	StateVersion    int64      `gorm:"column:state_version"`
@@ -226,12 +232,15 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   -- needs_workflow_task 投影 WorkflowExecutionState.NeedsWorkflowTask()：有新事实却没有 open WFT。
   needs_workflow_task            BOOLEAN      NOT NULL DEFAULT FALSE,
   open_workflow_task_event_id    BIGINT       NOT NULL DEFAULT 0,
+  open_workflow_task_scheduled_at DATETIME(3),
   execution_generation           BIGINT       NOT NULL DEFAULT 1,
   current_activation_id          VARCHAR(191) NOT NULL DEFAULT '',
   current_activation_attempt     INT          NOT NULL DEFAULT 0,
   sticky_worker_identity         VARCHAR(191) NOT NULL DEFAULT '',
   sticky_worker_build_id         VARCHAR(191) NOT NULL DEFAULT '',
   sticky_generation              BIGINT       NOT NULL DEFAULT 1,
+  sticky_execution_generation    BIGINT       NOT NULL DEFAULT 0,
+  sticky_bound_event_id          BIGINT       NOT NULL DEFAULT 0,
   sticky_expires_at              DATETIME(3),
   state_version                  BIGINT       NOT NULL DEFAULT 0,
   updated_at                     DATETIME(3)  NOT NULL,
@@ -244,7 +253,10 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   -- sticky 回落扫描（ListExpiredStickyExecutions）的定向索引：
   -- 前缀列 sticky_worker_identity 绝大多数行是 ''（无 sticky），选择性良好；
   -- 第二列 sticky_expires_at 支撑过期范围扫描。
-  INDEX idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at)
+  INDEX idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at),
+  -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
+  -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
+  INDEX idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 `
 }

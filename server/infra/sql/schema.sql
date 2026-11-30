@@ -100,12 +100,15 @@ CREATE TABLE `tenuto_execution_states` (
   -- needs_workflow_task 投影 WorkflowExecutionState.NeedsWorkflowTask()：有新事实却没有 open WFT。
   `needs_workflow_task`            BOOLEAN      NOT NULL DEFAULT FALSE,
   `open_workflow_task_event_id`    BIGINT       NOT NULL DEFAULT 0,
+  `open_workflow_task_scheduled_at` DATETIME(3),
   `execution_generation`           BIGINT       NOT NULL DEFAULT 1,
   `current_activation_id`          VARCHAR(191) NOT NULL DEFAULT '',
   `current_activation_attempt`     INT          NOT NULL DEFAULT 0,
   `sticky_worker_identity`         VARCHAR(191) NOT NULL DEFAULT '',
   `sticky_worker_build_id`         VARCHAR(191) NOT NULL DEFAULT '',
   `sticky_generation`              BIGINT       NOT NULL DEFAULT 1,
+  `sticky_execution_generation`    BIGINT       NOT NULL DEFAULT 0,
+  `sticky_bound_event_id`          BIGINT       NOT NULL DEFAULT 0,
   `sticky_expires_at`              DATETIME(3),
   `state_version`                  BIGINT       NOT NULL DEFAULT 0,
   `updated_at`                     DATETIME(3)  NOT NULL,
@@ -118,7 +121,10 @@ CREATE TABLE `tenuto_execution_states` (
   -- sticky 回落扫描（ListExpiredStickyExecutions）的定向索引：
   -- 前缀列 sticky_worker_identity 绝大多数行是 ''（无 sticky），选择性良好；
   -- 第二列 sticky_expires_at 支撑过期范围扫描。
-  INDEX `idx_wf_exec_states_sticky_fallback` (`sticky_worker_identity`, `sticky_expires_at`)
+  INDEX `idx_wf_exec_states_sticky_fallback` (`sticky_worker_identity`, `sticky_expires_at`),
+  -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
+  -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
+  INDEX `idx_wf_exec_states_sticky_open_wft` (`open_workflow_task_scheduled_at`, `sticky_worker_identity`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- tenuto_run_search_attributes 是搜索属性过滤的索引：每个 (Run, term) 一行，term 见 execution.SearchAttributeTerms
