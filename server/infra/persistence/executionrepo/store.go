@@ -333,8 +333,12 @@ func (t *gormExecutionTx) AppendWorkflowTaskScheduled(runID, treeID, branchID st
 	return t.appendEvent(runID, treeID, branchID, event, nil)
 }
 
-// GetEventIDByDedupeKey 先查 branch 上的 History，再查 Run 的缓冲区；缓冲中的事件 ID 为 0。
+// GetEventIDByDedupeKey 先查 Run 的缓冲区，再查 branch 上的 History（顺序见 GetEventsByDedupeKeys）；缓冲中的事件 ID 为 0。
 func (s *Repository) GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (int64, bool, error) {
+	buffered, err := bufferedEventsByDedupeKeys(s.db, runID, []string{dedupeKey})
+	if err != nil {
+		return 0, false, err
+	}
 	row, err := gsql.From[EventPO](EventSchema).
 		Where(
 			EventSchema.BranchID.Eq(branchID),
@@ -346,8 +350,7 @@ func (s *Repository) GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (i
 	if row != nil {
 		return row.NodeID, true, nil
 	}
-	buffered, err := bufferedEventsByDedupeKeys(s.db, runID, []string{dedupeKey})
-	return 0, len(buffered) > 0, err
+	return 0, len(buffered) > 0, nil
 }
 
 func (s *Repository) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {

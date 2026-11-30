@@ -56,15 +56,52 @@ func (s *WorkflowExecutionState) HasStartedWorkflowTask() bool {
 	return s.OpenWorkflowTaskEventID != 0 && s.WorkflowTask.StartedScheduledEventID == s.OpenWorkflowTaskEventID
 }
 
-// BuffersFacts 报告此刻到达的可缓冲事实是否进缓冲区：准入打开且 Run 有 started 的 WFT。
+// BuffersFacts 报告此刻到达的可缓冲事实是否进缓冲区：Run 有 started 的 WFT，且准入打开或缓冲区已经非空。后一条让
+// 准入关闭的版本（N+1 回滚到 N）在缓冲区非空时继续缓冲：事实之间的顺序不颠倒，去重也只看缓冲区一处。
 func (s *WorkflowExecutionState) BuffersFacts() bool {
-	return bufferAdmission.Load() && s.HasStartedWorkflowTask()
+	return s.HasStartedWorkflowTask() && (bufferAdmission.Load() || s.BufferedEventCount > 0)
 }
 
-// SetBufferedEvents 记下缓冲区的事件数与估算字节数；后端在准入（加一条）与 flush（归零）时调用。
+// SetBufferedEvents 记下缓冲区的事件数与估算字节数；后端在 flush 时归零。
 func (s *WorkflowExecutionState) SetBufferedEvents(count, sizeBytes int64) {
 	s.setBufferedEventCount(count)
 	s.setBufferedSizeBytes(sizeBytes)
+}
+
+// ApplyBufferedEvent 把一条进了缓冲区的事件记到 execution state 上：事件数与估算字节数各加上它；取消请求立即置位
+// CancelRequested（对标 Temporal 准入取消请求时即记下 CancelRequested），重复的取消请求（SDK 重试、子 Run 取消补发）
+// 据此不再追加。其余投影在 flush 时随事件生效。
+func ApplyBufferedEvent(state *WorkflowExecutionState, event history.Event, sizeBytes int64) {
+	state.SetBufferedEvents(state.BufferedEventCount+1, state.BufferedSizeBytes+sizeBytes)
+	if event.WorkflowCancellationRequested != nil {
+		state.setCancelRequested(true)
+	}
+}
+
+// RecordFlushedActivityStarts 在 flush 的同一事务里，把 flush 出的 ActivityStarted 的真实事件 ID 回写到仍以
+// BufferedEventID 作 StartedEventID 的 Activity state（对标 Temporal updatePendingEventIDs）：MaxAttempts 为 1 的 Activity
+// 在 WFT started 期间开始时，ActivityStarted 进缓冲区，state 先记占位 ID。只回写 stamp 与 attempt 都对得上的那一次 attempt。
+// 调用方持有这个 Run 的 execution state 行锁。
+func RecordFlushedActivityStarts(tx ExecutionTx, runID string, flushed []history.Event) error {
+	for _, event := range flushed {
+		started := event.ActivityStarted
+		if started == nil {
+			continue
+		}
+		state, ok, err := tx.GetActivityStateForUpdate(runID, started.ScheduledEventID)
+		if err != nil {
+			return err
+		}
+		if !ok || state.StartedEventID != BufferedEventID || state.Stamp != started.Stamp ||
+			history.NormalizeActivityAttempt(state.Attempt) != history.NormalizeActivityAttempt(started.Attempt) {
+			continue
+		}
+		state.setStartedEventID(event.ID)
+		if err := tx.UpdateActivityState(state); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // FactAdmission 是一条事实的去向。

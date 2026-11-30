@@ -1,8 +1,13 @@
 package executionrepo
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -166,5 +171,124 @@ func TestConcurrentSignalsWhileCompletingWorkflowTasks(t *testing.T) {
 	}
 	if n := countBufferedRows(t, repo, runID); n != 0 {
 		t.Fatalf("buffered rows after the last close = %d, want 0", n)
+	}
+}
+
+// deadlockCounter 数 inTx 记下的死锁重放 WARN。
+type deadlockCounter struct {
+	slog.Handler
+	n *atomic.Int64
+}
+
+func (h deadlockCounter) Handle(ctx context.Context, record slog.Record) error {
+	if strings.Contains(record.Message, "deadlock victim") {
+		h.n.Add(1)
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+// 两个 Run ID 相邻的 Run 同时收进缓冲区的 Signal（带 request_id，先查重再插入）：缓冲行只按主键等值访问，不锁相邻 Run 共享的
+// 间隙，两边的插入不互相等待，没有死锁（按 run_id 的范围加锁读会让两个事务各自扑空后插入意向锁互挡）。
+func TestAdjacentRunsBufferSignalsWithoutDeadlock(t *testing.T) {
+	repo := newTestStore(t)
+	defer execution.SetBufferAdmissionForTest(true)()
+	var deadlocks atomic.Int64
+	previous := slog.Default()
+	// 包一层新的 handler：包 slog 的缺省 handler 会经 log 包绕回自己而卡死。
+	slog.SetDefault(slog.New(deadlockCounter{Handler: slog.NewTextHandler(os.Stderr, nil), n: &deadlocks}))
+	defer slog.SetDefault(previous)
+	// 去重键在唯一索引 (run_id, dedupe_key) 上相邻：前一个 Run 的新键总比它已有的大，后一个 Run 的新键总比它已有的小，
+	// 两个事务按键查重扑空时落在同一个间隙里。
+	runIDs := []string{"run-adjacent-1", "run-adjacent-2"}
+	for _, runID := range runIDs {
+		startBufferedRun(t, repo, runID)
+	}
+	const perRun = 60
+	var wg sync.WaitGroup
+	errs := make(chan error, len(runIDs))
+	for r, runID := range runIDs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range perRun {
+				n := i
+				if r == 1 {
+					n = 999 - i
+				}
+				// recordInteraction 的顺序：事务内先按去重键查，再写入同一个键。
+				if err := repo.RunInTx(func(tx execution.ExecutionTx) error {
+					event := history.NewWorkflowSignaledEvent("tick", nil)
+					event.WorkflowSignaled.RequestID = fmt.Sprintf("%03d", n)
+					key, _ := history.DedupeKey(event)
+					if _, found, err := tx.GetEventIDByDedupeKey(runID, runID, key); err != nil || found {
+						return err
+					}
+					_, _, err := tx.AppendIdempotent(runID, runID, runID, event)
+					return err
+				}); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if n := deadlocks.Load(); n != 0 {
+		t.Fatalf("%d deadlock replays while buffering signals of adjacent runs", n)
+	}
+	for _, runID := range runIDs {
+		if n := countBufferedRows(t, repo, runID); n != perRun {
+			t.Fatalf("run %s has %d buffered rows, want %d", runID, n, perRun)
+		}
+		if _, _, err := repo.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskTimedOutEvent(2, "timeout")); err != nil {
+			t.Fatal(err)
+		}
+		if n := countBufferedRows(t, repo, runID); n != 0 {
+			t.Fatalf("run %s has %d buffered rows after the flush", runID, n)
+		}
+	}
+}
+
+// 缓冲区里的事实已经旁路写进了 History（N+1 回滚到旧版本期间的数据）：flush 跳过这一行，WFT 照常关闭，不再卡住这个 Run。
+func TestFlushSkipsBufferedEventAlreadyInHistory(t *testing.T) {
+	repo := newTestStore(t)
+	defer execution.SetBufferAdmissionForTest(true)()
+	const runID = "run-flush-dup"
+	startBufferedRun(t, repo, runID)
+	signal := history.NewWorkflowSignaledEvent("tick", nil)
+	signal.WorkflowSignaled.RequestID = "req-dup"
+	if id, _, err := repo.AppendIdempotent(runID, runID, runID, signal); err != nil || id != execution.BufferedEventID {
+		t.Fatalf("buffered signal = (%d, %v)", id, err)
+	}
+	key, _ := history.DedupeKey(signal)
+	if err := repo.inTx(func(tx *gormExecutionTx) error {
+		state, err := tx.lockedState(runID)
+		if err != nil {
+			return err
+		}
+		_, _, err = tx.insertEvent(state, runID, runID, execution.StampEvent(signal, repo.clock.Now()), &key, true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := repo.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskTimedOutEvent(2, "timeout")); err != nil {
+		t.Fatalf("close with a buffered event already in history: %v", err)
+	}
+	events, err := repo.GetEvents(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signals := 0
+	for _, event := range events {
+		if event.WorkflowSignaled != nil {
+			signals++
+		}
+	}
+	if signals != 1 || events[len(events)-1].WorkflowTaskTimedOut == nil || countBufferedRows(t, repo, runID) != 0 {
+		t.Fatalf("history = %+v, want the signal once and the close event last with an empty buffer", events)
 	}
 }

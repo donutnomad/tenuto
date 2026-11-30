@@ -3,6 +3,7 @@ package executionrepo
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/donutnomad/gsql"
@@ -223,8 +224,9 @@ func snapshotMetrics(db gsql.IDB, ranges []visibleHistoryRange, upperBounds []in
 	return count, size, nil
 }
 
-// GetEventsByDedupeKeys 按去重键读取事件：每个 branch 分支一条 (branch_id, dedupe_key) 索引查找，再查一次 Run 的缓冲区
-// （缓冲中的事件 ID 为 0，排在 History 事件之后），读到的行数只与命中的事件数有关。
+// GetEventsByDedupeKeys 按去重键读取事件：先查一次 Run 的缓冲区，再每个 branch 分支一条 (branch_id, dedupe_key) 索引查找
+// （缓冲中的事件 ID 为 0，排在 History 事件之后），读到的行数只与命中的事件数有关。两次读不在同一个快照里：先读缓冲区，
+// 期间被 flush 进 History 的事件在第二次读里仍查得到，反过来的顺序会两边都漏掉。
 func (s *Repository) GetEventsByDedupeKeys(runID string, keys []string) ([]history.Event, error) {
 	if len(keys) == 0 {
 		return nil, nil
@@ -233,12 +235,22 @@ func (s *Repository) GetEventsByDedupeKeys(runID string, keys []string) ([]histo
 	if err != nil {
 		return nil, err
 	}
+	buffered, err := bufferedEventsByDedupeKeys(s.db, runID, keys)
+	if err != nil {
+		return nil, err
+	}
 	events, err := s.getVisibleEventsWithDB(s.db, run, EventSchema.DedupeKey.In(keys...))
 	if err != nil {
 		return nil, err
 	}
-	buffered, err := bufferedEventsByDedupeKeys(s.db, runID, keys)
-	return append(events, buffered...), err
+	// 读缓冲区之后被 flush 的事件两边都读到了：保留 History 里的那份。
+	for _, event := range buffered {
+		key, _ := history.DedupeKey(event)
+		if !slices.ContainsFunc(events, func(e history.Event) bool { k, _ := history.DedupeKey(e); return k == key }) {
+			events = append(events, event)
+		}
+	}
+	return events, nil
 }
 
 // GetEventsRange 返回 (afterExclusive, throughInclusive] 区间内的可见事件。

@@ -339,10 +339,18 @@ func (s *Repository) deleteRunRows(tx *gorm.DB, runIDs []string) error {
 		Where(RunTaskSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
 		return fmt.Errorf("run tasks: %w", err)
 	}
-	// 终态 Run 的缓冲区按不变式为空；按 run_id 顺手删一次，不让异常残留的行比它的 Run 活得久。
-	if err := gsql.From[BufferedEventPO](BufferedEventSchema).
-		Where(BufferedEventSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
+	// 终态 Run 的缓冲区按不变式为空；顺手删掉异常残留的行，不让它们比 Run 活得久。先用不加锁的一致性读找出残留行，
+	// 再按主键删：按 run_id 的范围 DELETE 会锁住相邻 Run 共享的间隙（见 buffered_event.go）。
+	leftover, err := infradb.Find(tx, gsql.SelectG[BufferedEventPO](BufferedEventSchema.RunID, BufferedEventSchema.Seq).From(BufferedEventSchema).
+		Where(BufferedEventSchema.RunID.IN(runIDs...)))
+	if err != nil {
 		return fmt.Errorf("buffered events: %w", err)
+	}
+	for _, row := range leftover {
+		if err := gsql.From[BufferedEventPO](BufferedEventSchema).
+			Where(BufferedEventSchema.RunID.Eq(row.RunID), BufferedEventSchema.Seq.Eq(row.Seq)).Delete(tx).Error; err != nil {
+			return fmt.Errorf("buffered events: %w", err)
+		}
 	}
 	if err := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
 		Where(WorkflowExecutionStateSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {

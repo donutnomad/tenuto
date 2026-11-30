@@ -240,16 +240,20 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 	if err := repointChildLink(tx, request.NewRun, request.Now); err != nil {
 		return err
 	}
-	reapply := request.ReapplyEvents
 	for _, replaced := range request.Terminate {
 		if _, err := Terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason); err != nil {
 			return err
 		}
-		if replaced.RunID != request.BaseRunID || request.Reapply.SeenThroughEventID == 0 {
-			continue
+	}
+	// 事务外读取 base History 之后落库的事件（含终止 base 时 flush 的缓冲事件）在读取位置之后。base 在读取之后、本事务
+	// 之前自己结束了也要补读：期间到达的 Signal 同样没有搬。base 已在 LockRuns 里持有行锁。
+	reapply := request.ReapplyEvents
+	if request.Reapply.SeenThroughEventID != 0 {
+		branch, err := DeserializeBranchToken(locked[request.BaseRunID].BranchToken)
+		if err != nil {
+			return fmt.Errorf("run %s: %w", request.BaseRunID, err)
 		}
-		// base Run 在事务外读取 History 时仍在运行：之后落库的事件与终止时 flush 的缓冲事件在读取位置之后。
-		late, err := tx.ListEventsAfter(replaced.RunID, replaced.BranchID, request.Reapply.SeenThroughEventID)
+		late, err := tx.ListEventsAfter(request.BaseRunID, branch.BranchID, request.Reapply.SeenThroughEventID)
 		if err != nil {
 			return err
 		}

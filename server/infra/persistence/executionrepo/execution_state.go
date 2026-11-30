@@ -403,6 +403,12 @@ func (t *gormExecutionTx) appendEvent(runID, treeID, branchID string, event hist
 		return t.bufferEvent(state, branchID, event, dedupeKey)
 	}
 	typ := event.EventType()
+	// 写 History 的去重同样覆盖缓冲区：同一事实已在缓冲区里时不再写一份。
+	if dedupeKey != nil {
+		if found, err := t.bufferedDedupe(state, *dedupeKey); err != nil || found {
+			return execution.BufferedEventID, false, err
+		}
+	}
 	if history.IsWorkflowTerminalEventType(typ) {
 		if err := t.flushBuffered(state, treeID, branchID); err != nil {
 			return 0, false, err
@@ -503,13 +509,10 @@ func (t *gormExecutionTx) GetEventIDByDedupeKey(runID, branchID, dedupeKey strin
 	if errors.Is(err, execution.ErrRunNotFound) {
 		return 0, false, nil
 	}
-	if err != nil || state.BufferedEventCount == 0 {
+	if err != nil {
 		return 0, false, err
 	}
-	if err := t.locks.BufferedEventRows(runID); err != nil {
-		return 0, false, err
-	}
-	found, err := bufferedDedupeExists(t.db, runID, dedupeKey)
+	found, err := t.bufferedDedupe(state, dedupeKey)
 	if err != nil || !found {
 		return 0, false, err
 	}

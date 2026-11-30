@@ -419,8 +419,7 @@ CREATE TABLE `tenuto_buffered_events` (
   -- event_size_bytes 是准入时按最大事件 ID 估算的尺寸，计入 History 硬上限。
   `event_size_bytes` BIGINT       NOT NULL DEFAULT 0,
   `event_json`       LONGBLOB     NOT NULL,
-  PRIMARY KEY (`run_id`, `seq`),
-  UNIQUE INDEX `idx_buffered_events_run_dedupe` (`run_id`, `dedupe_key`)
+  PRIMARY KEY (`run_id`, `seq`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE IF NOT EXISTS `tenuto_leader_lock` (

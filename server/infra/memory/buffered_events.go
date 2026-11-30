@@ -36,9 +36,15 @@ func (t *memExecutionTx) bufferedEvents(runID string) []bufferedEvent {
 	return events
 }
 
-// touchesBuffer 报告本事务是否写过 runID 的缓冲区。
-func (t *memExecutionTx) touchesBuffer(runID string) bool {
-	return slices.ContainsFunc(t.pendingBufferOps, func(op pendingBufferOp) bool { return op.runID == runID })
+// historyHasDedupe 报告 Run 已提交或本事务待提交的 History 里是否有去重键为 key 的事件。
+func (t *memExecutionTx) historyHasDedupe(runID, key string) bool {
+	if _, found := t.events.findDedupe(runID, key); found {
+		return true
+	}
+	return slices.ContainsFunc(t.pendingEvents, func(pe pendingEvent) bool {
+		k, ok := history.DedupeKey(pe.event)
+		return pe.runID == runID && ok && k == key
+	})
 }
 
 // bufferedTotals 返回缓冲区的事件数与估算字节数。
@@ -84,11 +90,16 @@ func (t *memExecutionTx) flushBuffered(runID, treeID, branchID string) error {
 	if err := t.locks.BufferedEventRows(runID); err != nil {
 		return err
 	}
-	events := make([]history.Event, len(buffered))
-	for i, b := range buffered {
-		events[i] = b.event
+	// History 里已有同一去重键的事件（只会是缓冲非空期间旁路写入的旧数据）时跳过它，与 MySQL 后端一致。
+	events := make([]history.Event, 0, len(buffered))
+	for _, b := range buffered {
+		if key, ok := history.DedupeKey(b.event); ok && t.historyHasDedupe(runID, key) {
+			continue
+		}
+		events = append(events, b.event)
 	}
-	for _, event := range execution.WireBufferedEvents(events, t.nextEventID(runID)) {
+	wired := execution.WireBufferedEvents(events, t.nextEventID(runID))
+	for _, event := range wired {
 		stored, size, err := storedEvent(event)
 		if err != nil {
 			return err
@@ -96,7 +107,21 @@ func (t *memExecutionTx) flushBuffered(runID, treeID, branchID string) error {
 		t.pendingEvents = append(t.pendingEvents, pendingEvent{runID: runID, treeID: treeID, branchID: branchID, event: stored, size: size})
 	}
 	t.pendingBufferOps = append(t.pendingBufferOps, pendingBufferOp{runID: runID})
-	return nil
+	return execution.RecordFlushedActivityStarts(t, runID, wired)
+}
+
+// applyBufferOps 把本事务对 runID 缓冲区的准入与 flush 按顺序记到 state 上（execution.ApplyBufferedEvent；flush 归零）。
+func (t *memExecutionTx) applyBufferOps(state *execution.WorkflowExecutionState, runID string) {
+	for _, op := range t.pendingBufferOps {
+		if op.runID != runID {
+			continue
+		}
+		if op.event == nil {
+			state.SetBufferedEvents(0, 0)
+		} else {
+			execution.ApplyBufferedEvent(state, op.event.event, op.event.size)
+		}
+	}
 }
 
 // flushStrandedBuffer 是追加 WorkflowTaskScheduled 前与提交前的兜底（execution.CheckBufferedEventsFlushed）：没有 started
@@ -121,7 +146,7 @@ func (t *memExecutionTx) flushStrandedBuffer(runID string) error {
 	return t.flushBuffered(runID, branch.TreeID, branch.BranchID)
 }
 
-// commitBufferOps 把本事务的缓冲写入应用到已提交的缓冲区，并把事件数与字节数写进 execution state。在事件提交之后调用。
+// commitBufferOps 把本事务的缓冲写入应用到已提交的缓冲区与 execution state（applyBufferOps）。在事件提交之后调用。
 func (t *memExecutionTx) commitBufferOps() error {
 	touched := map[string]bool{}
 	for _, op := range t.pendingBufferOps {
@@ -138,7 +163,7 @@ func (t *memExecutionTx) commitBufferOps() error {
 		if err != nil {
 			return err
 		}
-		state.SetBufferedEvents(bufferedTotals(events))
+		t.applyBufferOps(state, runID)
 		t.executionStates.put(state)
 	}
 	return nil

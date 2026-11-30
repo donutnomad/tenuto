@@ -664,9 +664,7 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 			execution.ApplyEventToExecutionState(state, pending.event, pending.size)
 		}
 	}
-	if t.touchesBuffer(runID) {
-		state.SetBufferedEvents(bufferedTotals(t.bufferedEvents(runID)))
-	}
+	t.applyBufferOps(state, runID)
 	return state, nil
 }
 

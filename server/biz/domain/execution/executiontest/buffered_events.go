@@ -285,7 +285,22 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 		}
 	})
 
+	t.Run("BufferedCancellationRequestMarksCancelRequested", func(t *testing.T) {
+		defer execution.SetBufferAdmissionForTest(true)()
+		manager := newManager(t)
+		const runID = "run-buf-cancel"
+		startedRun(t, manager, runID)
+		if id, err := manager.Append(runID, runID, runID, history.NewWorkflowCancellationRequestedEvent("stop")); err != nil || id != execution.BufferedEventID {
+			t.Fatalf("cancellation request = (%d, %v), want buffered", id, err)
+		}
+		state, err := manager.GetWorkflowExecutionState(runID)
+		if err != nil || !state.CancelRequested || state.BufferedEventCount != 1 {
+			t.Fatalf("state = %+v, err = %v, want CancelRequested with the request buffered", state, err)
+		}
+	})
+
 	t.Run("ListEventsAfterSeesCommittedAndOwnWrites", func(t *testing.T) {
+		defer execution.SetBufferAdmissionForTest(false)()
 		manager := newManager(t)
 		const runID = "run-list-after"
 		startedRun(t, manager, runID)
