@@ -158,3 +158,84 @@ func TestQueuedUpdateRunsWhenHandlerRegistered(t *testing.T) {
 		t.Fatalf("commands = %+v, want u-1 handled and u-2 rejected as unknown", commands)
 	}
 }
+
+// sticky 缓存落后多个 Workflow Task 时（中间几个 Workflow Task 由另一个 Worker 完成，本 Worker 的 session 仍停在
+// 更早的边界），增量里夹着已完成的 Workflow Task，它们按各自的批重放：Signal a 在第 2 个 Workflow Task 被 main
+// 收下，Update u-1 在第 3 个 Workflow Task 执行时看到 "Sa|"。把整段增量当作一个 live 批执行会让 Update handler
+// 抢在 Signal 之前运行，状态变成 "U1|Sa|"，与冷重放不同。
+func TestStaleExecutionSessionReplaysCommittedTasksInDelta(t *testing.T) {
+	result, err := sdkgen.GenerateFromSource([]byte(updatePrioritySrc), sdkgen.Options{WorkflowType: "update-priority", FuncName: "W", Filename: "w.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := result.Workflow
+	signal := func(id int64, v string) history.Event {
+		return executionSessionEvent(id, history.NewWorkflowSignaledEvent("s", map[string]any{"v": v}))
+	}
+	arg, err := protocol.NewJSONPayload("1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := []history.Event{
+		executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)),
+		executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
+		executionSessionEvent(3, history.NewWorkflowTaskStartedEvent(2, "worker-a", "build", 0)),
+	}
+	firstCompleted := []history.Event{executionSessionEvent(4, history.NewWorkflowTaskCompletedEvent(2, "worker-a"))}
+	// 第 2、3 个 Workflow Task 由 worker-b 完成；第 4 个回到 worker-a。
+	all := append(append([]history.Event(nil), first...), firstCompleted...)
+	all = append(all,
+		signal(5, "a"),
+		executionSessionEvent(6, history.NewWorkflowTaskScheduledEvent(0)),
+		executionSessionEvent(7, history.NewWorkflowTaskStartedEvent(6, "worker-b", "build", 0)),
+		executionSessionEvent(8, history.NewWorkflowTaskCompletedEvent(6, "worker-b")),
+		executionSessionEvent(9, acceptedArgsEvent(9, "u", "u-1", protocol.Payloads{arg})),
+		executionSessionEvent(10, history.NewWorkflowTaskScheduledEvent(0)),
+		executionSessionEvent(11, history.NewWorkflowTaskStartedEvent(10, "worker-b", "build", 0)),
+	)
+	commands, err := NewWorkflowExecutor(wf, all).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order string
+	if len(commands) != 1 || commands[0].UpdateID != "u-1" || commands[0].UpdateOutcome.Success.Decode(&order) != nil || order != "Sa|U1|" {
+		t.Fatalf("third workflow task commands = %+v, want u-1 completed with Sa|U1|", commands)
+	}
+	all = append(all,
+		executionSessionEvent(12, history.NewWorkflowTaskCompletedEvent(10, "worker-b")),
+		executionSessionEvent(13, history.Event{WorkflowUpdateCompleted: &history.WorkflowUpdateCompletedEvent{
+			Name: "u", UpdateID: "u-1", Outcome: commands[0].UpdateOutcome,
+		}}),
+		signal(14, "b"), signal(15, "c"),
+		executionSessionEvent(16, history.NewWorkflowTaskScheduledEvent(0)),
+		executionSessionEvent(17, history.NewWorkflowTaskStartedEvent(16, "worker-a", "build", 0)),
+	)
+	const want = `{"order":"Sa|U1|Sb|Sc|"}`
+	coldCommands, err := NewWorkflowExecutor(wf, all).Execute()
+	if cold := terminalOutcome(t, coldCommands, err); cold != want {
+		t.Fatalf("cold replay = %s, want %s", cold, want)
+	}
+
+	session := NewExecutionSession(context.Background(), wf, 1)
+	t.Cleanup(func() { _ = session.Close() })
+	if _, err := session.Restore(context.Background(), NewSliceHistoryIterator(nil)); err != nil {
+		t.Fatal(err)
+	}
+	activation, err := session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "a", ExecutionGeneration: 1, Events: first, ThroughEventID: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Commit(history.WorkflowTaskCompletionAck{
+		Accepted: true, CommittedThroughEventID: 4, CommittedEvents: firstCompleted,
+		ActivationID: "a", CommandDigest: activation.CommandDigest, ExecutionGeneration: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	activation, err = session.Activate(context.Background(), history.WorkflowActivation{ActivationID: "d", ExecutionGeneration: 1, Events: all[4:], ThroughEventID: 17})
+	if sticky := terminalOutcome(t, activation.Commands, err); sticky != want {
+		t.Fatalf("stale sticky session = %s, want %s (commands %+v)", sticky, want, activation.Commands)
+	}
+	if len(activation.Commands) != 1 {
+		t.Fatalf("stale sticky session commands = %+v, want only the workflow completion", activation.Commands)
+	}
+}
