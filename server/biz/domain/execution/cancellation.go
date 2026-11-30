@@ -88,6 +88,9 @@ func cancelActivity(tx ExecutionTx, transition ActivityTransition, state *Activi
 	if err != nil {
 		return err
 	}
+	if err := deleteUnstartedActivityTaskIntent(tx, state); err != nil {
+		return err
+	}
 	state.setStatus(ActivityStatusEnums.Cancelled)
 	state.setUpdatedAt(transition.Now)
 	return tx.UpdateActivityState(state)

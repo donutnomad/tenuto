@@ -15,14 +15,14 @@ const historyLimitFailureType = "HistoryLimitExceeded"
 
 // runInTx 执行一个引擎事务，超限的处理见 closeAtHistoryLimit。Workflow Task 完成走 closeWorkflowForHistoryLimit，
 // 保留本次完成事件。
-// 事务写入的 WFT 投递意图在提交后由快路径投递（deliverWorkflowTasks）。
+// 事务写入的投递意图（WFT 与 Activity）在提交后由快路径投递（deliverRunTasks）。
 func (s *Server) runInTx(ctx context.Context, operation string, fn func(execution.ExecutionTx) error) error {
 	intents, err := s.runInTxDeferringIntents(ctx, operation, fn)
-	s.deliverWorkflowTasks(ctx, intents)
+	s.deliverRunTasks(ctx, intents)
 	return err
 }
 
-// runInTxDeferringIntents 与 runInTx 相同，但把本事务写入的 WFT 投递意图返回给调用方，由它决定投递时机
+// runInTxDeferringIntents 与 runInTx 相同，但把本事务写入的投递意图返回给调用方，由它决定投递时机
 // （WFT 完成路径要在回执分配 sticky 之后投递）。事务失败时返回 nil。
 func (s *Server) runInTxDeferringIntents(ctx context.Context, operation string, fn func(execution.ExecutionTx) error) ([]*execution.RunTask, error) {
 	wrapped, intents := capturingIntents(fn)

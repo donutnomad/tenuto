@@ -113,7 +113,7 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 			err = run.MarkTerminal(history.StatusCancelled, nil)
 			runChanged = true
 		case history.CmdScheduleActivity:
-			err = tx.UpsertActivityState(&ActivityState{
+			activity := &ActivityState{
 				RunID:                    run.ID,
 				ScheduledEventID:         inserted.EventID,
 				ActivityID:               command.ActivityID,
@@ -134,7 +134,11 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 				TraceContext:             cloneStringMap(commit.TraceContext),
 				CreatedAt:                now,
 				UpdatedAt:                now,
-			})
+			}
+			if err = tx.UpsertActivityState(activity); err == nil {
+				// 首个 attempt 的投递意图（attempt 1、stamp 1，立即行）。
+				err = upsertActivityTaskIntent(tx, run.Namespace, activity, now)
+			}
 		case history.CmdScheduleTimer:
 			err = tx.UpsertTimerState(&TimerState{
 				RunID:            run.ID,

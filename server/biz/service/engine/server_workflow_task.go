@@ -251,7 +251,7 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 	deliver := func() {
 		if !delivered {
 			delivered = true
-			s.deliverWorkflowTasks(ctx, intents())
+			s.deliverRunTasks(ctx, intents())
 		}
 	}
 	defer deliver()
@@ -286,7 +286,7 @@ func (s *Server) completeWorkflowTaskWithStore(ctx context.Context, open openWor
 	if !completionAssignsSticky(ctx) && !hasTerminalCommand(commands) {
 		s.clearStickyAfterFullCompletion(open)
 	}
-	// 下一个 WFT 在回执分配（或全量完成清除）sticky 之后投递。
+	// 下一个 WFT 在回执分配（或全量完成清除）sticky 之后投递；本次调度的 Activity 随之一起投递。
 	deliver()
 	return nil
 }
@@ -376,41 +376,9 @@ func (s *Server) runWorkflowTaskPostCommit(
 		eventResult := action.Event
 		switch cmd.Type {
 		case history.CmdScheduleActivity:
-			if !eventResult.Inserted {
-				continue
-			}
-			task := protocol.Task{
-				Namespace:              protocol.NormalizeNamespace(run.Namespace),
-				Type:                   protocol.TaskTypeActivity,
-				WorkflowID:             run.WorkflowID,
-				WorkflowType:           run.WorkflowType,
-				RunID:                  runID,
-				ScheduledTime:          now,
-				ActivityID:             cmd.ActivityID,
-				ScheduledEventID:       eventResult.EventID,
-				Attempt:                1,
-				Stamp:                  1, // 与 schedule 时落库的 ActivityState.Stamp 一致，worker start 时 stamp 校验通过
-				ActivityType:           cmd.ActivityType,
-				TaskQueue:              dispatch.NormalizeActivityTaskQueue(cmd.TaskQueue),
-				TargetWorkerIdentity:   cmd.TargetWorkerIdentity,
-				Input:                  cmd.Input,
-				ScheduleToStartTimeout: cmd.ScheduleToStartTimeout,
-				StartToCloseTimeout:    cmd.StartToCloseTimeout,
-				ScheduleToCloseTimeout: cmd.ScheduleToCloseTimeout,
-				HeartbeatTimeout:       cmd.HeartbeatTimeout,
-				TraceContext:           cloneStringMap(traceContext),
-			}
-			s.startActivityTimers(runID, cmd, eventResult.EventID, now)
-			// post-commit：事务已提交、ActivityState 已落库，失败由 reconciler
-			// (DispatchPendingTasks) 重投，状态可恢复，故不返回错误（返回会把已提交的
-			// WFT 完成误报为失败）。但完全静默会掩盖队列故障，故记日志。
-			if _, err := s.dispatchActivityTask(postCommitCtx, task); err != nil {
-				s.logger.Error("post-commit activity dispatch failed; reconciler will redispatch",
-					slog.String("run_id", runID),
-					slog.Int64("scheduled_event_id", eventResult.EventID),
-					slog.String("activity_type", cmd.ActivityType),
-					slog.Any("err", err),
-				)
+			// 首个 attempt 的投递意图已随提交写入，由完成路径的快路径投递；这里只挂调度时起算的超时。
+			if eventResult.Inserted {
+				s.startActivityTimers(runID, cmd, eventResult.EventID, now)
 			}
 		case history.CmdScheduleTimer:
 			if !eventResult.Inserted {

@@ -501,6 +501,18 @@ func TestPendingActivityContractWindow(t *testing.T) {
 		if refused, err := controlled.Server.RefuseIncompatibleActivityClaim(context.Background(), task, run); err != nil || !refused {
 			t.Fatalf("old-input worker claim refused=%v err=%v, want refused", refused, err)
 		}
+		// 拒绝推后投递意图并记下原因，到期重新投递。
+		rows, err := controlled.Mgr.ListDueRunTasks(time.Now().Add(time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		deferred := false
+		for _, row := range rows {
+			deferred = deferred || (row.RunID == runID && row.ScheduledEventID == task.ScheduledEventID && strings.Contains(row.LastError, "worker contract mismatch"))
+		}
+		if !deferred {
+			t.Fatalf("intents after refusal = %+v, want the activity intent deferred with the mismatch", rows)
+		}
 		registerContractWorkerReporting(t, controlled.Server, true, false)
 		if refused, err := controlled.Server.RefuseIncompatibleActivityClaim(context.Background(), task, run); err != nil || refused {
 			t.Fatalf("new-input worker claim refused=%v err=%v, want accepted", refused, err)

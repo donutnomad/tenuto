@@ -250,7 +250,7 @@ func (s *Server) failActivityAttempt(ctx context.Context, runID string, branch r
 	if err != nil {
 		return err
 	}
-	// 事务返回的新状态用于提交后安装内存 retry timer。
+	// 事务返回的新状态用于提交后换上新 attempt 的超时 timer；重试的投递意图随事务写入，由快路径到期投递。
 	var result execution.ActivityFailureResult
 	if err := s.runInTx(ctx, "fail_activity", func(tx execution.ExecutionTx) error {
 		var txErr error
@@ -269,11 +269,13 @@ func (s *Server) failActivityAttempt(ctx context.Context, runID string, branch r
 	return nil
 }
 
-// settleActivityFailure 是失败或超时提交后的进程内动作：重试时挂退避 timer，不再重试时停掉 Activity 的 timer
+// settleActivityFailure 是失败或超时提交后的进程内动作：重试时换上新 attempt 的超时 timer（ScheduleToStart 从
+// NextAttemptAt 起算；退避到期的投递由快路径按投递意图挂的 timer 负责），不再重试时停掉 Activity 的 timer
 // （下一个 WFT 已随失败同事务调度）。
 func (s *Server) settleActivityFailure(runID string, scheduledEventID int64, failure execution.ActivityFailureResult) {
-	if failure.RetryState != nil {
-		s.scheduleActivityRetryTimer(failure.RetryState)
+	if st := failure.RetryState; st != nil {
+		s.stopActivityAttemptTimers(st.RunID, st.ScheduledEventID)
+		s.armActivityTimeouts(st, true)
 		return
 	}
 	if failure.Terminal {
@@ -312,14 +314,14 @@ func (s *Server) ResetActivity(namespace, runID, activityID string, opts executi
 	scheduledEventID := states[i].ScheduledEventID
 
 	now := s.clock.Now()
-	var newState *execution.ActivityState // 事务内更新后的 state（出事务后重派用）
+	var newState *execution.ActivityState // 事务内更新后的 state（出事务后换 timer 用）
 	// runBranchInfo 走非事务 Get，在 RunInTx 闭包内调用会与外层事务争抢唯一连接而死锁；
 	// 在事务外先算好分支信息再传入（BranchToken 本次调用期间不变，取值与事务内一致）。
 	tid, bid, err := s.runBranchInfo(runID)
 	if err != nil {
 		return err
 	}
-	// 状态校验、reset 事件和 stamp 更新在同一事务内完成。
+	// 状态校验、reset 事件、stamp 更新与新 attempt 的投递意图在同一事务内完成，提交后由快路径立即投递。
 	if err := s.runInTx(context.Background(), "reset_activity", func(tx execution.ExecutionTx) error {
 		var err error
 		newState, err = execution.ResetActivity(tx, execution.ActivityReset{
@@ -334,11 +336,10 @@ func (s *Server) ResetActivity(namespace, runID, activityID string, opts executi
 		return err
 	}
 
-	// 换上新 attempt（attempt=1, 新 stamp）的 timer，ScheduleToStart 从 reset 时刻起算，并立即重派。
+	// 换上新 attempt（attempt=1, 新 stamp）的 timer，ScheduleToStart 从 reset 时刻起算。
 	s.stopActivityAttemptTimers(runID, scheduledEventID)
 	s.armActivityTimeouts(newState, true)
-	_, err = s.redispatchActivityTask(context.Background(), s.activityTaskFromState(newState))
-	return err
+	return nil
 }
 
 // HandleActivityReleased 处理 Worker 停止时交还的已开始 attempt：不记失败、不消耗重试次数，
@@ -390,18 +391,19 @@ func (s *Server) releaseActivityAttempt(ctx context.Context, runID string, branc
 	if released == nil {
 		return nil
 	}
-	// 换下 StartToClose 与心跳 timer，ScheduleToStart 从交还时刻起算，并立即重派。
+	// 换下 StartToClose 与心跳 timer，ScheduleToStart 从交还时刻起算。交还的 attempt 的投递意图随事务写入，
+	// 提交后由快路径立即投递。
 	s.stopActivityAttemptTimers(runID, scheduledEventID)
 	s.armActivityTimeouts(released, true)
-	_, err = s.redispatchActivityTask(context.WithoutCancel(ctx), s.activityTaskFromState(released))
-	return err
+	return nil
 }
 
 // RefuseIncompatibleActivityClaim 在 Worker 开始一次 attempt 之前校验它的契约。Activity 任务不绑定 build，队列上任何 Worker
 // 都能领取；Run 当前 Program 为这个 Activity 类型声明了契约、而领取的 Worker 这个 build 的上报与声明不兼容时拒绝：
-// attempt 不开始、不消耗，这份投递由 Worker 确认丢弃，释放派发记录，并在 Workflow Task 失败退避的首个间隔
-// （activity_route_unavailable 等待 Worker 用的同一个退避）之后重新投递。只有不兼容的 Worker 在线时，每个间隔只投递一次。
-// 进程重启丢掉这个 timer 时，启动恢复与周期补偿按已释放的派发记录重新投递。
+// attempt 不开始、不消耗，这份投递由 Worker 确认丢弃，投递意图推后到 Workflow Task 失败退避的首个间隔
+// （activity_route_unavailable 等待 Worker 用的同一个退避）之后（DeferRunTask），到期重新投递。只有不兼容的 Worker 在线时，
+// 每个间隔只投递一次。步 2c 的兜底扫描上线之前，到期投递由本进程的 timer 负责；进程重启丢掉它时，周期补偿按派发后
+// 没有被领取的任务重投（redeliverUnclaimedTask）。
 //
 // run 是本次请求经 TaskRun 读到的 Run，对照它当前采用的 Program 版本。
 func (s *Server) RefuseIncompatibleActivityClaim(ctx context.Context, task protocol.Task, run *execution.Run) (bool, error) {
@@ -433,10 +435,13 @@ func (s *Server) RefuseIncompatibleActivityClaim(ctx context.Context, task proto
 		slog.Duration("redelivery_delay", delay),
 		slog.Any("err", mismatch),
 	)
-	if err := s.dispatches.ReleaseTaskDispatch(dispatch.NormalizeTask(task), "worker contract mismatch"); err != nil {
+	at := s.clock.Now().Add(delay)
+	key := execution.RunTaskKey{RunID: task.RunID, Kind: execution.RunTaskActivityTask, ScheduledEventID: task.ScheduledEventID}
+	if err := s.mgr.DeferRunTask(key, at, "worker contract mismatch: "+mismatch.Error()); err != nil {
 		return false, err
 	}
-	s.timers.Arm(activityTimerRef(timerActivityRetry, task.RunID, task.ScheduledEventID), s.clock.Now().Add(delay))
+	// 到期时按 state 重建任务、释放同 attempt 的派发记录后投递（deliverActivityTask 没有快照时先释放）。
+	s.timers.Arm(activityTimerRef(timerActivityTask, task.RunID, task.ScheduledEventID), at)
 	return true, nil
 }
 

@@ -257,6 +257,9 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 		if err := tx.UpsertActivityState(state); err != nil {
 			return err
 		}
+		if err := upsertActivityTaskIntent(tx, request.NewRun.Namespace, state, request.Now); err != nil {
+			return err
+		}
 	}
 	for _, state := range request.Pending.Timers {
 		if err := tx.UpsertTimerState(state); err != nil {

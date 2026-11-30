@@ -44,7 +44,7 @@ func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 	if failed.Attempt != 2 || failed.NextAttemptAt == nil || !failed.NextAttemptAt.After(clk.Now().Add(time.Minute)) {
 		t.Fatalf("attempt=%d nextAttemptAt=%v, want attempt 2 with a future retry time", failed.Attempt, failed.NextAttemptAt)
 	}
-	retryRef := activityTimerRef(timerActivityRetry, runID, st.ScheduledEventID)
+	retryRef := activityTimerRef(timerActivityTask, runID, st.ScheduledEventID)
 
 	cases := []struct {
 		name    string
