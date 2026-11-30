@@ -422,6 +422,10 @@ func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
 	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
 		t.Fatal(err)
 	}
+	// 重试退避已在重启期间到期：持久的投递意图由兜底扫描投递，不依赖重启前进程里的 timer。
+	if _, err := secondServer.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
 	secondWorker := assembly.NewWorker(secondServer, secondRegistry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
 	secondWorker.Start(ctx)
 	defer secondWorker.Stop()

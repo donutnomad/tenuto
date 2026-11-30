@@ -46,7 +46,8 @@ const (
 	// statementBudgetPerWorkflow 是按代码推算的值加约 15% 余量。2026-11-12 实测 345.1 条（SELECT 213.0、INSERT 58.0、
 	// UPDATE 73.4、DELETE 0.7，含运行期间的后台心跳）；之后每个事务只加锁读、写回一次 execution state，Activity 运行时
 	// 请求只读一次 Run，已加锁读出的 Activity 与 Timer state 只 UPDATE 不再先 INSERT，推算少 86 条（SELECT 65、
-	// UPDATE 14、INSERT 7），约 259 条。
+	// UPDATE 14、INSERT 7），约 259 条。2026-11-30 解耦改造步 2c 退役派发记录（每次投递少 Acquire 的 INSERT 与回读、
+	// Mark 的 UPDATE 共 3 条，5 次 WFT 与 3 次 Activity 投递少 24 条）：步 2b 实测 274.3 条，步 2c 实测 249.8 条。
 	statementBudgetPerWorkflow = 300
 	// budgetIdlePartitions 是测试里载入的 TaskQ 分区：workflow-tasks 与 activity-tasks 各 4 个，Activity 路由的缺省
 	// 物理队列按全局缺省 4 个。
