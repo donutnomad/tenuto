@@ -351,6 +351,10 @@ func TestMySQLConcurrentTimerStateForUpdate(t *testing.T) {
 	for i := range workers {
 		wg.Go(func() {
 			errs[i] = store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+				// 与 FireTimer 相同的锁序：先取 Run 的 execution state 行锁，再锁 timer 行。
+				if _, err := tx.GetWorkflowExecutionStateForUpdate("run-timer-lock"); err != nil {
+					return err
+				}
 				st, ok, err := tx.GetTimerStateForUpdate("run-timer-lock", scheduledEventID)
 				if err != nil {
 					return err

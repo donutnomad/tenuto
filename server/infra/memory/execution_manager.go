@@ -310,6 +310,7 @@ func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) erro
 		executionStates: m.WorkflowExecutionStateStore,
 		historyLimits:   m.historyLimits,
 		clock:           m.clock,
+		locks:           execution.NewLockTracker(),
 	}
 	if err := fn(tx); err != nil {
 		return err // 未 commit，缓冲丢弃 → 回滚
@@ -329,6 +330,8 @@ type memExecutionTx struct {
 	executionStates *WorkflowExecutionStateStore
 	historyLimits   history.HistoryLimits
 	clock           clock.Clock
+	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
+	locks *execution.LockTracker
 
 	pendingEvents         []pendingEvent
 	pendingStates         []*execution.ActivityState
@@ -399,6 +402,9 @@ func (t *memExecutionTx) GetEventIDByDedupeKey(runID, _, dedupeKey string) (int6
 }
 
 func (t *memExecutionTx) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
+	if err := t.lockState(runID); err != nil {
+		return 0, false, err
+	}
 	if err := t.requireRun(runID); err != nil {
 		return 0, false, err
 	}
@@ -429,6 +435,9 @@ func (t *memExecutionTx) AppendIdempotent(runID, treeID, branchID string, event 
 }
 
 func (t *memExecutionTx) Append(runID, treeID, branchID string, event history.Event) (int64, error) {
+	if err := t.lockState(runID); err != nil {
+		return 0, err
+	}
 	if err := t.requireRun(runID); err != nil {
 		return 0, err
 	}
@@ -454,6 +463,9 @@ func (t *memExecutionTx) Append(runID, treeID, branchID string, event history.Ev
 }
 
 func (t *memExecutionTx) AppendWorkflowTaskClosed(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
+	if err := t.lockState(runID); err != nil {
+		return 0, false, err
+	}
 	if !history.IsWorkflowTaskCloseEventType(event.EventType()) {
 		return 0, false, fmt.Errorf("workflow task close event type required: %s", event.EventType())
 	}
@@ -489,6 +501,9 @@ func (t *memExecutionTx) AppendWorkflowTaskClosed(runID, treeID, branchID string
 // AppendWorkflowTaskCompleted 在事务缓冲内写 WFT close 与命令事件（幂等）。去重判定同时看本 Run
 // branch 上已提交的事件与本事务待提交缓冲，写入与 ActivityState upsert 在同一事务提交。
 func (t *memExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID string, closeEvent history.Event, commandEvents []history.Event) (execution.WorkflowTaskCompletionResult, error) {
+	if err := t.lockState(runID); err != nil {
+		return execution.WorkflowTaskCompletionResult{}, err
+	}
 	if closeEvent.EventType() != history.EventWorkflowTaskCompleted {
 		return execution.WorkflowTaskCompletionResult{}, fmt.Errorf("workflow task completed event type required: %s", closeEvent.EventType())
 	}
@@ -515,6 +530,9 @@ func (t *memExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID str
 // GetWorkflowExecutionStateForUpdate 返回本事务可见的 execution state：已提交的 state 叠加本事务内
 // 创建的 Run、Run 更新与已追加的事件，与 commit 的应用顺序一致。RunInTx 持有 txMu，事务之间串行。
 func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*execution.WorkflowExecutionState, error) {
+	if err := t.lockState(runID); err != nil {
+		return nil, err
+	}
 	state, err := t.executionStates.GetWorkflowExecutionState(runID)
 	if err != nil {
 		for _, run := range t.pendingRuns {
@@ -639,6 +657,7 @@ func (t *memExecutionTx) branchAndPending(runID string) []history.Event {
 }
 
 func (t *memExecutionTx) UpsertActivityState(state *execution.ActivityState) error {
+	t.locks.ChildRow(state.RunID)
 	t.pendingStates = append(t.pendingStates, cloneActivityState(state))
 	state.ClearPatch()
 	return nil
@@ -652,6 +671,7 @@ func (t *memExecutionTx) UpdateActivityState(state *execution.ActivityState) err
 // GetActivityStateForUpdate 在 txMu 临界区内读 state（RunInTx 已持 txMu，故天然串行——
 // 这就是 memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventID int64) (*execution.ActivityState, bool, error) {
+	t.locks.ChildRow(runID)
 	for i := len(t.pendingStates) - 1; i >= 0; i-- {
 		st := t.pendingStates[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {
@@ -662,6 +682,7 @@ func (t *memExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventI
 }
 
 func (t *memExecutionTx) UpsertTimerState(state *execution.TimerState) error {
+	t.locks.ChildRow(state.RunID)
 	t.pendingTimers = append(t.pendingTimers, cloneTimerState(state))
 	state.ClearPatch()
 	return nil
@@ -674,12 +695,14 @@ func (t *memExecutionTx) UpdateTimerState(state *execution.TimerState) error {
 
 // CloseScheduledTimers 在提交时关闭 runID 仍为 Scheduled 的 timer，排在本事务的 timer 写入之后。
 func (t *memExecutionTx) CloseScheduledTimers(runID string) error {
+	t.locks.ChildRow(runID)
 	t.pendingTimerCloses = append(t.pendingTimerCloses, runID)
 	return nil
 }
 
 // CloseOpenActivities 在提交时关闭 runID 仍为 Scheduled 或 Started 的 Activity，排在本事务的 Activity 写入之后。
 func (t *memExecutionTx) CloseOpenActivities(runID string) error {
+	t.locks.ChildRow(runID)
 	t.pendingActivityCloses = append(t.pendingActivityCloses, runID)
 	return nil
 }
@@ -687,6 +710,7 @@ func (t *memExecutionTx) CloseOpenActivities(runID string) error {
 // GetTimerStateForUpdate 在 txMu 临界区内读 timer state（RunInTx 已持 txMu，故天然串行——
 // 这就是 memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID int64) (*execution.TimerState, bool, error) {
+	t.locks.ChildRow(runID)
 	for i := len(t.pendingTimers) - 1; i >= 0; i-- {
 		st := t.pendingTimers[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {
@@ -697,6 +721,7 @@ func (t *memExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID i
 }
 
 func (t *memExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflowState) error {
+	t.locks.ChildRow(state.RunID)
 	t.pendingChildStates = append(t.pendingChildStates, cloneChildWorkflowState(state))
 	state.ClearPatch()
 	return nil
@@ -704,6 +729,7 @@ func (t *memExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflow
 
 // CreateRun 在事务缓冲内建新 run（commit 时写入 RunStore）；ID 已存在时返回 execution.ErrRunAlreadyExists。
 func (t *memExecutionTx) CreateRun(run *execution.Run) error {
+	t.locks.Created(run.ID)
 	if len(run.BranchToken) == 0 {
 		return fmt.Errorf("run %s: %w", run.ID, execution.ErrRunBranchTokenMissing)
 	}
@@ -719,6 +745,9 @@ func (t *memExecutionTx) CreateRun(run *execution.Run) error {
 // 叠加顺序与 commit 一致。RunInTx 持有 txMu，事务之间串行，这就是内存后端的 state 行锁：读到的是已提交的
 // 最新值，本事务提交前没有别的事务能改它。
 func (t *memExecutionTx) GetRunForUpdate(runID string) (*execution.Run, error) {
+	if err := t.lockState(runID); err != nil {
+		return nil, err
+	}
 	var run *execution.Run
 	for _, pending := range t.pendingRuns {
 		if pending.ID == runID {
@@ -760,6 +789,9 @@ func (t *memExecutionTx) GetRunForUpdate(runID string) (*execution.Run, error) {
 
 // UpdateRun 在事务缓冲内更新现有 run（commit 时调 RunStore.update）。
 func (t *memExecutionTx) UpdateRun(run *execution.Run) error {
+	if err := t.lockState(run.ID); err != nil {
+		return err
+	}
 	if err := t.requireRun(run.ID); err != nil {
 		return err
 	}
@@ -770,12 +802,18 @@ func (t *memExecutionTx) UpdateRun(run *execution.Run) error {
 
 // SyncRunSearchAttributes 在事务缓冲内登记写回，commit 时事件投影完成后再执行。
 func (t *memExecutionTx) SyncRunSearchAttributes(runID string) error {
+	if err := t.lockState(runID); err != nil {
+		return err
+	}
 	t.pendingAttrSyncs = append(t.pendingAttrSyncs, runID)
 	return nil
 }
 
 // SetResetRunID 在事务缓冲内记录 reset_run_id（commit 时调 RunStore.SetResetRunID）。
 func (t *memExecutionTx) SetResetRunID(runID, resetRunID string) error {
+	if err := t.lockState(runID); err != nil {
+		return err
+	}
 	if err := t.requireRun(runID); err != nil {
 		return err
 	}
@@ -783,9 +821,38 @@ func (t *memExecutionTx) SetResetRunID(runID, resetRunID string) error {
 	return nil
 }
 
+// lockState 向检查器上报取 runID 的 execution state 行锁（与 MySQL 后端的 lockedState 对应）。Run 不存在时没有可锁
+// 的行，不上报，由调用方照常返回 ErrRunNotFound。
+func (t *memExecutionTx) lockState(runID string) error {
+	if !t.runExists(runID) {
+		return nil
+	}
+	return t.locks.StateRow(runID)
+}
+
+// LockRuns 按 plan 的顺序取各 Run 的 execution state 行锁，语义见 execution.ExecutionTx。
+func (t *memExecutionTx) LockRuns(plan execution.RunLockPlan) error {
+	if err := t.locks.Plan(plan); err != nil {
+		return err
+	}
+	for _, runID := range plan.RunIDs() {
+		if _, err := t.GetRunForUpdate(runID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SetCurrentRunCAS 真 CAS：compare 在调用时即时计算（看已提交 + 本事务待提交的 run），
 // 命中才把切换记入缓冲（commit 时落底层 store）。compare 失败立即返回 (false,nil)，不入缓冲。
 func (t *memExecutionTx) SetCurrentRunCAS(namespace, workflowID, expectedOldRunID, newRunID string) (bool, error) {
+	if expectedOldRunID != "" {
+		if err := t.lockState(expectedOldRunID); err != nil {
+			return false, err
+		}
+	}
+	// newRunID 按契约是本事务创建的 Run，不参与锁排序（见 execution.ExecutionTx.SetCurrentRunCAS）。
+	t.locks.Created(newRunID)
 	ns := protocol.NormalizeNamespace(namespace)
 	currentID, hasCurrent := t.currentRunID(ns, workflowID)
 	if expectedOldRunID == "" {
@@ -895,6 +962,7 @@ func (t *memExecutionTx) runStateSnapshot() map[string]runSnapshot {
 // GetChildWorkflowStateForUpdate 在 txMu 临界区内读 child state（RunInTx 已持 txMu，天然串行——
 // memory 的"行级锁"等价物）。先看本事务待提交缓冲，再回退到已提交存储。
 func (t *memExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*execution.ChildWorkflowState, bool, error) {
+	t.locks.ChildRow(runID)
 	for i := len(t.pendingChildStates) - 1; i >= 0; i-- {
 		st := t.pendingChildStates[i]
 		if st.RunID == runID && st.ScheduledEventID == scheduledEventID {

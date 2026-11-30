@@ -151,9 +151,12 @@ func TestAppendWorkflowFailedClosesRunUnlessRetried(t *testing.T) {
 	final := newStartedRun(t, store, "run-final")
 	retried := newStartedRun(t, store, "run-retried")
 	if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-		if _, err := execution.AppendWorkflowFailed(tx, final, final.ID, final.ID, history.NewWorkflowFailedEvent("boom", "")); err != nil {
-			return err
-		}
+		_, err := execution.AppendWorkflowFailed(tx, final, final.ID, final.ID, history.NewWorkflowFailedEvent("boom", ""))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RunInTx(func(tx execution.ExecutionTx) error {
 		failed := history.NewWorkflowFailedEvent("boom", "")
 		failed.WorkflowFailed.NewExecutionRunID = "run-retry"
 		_, err := execution.AppendWorkflowFailed(tx, retried, retried.ID, retried.ID, failed)

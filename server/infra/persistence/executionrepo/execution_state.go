@@ -274,6 +274,9 @@ func (t *gormExecutionTx) lockedState(runID string) (*execution.WorkflowExecutio
 	if len(rows) == 0 {
 		return nil, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 	}
+	if err := t.locks.StateRow(runID); err != nil {
+		return nil, err
+	}
 	state, err := executionStateRowToState(rows[0])
 	if err != nil {
 		return nil, err

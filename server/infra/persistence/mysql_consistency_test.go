@@ -210,6 +210,10 @@ func TestClosedRunClosesOpenActivityStates(t *testing.T) {
 		runID := fmt.Sprintf("run-leftover-%03d", i)
 		startTestRunWithHistory(t, store, runID, "wf-"+runID)
 		if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+			run, err := tx.GetRunForUpdate(runID)
+			if err != nil {
+				return err
+			}
 			for eventID, status := range map[int64]execution.ActivityStatus{100: execution.ActivityStatusEnums.Scheduled, 101: execution.ActivityStatusEnums.Started} {
 				state := &execution.ActivityState{
 					RunID: runID, ScheduledEventID: eventID, ActivityID: fmt.Sprint("a", eventID), ActivityType: "charge",
@@ -222,10 +226,6 @@ func TestClosedRunClosesOpenActivityStates(t *testing.T) {
 				if err := tx.UpsertActivityState(state); err != nil {
 					return err
 				}
-			}
-			run, err := tx.GetRunForUpdate(runID)
-			if err != nil {
-				return err
 			}
 			_, err = execution.Terminate(tx, run, runID, runID, "terminated")
 			return err
@@ -506,6 +506,8 @@ func TestNewRejectsClientFoundRowsHandle(t *testing.T) {
 // InnoDB 选中的死锁牺牲者由 inTx 用新事务把整个闭包再执行一次，两个事务都成功。两个事务按相反顺序加锁，
 // 只在第一次执行时互相等待，构造出一次确定的死锁。
 func TestRunInTxRetriesDeadlockVictim(t *testing.T) {
+	// 这个测试故意以相反顺序加锁来制造死锁。
+	t.Cleanup(execution.AllowLockOrderViolationsForTest())
 	store := requireMySQL(t)
 	const runID = "run-deadlock-retry"
 	startTestRunWithHistory(t, store, runID, "wf-deadlock-retry")

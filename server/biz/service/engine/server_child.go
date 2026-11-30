@@ -55,6 +55,9 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 	propagated := false
 	if txErr := s.runInTx(ctx, "propagate_child_close", func(tx execution.ExecutionTx) error {
 		propagated = false // 死锁重放时上一次尝试的结果作废。
+		if err := tx.LockRuns(execution.ChildThenParent(childRunID, parentRunID)); err != nil {
+			return err
+		}
 		child, err := tx.GetRunForUpdate(childRunID)
 		if err != nil || child.ParentScheduledEventID == 0 {
 			return err
