@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 
 	"github.com/donutnomad/gsql"
@@ -428,7 +429,7 @@ const maxDeadlockAttempts = 3
 func (s *Repository) inTx(fn func(tx *gormExecutionTx) error) error {
 	for attempt := 1; ; attempt++ {
 		err := s.db.Transaction(func(db *gorm.DB) error {
-			tx := &gormExecutionTx{store: s, db: db}
+			tx := &gormExecutionTx{store: s, db: db, locks: execution.NewLockTracker()}
 			if err := fn(tx); err != nil {
 				return err
 			}
@@ -437,6 +438,7 @@ func (s *Repository) inTx(fn func(tx *gormExecutionTx) error) error {
 		if attempt >= maxDeadlockAttempts || !infradb.IsDeadlock(err) {
 			return err
 		}
+		slog.Default().Warn("execution transaction chosen as deadlock victim; replaying it", "attempt", attempt, "err", err)
 	}
 }
 
@@ -448,6 +450,8 @@ type gormExecutionTx struct {
 	states map[string]*execution.WorkflowExecutionState
 	// storedAttributes 是 states 里每个 Run 在加锁读取（或创建）时已写入库的搜索属性。
 	storedAttributes map[string]map[string]string
+	// locks 校验本事务的取锁顺序，见 execution.LockTracker。
+	locks *execution.LockTracker
 }
 
 func (t *gormExecutionTx) AppendIdempotent(runID, treeID, branchID string, event history.Event) (int64, bool, error) {
@@ -479,10 +483,12 @@ func (t *gormExecutionTx) AppendWorkflowTaskCompleted(runID, treeID, branchID st
 }
 
 func (t *gormExecutionTx) UpsertActivityState(state *execution.ActivityState) error {
+	t.locks.ChildRow(state.RunID)
 	return t.store.upsertActivityState(t.db, state)
 }
 
 func (t *gormExecutionTx) UpdateActivityState(state *execution.ActivityState) error {
+	t.locks.ChildRow(state.RunID)
 	return t.store.updateActivityState(t.db, state)
 }
 
@@ -490,6 +496,7 @@ func (t *gormExecutionTx) UpdateActivityState(state *execution.ActivityState) er
 // 事务内"读+校验+写"串行化，
 // 杜绝并发 Handle* 的读-改-写 TOCTOU（🔴-3 方案 b）。
 func (t *gormExecutionTx) GetActivityStateForUpdate(runID string, scheduledEventID int64) (*execution.ActivityState, bool, error) {
+	t.locks.ChildRow(runID)
 	rows, err := infradb.Find(t.db, gsql.From[ActivityStatePO](ActivityStateSchema).
 		Where(ActivityStateSchema.RunID.Eq(runID), ActivityStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())
@@ -507,16 +514,19 @@ func (t *gormExecutionTx) GetActivityStateForUpdate(runID string, scheduledEvent
 }
 
 func (t *gormExecutionTx) UpsertTimerState(state *execution.TimerState) error {
+	t.locks.ChildRow(state.RunID)
 	return t.store.upsertTimerState(t.db, state)
 }
 
 func (t *gormExecutionTx) UpdateTimerState(state *execution.TimerState) error {
+	t.locks.ChildRow(state.RunID)
 	return updateTimerState(t.db, state)
 }
 
 // GetTimerStateForUpdate 在事务内带行级锁读 timer state（SELECT ... FOR UPDATE），
 // TimerFired 在 RunInTx 内先读再校验非终态再写，杜绝重复 fire 竞态（照 activity 模式）。
 func (t *gormExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID int64) (*execution.TimerState, bool, error) {
+	t.locks.ChildRow(runID)
 	rows, err := infradb.Find(t.db, gsql.From[TimerStatePO](TimerStateSchema).
 		Where(TimerStateSchema.RunID.Eq(runID), TimerStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())
@@ -535,6 +545,7 @@ func (t *gormExecutionTx) GetTimerStateForUpdate(runID string, scheduledEventID 
 
 // CloseScheduledTimers 是一条 UPDATE：runID 仍为 scheduled 的 timer 置为 run_closed。
 func (t *gormExecutionTx) CloseScheduledTimers(runID string) error {
+	t.locks.ChildRow(runID)
 	return gsql.From[TimerStatePO](TimerStateSchema).
 		Where(TimerStateSchema.RunID.Eq(runID), TimerStateSchema.Status.Eq(string(execution.TimerStatusEnums.Scheduled))).
 		Update(t.db, map[string]any{
@@ -546,6 +557,7 @@ func (t *gormExecutionTx) CloseScheduledTimers(runID string) error {
 // CloseOpenActivities 是一条 UPDATE：runID 仍为 scheduled 或 started 的 Activity 置为 run_closed，清掉到期索引
 // timeout_at（终态 Activity 没有生效的超时）。
 func (t *gormExecutionTx) CloseOpenActivities(runID string) error {
+	t.locks.ChildRow(runID)
 	return gsql.From[ActivityStatePO](ActivityStateSchema).
 		Where(ActivityStateSchema.RunID.Eq(runID), ActivityStateSchema.Status.In(
 			string(execution.ActivityStatusEnums.Scheduled), string(execution.ActivityStatusEnums.Started))).
@@ -557,6 +569,7 @@ func (t *gormExecutionTx) CloseOpenActivities(runID string) error {
 }
 
 func (t *gormExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflowState) error {
+	t.locks.ChildRow(state.RunID)
 	return t.store.upsertChildWorkflowState(t.db, state)
 }
 
@@ -564,6 +577,7 @@ func (t *gormExecutionTx) UpsertChildWorkflowState(state *execution.ChildWorkflo
 // 照 GetActivityStateForUpdate 范式。子→父传播 close 在 RunInTx 内"读+校验非终态+写"串行化，
 // 杜绝并发/重复 close 的读-改-写竞态。
 func (t *gormExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledEventID int64) (*execution.ChildWorkflowState, bool, error) {
+	t.locks.ChildRow(runID)
 	rows, err := infradb.Find(t.db, gsql.From[ChildWorkflowStatePO](ChildWorkflowStateSchema).
 		Where(ChildWorkflowStateSchema.RunID.Eq(runID), ChildWorkflowStateSchema.ScheduledEventID.Eq(scheduledEventID)).
 		ForUpdate())
@@ -586,6 +600,7 @@ func (t *gormExecutionTx) CreateRun(run *execution.Run) error {
 	if len(run.BranchToken) == 0 {
 		return fmt.Errorf("run %s: %w", run.ID, execution.ErrRunBranchTokenMissing)
 	}
+	t.locks.Created(run.ID)
 	row, err := runToRow(run)
 	if err != nil {
 		return err
@@ -710,6 +725,19 @@ func (t *gormExecutionTx) SetResetRunID(runID, resetRunID string) error {
 		Update(t.db, map[string]any{"reset_run_id": resetRunID}).Error
 }
 
+// LockRuns 按 plan 的顺序取各 Run 的 execution state 行锁，语义见 execution.ExecutionTx。
+func (t *gormExecutionTx) LockRuns(plan execution.RunLockPlan) error {
+	if err := t.locks.Plan(plan); err != nil {
+		return err
+	}
+	for _, runID := range plan.RunIDs() {
+		if _, err := t.lockedState(runID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // lockRunStates 依次取 runIDs 的 execution state 行锁；Run 不存在时返回 false。
 func (t *gormExecutionTx) lockRunStates(runIDs ...string) (bool, error) {
 	for _, runID := range runIDs {
@@ -732,6 +760,8 @@ func (t *gormExecutionTx) lockRunStates(runIDs ...string) (bool, error) {
 // 保证 DB 层面"每 workflow 至多一个 current"。
 func (t *gormExecutionTx) SetCurrentRunCAS(namespace, workflowID, expectedOldRunID, newRunID string) (bool, error) {
 	ns := protocol.NormalizeNamespace(namespace)
+	// newRunID 按契约是本事务创建的 Run，不参与锁排序（见 execution.ExecutionTx.SetCurrentRunCAS）。
+	t.locks.Created(newRunID)
 	locked := []string{newRunID}
 	if expectedOldRunID != "" {
 		locked = []string{expectedOldRunID, newRunID}

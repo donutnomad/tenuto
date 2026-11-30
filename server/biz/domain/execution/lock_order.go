@@ -1,0 +1,148 @@
+package execution
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync/atomic"
+	"testing"
+)
+
+// ============================================
+// 锁顺序
+// ============================================
+// 一个事务里的行锁按层级获取，两个事务按同一顺序取锁就不会互相等待成环：
+//
+//   - L1：Run 的 execution state 行。事务对 Run 的 History 追加、Run 行读写都先取它。
+//   - L2：Run 的 Activity / timer / child state 行。事务若要取同一个 Run 的 L1，必须先取 L1；持有任何 Run 的
+//     L2 之后不再取另一个已存在 Run 的 L1。只取 L2 的事务（Activity 心跳）只持有这一种行。
+//
+// 一个事务对多个已存在的 Run 取 L1 时，先用 ExecutionTx.LockRuns 声明顺序：子 Workflow 关闭向父 Run 传播时
+// 先子后父（ChildThenParent），同一 Workflow 的多个 Run 按 Run ID 升序（SameWorkflow）。本事务 CreateRun 的
+// Run 只有本事务可见，不参与排序。
+//
+// 允许的例外：锁另一个 Run 的 child 行时不要求先取那个 Run 的 L1（子 Run 启动时标记父 Run 的 child 行
+// MarkChildStarted、reset 子 Workflow 时改父 Run 的 child 链接 repointChildLink）。方向与关闭传播一致（先子后父）。
+//
+// 两个后端在每个加锁点上报 LockTracker。测试二进制里违例让事务返回 ErrLockOrder；生产只记 WARN，不影响事务。
+// ============================================
+
+// ErrLockOrder 表示事务的取锁顺序违反了锁层级。
+var ErrLockOrder = errors.New("lock order violation")
+
+// lockOrderFailFast 决定违例是让事务失败（测试二进制）还是只记 WARN（生产）。
+var lockOrderFailFast atomic.Bool
+
+func init() { lockOrderFailFast.Store(testing.Testing()) }
+
+// AllowLockOrderViolationsForTest 让之后创建的事务只对违例记 WARN、不失败，返回恢复函数。只给故意制造反向加锁
+// （例如验证死锁重放）的测试使用；它改的是进程级开关，调用它的测试不能并行。
+func AllowLockOrderViolationsForTest() (restore func()) {
+	previous := lockOrderFailFast.Swap(false)
+	return func() { lockOrderFailFast.Store(previous) }
+}
+
+// RunLockPlan 是一个事务对多个已存在 Run 取 execution state 行锁的顺序。
+type RunLockPlan struct {
+	order []string
+}
+
+// ChildThenParent 是子 Run 关闭向父 Run 传播时的顺序。
+func ChildThenParent(childRunID, parentRunID string) RunLockPlan {
+	return RunLockPlan{order: []string{childRunID, parentRunID}}
+}
+
+// SameWorkflow 是同一 Workflow 的多个 Run（reset 的 base、current 与被取代的 Run）的顺序：按 Run ID 升序，去重。
+func SameWorkflow(runIDs ...string) RunLockPlan {
+	order := slices.Clone(runIDs)
+	slices.Sort(order)
+	return RunLockPlan{order: slices.Compact(order)}
+}
+
+// RunIDs 返回按加锁顺序排列的 Run ID。
+func (p RunLockPlan) RunIDs() []string { return slices.Clone(p.order) }
+
+// LockTracker 记录一个事务已取的锁，并校验新的取锁是否符合锁层级。每个事务（含死锁重放的每一次尝试）一个。
+type LockTracker struct {
+	failFast bool
+	plan     []string
+	created  map[string]bool
+	stateOf  map[string]bool
+	l1       []string
+	l2       map[string]bool
+}
+
+// NewLockTracker 创建一个事务的检查器：测试二进制里违例返回 ErrLockOrder，生产只记 WARN。
+func NewLockTracker() *LockTracker {
+	return &LockTracker{
+		failFast: lockOrderFailFast.Load(),
+		created:  make(map[string]bool),
+		stateOf:  make(map[string]bool),
+		l2:       make(map[string]bool),
+	}
+}
+
+// Plan 声明本事务对多个已存在 Run 取 L1 的顺序，必须在取任何已存在 Run 的 L1 之前调用，一个事务只调用一次。
+func (t *LockTracker) Plan(plan RunLockPlan) error {
+	if t.plan != nil {
+		return t.violate("lock plan %v declared twice in one transaction", plan.order)
+	}
+	if len(t.l1) > 0 {
+		return t.violate("lock plan %v declared after state rows of %v were locked", plan.order, t.l1)
+	}
+	t.plan = slices.Clone(plan.order)
+	return nil
+}
+
+// Created 记录本事务创建的 Run：它的锁不参与排序。
+func (t *LockTracker) Created(runID string) {
+	t.created[runID] = true
+}
+
+// StateRow 记录取 runID 的 execution state 行锁（L1）。违例只记 WARN 时同样记下这把锁，后续检查照常以它为前序。
+func (t *LockTracker) StateRow(runID string) error {
+	if t.stateOf[runID] || t.created[runID] {
+		return nil
+	}
+	err := t.checkStateRow(runID)
+	t.stateOf[runID] = true
+	t.l1 = append(t.l1, runID)
+	return err
+}
+
+func (t *LockTracker) checkStateRow(runID string) error {
+	if t.l2[runID] {
+		return t.violate("state row of run %s locked after its activity / timer / child rows", runID)
+	}
+	if len(t.l2) > 0 {
+		return t.violate("state row of run %s locked after activity / timer / child rows of runs %v", runID, slices.Sorted(maps.Keys(t.l2)))
+	}
+	if len(t.l1) > 0 {
+		pos := slices.Index(t.plan, runID)
+		if pos < 0 {
+			return t.violate("state row of run %s locked after %v without a lock plan that names both", runID, t.l1)
+		}
+		for _, held := range t.l1 {
+			if heldPos := slices.Index(t.plan, held); heldPos < 0 || heldPos > pos {
+				return t.violate("state row of run %s locked after run %s, against lock plan %v", runID, held, t.plan)
+			}
+		}
+	}
+	return nil
+}
+
+// ChildRow 记录取 runID 的 Activity / timer / child state 行锁（L2）。
+func (t *LockTracker) ChildRow(runID string) {
+	t.l2[runID] = true
+}
+
+func (t *LockTracker) violate(format string, args ...any) error {
+	err := fmt.Errorf("%w: "+format, append([]any{ErrLockOrder}, args...)...)
+	if t.failFast {
+		return err
+	}
+	slog.Default().Warn("lock order violation", "err", err)
+	return nil
+}

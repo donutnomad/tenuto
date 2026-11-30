@@ -357,11 +357,11 @@ func StatePatchContract(t *testing.T, newManager func(t *testing.T) execution.Ex
 		})
 		// 同一事务里先写入的 timer 也随 Run 关闭。
 		inTx(t, manager, func(tx execution.ExecutionTx) error {
-			if err := tx.UpsertTimerState(timer(runID, 13, execution.TimerStatusEnums.Scheduled)); err != nil {
-				return err
-			}
 			run, err := tx.GetRunForUpdate(runID)
 			if err != nil {
+				return err
+			}
+			if err := tx.UpsertTimerState(timer(runID, 13, execution.TimerStatusEnums.Scheduled)); err != nil {
 				return err
 			}
 			inserted, err := execution.Terminate(tx, run, runID, runID, "done")
@@ -421,11 +421,11 @@ func StatePatchContract(t *testing.T, newManager func(t *testing.T) execution.Ex
 		})
 		// 同一事务里先写入的 Activity 也随 Run 关闭。
 		inTx(t, manager, func(tx execution.ExecutionTx) error {
-			if err := tx.UpsertActivityState(activity(runID, 13, execution.ActivityStatusEnums.Scheduled)); err != nil {
-				return err
-			}
 			run, err := tx.GetRunForUpdate(runID)
 			if err != nil {
+				return err
+			}
+			if err := tx.UpsertActivityState(activity(runID, 13, execution.ActivityStatusEnums.Scheduled)); err != nil {
 				return err
 			}
 			inserted, err := execution.Terminate(tx, run, runID, runID, "done")

@@ -193,10 +193,10 @@ const ResetTerminationReason = "reset"
 // running. The replaced Runs do not report ChildWorkflowTerminated to their
 // parent; the new Run takes over the parent's child link.
 //
-// The base Run, the expected current Run and the replaced Runs are read with
-// GetRunForUpdate in ascending Run ID order before anything is written, so two
-// resets of one workflow take their state row locks in the same order. The new Run takes
-// its effective policy from the base Run read under the lock.
+// The base Run, the expected current Run and the replaced Runs are locked with
+// LockRuns(SameWorkflow(...)) (ascending Run ID order) before anything is written,
+// so two resets of one workflow take their state row locks in the same order. The
+// new Run takes its effective policy from the base Run read under the lock.
 func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 	runIDs := []string{request.BaseRunID}
 	if request.ExpectedCurrent != "" {
@@ -205,9 +205,12 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 	for _, replaced := range request.Terminate {
 		runIDs = append(runIDs, replaced.RunID)
 	}
-	slices.Sort(runIDs)
+	plan := SameWorkflow(runIDs...)
+	if err := tx.LockRuns(plan); err != nil {
+		return err
+	}
 	locked := make(map[string]*Run, len(runIDs))
-	for _, runID := range slices.Compact(runIDs) {
+	for _, runID := range plan.RunIDs() {
 		run, err := tx.GetRunForUpdate(runID)
 		if err != nil {
 			return err

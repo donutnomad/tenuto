@@ -201,6 +201,10 @@ type ExecutionTx interface {
 	// state 行锁：子 Workflow 关闭向父 Run 传播时先子后父；reset 按 Run ID 升序锁被 reset 的 Run 与被取代的
 	// current；continue-as-new、重试与 reset 切换 current 时，本事务新建的 Run 只有本事务可见，不参与排序。
 	GetRunForUpdate(runID string) (*Run, error)
+	// LockRuns 按 plan 的顺序取多个已存在 Run 的 execution state 行锁（Run 不存在时返回满足
+	// errors.Is(err, ErrRunNotFound) 的错误）。一个事务对多个已存在的 Run 取行锁时，必须在取其中任何一个之前
+	// 调用它，且只调用一次；之后照常用 GetRunForUpdate 读这些 Run。锁层级见 lock_order.go。
+	LockRuns(plan RunLockPlan) error
 	// UpdateRun 先取 Run 的 execution state 行锁，再写 Run 经 setter 改过的列。
 	UpdateRun(run *Run) error
 	// SyncRunSearchAttributes 把本事务 execution state 投影出的搜索属性写回 Run，只更新这一列。
@@ -215,6 +219,7 @@ type ExecutionTx interface {
 	// SetResetRunID 的语义同 Store.SetResetRunID；先取 runID 的 execution state 行锁。
 	SetResetRunID(runID, resetRunID string) error
 	// SetCurrentRunCAS 把 (namespace, workflowID) 的 current 从 expectedOldRunID 切到 newRunID，compare 不成立时返回
-	// false。先取 expectedOldRunID（非空时）与 newRunID 的 execution state 行锁。
+	// false。先取 expectedOldRunID（非空时）与 newRunID 的 execution state 行锁。newRunID 是本事务创建的 Run（启动、
+	// reset 都如此），不参与锁排序。
 	SetCurrentRunCAS(namespace, workflowID, expectedOldRunID, newRunID string) (bool, error)
 }

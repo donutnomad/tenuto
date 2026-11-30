@@ -56,6 +56,7 @@ func (t *workflowTaskTestTx) UpdateRun(*Run) error { return nil }
 func (t *workflowTaskTestTx) GetRunForUpdate(runID string) (*Run, error) {
 	return nil, fmt.Errorf("run %s: %w", runID, ErrRunNotFound)
 }
+func (t *workflowTaskTestTx) LockRuns(RunLockPlan) error           { return nil }
 func (t *workflowTaskTestTx) SyncRunSearchAttributes(string) error { return nil }
 func (t *workflowTaskTestTx) GetWorkflowExecutionStateForUpdate(string) (*WorkflowExecutionState, error) {
 	return &WorkflowExecutionState{}, nil
