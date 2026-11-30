@@ -1,0 +1,1044 @@
+{
+  "type": "DiffActivityResult",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_summarizeResult": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "text": {
+                      "literal": {
+                        "type": "string",
+                        "value": ""
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "IsNil": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "r.Tags"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "text": {
+                            "+": [
+                              {
+                                "var": "text"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "tags-nil "
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "IsNil": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "r.Attrs"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "text": {
+                            "+": [
+                              {
+                                "var": "text"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "attrs-nil "
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": {
+                    "count": {
+                      "+": [
+                        {
+                          "+": [
+                            {
+                              "arr.len": [
+                                {
+                                  "var": "r.Tags"
+                                }
+                              ]
+                            },
+                            {
+                              "map.len": [
+                                {
+                                  "var": "r.Attrs"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "arr.len": [
+                            {
+                              "var": "r.Items"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "tag",
+                    "do": [
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int64",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "text": {
+                            "+": [
+                              {
+                                "var": "text"
+                              },
+                              {
+                                "+": [
+                                  {
+                                    "var": "tag"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": " "
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "var": "r.Tags"
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "item",
+                    "do": [
+                      {
+                        "let": {
+                          "zzLoopStep2": {
+                            "literal": {
+                              "type": "int64",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "count": {
+                            "+": [
+                              {
+                                "var": "count"
+                              },
+                              {
+                                "var": "item.Qty"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "var": "r.Items"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "text": {
+                      "+": [
+                        {
+                          "var": "text"
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "r.Attrs"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "k"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "!=": [
+                        {
+                          "var": "r.Inner"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "count": {
+                            "+": [
+                              {
+                                "var": "count"
+                              },
+                              {
+                                "+": [
+                                  {
+                                    "arr.len": [
+                                      {
+                                        "var": "r.Inner.Tags"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "map.len": [
+                                      {
+                                        "var": "r.Inner.Attrs"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {
+                        "Count": {
+                          "var": "count"
+                        },
+                        "Sum": {
+                          "call": {
+                            "args": [
+                              {
+                                "var": "r.V"
+                              },
+                              {
+                                "var": "r.M"
+                              }
+                            ],
+                            "fn": {
+                              "var": "__wlang_func_anyNumberFlags"
+                            }
+                          }
+                        },
+                        "Text": {
+                          "var": "text"
+                        },
+                        "Value": {
+                          "var": "r.M"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "r",
+                  "bizprobe.DiffResult"
+                ]
+              ],
+              "returns": [
+                "bizprobe.DiffOut"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_anyNumberFlags": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "flags": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "Equal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "v"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "Equal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "v"
+                        },
+                        {
+                          "literal": {
+                            "type": "float64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "2"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "f",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "var": "v"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "float64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "and": [
+                        {
+                          "var": "ok"
+                        },
+                        {
+                          "\u003e": [
+                            {
+                              "*": [
+                                {
+                                  "var": "f"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "float64",
+                                    "value": "2"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "literal": {
+                                "type": "float64",
+                                "value": "1.5"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "4"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "var": "v"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "int64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "8"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "Equal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "m"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "n"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "16"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "Equal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "m"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "n"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "float64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "32"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "n",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "m"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "n"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "float64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "and": [
+                        {
+                          "var": "ok"
+                        },
+                        {
+                          "\u003e": [
+                            {
+                              "+": [
+                                {
+                                  "var": "n"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "float64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "literal": {
+                                "type": "float64",
+                                "value": "1.5"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "64"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "m"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "n"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "int64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "128"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "var": "flags"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "v",
+                  "any"
+                ],
+                [
+                  "m",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "r": {
+            "zero": "bizprobe.DiffResult"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "load-result"
+                    }
+                  },
+                  {
+                    "var": "input"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "r"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "r"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_summarizeResult"
+                }
+              }
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*bizprobe.DiffResult": {
+        "id": "*bizprobe.DiffResult",
+        "language_name": "*bizprobe.DiffResult",
+        "kind": "pointer",
+        "elem": "bizprobe.DiffResult",
+        "fingerprint": "14f9141a2be5cb137887ee86c3e6db55414f6eb9499a6c76ec9f893797ba2d23"
+      },
+      "[]bizprobe.DiffItem": {
+        "id": "[]bizprobe.DiffItem",
+        "language_name": "array\u003cbizprobe.DiffItem\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.DiffItem",
+        "fingerprint": "8e6802d049f297619435c7a2ea91c97119d02cb84e44ca9d3ebe1197c7954cbe"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.DiffItem": {
+        "id": "bizprobe.DiffItem",
+        "language_name": "bizprobe.DiffItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "e6cc7b8a63cfac5fd84db7d234e39fdf2d21c86cba114976647b42b9aec93cbe"
+      },
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "79d224e341ef31948720346f9533f08077f4b09740af9e22d11e170d585ac490"
+      },
+      "bizprobe.DiffResult": {
+        "id": "bizprobe.DiffResult",
+        "language_name": "bizprobe.DiffResult",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "V",
+            "json_name": "V",
+            "type_id": "any"
+          },
+          {
+            "go_name": "M",
+            "json_name": "M",
+            "type_id": "map[string]any"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Attrs",
+            "json_name": "Attrs",
+            "type_id": "map[string]string"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]bizprobe.DiffItem"
+          },
+          {
+            "go_name": "Inner",
+            "json_name": "Inner",
+            "type_id": "*bizprobe.DiffResult"
+          }
+        ],
+        "fingerprint": "3350c0cd3717b2be90491219ff17159d0f69a197d3d215009fd72c9384a9c023"
+      },
+      "map[string]any": {
+        "id": "map[string]any",
+        "language_name": "map\u003cstring,any\u003e",
+        "kind": "map",
+        "elem": "any",
+        "key": "string",
+        "fingerprint": "5a83e879e1a72592d3851889969f0a1be9d5e2c18d8385c2771cc3f3ada3292e"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

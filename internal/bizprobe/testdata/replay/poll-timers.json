@@ -1,0 +1,1100 @@
+{
+  "workflow": {
+    "type": "BizPoll",
+    "name": "",
+    "program": {
+      "schema": "wlang/program/v2",
+      "lang": "wflang/v1",
+      "program": [
+        {
+          "let": {
+            "history": {
+              "zero": "array\u003cstring\u003e"
+            }
+          }
+        },
+        {
+          "fori": {
+            "cond": {
+              "\u003c=": [
+                {
+                  "var": "attempt"
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "5"
+                  }
+                }
+              ]
+            },
+            "do": [
+              {
+                "let": {
+                  "zzLoopStep1": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "0"
+                    }
+                  }
+                }
+              },
+              {
+                "let": {
+                  "st": {
+                    "zero": "bizprobe.BizRes"
+                  }
+                }
+              },
+              {
+                "let": {
+                  "err": {
+                    "Get": [
+                      {
+                        "ExecuteActivity": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "poll"
+                            }
+                          },
+                          {
+                            "var": "in.ID"
+                          },
+                          {
+                            "struct": [
+                              "workflow.ActivityOptions",
+                              {
+                                "StartToCloseTimeout": {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "60000000000"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "out": "st"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "and": [
+                      {
+                        "!=": [
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "IsApplicationError": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "Fatal"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "else": [
+                    {
+                      "if": {
+                        "cond": {
+                          "!=": [
+                            {
+                              "var": "err"
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        },
+                        "else": [
+                          {
+                            "if": {
+                              "cond": {
+                                "and": [
+                                  {
+                                    "var": "st.Done"
+                                  },
+                                  {
+                                    "==": [
+                                      {
+                                        "var": "st.Status"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "done"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              "else": [
+                                {
+                                  "expr": {
+                                    "arr.push": [
+                                      {
+                                        "var": "history"
+                                      },
+                                      {
+                                        "var": "st.Status"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "then": [
+                                {
+                                  "expr": {
+                                    "arr.push": [
+                                      {
+                                        "var": "history"
+                                      },
+                                      {
+                                        "var": "st.Status"
+                                      }
+                                    ]
+                                  }
+                                },
+                                {
+                                  "return": {
+                                    "tuple": [
+                                      {
+                                        "struct": [
+                                          "bizprobe.BizFlowOut",
+                                          {
+                                            "List": {
+                                              "var": "history"
+                                            },
+                                            "N": {
+                                              "var": "attempt"
+                                            },
+                                            "Text": {
+                                              "var": "st.Status"
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "null",
+                                          "value": null
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "then": [
+                          {
+                            "expr": {
+                              "arr.push": [
+                                {
+                                  "var": "history"
+                                },
+                                {
+                                  "+": [
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "err:"
+                                      }
+                                    },
+                                    {
+                                      "Error": [
+                                        {
+                                          "var": "err"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "then": [
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "struct": [
+                              "bizprobe.BizFlowOut",
+                              {
+                                "List": {
+                                  "var": "history"
+                                },
+                                "Text": {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "fatal"
+                                  }
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "var": "err"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "let": {
+                  "backoff": {
+                    "*": [
+                      {
+                        "*": [
+                          {
+                            "var": "attempt"
+                          },
+                          {
+                            "var": "attempt"
+                          }
+                        ]
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1000000000"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "\u003e": [
+                      {
+                        "var": "backoff"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "10000000000"
+                        }
+                      }
+                    ]
+                  },
+                  "then": [
+                    {
+                      "set": {
+                        "backoff": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "10000000000"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "true"
+                    }
+                  },
+                  "then": [
+                    {
+                      "let": {
+                        "err": {
+                          "Sleep": [
+                            {
+                              "pkg": "workflow"
+                            },
+                            {
+                              "var": "ctx"
+                            },
+                            {
+                              "var": "backoff"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "!=": [
+                            {
+                              "var": "err"
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "return": {
+                              "tuple": [
+                                {
+                                  "struct": [
+                                    "bizprobe.BizFlowOut",
+                                    {}
+                                  ]
+                                },
+                                {
+                                  "var": "err"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "from": {
+              "literal": {
+                "type": "int64",
+                "value": "1"
+              }
+            },
+            "post": [
+              {
+                "set": {
+                  "attempt": {
+                    "+": [
+                      {
+                        "var": "attempt"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "var": "attempt"
+          }
+        },
+        {
+          "return": {
+            "tuple": [
+              {
+                "struct": [
+                  "bizprobe.BizFlowOut",
+                  {
+                    "List": {
+                      "var": "history"
+                    },
+                    "Text": {
+                      "literal": {
+                        "type": "string",
+                        "value": "gave up"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Errorf": [
+                  {
+                    "pkg": "fmt"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "poll %s: gave up after %d attempts"
+                    }
+                  },
+                  {
+                    "var": "in.ID"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "5"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "imports": {
+        "fmt": "fmt",
+        "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+      },
+      "types": {
+        "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "*bizprobe.BizRes",
+          "kind": "pointer",
+          "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+        },
+        "[]string": {
+          "id": "[]string",
+          "language_name": "array\u003cstring\u003e",
+          "kind": "slice",
+          "elem": "string",
+          "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+          "language_name": "bizprobe.BizFlowIn",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Regions",
+              "json_name": "Regions",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Need",
+              "json_name": "Need",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+          "language_name": "bizprobe.BizFlowOut",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Text",
+              "json_name": "Text",
+              "type_id": "string"
+            },
+            {
+              "go_name": "N",
+              "json_name": "N",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "List",
+              "json_name": "List",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            }
+          ],
+          "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "bizprobe.BizRes",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Items",
+              "json_name": "Items",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            },
+            {
+              "go_name": "Done",
+              "json_name": "Done",
+              "type_id": "boolean"
+            },
+            {
+              "go_name": "Status",
+              "json_name": "Status",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Tags",
+              "json_name": "Tags",
+              "type_id": "[]string"
+            }
+          ],
+          "fingerprint": "d164a1b40fbe764fe01035ab3093e2f6a6cbbade4160b6e60635d05fe836d415"
+        },
+        "map[string]int64": {
+          "id": "map[string]int64",
+          "language_name": "map\u003cstring,int64\u003e",
+          "kind": "map",
+          "elem": "int64",
+          "key": "string",
+          "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+        }
+      },
+      "entry": {
+        "input_var": "in",
+        "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+      },
+      "handler_abi_schema": "workflow/update-handler-abi/v1"
+    }
+  },
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "ID": "job"
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a1",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a1",
+        "scheduledEventId": 5,
+        "activityType": "poll",
+        "output": {
+          "Status": "running"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "#t1",
+        "delayInput": {
+          "delay_ns": 1000000000
+        },
+        "delayMs": 1000
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "#t1",
+        "scheduledEventId": 10
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 12,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a2",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityFailed": {
+        "activityId": "#a2",
+        "scheduledEventId": 15,
+        "activityType": "poll",
+        "error": "flaky",
+        "failure": {
+          "message": "flaky",
+          "type": "Transient"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 19,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 17,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 20,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "#t2",
+        "delayInput": {
+          "delay_ns": 4000000000
+        },
+        "delayMs": 4000
+      }
+    },
+    {
+      "id": 21,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "#t2",
+        "scheduledEventId": 20
+      }
+    },
+    {
+      "id": 22,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 23,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 22,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 24,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 22,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 25,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a3",
+        "activityType": "poll",
+        "input": {
+          "value": "job"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a3",
+        "scheduledEventId": 25,
+        "activityType": "poll",
+        "output": {
+          "Done": true,
+          "Status": "done"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 28,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 27,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 29,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 27,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "#a1",
+          "ActivityType": "poll",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "value": "job"
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(poll)"
+    },
+    {
+      "through": 8,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 1000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "#t1",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleTimer(#t1)"
+    },
+    {
+      "through": 13,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "#a2",
+          "ActivityType": "poll",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "value": "job"
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(poll)"
+    },
+    {
+      "through": 18,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 4000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "#t2",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleTimer(#t2)"
+    },
+    {
+      "through": 23,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "#a3",
+          "ActivityType": "poll",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "value": "job"
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(poll)"
+    },
+    {
+      "through": 28,
+      "committed": 1,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": {
+            "Amount": 0,
+            "Counts": null,
+            "List": [
+              "running",
+              "err:flaky",
+              "done"
+            ],
+            "N": 3,
+            "Text": "done"
+          },
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflow",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "{\"Amount\":0,\"Counts\":null,\"List\":[\"running\",\"err:flaky\",\"done\"],\"N\":3,\"Text\":\"done\"}"
+    }
+  ]
+}

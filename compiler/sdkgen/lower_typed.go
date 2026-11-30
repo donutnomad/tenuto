@@ -106,6 +106,7 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 			if call, ok := node.(*ast.CallExpr); ok {
 				r.checkConversion(call)
 				r.checkChannelReceive(call)
+				r.checkFutureGetTarget(call)
 			}
 			stack = append(stack, node)
 			return true
@@ -228,6 +229,44 @@ func (r *typedRewriter) checkChannelReceive(call *ast.CallExpr) {
 	}
 	if targetType := r.info.TypeOf(target.X); targetType != nil && gotypes.IsInterface(targetType) {
 		r.fail(call.Args[1], "Channel 的 Receive 目标不能是接口类型 %s；workflow 里 Channel 传递的值不带 Go 类型，目标写成发送方的具体类型（string、结构体、map 等）", targetType)
+	}
+}
+
+// objectResultFutures 是结果按对象（map[string]any 载体）交给 Get 的 Future：Activity、Signal 与子 Workflow 的结果。
+var objectResultFutures = map[string]bool{"ActivityFuture": true, "SignalFuture": true, "ChildWorkflowFuture": true}
+
+// checkFutureGetTarget 拒绝 Activity、Signal、子 Workflow Future 的 Get 目标是基础类型（含具名基础类型）、slice、
+// 指向非 struct 的指针或元素是基础类型的 map：这些结果在解释器里按对象载体解进目标，上述目标在第一次执行到 Get 时报
+// E_TYPE（`out ... cannot initialize map[string]interface {}`），没有能运行的形态。目标写成结构体或 map[string]any。
+func (r *typedRewriter) checkFutureGetTarget(call *ast.CallExpr) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Get" || len(call.Args) != 2 {
+		return
+	}
+	named, ok := r.info.TypeOf(sel.X).(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != workflowSDKPath || !objectResultFutures[named.Obj().Name()] {
+		return
+	}
+	target, ok := unparen(call.Args[1]).(*ast.UnaryExpr)
+	if !ok || target.Op != token.AND {
+		return
+	}
+	targetType := r.info.TypeOf(target.X)
+	if targetType == nil {
+		return
+	}
+	unsupported := false
+	switch underlying := targetType.Underlying().(type) {
+	case *gotypes.Basic, *gotypes.Slice:
+		unsupported = true
+	case *gotypes.Pointer:
+		_, isStruct := underlying.Elem().Underlying().(*gotypes.Struct)
+		unsupported = !isStruct
+	case *gotypes.Map:
+		_, unsupported = underlying.Elem().Underlying().(*gotypes.Basic)
+	}
+	if unsupported {
+		r.fail(call.Args[1], "workflow.%s 的 Get 目标不能是 %s：Activity、Signal 与子 Workflow 的结果按对象解码，目标写成结构体或 map[string]any（单个值包进结构体字段）", named.Obj().Name(), targetType)
 	}
 }
 

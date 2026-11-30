@@ -1,0 +1,179 @@
+{
+  "type": "DiffAnyStructEquals",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "v": {
+            "struct": [
+              "bizprobe.DiffItem",
+              {
+                "Name": {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                "Qty": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.DiffOut",
+                {
+                  "Flag": {
+                    "and": [
+                      {
+                        "Equal": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "v"
+                          },
+                          {
+                            "struct": [
+                              "bizprobe.DiffItem",
+                              {
+                                "Name": {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "a"
+                                  }
+                                },
+                                "Qty": {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "!": [
+                          {
+                            "Equal": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "v"
+                              },
+                              {
+                                "struct": [
+                                  "bizprobe.DiffItem",
+                                  {
+                                    "Name": {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "a"
+                                      }
+                                    },
+                                    "Qty": {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "2"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "bizprobe.DiffItem": {
+        "id": "bizprobe.DiffItem",
+        "language_name": "bizprobe.DiffItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "e6cc7b8a63cfac5fd84db7d234e39fdf2d21c86cba114976647b42b9aec93cbe"
+      },
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "79d224e341ef31948720346f9533f08077f4b09740af9e22d11e170d585ac490"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

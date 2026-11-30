@@ -1,0 +1,491 @@
+{
+  "type": "BizNamedMapInput",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_method_BizStock_Reserve": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "\u003c": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "s"
+                            },
+                            {
+                              "var": "sku"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "n"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "boolean",
+                            "value": "false"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "expr": {
+                    "map.set": [
+                      {
+                        "var": "s"
+                      },
+                      {
+                        "var": "sku"
+                      },
+                      {
+                        "-": [
+                          {
+                            "map.value": [
+                              {
+                                "var": "s"
+                              },
+                              {
+                                "var": "sku"
+                              }
+                            ]
+                          },
+                          {
+                            "var": "n"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "true"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "map\u003cstring,int64\u003e"
+                ],
+                [
+                  "sku",
+                  "string"
+                ],
+                [
+                  "n",
+                  "int64"
+                ]
+              ],
+              "returns": [
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_method_BizStock_Total": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "n": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "__wlang_tmp_1": {
+                      "var": "s"
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "__wlang_tmp_2",
+                    "do": [
+                      {
+                        "if": {
+                          "cond": {
+                            "!": [
+                              {
+                                "map.has": [
+                                  {
+                                    "var": "__wlang_tmp_1"
+                                  },
+                                  {
+                                    "var": "__wlang_tmp_2"
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "continue": true
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "let": {
+                          "v": {
+                            "map.value": [
+                              {
+                                "var": "__wlang_tmp_1"
+                              },
+                              {
+                                "var": "__wlang_tmp_2"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int64",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "n": {
+                            "+": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "var": "v"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "map.keys": [
+                        {
+                          "var": "__wlang_tmp_1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "n"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "map\u003cstring,int64\u003e"
+                ]
+              ],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "s": {
+            "var": "in.Stock"
+          }
+        }
+      },
+      {
+        "let": {
+          "ok": {
+            "call": {
+              "args": [
+                {
+                  "var": "s"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "__wlang_method_BizStock_Reserve"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "call": {
+              "args": [
+                {
+                  "var": "s"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_method_BizStock_Total"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "local": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1"
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "local"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "y"
+              }
+            },
+            {
+              "literal": {
+                "type": "int64",
+                "value": "2"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizNamedOut",
+                {
+                  "N": {
+                    "+": [
+                      {
+                        "*": [
+                          {
+                            "var": "total"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "100"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "call": {
+                          "args": [
+                            {
+                              "var": "local"
+                            }
+                          ],
+                          "fn": {
+                            "var": "__wlang_method_BizStock_Total"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "Sprint": [
+                      {
+                        "pkg": "fmt"
+                      },
+                      {
+                        "var": "ok"
+                      },
+                      {
+                        "map.value": [
+                          {
+                            "var": "s"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "a"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "map.len": [
+                          {
+                            "var": "s"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut",
+        "language_name": "bizprobe.BizNamedOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "uint8"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          }
+        ],
+        "fingerprint": "3be35ad604a8e5cb26fed2de000007024beccecb4765deee3dac6e2e491bf589"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+        "language_name": "bizprobe.BizStockIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Stock",
+            "json_name": "Stock",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "93b96a3d31f0cb04939515b7eb17821053f1b458a5b984933b45251a4de70388"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

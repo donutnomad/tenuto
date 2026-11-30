@@ -1,0 +1,746 @@
+{
+  "workflow": {
+    "type": "BizApprovalDeadline",
+    "name": "",
+    "program": {
+      "schema": "wlang/program/v2",
+      "lang": "wflang/v1",
+      "program": [
+        {
+          "let": {
+            "deadline": {
+              "Add": [
+                {
+                  "Now": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "ctx"
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "3600000000000"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "let": {
+            "got": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "users": {
+              "zero": "array\u003cstring\u003e"
+            }
+          }
+        },
+        {
+          "let": {
+            "expired": {
+              "literal": {
+                "type": "boolean",
+                "value": "false"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "timer": {
+              "NewChannel": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "expr": {
+            "Go": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "expr": {
+                        "Sleep": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "Sub": [
+                              {
+                                "var": "deadline"
+                              },
+                              {
+                                "Now": [
+                                  {
+                                    "pkg": "workflow"
+                                  },
+                                  {
+                                    "var": "ctx"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "expr": {
+                        "Send": [
+                          {
+                            "var": "timer"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "boolean",
+                              "value": "true"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [
+                    [
+                      "ctx",
+                      "workflow.Context"
+                    ]
+                  ],
+                  "returns": []
+                }
+              }
+            ]
+          }
+        },
+        {
+          "fori": {
+            "cond": {
+              "and": [
+                {
+                  "\u003c": [
+                    {
+                      "var": "got"
+                    },
+                    {
+                      "var": "in.Need"
+                    }
+                  ]
+                },
+                {
+                  "!": [
+                    {
+                      "var": "expired"
+                    }
+                  ]
+                }
+              ]
+            },
+            "do": [
+              {
+                "let": {
+                  "zzLoopStep1": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "0"
+                    }
+                  }
+                }
+              },
+              {
+                "let": {
+                  "sel": {
+                    "NewSelector": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "ctx"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "expr": {
+                  "AddSignalFuture": [
+                    {
+                      "var": "sel"
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "WaitSignal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "approve"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "fn": {
+                        "do": [
+                          {
+                            "let": {
+                              "a": {
+                                "zero": "bizprobe.BizApproval"
+                              }
+                            }
+                          },
+                          {
+                            "expr": {
+                              "Get": [
+                                {
+                                  "var": "f"
+                                },
+                                {
+                                  "var": "ctx"
+                                },
+                                {
+                                  "out": "a"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "expr": {
+                              "arr.push": [
+                                {
+                                  "var": "users"
+                                },
+                                {
+                                  "var": "a.User"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "set": {
+                              "got": {
+                                "+": [
+                                  {
+                                    "var": "got"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int64",
+                                      "value": "1"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ],
+                        "params": [
+                          [
+                            "f",
+                            "workflow.SignalFuture"
+                          ]
+                        ],
+                        "returns": []
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "expr": {
+                  "AddReceive": [
+                    {
+                      "var": "sel"
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "var": "timer"
+                    },
+                    {
+                      "fn": {
+                        "do": [
+                          {
+                            "let": {
+                              "v": {
+                                "literal": {
+                                  "type": "boolean",
+                                  "value": "false"
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "expr": {
+                              "Receive": [
+                                {
+                                  "var": "ch"
+                                },
+                                {
+                                  "var": "ctx"
+                                },
+                                {
+                                  "out": "v"
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "set": {
+                              "expired": {
+                                "literal": {
+                                  "type": "boolean",
+                                  "value": "true"
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "params": [
+                          [
+                            "ch",
+                            "workflow.Channel"
+                          ],
+                          [
+                            "more",
+                            "boolean"
+                          ]
+                        ],
+                        "returns": []
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "expr": {
+                  "Select": [
+                    {
+                      "var": "sel"
+                    },
+                    {
+                      "var": "ctx"
+                    }
+                  ]
+                }
+              }
+            ],
+            "from": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            },
+            "post": [
+              {
+                "set": {
+                  "i": {
+                    "+": [
+                      {
+                        "var": "i"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "var": "i"
+          }
+        },
+        {
+          "return": {
+            "tuple": [
+              {
+                "struct": [
+                  "bizprobe.BizFlowOut",
+                  {
+                    "List": {
+                      "var": "users"
+                    },
+                    "N": {
+                      "var": "got"
+                    },
+                    "Text": {
+                      "Sprint": [
+                        {
+                          "pkg": "fmt"
+                        },
+                        {
+                          "var": "expired"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "imports": {
+        "fmt": "fmt",
+        "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+      },
+      "types": {
+        "*github.com/donutnomad/tenuto/internal/bizprobe.BizApproval": {
+          "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+          "language_name": "*bizprobe.BizApproval",
+          "kind": "pointer",
+          "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+          "fingerprint": "01a5319132cbb76a6db40d2bf4b8cdfebcd7fe0121175397f53cba09b51767fb"
+        },
+        "[]string": {
+          "id": "[]string",
+          "language_name": "array\u003cstring\u003e",
+          "kind": "slice",
+          "elem": "string",
+          "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+          "language_name": "bizprobe.BizApproval",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "User",
+              "json_name": "User",
+              "type_id": "string"
+            },
+            {
+              "go_name": "OK",
+              "json_name": "OK",
+              "type_id": "boolean"
+            },
+            {
+              "go_name": "Reason",
+              "json_name": "Reason",
+              "type_id": "string"
+            }
+          ],
+          "fingerprint": "6f2a4c56f573b8e9b91e8df026072cdd2781a70f1913a423e69cffd523e5ee39"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+          "language_name": "bizprobe.BizFlowIn",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Regions",
+              "json_name": "Regions",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Need",
+              "json_name": "Need",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+          "language_name": "bizprobe.BizFlowOut",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Text",
+              "json_name": "Text",
+              "type_id": "string"
+            },
+            {
+              "go_name": "N",
+              "json_name": "N",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "List",
+              "json_name": "List",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            }
+          ],
+          "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+        },
+        "map[string]int64": {
+          "id": "map[string]int64",
+          "language_name": "map\u003cstring,int64\u003e",
+          "kind": "map",
+          "elem": "int64",
+          "key": "string",
+          "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+        }
+      },
+      "entry": {
+        "input_var": "in",
+        "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+      },
+      "handler_abi_schema": "workflow/update-handler-abi/v1"
+    }
+  },
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "Need": 2
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "/0#t1",
+        "delayInput": {
+          "delay_ns": 3600000000000
+        },
+        "delayMs": 3600000
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowSignaled": {
+        "name": "approve",
+        "input": {
+          "OK": true,
+          "User": "u1"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 7,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "/0#t1",
+        "scheduledEventId": 5
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 11,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 11,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 3600000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "/0#t1",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleTimer(/0#t1)"
+    },
+    {
+      "through": 8,
+      "committed": 1,
+      "commands": [],
+      "outcome": "pending: "
+    },
+    {
+      "through": 12,
+      "committed": 1,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": {
+            "Amount": 0,
+            "Counts": null,
+            "List": [
+              "u1"
+            ],
+            "N": 1,
+            "Text": "true"
+          },
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflow",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "{\"Amount\":0,\"Counts\":null,\"List\":[\"u1\"],\"N\":1,\"Text\":\"true\"}"
+    }
+  ]
+}

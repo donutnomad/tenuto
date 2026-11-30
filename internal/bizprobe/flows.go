@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// 带 Activity、Signal、Selector、Update、Query、子 Workflow 与 ContinueAsNew 的业务 Workflow（go_semantics_biz_flows_test.go 驱动）。
+// 带 Activity、Signal、Selector、Update、Query、子 Workflow 与 ContinueAsNew 的业务 Workflow（sem_biz_flows_test.go 驱动）。
 
 type BizSt string
 

@@ -86,7 +86,7 @@ func Order(ctx workflow.Context, in Approval) (Out, error) {
 	_ = workflow.WaitSignal(ctx, "pre-"+name).Get(ctx, &pair)
 	copied := in
 	_ = workflow.WaitSignal(ctx, fmt.Sprintf("%s-%d", "copy", 3)).Get(ctx, &copied)
-	id := in.OrderID
+	id := makeApproval()
 	_ = workflow.WaitSignal(ctx, "field").Get(ctx, &id)
 	futures := []workflow.SignalFuture{workflow.WaitSignal(ctx, "element")}
 	var element Approval
@@ -133,7 +133,7 @@ func TestPayloadTypesOnGeneratedForms(t *testing.T) {
 		`signal "later"`:                           {"order.Approval"},
 		`signal "pre-later"`:                       {"order.Approval"},
 		`signal "copy-3"`:                          {"order.Approval"},
-		`signal "field"`:                           {"string"},
+		`signal "field"`:                           {"order.Approval"},
 		`signal "element"`:                         {"order.Approval"},
 		`signal "helper"`:                          {"order.Approval"},
 		`mutable side effect "approve"`:            {"order.Approval"},

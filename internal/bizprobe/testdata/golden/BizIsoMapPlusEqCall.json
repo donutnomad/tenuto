@@ -1,0 +1,364 @@
+{
+  "type": "BizIsoMapPlusEqCall",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_bizLineTotal": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "*": [
+                      {
+                        "var": "l.Qty"
+                      },
+                      {
+                        "var": "l.Cents"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "bizprobe.BizLine"
+                ]
+              ],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "l",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "m"
+                  },
+                  {
+                    "var": "l.SKU"
+                  },
+                  {
+                    "+": [
+                      {
+                        "map.value": [
+                          {
+                            "var": "m"
+                          },
+                          {
+                            "var": "l.SKU"
+                          }
+                        ]
+                      },
+                      {
+                        "call": {
+                          "args": [
+                            {
+                              "var": "l"
+                            }
+                          ],
+                          "fn": {
+                            "var": "__wlang_func_bizLineTotal"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Order.Lines"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizIsoOut",
+                {
+                  "A": {
+                    "var": "m"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "*bizprobe.BizLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "f3bf6f3db280b43e34fa5b1713675e29bb33625cc1b3b7ec079e6ec35b6540c0"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "array\u003cbizprobe.BizLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "ba65d2e414e05d03cca05c31b1fa81be2b841f56bd2ac38038bf2acd3306df88"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+        "language_name": "bizprobe.BizIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Order",
+            "json_name": "Order",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder"
+          },
+          {
+            "go_name": "Raw",
+            "json_name": "Raw",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Nums",
+            "json_name": "Nums",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Kv",
+            "json_name": "Kv",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "U",
+            "json_name": "U",
+            "type_id": "uint32"
+          },
+          {
+            "go_name": "I8",
+            "json_name": "I8",
+            "type_id": "int8"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Dur",
+            "json_name": "Dur",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "587f306605ed53876d8b3b0220be2e49d6127fdeb9fd7e3000c2cfff72051ce4"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizIsoOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizIsoOut",
+        "language_name": "bizprobe.BizIsoOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "A",
+            "json_name": "A",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "B",
+            "json_name": "B",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "C",
+            "json_name": "C",
+            "type_id": "map[string]float64"
+          },
+          {
+            "go_name": "D",
+            "json_name": "D",
+            "type_id": "map[string]string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "8a6966d9d94de2b6a5f6b9bab94183fcbd079fde4909e20197bf133447b80836"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "bizprobe.BizLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Price",
+            "json_name": "Price",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Cents",
+            "json_name": "Cents",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Meta",
+            "json_name": "Meta",
+            "type_id": "map[string]string"
+          }
+        ],
+        "fingerprint": "206520cbc54e8bb0ebb2166c701983c42b5e83e7380ad55a5c778b7f5fc01794"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder",
+        "language_name": "bizprobe.BizOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Customer",
+            "json_name": "Customer",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Coupons",
+            "json_name": "Coupons",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Notes",
+            "json_name": "Notes",
+            "type_id": "map[string][]string"
+          },
+          {
+            "go_name": "Priority",
+            "json_name": "Priority",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          }
+        ],
+        "fingerprint": "28823e7d62ead46eb16b113ab786414de52d32581d280fe26e35cc191b25b62f"
+      },
+      "map[string][]string": {
+        "id": "map[string][]string",
+        "language_name": "map\u003cstring,array\u003cstring\u003e\u003e",
+        "kind": "map",
+        "elem": "[]string",
+        "key": "string",
+        "fingerprint": "e7ea9e5ac038e828337d6c60548a2a996bace40ae33d86a07c5f06fdf2a49a14"
+      },
+      "map[string]float64": {
+        "id": "map[string]float64",
+        "language_name": "map\u003cstring,float64\u003e",
+        "kind": "map",
+        "elem": "float64",
+        "key": "string",
+        "fingerprint": "63114d6453b016e4fd11ad79c7addca5380c6e35b9a3f553b3e346e2fac07c0e"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizIsoOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

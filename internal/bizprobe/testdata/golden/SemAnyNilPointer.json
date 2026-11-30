@@ -1,0 +1,282 @@
+{
+  "type": "SemAnyNilPointer",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "Equal": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "map.value": [
+                  {
+                    "var": "input"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "p": {
+            "zero": "*bizprobe.SemItem"
+          }
+        }
+      },
+      {
+        "let": {
+          "v": {
+            "var": "p"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "Equal": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "v"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "e": {
+            "literal": {
+              "type": "null",
+              "value": null
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "e"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "100"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "count"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*bizprobe.SemItem": {
+        "id": "*bizprobe.SemItem",
+        "language_name": "*bizprobe.SemItem",
+        "kind": "pointer",
+        "elem": "bizprobe.SemItem",
+        "fingerprint": "b4c9034d9f53f507e2d469e52135e986f705a8ab6fb09440207ccc8d2a7bdc36"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.SemItem": {
+        "id": "bizprobe.SemItem",
+        "language_name": "bizprobe.SemItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "e2e3144af7016f343376951db9d989b59b659c7ce3ab65c76f8c3b186bc4809c"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

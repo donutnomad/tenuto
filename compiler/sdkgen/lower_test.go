@@ -437,6 +437,34 @@ func TestLowerChannelReceiveTarget(t *testing.T) {
 	}
 }
 
+// Signal 与 Activity Future 的 Get 目标是结构体、map[string]any、元素不是基础类型的 map 或指向 struct 的指针时照常生成；
+// 基础类型、slice、元素是基础类型的 map、指向非 struct 的指针在生成期报错（运行期第一次 Get 就报 E_TYPE）。
+func TestLowerFutureGetTarget(t *testing.T) {
+	for _, target := range []string{"Out", "*Out", "map[string]any", "map[string]Out", "map[string][]string", "any"} {
+		if _, err := generateLowered(`
+	var v ` + target + `
+	if err := workflow.WaitSignal(ctx, "s").Get(ctx, &v); err != nil {
+		return Out{}, err
+	}
+	_ = v
+	return Out{}, nil`); err != nil {
+			t.Errorf("Get into %s must generate: %v", target, err)
+		}
+	}
+	for _, target := range []string{"int", "string", "bool", "[]string", "[]Out", "map[string]int", "*int"} {
+		_, err := generateLowered(`
+	var v ` + target + `
+	if err := workflow.WaitSignal(ctx, "s").Get(ctx, &v); err != nil {
+		return Out{}, err
+	}
+	_ = v
+	return Out{}, nil`)
+		if err == nil || !strings.Contains(err.Error(), "workflow.SignalFuture 的 Get 目标不能是") {
+			t.Errorf("Get into %s: err = %v, want rejected", target, err)
+		}
+	}
+}
+
 // slice 的 make 在任意表达式位置都翻译成 arr.make，带上长度与容量。
 func TestLowerSliceMakeTranslatesToArrMake(t *testing.T) {
 	result, err := generateLowered(`

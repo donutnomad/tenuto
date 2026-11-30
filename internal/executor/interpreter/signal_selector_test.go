@@ -313,3 +313,52 @@ func TestSignalSelectorDoesNotLatchReadyAcrossFutures(t *testing.T) {
 		})
 	}
 }
+
+// Signal 的 Get 目标是 map[string]any 时，按载荷字段与字面量比较分支，结果与 Go 相同。
+const signalPayloadBranchSrc = `package flows
+
+import (
+	workflow "github.com/donutnomad/tenuto/sdk/workflow"
+)
+
+type Out struct {
+	Decision string
+}
+
+func W(ctx workflow.Context, input map[string]any) (Out, error) {
+	var d map[string]any
+	if err := workflow.WaitSignal(ctx, "approval-result").Get(ctx, &d); err != nil {
+		return Out{}, err
+	}
+	if d["approved"] == true {
+		return Out{Decision: "ship"}, nil
+	}
+	if d["action"] == "cancel" {
+		return Out{Decision: "cancel"}, nil
+	}
+	return Out{Decision: "refund"}, nil
+}
+`
+
+func TestSignalPayloadComparisonFollowsGoSemantics(t *testing.T) {
+	for _, tc := range []struct {
+		payload map[string]any
+		want    string
+	}{
+		{map[string]any{"approved": true}, "ship"},
+		{map[string]any{"approved": false, "action": "cancel"}, "cancel"},
+		{map[string]any{"approved": "true"}, "refund"},
+	} {
+		add, wft := signalHistory(t, signalPayloadBranchSrc)
+		add(history.NewWorkflowStartedEvent(nil, "", "", "", "", 0))
+		wft()
+		add(history.NewWorkflowSignaledEvent("approval-result", tc.payload))
+		out, ok := completedOutput(wft())
+		if !ok {
+			t.Fatalf("payload %v: workflow did not complete", tc.payload)
+		}
+		if out["Decision"] != tc.want {
+			t.Errorf("Signal 载荷 %v：Decision = %q, Go 里是 %q", tc.payload, out["Decision"], tc.want)
+		}
+	}
+}

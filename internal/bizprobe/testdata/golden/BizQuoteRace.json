@@ -1,0 +1,867 @@
+{
+  "type": "BizQuoteRace",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": [
+          [
+            "cctx",
+            "cancel"
+          ],
+          {
+            "WithCancel": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "let": {
+          "opts": {
+            "struct": [
+              "workflow.ActivityOptions",
+              {
+                "StartToCloseTimeout": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "60000000000"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "fa": {
+            "ExecuteActivity": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "cctx"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "quoteA"
+                }
+              },
+              {
+                "var": "in"
+              },
+              {
+                "var": "opts"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "fb": {
+            "ExecuteActivity": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "cctx"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "quoteB"
+                }
+              },
+              {
+                "var": "in"
+              },
+              {
+                "var": "opts"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "timeout": {
+            "NewChannel": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "Go": [
+            {
+              "pkg": "workflow"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "let": {
+                      "err": {
+                        "Sleep": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "cctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "30000000000"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "==": [
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "expr": {
+                            "Send": [
+                              {
+                                "var": "timeout"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "timeout"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ctx",
+                    "workflow.Context"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "quotes": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "best": {
+            "literal": {
+              "type": "int64",
+              "value": "-1"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "timedOut": {
+            "literal": {
+              "type": "boolean",
+              "value": "false"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "received": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "sel": {
+            "NewSelector": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "take": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "q": {
+                      "zero": "bizprobe.BizRes"
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "err": {
+                      "Get": [
+                        {
+                          "var": "f"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "out": "q"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "!=": [
+                        {
+                          "var": "err"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "expr": {
+                          "arr.push": [
+                            {
+                              "var": "quotes"
+                            },
+                            {
+                              "+": [
+                                {
+                                  "+": [
+                                    {
+                                      "var": "name"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": ":"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "FormatInt": [
+                                    {
+                                      "pkg": "strconv"
+                                    },
+                                    {
+                                      "var": "q.Amount"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "10"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "or": [
+                              {
+                                "\u003c": [
+                                  {
+                                    "var": "best"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int64",
+                                      "value": "0"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "\u003c": [
+                                  {
+                                    "var": "q.Amount"
+                                  },
+                                  {
+                                    "var": "best"
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "set": {
+                                "best": {
+                                  "var": "q.Amount"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "expr": {
+                          "arr.push": [
+                            {
+                              "var": "quotes"
+                            },
+                            {
+                              "+": [
+                                {
+                                  "+": [
+                                    {
+                                      "var": "name"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": ":err:"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "Error": [
+                                    {
+                                      "var": "err"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "set": {
+                    "received": {
+                      "+": [
+                        {
+                          "var": "received"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "name",
+                  "string"
+                ],
+                [
+                  "f",
+                  "workflow.ActivityFuture"
+                ]
+              ],
+              "returns": []
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "AddFuture": [
+            {
+              "var": "sel"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "var": "fa"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "expr": {
+                      "call": {
+                        "args": [
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "A"
+                            }
+                          },
+                          {
+                            "var": "f"
+                          }
+                        ],
+                        "fn": {
+                          "var": "take"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "f",
+                    "workflow.ActivityFuture"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "AddFuture": [
+            {
+              "var": "sel"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "var": "fb"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "expr": {
+                      "call": {
+                        "args": [
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "B"
+                            }
+                          },
+                          {
+                            "var": "f"
+                          }
+                        ],
+                        "fn": {
+                          "var": "take"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "f",
+                    "workflow.ActivityFuture"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "AddReceive": [
+            {
+              "var": "sel"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "var": "timeout"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "let": {
+                      "s": {
+                        "literal": {
+                          "type": "string",
+                          "value": ""
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "expr": {
+                      "Receive": [
+                        {
+                          "var": "ch"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "out": "s"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "set": {
+                      "timedOut": {
+                        "literal": {
+                          "type": "boolean",
+                          "value": "true"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ch",
+                    "workflow.Channel"
+                  ],
+                  [
+                    "more",
+                    "boolean"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "and": [
+              {
+                "\u003c": [
+                  {
+                    "var": "received"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "2"
+                    }
+                  }
+                ]
+              },
+              {
+                "!": [
+                  {
+                    "var": "timedOut"
+                  }
+                ]
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "Select": [
+                  {
+                    "var": "sel"
+                  },
+                  {
+                    "var": "ctx"
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [],
+            "fn": {
+              "var": "cancel"
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizFlowOut",
+                {
+                  "Amount": {
+                    "var": "best"
+                  },
+                  "List": {
+                    "var": "quotes"
+                  },
+                  "Text": {
+                    "Sprint": [
+                      {
+                        "pkg": "fmt"
+                      },
+                      {
+                        "var": "timedOut"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "strconv": "strconv",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "*bizprobe.BizRes",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "language_name": "bizprobe.BizFlowIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Regions",
+            "json_name": "Regions",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Need",
+            "json_name": "Need",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+        "language_name": "bizprobe.BizFlowOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int64"
+          }
+        ],
+        "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "bizprobe.BizRes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Done",
+            "json_name": "Done",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "d164a1b40fbe764fe01035ab3093e2f6a6cbbade4160b6e60635d05fe836d415"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

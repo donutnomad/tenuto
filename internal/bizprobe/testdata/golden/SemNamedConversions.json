@@ -1,0 +1,410 @@
+{
+  "type": "SemNamedConversions",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "text": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "line",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "text": {
+                  "+": [
+                    {
+                      "var": "text"
+                    },
+                    {
+                      "+": [
+                        {
+                          "+": [
+                            {
+                              "+": [
+                                {
+                                  "var": "line.Status"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": ":"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "ToUpper": [
+                                {
+                                  "pkg": "strings"
+                                },
+                                {
+                                  "var": "line.Status"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ","
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "==": [
+                    {
+                      "var": "line.Status"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "paid"
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "set": {
+                      "text": {
+                        "+": [
+                          {
+                            "var": "text"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "!"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Lines"
+          }
+        }
+      },
+      {
+        "let": {
+          "byStatus": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "array\u003cstring\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "line",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep2": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "list": {
+                  "map.value": [
+                    {
+                      "var": "byStatus"
+                    },
+                    {
+                      "var": "line.Status"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "list"
+                  },
+                  {
+                    "var": "line.SKU"
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "byStatus"
+                  },
+                  {
+                    "var": "line.Status"
+                  },
+                  {
+                    "var": "list"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Lines"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "+": [
+                      {
+                        "*": [
+                          {
+                            "arr.len": [
+                              {
+                                "map.value": [
+                                  {
+                                    "var": "byStatus"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "paid"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "10"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "arr.len": [
+                          {
+                            "map.value": [
+                              {
+                                "var": "byStatus"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "none"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "var": "text"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strings": "strings"
+    },
+    "types": {
+      "[]bizprobe.SemLine": {
+        "id": "[]bizprobe.SemLine",
+        "language_name": "array\u003cbizprobe.SemLine\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.SemLine",
+        "fingerprint": "91dae2bfb0eaee36f8e285630b1bc5378b78a7f72a45daaf6126b6d3d27cb018"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.SemLine": {
+        "id": "bizprobe.SemLine",
+        "language_name": "bizprobe.SemLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "2e91e53c5f93cc6132e09c91abf067c201e8443a32c6bc30911d76c3dee9e42a"
+      },
+      "bizprobe.SemOrderInput": {
+        "id": "bizprobe.SemOrderInput",
+        "language_name": "bizprobe.SemOrderInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]bizprobe.SemLine"
+          },
+          {
+            "go_name": "Statuses",
+            "json_name": "Statuses",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Limits",
+            "json_name": "Limits",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "415b61b96204ca751af2bde3b0d647fde709362ecf15d309d6003cae09af2ed9"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      },
+      "map[string][]string": {
+        "id": "map[string][]string",
+        "language_name": "map\u003cstring,array\u003cstring\u003e\u003e",
+        "kind": "map",
+        "elem": "[]string",
+        "key": "string",
+        "fingerprint": "e7ea9e5ac038e828337d6c60548a2a996bace40ae33d86a07c5f06fdf2a49a14"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemOrderInput",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

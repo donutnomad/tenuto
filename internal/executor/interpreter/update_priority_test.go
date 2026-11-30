@@ -2,6 +2,8 @@ package interpreter
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
@@ -238,4 +240,22 @@ func TestStaleExecutionSessionReplaysCommittedTasksInDelta(t *testing.T) {
 	if len(activation.Commands) != 1 {
 		t.Fatalf("stale sticky session commands = %+v, want only the workflow completion", activation.Commands)
 	}
+}
+
+// terminalOutcome 返回完成命令的输出 JSON；执行出错或没有完成命令时返回描述。
+func terminalOutcome(t *testing.T, commands []history.Command, err error) string {
+	t.Helper()
+	if err != nil {
+		return "execute: " + err.Error()
+	}
+	for _, command := range commands {
+		if command.Type == history.CmdCompleteWorkflow {
+			encoded, err := json.Marshal(command.Output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(encoded)
+		}
+	}
+	return fmt.Sprintf("no completion: %+v", commands)
 }
