@@ -90,7 +90,7 @@ func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
 	}
 
 	// 关键一步：清 sticky 写 NULL —— 修复前这里直接 Error 1292。
-	if _, cleared, err := store.Executions.ClearStickySession(run.ID, session.Generation); err != nil {
+	if _, cleared, err := store.Executions.ClearStickySession(session); err != nil {
 		t.Fatalf("ClearStickySession 在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
 	} else if !cleared {
 		t.Fatal("ClearStickySession 未生效")

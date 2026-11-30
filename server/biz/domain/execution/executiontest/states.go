@@ -599,7 +599,7 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 	if err != nil {
 		t.Fatal(err)
 	}
-	if generation, cleared, err := manager.ClearStickySession(runID, session.Generation); err != nil || !cleared || generation != session.Generation+1 {
+	if generation, cleared, err := manager.ClearStickySession(session); err != nil || !cleared || generation != session.Generation+1 {
 		t.Fatalf("clear sticky: cleared=%v generation=%d err=%v", cleared, generation, err)
 	}
 	if state = requireProjection("sticky cleared"); !state.Blocked.Blocked {

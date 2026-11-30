@@ -45,20 +45,26 @@ func (*nonDeadlineStickyQueue) DequeueForWorker(context.Context, string) (protoc
 	return protocol.TaskLease{}, context.Canceled
 }
 
-// 已被 Worker 领取的 Workflow Task 在 sticky 过期后保持原状：调度时间在领取时清空，它不是回落候选；重投会签发新的
-// 激活 ID，新任务过不了激活 fence。领取它的 Worker 若已下线，由 Server 侧的 start-to-close 超时重新调度（见
-// server_workflow_task_timeout_test.go）。
+// 已被 Worker 领取的 Workflow Task 在 sticky 过期后保持原状：会话不清除、不重投。正常情况下调度时间在领取时清空，它不是
+// 回落候选；这里模拟滚动升级期间上一版本副本领取的 WFT：open_workflow_task_scheduled_at 列没清、投影 JSON 里没有调度
+// 时间，它仍被选为候选，扫描也要跳过它——清除会话会让 sticky_generation 加一，上一版本副本按旧 fence 拒绝这个 WFT 的
+// 合法完成。领取它的 Worker 若已下线，由 Server 侧的 start-to-close 超时重新调度（见 server_workflow_task_timeout_test.go）。
 func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
 	run := &execution.Run{ID: "run-started-sticky", WorkflowID: "workflow-started-sticky", WorkflowType: "workflow-started-sticky", Status: history.StatusRunning}
 	state := stickyTestState(run.ID, time.Now().Add(-time.Hour))
 	state.CurrentActivationID = "activation-1"
 	state.WorkflowTask = execution.WorkflowTaskProjection{StartedScheduledEventID: 42}
 	mgr := newStickyDeadlineTestManager(run, state)
+	column := time.Now().Add(-time.Hour)
+	mgr.scheduledAtColumn = &column
 	queue := &nonDeadlineStickyQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
 
-	if _, err := server.ScanDue(context.Background()); err != nil {
-		t.Fatal(err)
+	if candidates, err := mgr.ListStickyFallbackCandidates(time.Now(), 0); err != nil || len(candidates) != 1 {
+		t.Fatalf("the started workflow task is not a fallback candidate: %+v err=%v", candidates, err)
+	}
+	if result, err := server.ScanDue(context.Background()); err != nil || result.StickyFallbacks != 0 {
+		t.Fatalf("scan = %+v err=%v, want no sticky session cleared", result, err)
 	}
 	if queue.normalEnqueues != 0 || queue.stickyEnqueues != 0 {
 		t.Fatalf("queue enqueues: normal=%d sticky=%d, want 0/0", queue.normalEnqueues, queue.stickyEnqueues)

@@ -115,7 +115,7 @@ func TestRealTaskQStickyDeliveryStartsOpenWorkflowTaskAfterStickyClear(t *testin
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, cleared, err := f.store.Executions.ClearStickySession(f.runID, generation); err != nil || !cleared {
+	if _, cleared, err := f.store.Executions.ClearStickySession(session); err != nil || !cleared {
 		t.Fatalf("clear sticky: cleared=%v err=%v", cleared, err)
 	}
 

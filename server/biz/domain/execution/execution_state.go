@@ -112,9 +112,10 @@ type WorkflowExecutionStateStore interface {
 type StickySessionStore interface {
 	// GetStickySession 返回 Run 的 sticky 会话与同一次读取得到的 execution state。
 	GetStickySession(runID string) (sticky.Session, *WorkflowExecutionState, error)
-	// ClearStickySession 在会话代数仍为 expectedGeneration 时清除会话（sticky.Session.Cleared），返回清除后的代数
-	// 与是否清除。不在事务里：MySQL 上是一条带 sticky_generation 条件的 UPDATE，只锁这一行。
-	ClearStickySession(runID string, expectedGeneration int64) (int64, bool, error)
+	// ClearStickySession 在 Run 的会话仍是读到的 seen（代数与 BoundEventID 都没变）时清除它（sticky.Session.Cleared），
+	// 返回当前代数与是否清除。同一个 Worker 重新绑定不改代数、只改 BoundEventID，所以两项都要比较，扫描不会清掉刚建立的
+	// 绑定。不在事务里：MySQL 上是一条带 sticky_generation 与 sticky_bound_event_id 条件的 UPDATE，只锁这一行。
+	ClearStickySession(seen sticky.Session) (int64, bool, error)
 	// ListStickyFallbackCandidates 返回会话有 Worker、Run 运行中、open WFT 尚未领取且在 scheduledBefore 或之前调度的 Run，
 	// 按调度时间升序，limit > 0 时封顶。调用方按 sticky.Session 的谓词复核。
 	ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]StickyFallbackCandidate, error)

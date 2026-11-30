@@ -46,7 +46,7 @@
 - [ ] 解耦改造步 6：迁移删除 `tenuto_task_dispatches`（步 2c 起新副本不读不写它，至少晚一个版本再 DROP），同时删除 `dispatchrepo.TaskDispatchPO` 与保留期整树删除里的 `DeleteRunDispatches`。
 - [ ] 解耦改造步 3 的下一版迁移：删除 `tenuto_execution_states.sticky_expires_at` 与索引 `idx_wf_exec_states_sticky_fallback`（步 3 起新副本不读这一列与索引，只在写会话时把列置 NULL，给滚动升级期间的上一版本副本）；同时删掉 `WorkflowExecutionStatePO.StickyExpiresAt` 与 `stickySessionColumns` 里的这一项。
 - [ ] 解耦改造步 4（buffered events）与 sticky：WFT 完成事务已经写 sticky 会话（`execution.CommitWorkflowTaskStickySession`），刷出缓冲、调度下一个 WFT 的事务就是它，不需要再挪调用位置；`UnseenFacts` 删除后会话的 `BoundEventID` 仍取完成事件 ID，`Routable` 的「绑定之后调度」判据不变。
-- [ ] 解耦改造步 6（sticky 第二阶段）：持久定时队列落地后，sticky 回落从兜底扫描（`ListStickyFallbackCandidates`）改为调度时写入的持久 timer；是否把会话搬到独立表按测得的行锁争用决定（第一阶段写会话不额外加锁，只有回落扫描的一条带代数条件的 UPDATE）。
+- [ ] 解耦改造步 6（sticky 第二阶段）：持久定时队列落地后，sticky 回落从兜底扫描（`ListStickyFallbackCandidates`）改为调度时写入的持久 timer；是否把会话搬到独立表按测得的行锁争用决定（第一阶段写会话不额外加锁，只有回落扫描的一条带代数与绑定事件 ID 条件的 UPDATE）。
 - [x] sticky 第一阶段（解耦改造步 3）：sticky 会话移出 reducer（`sticky.Session`，有效性按 `OpenScheduledAt`、`LastAbandonedEventID` 等折叠事实惰性判定），绑定写进 WFT 完成事务，fence 只看执行代数与激活 ID。
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
 - [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。

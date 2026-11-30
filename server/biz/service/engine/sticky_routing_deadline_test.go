@@ -64,6 +64,9 @@ type stickyDeadlineTestManager struct {
 	stateMu sync.Mutex
 	state   *execution.WorkflowExecutionState
 	session sticky.Session
+	// scheduledAtColumn 非空时代替 state 的 OpenScheduledAt 作为 open_workflow_task_scheduled_at 列选候选：模拟滚动升级
+	// 期间上一版本副本领取了 WFT、没有清这一列，投影 JSON 里也没有调度时间。
+	scheduledAtColumn *time.Time
 }
 
 // stickyTestState 是有 open、未领取 WFT（调度事件 42，调度于 scheduledAt）的运行中 Run；它的 sticky 会话见
@@ -120,16 +123,19 @@ func (m *stickyDeadlineTestManager) ListStickyFallbackCandidates(scheduledBefore
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
 	scheduledAt := m.state.WorkflowTask.OpenScheduledAt
+	if m.scheduledAtColumn != nil {
+		scheduledAt = m.scheduledAtColumn
+	}
 	if m.session.WorkerIdentity == "" || m.state.Status != history.StatusRunning || scheduledAt == nil || scheduledAt.After(scheduledBefore) {
 		return nil, nil
 	}
 	return []execution.StickyFallbackCandidate{{Session: m.session, State: execution.CloneWorkflowExecutionState(m.state)}}, nil
 }
 
-func (m *stickyDeadlineTestManager) ClearStickySession(_ string, expectedGeneration int64) (int64, bool, error) {
+func (m *stickyDeadlineTestManager) ClearStickySession(seen sticky.Session) (int64, bool, error) {
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
-	if m.session.Generation != expectedGeneration {
+	if m.session.Generation != seen.Generation || m.session.BoundEventID != seen.BoundEventID {
 		return m.session.Generation, false, nil
 	}
 	m.session = m.session.Cleared()

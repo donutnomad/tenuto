@@ -167,11 +167,15 @@ func (s *Repository) GetStickySession(runID string) (sticky.Session, *execution.
 	return stickySessionOf(rows[0]), state, nil
 }
 
-// ClearStickySession 是一条带 sticky_generation = ? 条件的 UPDATE。没有更新到行时再读一次，区分 Run 不存在与代数已变。
-func (s *Repository) ClearStickySession(runID string, expectedGeneration int64) (int64, bool, error) {
-	cleared := sticky.Session{RunID: runID, Generation: expectedGeneration}.Cleared()
+// ClearStickySession 是一条带 sticky_generation = ? AND sticky_bound_event_id = ? 条件的 UPDATE。没有更新到行时再读一次，
+// 区分 Run 不存在与会话已变。
+func (s *Repository) ClearStickySession(seen sticky.Session) (int64, bool, error) {
+	runID := seen.RunID
+	cleared := seen.Cleared()
 	result := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
-		Where(WorkflowExecutionStateSchema.RunID.Eq(runID), WorkflowExecutionStateSchema.StickyGeneration.Eq(expectedGeneration)).
+		Where(WorkflowExecutionStateSchema.RunID.Eq(runID),
+			WorkflowExecutionStateSchema.StickyGeneration.Eq(seen.Generation),
+			WorkflowExecutionStateSchema.StickyBoundEventID.Eq(seen.BoundEventID)).
 		Update(s.db, stickySessionColumns(cleared))
 	if result.Error != nil {
 		return 0, false, result.Error
@@ -196,8 +200,8 @@ func (s *Repository) ListStickyFallbackCandidates(scheduledBefore time.Time, lim
 			WorkflowExecutionStateSchema.StickyWorkerIdentity.Not(""),
 			WorkflowExecutionStateSchema.Status.Eq(string(history.StatusRunning)),
 		).
-		Order(WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt).
-		Order(WorkflowExecutionStateSchema.RunID)
+		// 只按索引的第一列排序：顺序直接来自索引，LIMIT 读够即停。
+		Order(WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt)
 	if limit > 0 {
 		query = query.Limit(limit)
 	}

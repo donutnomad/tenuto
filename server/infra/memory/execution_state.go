@@ -41,14 +41,16 @@ func (s *WorkflowExecutionStateStore) GetStickySession(runID string) (sticky.Ses
 	return s.sessionLocked(runID), execution.CloneWorkflowExecutionState(state), nil
 }
 
-func (s *WorkflowExecutionStateStore) ClearStickySession(runID string, expectedGeneration int64) (int64, bool, error) {
+// clearStickySession 见 ExecutionManager.ClearStickySession。
+func (s *WorkflowExecutionStateStore) clearStickySession(seen sticky.Session) (int64, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	runID := seen.RunID
 	if _, ok := s.states[runID]; !ok {
 		return 0, false, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 	}
 	session := s.sessionLocked(runID)
-	if session.Generation != expectedGeneration {
+	if session.Generation != seen.Generation || session.BoundEventID != seen.BoundEventID {
 		return session.Generation, false, nil
 	}
 	session = session.Cleared()

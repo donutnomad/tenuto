@@ -60,7 +60,7 @@ func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution
 		if _, _, err := manager.GetStickySession("run-sticky-missing"); !errors.Is(err, execution.ErrRunNotFound) {
 			t.Fatalf("missing run: err=%v, want ErrRunNotFound", err)
 		}
-		if _, _, err := manager.ClearStickySession("run-sticky-missing", 1); !errors.Is(err, execution.ErrRunNotFound) {
+		if _, _, err := manager.ClearStickySession(sticky.Session{RunID: "run-sticky-missing", Generation: 1}); !errors.Is(err, execution.ErrRunNotFound) {
 			t.Fatalf("clear missing run: err=%v, want ErrRunNotFound", err)
 		}
 	})
@@ -115,13 +115,27 @@ func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution
 		start(runID)
 		schedule(runID, base)
 		bound := bind(runID, "worker-1", 1)
-		if generation, ok, err := manager.ClearStickySession(runID, bound.Generation+1); err != nil || ok || generation != bound.Generation {
+		stale := bound
+		stale.Generation++
+		if generation, ok, err := manager.ClearStickySession(stale); err != nil || ok || generation != bound.Generation {
 			t.Fatalf("clear with a stale generation: generation=%d ok=%v err=%v", generation, ok, err)
 		}
 		if session, _ := get(runID); session != bound {
 			t.Fatalf("session changed by a rejected clear: %+v", session)
 		}
-		if generation, ok, err := manager.ClearStickySession(runID, bound.Generation); err != nil || !ok || generation != bound.Generation+1 {
+		// 同一个 Worker 重新绑定：代数不变、BoundEventID 变了，按旧会话的清除不生效（ABA）。
+		rebound := bind(runID, "worker-1", 2)
+		if rebound.Generation != bound.Generation || rebound.BoundEventID == bound.BoundEventID {
+			t.Fatalf("rebound session = %+v, want the generation of %+v with a new bound event", rebound, bound)
+		}
+		if generation, ok, err := manager.ClearStickySession(bound); err != nil || ok || generation != bound.Generation {
+			t.Fatalf("clear of a superseded binding: generation=%d ok=%v err=%v", generation, ok, err)
+		}
+		if session, _ := get(runID); session != rebound {
+			t.Fatalf("session changed by a superseded clear: %+v, want %+v", session, rebound)
+		}
+		bound = rebound
+		if generation, ok, err := manager.ClearStickySession(bound); err != nil || !ok || generation != bound.Generation+1 {
 			t.Fatalf("clear: generation=%d ok=%v err=%v", generation, ok, err)
 		}
 		if session, _ := get(runID); session != bound.Cleared() {
@@ -172,7 +186,7 @@ func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution
 		}
 		// 清除之后不再是候选。
 		early := candidates[0].Session
-		if _, ok, err := manager.ClearStickySession("run-fb-early", early.Generation); err != nil || !ok {
+		if _, ok, err := manager.ClearStickySession(early); err != nil || !ok {
 			t.Fatalf("clear early: ok=%v err=%v", ok, err)
 		}
 		if after, err := manager.ListStickyFallbackCandidates(base.Add(2*time.Second), 0); err != nil || len(after) != 1 || after[0].State.RunID != "run-fb-late" {

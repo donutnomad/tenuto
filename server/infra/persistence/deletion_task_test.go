@@ -8,6 +8,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 	"github.com/donutnomad/tenuto/server/infra/persistence/dispatchrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/executionrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
@@ -593,7 +594,7 @@ func TestLateCallbacksOnCollectedRunReturnRunNotFound(t *testing.T) {
 			})
 		},
 		"ClearStickySession": func() error {
-			_, _, err := store.Executions.ClearStickySession("run-gone", 1)
+			_, _, err := store.Executions.ClearStickySession(sticky.Session{RunID: "run-gone", Generation: 1})
 			return err
 		},
 	}

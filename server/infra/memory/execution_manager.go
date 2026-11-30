@@ -292,6 +292,14 @@ func (m *ExecutionManager) ForkBranch(req execution.ForkBranchRequest) (*executi
 	return &execution.ForkBranchResponse{BranchToken: token}, nil
 }
 
+// ClearStickySession 与事务串行（持有 txMu）：事务读到会话到提交写回之间，扫描不能插进来清除它，否则提交会用读到的
+// 旧会话覆盖清除的结果、代数倒退。MySQL 上同样由行锁串行。
+func (m *ExecutionManager) ClearStickySession(seen sticky.Session) (int64, bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	return m.WorkflowExecutionStateStore.clearStickySession(seen)
+}
+
 // RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；存储自带的单写入便捷方法
 // （Append、AppendIdempotent 等）不核对，它们只供测试与工具直接构造 History。
 func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
@@ -1154,9 +1162,6 @@ func (t *memExecutionTx) commit() error {
 			return fmt.Errorf("workflow activation %s of run %s changed during the transaction", activation.activationID, activation.runID)
 		}
 	}
-	for _, session := range t.pendingSessions {
-		t.executionStates.putSession(session)
-	}
 	for _, pe := range t.pendingEvents {
 		state, err := t.executionStates.GetWorkflowExecutionState(pe.runID)
 		if err != nil {
@@ -1165,6 +1170,10 @@ func (t *memExecutionTx) commit() error {
 		t.events.appendPrebuilt(pe.runID, pe.event)
 		execution.ApplyEventToExecutionState(state, pe.event, pe.size)
 		t.executionStates.put(state)
+	}
+	// 会话与 execution state 同一行：在这一行的事件之后写入。事务持有 txMu，期间没有别的写入改它（见 ClearStickySession）。
+	for _, session := range t.pendingSessions {
+		t.executionStates.putSession(session)
 	}
 	// Run 的更新排在事件之后：读方看到 Run 进入终态时，它的终态事件已经可读。
 	for _, run := range t.pendingRunUpdates {

@@ -73,14 +73,15 @@ func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration := bindStickyForTest(t, mgr, runID, "worker-a")
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, cleared, err := mgr.ClearStickySession(runID, stickyGeneration); err != nil || !cleared {
+	if _, cleared, err := mgr.ClearStickySession(bound); err != nil || !cleared {
 		t.Fatalf("clear sticky: cleared=%v err=%v", cleared, err)
 	}
 
@@ -227,9 +228,9 @@ func runTasksOfRun(t *testing.T, mgr execution.ExecutionManager, runID string) [
 	return tasks
 }
 
-// bindStickyForTest 在一个事务里把 Run 的 sticky 会话绑定给 worker（与增量完成的事务相同），返回会话代数。绑定事件取
+// bindStickyForTest 在一个事务里把 Run 的 sticky 会话绑定给 worker（与增量完成的事务相同），返回会话。绑定事件取
 // open WFT 的前一个事件，open WFT 因此按 sticky 路由。
-func bindStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID, worker string) int64 {
+func bindStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID, worker string) sticky.Session {
 	t.Helper()
 	state, err := mgr.GetWorkflowExecutionState(runID)
 	if err != nil {
@@ -243,7 +244,7 @@ func bindStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID, work
 	}); err != nil {
 		t.Fatalf("bind sticky: %v", err)
 	}
-	return session.Generation
+	return session
 }
 
 // afterPrepareReadManager 在 armed 之后第一次读 sticky 会话（准备 lease 时）之后执行 afterRead 一次：lease 按读到的
@@ -267,7 +268,7 @@ func (m *afterPrepareReadManager) GetStickySession(runID string) (sticky.Session
 func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
 	mgr := &afterPrepareReadManager{ExecutionManager: memory.NewExecutionManager()}
 	mgr.afterRead = func(runID string, session sticky.Session, _ *execution.WorkflowExecutionState) {
-		_, _, _ = mgr.ExecutionManager.ClearStickySession(runID, session.Generation)
+		_, _, _ = mgr.ExecutionManager.ClearStickySession(session)
 	}
 	workflowTasks := memory.NewTaskQueue(16)
 	srv := assembleServer(mgr, workflowTasks, memory.NewTaskQueue(16))
@@ -280,7 +281,8 @@ func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration := bindStickyForTest(t, mgr, runID, "worker-a")
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,
@@ -373,7 +375,8 @@ func TestPollDeadlineAfterDequeueStillRequeuesDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stickyGeneration := bindStickyForTest(t, mgr, runID, "worker-a")
+	bound := bindStickyForTest(t, mgr, runID, "worker-a")
+	stickyGeneration := bound.Generation
 	if err := workflowTasks.EnqueueSticky(context.Background(), "worker-a", protocol.Task{
 		Namespace: protocol.DefaultNamespace, Type: protocol.TaskTypeWorkflow, RunID: runID,
 		ScheduledEventID: state.OpenWorkflowTaskEventID, ExecutionGeneration: state.ExecutionGeneration, StickyGeneration: stickyGeneration,
