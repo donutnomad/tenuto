@@ -1,0 +1,297 @@
+{
+  "type": "BizNamedSliceRangeInput",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_method_BizTags_Has": {
+            "fn": {
+              "do": [
+                {
+                  "foreach": {
+                    "as": "t",
+                    "do": [
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int64",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "==": [
+                              {
+                                "var": "t"
+                              },
+                              {
+                                "var": "x"
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "boolean",
+                                  "value": "true"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "target": {
+                      "var": "ts"
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "false"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "ts",
+                  "array\u003cstring\u003e"
+                ],
+                [
+                  "x",
+                  "string"
+                ]
+              ],
+              "returns": [
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "n": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "t",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!=": [
+                    {
+                      "var": "t"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": ""
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "set": {
+                      "n": {
+                        "+": [
+                          {
+                            "var": "n"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "1"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Tags"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizNamedOut",
+                {
+                  "N": {
+                    "var": "n"
+                  },
+                  "Text": {
+                    "Sprint": [
+                      {
+                        "pkg": "fmt"
+                      },
+                      {
+                        "call": {
+                          "args": [
+                            {
+                              "var": "in.Tags"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "b"
+                              }
+                            }
+                          ],
+                          "fn": {
+                            "var": "__wlang_method_BizTags_Has"
+                          }
+                        }
+                      },
+                      {
+                        "arr.len": [
+                          {
+                            "var": "in.Tags"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut",
+        "language_name": "bizprobe.BizNamedOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "uint8"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          }
+        ],
+        "fingerprint": "3be35ad604a8e5cb26fed2de000007024beccecb4765deee3dac6e2e491bf589"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+        "language_name": "bizprobe.BizStockIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Stock",
+            "json_name": "Stock",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "93b96a3d31f0cb04939515b7eb17821053f1b458a5b984933b45251a4de70388"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

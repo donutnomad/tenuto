@@ -1,0 +1,195 @@
+{
+  "type": "DiffSizedSliceWithCap",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "n": {
+            "literal": {
+              "type": "int64",
+              "value": "2"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "arr.make": [
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "int64"
+                }
+              },
+              {
+                "var": "n"
+              },
+              {
+                "+": [
+                  {
+                    "var": "n"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "3"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "a"
+            },
+            {
+              "literal": {
+                "type": "int64",
+                "value": "5"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "sum": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "v",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "sum": {
+                  "+": [
+                    {
+                      "var": "sum"
+                    },
+                    {
+                      "var": "v"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "target": {
+            "var": "a"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.DiffOut",
+                {
+                  "Count": {
+                    "var": "sum"
+                  },
+                  "Sum": {
+                    "+": [
+                      {
+                        "arr.len": [
+                          {
+                            "var": "a"
+                          }
+                        ]
+                      },
+                      {
+                        "arr.get": [
+                          {
+                            "var": "a"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "2"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "79d224e341ef31948720346f9533f08077f4b09740af9e22d11e170d585ac490"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

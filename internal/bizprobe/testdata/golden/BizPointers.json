@@ -1,0 +1,1054 @@
+{
+  "type": "BizPointers",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "out": {
+            "array": {
+              "elem": "string",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "p": {
+            "var": "in.Ptr"
+          }
+        }
+      },
+      {
+        "let": {
+          "q": {
+            "var": "p"
+          }
+        }
+      },
+      {
+        "let": {
+          "z": {
+            "zero": "*bizprobe.BizLine"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "SamePointer": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "p"
+                    },
+                    {
+                      "var": "q"
+                    }
+                  ]
+                },
+                {
+                  "SamePointer": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "p"
+                    },
+                    {
+                      "var": "z"
+                    }
+                  ]
+                },
+                {
+                  "!=": [
+                    {
+                      "var": "p"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                {
+                  "==": [
+                    {
+                      "var": "z"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "map.value": [
+              {
+                "var": "in.Ptrs"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "a"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "b": {
+            "map.value": [
+              {
+                "var": "in.Ptrs"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "b"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "a2": {
+            "map.value": [
+              {
+                "var": "in.Ptrs"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "a"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "SamePointer": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "b"
+                    }
+                  ]
+                },
+                {
+                  "SamePointer": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "a"
+                    },
+                    {
+                      "var": "a2"
+                    }
+                  ]
+                },
+                {
+                  "==": [
+                    {
+                      "map.value": [
+                        {
+                          "var": "in.Ptrs"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "missing"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "a"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "a.Qty": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "42"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "again": {
+            "map.value": [
+              {
+                "var": "in.Ptrs"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "a"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "n": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "again"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "n": {
+                  "var": "again.Qty"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "seen": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "in.Ptrs"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "k",
+          "do": [
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "map.has": [
+                        {
+                          "var": "__wlang_tmp_1"
+                        },
+                        {
+                          "var": "k"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "continue": true
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "ptr": {
+                  "map.value": [
+                    {
+                      "var": "__wlang_tmp_1"
+                    },
+                    {
+                      "var": "k"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "SamePointer": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "ptr"
+                    },
+                    {
+                      "var": "a"
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "expr": {
+                      "map.set": [
+                        {
+                          "var": "seen"
+                        },
+                        {
+                          "var": "k"
+                        },
+                        {
+                          "literal": {
+                            "type": "boolean",
+                            "value": "true"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "map.keys": [
+              {
+                "var": "__wlang_tmp_1"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "names": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "var": "seen"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "k",
+          "do": [
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "map.has": [
+                        {
+                          "var": "__wlang_tmp_2"
+                        },
+                        {
+                          "var": "k"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "continue": true
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "zzLoopStep2": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "names"
+                  },
+                  {
+                    "var": "k"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "map.keys": [
+              {
+                "var": "__wlang_tmp_2"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "arr.len": [
+                  {
+                    "var": "names"
+                  }
+                ]
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep3": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "fori": {
+                "cond": {
+                  "and": [
+                    {
+                      "\u003e": [
+                        {
+                          "var": "j"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "0"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "\u003c": [
+                        {
+                          "arr.get": [
+                            {
+                              "var": "names"
+                            },
+                            {
+                              "var": "j"
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "names"
+                            },
+                            {
+                              "-": [
+                                {
+                                  "var": "j"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "do": [
+                  {
+                    "let": {
+                      "zzLoopStep4": {
+                        "literal": {
+                          "type": "int64",
+                          "value": "0"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "__wlang_tmp_3": {
+                        "var": "j"
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "__wlang_tmp_4": {
+                        "-": [
+                          {
+                            "var": "j"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "1"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "__wlang_tmp_5": {
+                        "arr.get": [
+                          {
+                            "var": "names"
+                          },
+                          {
+                            "-": [
+                              {
+                                "var": "j"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "__wlang_tmp_6": {
+                        "arr.get": [
+                          {
+                            "var": "names"
+                          },
+                          {
+                            "var": "j"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "expr": {
+                      "arr.set": [
+                        {
+                          "var": "names"
+                        },
+                        {
+                          "var": "__wlang_tmp_3"
+                        },
+                        {
+                          "var": "__wlang_tmp_5"
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "expr": {
+                      "arr.set": [
+                        {
+                          "var": "names"
+                        },
+                        {
+                          "var": "__wlang_tmp_4"
+                        },
+                        {
+                          "var": "__wlang_tmp_6"
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "from": {
+                  "var": "i"
+                },
+                "post": [
+                  {
+                    "set": {
+                      "j": {
+                        "-": [
+                          {
+                            "var": "j"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "1"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "var": "j"
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "1"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "let": {
+          "keys": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "k",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep5": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "keys": {
+                  "+": [
+                    {
+                      "var": "keys"
+                    },
+                    {
+                      "var": "k"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "target": {
+            "var": "names"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "var": "keys"
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizNamedOut",
+                {
+                  "N": {
+                    "var": "n"
+                  },
+                  "Text": {
+                    "Join": [
+                      {
+                        "pkg": "strings"
+                      },
+                      {
+                        "var": "out"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "|"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "strings": "strings",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "*bizprobe.BizLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "f3bf6f3db280b43e34fa5b1713675e29bb33625cc1b3b7ec079e6ec35b6540c0"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "array\u003cbizprobe.BizLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "ba65d2e414e05d03cca05c31b1fa81be2b841f56bd2ac38038bf2acd3306df88"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "bizprobe.BizLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Price",
+            "json_name": "Price",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Cents",
+            "json_name": "Cents",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Meta",
+            "json_name": "Meta",
+            "type_id": "map[string]string"
+          }
+        ],
+        "fingerprint": "206520cbc54e8bb0ebb2166c701983c42b5e83e7380ad55a5c778b7f5fc01794"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn",
+        "language_name": "bizprobe.BizNamedIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Statuses",
+            "json_name": "Statuses",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Rate",
+            "json_name": "Rate",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "uint8"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Code",
+            "json_name": "Code",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Ptrs",
+            "json_name": "Ptrs",
+            "type_id": "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Nums",
+            "json_name": "Nums",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "a38d402cbcac604f6d3fb6251abe824914815d1d5b1bfdf08549a2433871494f"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut",
+        "language_name": "bizprobe.BizNamedOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "uint8"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          }
+        ],
+        "fingerprint": "3be35ad604a8e5cb26fed2de000007024beccecb4765deee3dac6e2e491bf589"
+      },
+      "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "map\u003cstring,*bizprobe.BizLine\u003e",
+        "kind": "map",
+        "elem": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "key": "string",
+        "fingerprint": "fafaedd6f6ac05f325fef442d740ccb2783f848259577278b7dd183990410208"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

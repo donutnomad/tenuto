@@ -1,0 +1,319 @@
+{
+  "type": "DiffActivityMixedTargets",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_summarizeMixedTargets": {
+            "fn": {
+              "do": [
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "map.get": [
+                        {
+                          "var": "m"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "ID"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {
+                        "Flag": {
+                          "var": "ok"
+                        },
+                        "Sum": {
+                          "var": "s.ID"
+                        },
+                        "Text": {
+                          "var": "s.Name"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "bizprobe.DiffSnowflake"
+                ],
+                [
+                  "m",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "bizprobe.DiffOut"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "future": {
+            "ExecuteActivity": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "load-id"
+                }
+              },
+              {
+                "var": "input"
+              },
+              {
+                "struct": [
+                  "workflow.ActivityOptions",
+                  {
+                    "StartToCloseTimeout": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "60000000000"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "s": {
+            "zero": "bizprobe.DiffSnowflake"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "var": "future"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "s"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "zero": "map\u003cstring,any\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "var": "future"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "m"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "s"
+                  },
+                  {
+                    "var": "m"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_summarizeMixedTargets"
+                }
+              }
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*bizprobe.DiffSnowflake": {
+        "id": "*bizprobe.DiffSnowflake",
+        "language_name": "*bizprobe.DiffSnowflake",
+        "kind": "pointer",
+        "elem": "bizprobe.DiffSnowflake",
+        "fingerprint": "f355344e21e00361f64a59732f42debb7bdfcc98e6da8cd2f492f88c97ed9561"
+      },
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "79d224e341ef31948720346f9533f08077f4b09740af9e22d11e170d585ac490"
+      },
+      "bizprobe.DiffSnowflake": {
+        "id": "bizprobe.DiffSnowflake",
+        "language_name": "bizprobe.DiffSnowflake",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "dec4510d7d69785fee4844e5fc75660d7c94656e5d37c69f75fc8d92a4f10503"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

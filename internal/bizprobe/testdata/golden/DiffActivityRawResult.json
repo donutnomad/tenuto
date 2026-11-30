@@ -1,0 +1,253 @@
+{
+  "type": "DiffActivityRawResult",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_summarizeRawResult": {
+            "fn": {
+              "do": [
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "map.get": [
+                        {
+                          "var": "d"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "Tags"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {
+                        "Count": {
+                          "map.len": [
+                            {
+                              "var": "d"
+                            }
+                          ]
+                        },
+                        "Flag": {
+                          "and": [
+                            {
+                              "var": "ok"
+                            },
+                            {
+                              "Equal": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "map.value": [
+                                    {
+                                      "var": "d"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "Tags"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "d",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "bizprobe.DiffOut"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "d": {
+            "zero": "map\u003cstring,any\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "load-raw"
+                    }
+                  },
+                  {
+                    "var": "input"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "d"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "d"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_summarizeRawResult"
+                }
+              }
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "79d224e341ef31948720346f9533f08077f4b09740af9e22d11e170d585ac490"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

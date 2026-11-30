@@ -1,0 +1,1095 @@
+{
+  "workflow": {
+    "type": "BizCartFlow",
+    "name": "",
+    "program": {
+      "schema": "wlang/program/v2",
+      "lang": "wflang/v1",
+      "program": [
+        {
+          "let": {
+            "cart": {
+              "struct": [
+                "bizprobe.BizCart",
+                {
+                  "Items": {
+                    "map": {
+                      "entries": [],
+                      "type": [
+                        "string",
+                        "int64"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "SetUpdateHandler": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "add"
+                  }
+                },
+                {
+                  "fn": {
+                    "do": [
+                      {
+                        "if": {
+                          "cond": {
+                            "\u003c=": [
+                              {
+                                "var": "it.Qty"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "0"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "tuple": [
+                                  {
+                                    "struct": [
+                                      "bizprobe.BizFlowOut",
+                                      {}
+                                    ]
+                                  },
+                                  {
+                                    "Errorf": [
+                                      {
+                                        "pkg": "fmt"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "bad qty %d for %s"
+                                        }
+                                      },
+                                      {
+                                        "var": "it.Qty"
+                                      },
+                                      {
+                                        "var": "it.SKU"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "let": {
+                          "items": {
+                            "var": "cart.Items"
+                          }
+                        }
+                      },
+                      {
+                        "expr": {
+                          "map.set": [
+                            {
+                              "var": "items"
+                            },
+                            {
+                              "var": "it.SKU"
+                            },
+                            {
+                              "+": [
+                                {
+                                  "map.value": [
+                                    {
+                                      "var": "items"
+                                    },
+                                    {
+                                      "var": "it.SKU"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "var": "it.Qty"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "let": {
+                          "hist": {
+                            "var": "cart.History"
+                          }
+                        }
+                      },
+                      {
+                        "expr": {
+                          "arr.push": [
+                            {
+                              "var": "hist"
+                            },
+                            {
+                              "var": "it.SKU"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "set": {
+                          "cart.History": {
+                            "var": "hist"
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "cart.Total": {
+                            "+": [
+                              {
+                                "var": "cart.Total"
+                              },
+                              {
+                                "var": "it.Qty"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "return": {
+                          "tuple": [
+                            {
+                              "struct": [
+                                "bizprobe.BizFlowOut",
+                                {
+                                  "Amount": {
+                                    "var": "cart.Total"
+                                  },
+                                  "N": {
+                                    "map.len": [
+                                      {
+                                        "var": "cart.Items"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "params": [
+                      [
+                        "ctx",
+                        "workflow.Context"
+                      ],
+                      [
+                        "it",
+                        "bizprobe.BizAddItem"
+                      ]
+                    ],
+                    "returns": [
+                      "bizprobe.BizFlowOut",
+                      "error"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "SetUpdateHandler": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "checkout"
+                  }
+                },
+                {
+                  "fn": {
+                    "do": [
+                      {
+                        "if": {
+                          "cond": {
+                            "==": [
+                              {
+                                "var": "cart.Total"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "0"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "Errorf": [
+                                  {
+                                    "pkg": "fmt"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "empty cart"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "set": {
+                          "cart.CheckedOut": {
+                            "literal": {
+                              "type": "boolean",
+                              "value": "true"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      }
+                    ],
+                    "params": [
+                      [
+                        "ctx",
+                        "workflow.Context"
+                      ]
+                    ],
+                    "returns": [
+                      "error"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "SetQueryHandler": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "cart"
+                  }
+                },
+                {
+                  "fn": {
+                    "do": [
+                      {
+                        "return": {
+                          "map": {
+                            "entries": [
+                              [
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "items"
+                                  }
+                                },
+                                {
+                                  "var": "cart.Items"
+                                }
+                              ],
+                              [
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "history"
+                                  }
+                                },
+                                {
+                                  "var": "cart.History"
+                                }
+                              ],
+                              [
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "total"
+                                  }
+                                },
+                                {
+                                  "var": "cart.Total"
+                                }
+                              ]
+                            ],
+                            "type": [
+                              "string",
+                              "any"
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "params": [
+                      [
+                        "ctx",
+                        "workflow.Context"
+                      ],
+                      [
+                        "input",
+                        "map\u003cstring,any\u003e"
+                      ]
+                    ],
+                    "returns": [
+                      "map\u003cstring,any\u003e"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "Await": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "fn": {
+                    "do": [
+                      {
+                        "return": {
+                          "var": "cart.CheckedOut"
+                        }
+                      }
+                    ],
+                    "params": [],
+                    "returns": [
+                      "boolean"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "return": {
+            "tuple": [
+              {
+                "struct": [
+                  "bizprobe.BizFlowOut",
+                  {
+                    "Counts": {
+                      "var": "cart.Items"
+                    },
+                    "List": {
+                      "var": "cart.History"
+                    },
+                    "N": {
+                      "var": "cart.Total"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "imports": {
+        "fmt": "fmt",
+        "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+      },
+      "types": {
+        "[]string": {
+          "id": "[]string",
+          "language_name": "array\u003cstring\u003e",
+          "kind": "slice",
+          "elem": "string",
+          "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizAddItem": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizAddItem",
+          "language_name": "bizprobe.BizAddItem",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "SKU",
+              "json_name": "SKU",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Qty",
+              "json_name": "Qty",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "d7faa20adb71240e9bd517e1cb453bb9e3b6034ab9b5e2d7b63c7c4abceb07a9"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizCart": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCart",
+          "language_name": "bizprobe.BizCart",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Items",
+              "json_name": "Items",
+              "type_id": "map[string]int64"
+            },
+            {
+              "go_name": "History",
+              "json_name": "History",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Total",
+              "json_name": "Total",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "CheckedOut",
+              "json_name": "CheckedOut",
+              "type_id": "boolean"
+            }
+          ],
+          "fingerprint": "ae6887ac4877fcfa07abc37f5b8f660d872954702c65804e74b5adc234a79764"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+          "language_name": "bizprobe.BizFlowIn",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Regions",
+              "json_name": "Regions",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Need",
+              "json_name": "Need",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+          "language_name": "bizprobe.BizFlowOut",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Text",
+              "json_name": "Text",
+              "type_id": "string"
+            },
+            {
+              "go_name": "N",
+              "json_name": "N",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "List",
+              "json_name": "List",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            }
+          ],
+          "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+        },
+        "map[string]int64": {
+          "id": "map[string]int64",
+          "language_name": "map\u003cstring,int64\u003e",
+          "kind": "map",
+          "elem": "int64",
+          "key": "string",
+          "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+        }
+      },
+      "entry": {
+        "input_var": "in",
+        "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+      },
+      "handler_abi_schema": "workflow/update-handler-abi/v1"
+    }
+  },
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 2,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u1",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAiYSIsICJRdHkiOiAyfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u2",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAiYiIsICJRdHkiOiAxfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "add",
+        "updateId": "u3",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJTS1UiOiAieiIsICJRdHkiOiAwfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 8,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 8,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u1",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "eyJBbW91bnQiOjIsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MSwiVGV4dCI6IiJ9"
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u2",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "eyJBbW91bnQiOjMsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MiwiVGV4dCI6IiJ9"
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "add",
+        "updateId": "u3",
+        "outcome": {
+          "failure": {
+            "message": "bad qty 0 for z"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "checkout",
+        "updateId": "u4",
+        "args": []
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "checkout",
+        "updateId": "u4",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "bnVsbA=="
+          }
+        }
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 3,
+      "committed": 1,
+      "commands": [],
+      "outcome": "pending: "
+    },
+    {
+      "through": 9,
+      "committed": 4,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "add",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u1",
+          "UpdateOutcome": {
+            "success": {
+              "data": "eyJBbW91bnQiOjIsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MSwiVGV4dCI6IiJ9",
+              "encoding": "json/plain-v1"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "add",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u2",
+          "UpdateOutcome": {
+            "success": {
+              "data": "eyJBbW91bnQiOjMsIkNvdW50cyI6bnVsbCwiTGlzdCI6bnVsbCwiTiI6MiwiVGV4dCI6IiJ9",
+              "encoding": "json/plain-v1"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "add",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u3",
+          "UpdateOutcome": {
+            "failure": {
+              "message": "bad qty 0 for z"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: CompleteWorkflowUpdate(u1),CompleteWorkflowUpdate(u2),CompleteWorkflowUpdate(u3)"
+    },
+    {
+      "through": 16,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "checkout",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u4",
+          "UpdateOutcome": {
+            "success": {
+              "data": "bnVsbA==",
+              "encoding": "json/plain-v1"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": {
+            "Amount": 0,
+            "Counts": {
+              "a": 2,
+              "b": 1
+            },
+            "List": [
+              "a",
+              "b"
+            ],
+            "N": 3,
+            "Text": ""
+          },
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflow",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "{\"Amount\":0,\"Counts\":{\"a\":2,\"b\":1},\"List\":[\"a\",\"b\"],\"N\":3,\"Text\":\"\"}"
+    }
+  ]
+}

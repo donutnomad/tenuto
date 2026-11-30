@@ -1,0 +1,83 @@
+{
+  "type": "BizIsoInputFieldAssign",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "set": {
+          "in.X": {
+            "+": [
+              {
+                "var": "in.X"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizPlainOut",
+                {
+                  "N": {
+                    "var": "in.X"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+        "language_name": "bizprobe.BizPlainIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "X",
+            "json_name": "X",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "d7a34d04ab0cc15992194d6d74eef67dd9611f2416b65df15164c2a7e70d0b03"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainOut",
+        "language_name": "bizprobe.BizPlainOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "6647a72b7575f11377f9f1ce035d2302834f642ae6a808d7ceb36136adbb8cff"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

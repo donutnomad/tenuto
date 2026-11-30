@@ -1,0 +1,122 @@
+{
+  "type": "BizIsoNamedSliceAppend",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "t": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "t"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "a"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "t"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "b"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizTagsOut",
+                {
+                  "N": {
+                    "arr.len": [
+                      {
+                        "var": "t"
+                      }
+                    ]
+                  },
+                  "Tags": {
+                    "var": "t"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+        "language_name": "bizprobe.BizPlainIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "X",
+            "json_name": "X",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "d7a34d04ab0cc15992194d6d74eef67dd9611f2416b65df15164c2a7e70d0b03"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizTagsOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTagsOut",
+        "language_name": "bizprobe.BizTagsOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "01e6290c87d929894ab5d95c097f3cfd0c4757d901daae68b9b9d85ac206b0c8"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizTagsOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "type": "SemSwitchInitTerminating",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_semClassify": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "true"
+                      }
+                    },
+                    "then": [
+                      {
+                        "let": {
+                          "k": {
+                            "map.value": [
+                              {
+                                "var": "d"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "kind"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "let": {
+                          "zzTag1": {
+                            "var": "k"
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "Equal": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "zzTag1"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "a"
+                                }
+                              }
+                            ]
+                          },
+                          "else": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "B"
+                                }
+                              }
+                            }
+                          ],
+                          "then": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "A"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "d",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Text": {
+                    "call": {
+                      "args": [
+                        {
+                          "var": "input"
+                        }
+                      ],
+                      "fn": {
+                        "var": "__wlang_func_semClassify"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "04ae6a98627c2cff744fe5579d6c51e5b37c415b532f398a73b1efd19a945fda"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

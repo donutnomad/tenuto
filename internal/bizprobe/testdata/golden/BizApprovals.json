@@ -1,0 +1,475 @@
+{
+  "type": "BizApprovals",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "approvals": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "order": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "map.len": [
+                  {
+                    "var": "approvals"
+                  }
+                ]
+              },
+              {
+                "var": "in.Need"
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "sig": {
+                  "zero": "bizprobe.BizApproval"
+                }
+              }
+            },
+            {
+              "let": {
+                "err": {
+                  "Get": [
+                    {
+                      "WaitSignal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "approve"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "out": "sig"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!=": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "return": {
+                      "tuple": [
+                        {
+                          "struct": [
+                            "bizprobe.BizFlowOut",
+                            {}
+                          ]
+                        },
+                        {
+                          "var": "err"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "user": {
+                  "ToLower": [
+                    {
+                      "pkg": "strings"
+                    },
+                    {
+                      "TrimSpace": [
+                        {
+                          "pkg": "strings"
+                        },
+                        {
+                          "var": "sig.User"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "let": [
+                [
+                  "_",
+                  "dup"
+                ],
+                {
+                  "map.get": [
+                    {
+                      "var": "approvals"
+                    },
+                    {
+                      "var": "user"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "if": {
+                "cond": {
+                  "var": "dup"
+                },
+                "then": [
+                  {
+                    "expr": {
+                      "arr.push": [
+                        {
+                          "var": "order"
+                        },
+                        {
+                          "+": [
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "dup:"
+                              }
+                            },
+                            {
+                              "var": "user"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "continue": true
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "approvals"
+                  },
+                  {
+                    "var": "user"
+                  },
+                  {
+                    "var": "sig.OK"
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "order"
+                  },
+                  {
+                    "var": "user"
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "var": "sig.OK"
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "return": {
+                      "tuple": [
+                        {
+                          "struct": [
+                            "bizprobe.BizFlowOut",
+                            {
+                              "List": {
+                                "var": "order"
+                              },
+                              "Text": {
+                                "+": [
+                                  {
+                                    "+": [
+                                      {
+                                        "+": [
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "rejected by "
+                                            }
+                                          },
+                                          {
+                                            "var": "user"
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": ": "
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "var": "sig.Reason"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizFlowOut",
+                {
+                  "List": {
+                    "var": "order"
+                  },
+                  "N": {
+                    "map.len": [
+                      {
+                        "var": "approvals"
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "literal": {
+                      "type": "string",
+                      "value": "approved"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strings": "strings",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizApproval": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+        "language_name": "*bizprobe.BizApproval",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+        "fingerprint": "01a5319132cbb76a6db40d2bf4b8cdfebcd7fe0121175397f53cba09b51767fb"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizApproval",
+        "language_name": "bizprobe.BizApproval",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "User",
+            "json_name": "User",
+            "type_id": "string"
+          },
+          {
+            "go_name": "OK",
+            "json_name": "OK",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Reason",
+            "json_name": "Reason",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "6f2a4c56f573b8e9b91e8df026072cdd2781a70f1913a423e69cffd523e5ee39"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "language_name": "bizprobe.BizFlowIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Regions",
+            "json_name": "Regions",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Need",
+            "json_name": "Need",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+        "language_name": "bizprobe.BizFlowOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int64"
+          }
+        ],
+        "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

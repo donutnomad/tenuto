@@ -1,5 +1,11 @@
-// Package bizprobe 是 interpreter 差分测试用的业务 Workflow：测试按包目录生成 WLang 程序（与 tenuto-workflow-gen
-// 相同），同一份源码原生 Go 调用一次、解释器经冷重放与 sticky 各执行一次，结果按 Go 语义比较。
+// Package bizprobe 是语言语义差分门禁的语料库（docs/reviews 设计 C 第 3 节「差分门禁」）：
+//
+//   - corpus.go 登记只依赖输入的用例，期望值由原生 Go 调用得到；解释器经冷重放与 sticky 会话各执行一次（sem_corpus_test.go）。
+//   - biz.go、named.go、flows.go、chan.go 是按真实业务写法写的 Workflow，跨文件引用类型，按包目录生成（与
+//     tenuto-workflow-gen 相同）；diff.go、probe.go 是自包含的语义探针，按单文件生成。
+//   - 多 Workflow Task 的场景由 sem_biz_flows_test.go 脚本驱动，额外比较 sticky 会话落后若干 Workflow Task 后的追赶。
+//   - sem_ledger_test.go 是已知差异台账，与 docs/develop/go-subset.md「与 Go 的差异」表逐行对账；matrix 子包是表达式矩阵。
+//   - testdata/golden 是每个 Workflow 函数的生成产物与内容版本，testdata/replay 是冻结了 Program 的录制 History。
 package bizprobe
 
 import (
@@ -12,7 +18,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// 按真实业务写法写的差分 Workflow（go_semantics_biz_test.go 与原生 Go 比较）。
+// 按真实业务写法写的差分 Workflow（corpus.go 登记，sem_corpus_test.go 与原生 Go 比较）。
 
 type BizLine struct {
 	SKU   string

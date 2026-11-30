@@ -1,0 +1,1940 @@
+{
+  "type": "BizStrings",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "out": {
+            "array": {
+              "elem": "string",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "[%-8s|%8s|%5.1f|%x|%08b|%+d|%v|%t]"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "ab"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "cd"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "3.14159"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "255"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "5"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "7"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1.5"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "boolean",
+                    "value": "true"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "%v|%v|%v|%g|%e"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1e+21"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1e+08"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1e-06"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1e-07"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "123456.789"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "%d|%5d|%-5d|%05d|%x|%X|%o"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-42"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "42"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "42"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-42"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-255"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "3054"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "8"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "%s|%10.3s|%v"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "héllo"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "abcdef"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "x"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "b"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "c"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "3.5"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "boolean",
+                    "value": "true"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintln": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "boolean",
+                    "value": "true"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatFloat": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "0.3333333333333333"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "uint8",
+                    "value": "102"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "64"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatFloat": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "2.5"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "uint8",
+                    "value": "101"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "3"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "64"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatFloat": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "float64",
+                    "value": "1e+21"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "uint8",
+                    "value": "103"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "64"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatInt": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "-255"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "16"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatInt": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1099511627776"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "36"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Repeat": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "ab"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "3"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Replace": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "aaaa"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "b"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "TrimLeft": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "xxyhixy"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "xy"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Trim": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "  hi  "
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": " "
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "6"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "Index": [
+                    {
+                      "pkg": "strings"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "héllo"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "l"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "Count": [
+                    {
+                      "pkg": "strings"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "cheese"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "e"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "Count": [
+                    {
+                      "pkg": "strings"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "five"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": ""
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "fields": {
+            "Fields": [
+              {
+                "pkg": "strings"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "  a b\t c\n "
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Join": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "var": "fields"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "/"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "arr.len": [
+                    {
+                      "Split": [
+                        {
+                          "pkg": "strings"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ""
+                          }
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ","
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Itoa": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "arr.len": [
+                    {
+                      "Split": [
+                        {
+                          "pkg": "strings"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "a,b,"
+                          }
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ","
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": [
+          [
+            "b",
+            "err"
+          ],
+          {
+            "ParseBool": [
+              {
+                "pkg": "strconv"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "TRUE"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatBool": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "var": "b"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "==": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": [
+          [
+            "f",
+            "__wlang_tmp_1"
+          ],
+          {
+            "ParseFloat": [
+              {
+                "pkg": "strconv"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "1e3"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "64"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "set": {
+          "err": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "%v %v"
+                  }
+                },
+                {
+                  "var": "f"
+                },
+                {
+                  "var": "err"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": [
+          [
+            "n",
+            "__wlang_tmp_2"
+          ],
+          {
+            "ParseInt": [
+              {
+                "pkg": "strconv"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "-0x1f"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "0"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "64"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "set": {
+          "err": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprintf": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "%d %v"
+                  }
+                },
+                {
+                  "var": "n"
+                },
+                {
+                  "var": "err"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": [
+          [
+            "_",
+            "__wlang_tmp_3"
+          ],
+          {
+            "Atoi": [
+              {
+                "pkg": "strconv"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "99999999999999999999"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "set": {
+          "err": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Error": [
+                {
+                  "var": "err"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": [
+          [
+            "_",
+            "__wlang_tmp_4"
+          ],
+          {
+            "ParseInt": [
+              {
+                "pkg": "strconv"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "300"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "10"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "set": {
+          "err": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Error": [
+                {
+                  "var": "err"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "ToUpper": [
+                {
+                  "pkg": "strings"
+                },
+                {
+                  "var": "in.Raw"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "FormatBool": [
+                {
+                  "pkg": "strconv"
+                },
+                {
+                  "and": [
+                    {
+                      "and": [
+                        {
+                          "and": [
+                            {
+                              "and": [
+                                {
+                                  "and": [
+                                    {
+                                      "and": [
+                                        {
+                                          "and": [
+                                            {
+                                              "and": [
+                                                {
+                                                  "and": [
+                                                    {
+                                                      "and": [
+                                                        {
+                                                          "and": [
+                                                            {
+                                                              "and": [
+                                                                {
+                                                                  "and": [
+                                                                    {
+                                                                      "==": [
+                                                                        {
+                                                                          "EqualFold": [
+                                                                            {
+                                                                              "pkg": "strings"
+                                                                            },
+                                                                            {
+                                                                              "literal": {
+                                                                                "type": "string",
+                                                                                "value": "Go"
+                                                                              }
+                                                                            },
+                                                                            {
+                                                                              "literal": {
+                                                                                "type": "string",
+                                                                                "value": "GO"
+                                                                              }
+                                                                            }
+                                                                          ]
+                                                                        },
+                                                                        {
+                                                                          "literal": {
+                                                                            "type": "boolean",
+                                                                            "value": "true"
+                                                                          }
+                                                                        }
+                                                                      ]
+                                                                    },
+                                                                    {
+                                                                      "==": [
+                                                                        {
+                                                                          "Contains": [
+                                                                            {
+                                                                              "pkg": "strings"
+                                                                            },
+                                                                            {
+                                                                              "var": "in.Raw"
+                                                                            },
+                                                                            {
+                                                                              "literal": {
+                                                                                "type": "string",
+                                                                                "value": ""
+                                                                              }
+                                                                            }
+                                                                          ]
+                                                                        },
+                                                                        {
+                                                                          "literal": {
+                                                                            "type": "boolean",
+                                                                            "value": "true"
+                                                                          }
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "==": [
+                                                                    {
+                                                                      "Sprint": [
+                                                                        {
+                                                                          "pkg": "fmt"
+                                                                        },
+                                                                        {
+                                                                          "literal": {
+                                                                            "type": "int64",
+                                                                            "value": "1"
+                                                                          }
+                                                                        }
+                                                                      ]
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "1"
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            },
+                                                            {
+                                                              "==": [
+                                                                {
+                                                                  "LastIndex": [
+                                                                    {
+                                                                      "pkg": "strings"
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "go gopher"
+                                                                      }
+                                                                    },
+                                                                    {
+                                                                      "literal": {
+                                                                        "type": "string",
+                                                                        "value": "go"
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "literal": {
+                                                                    "type": "int64",
+                                                                    "value": "3"
+                                                                  }
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "HasSuffix": [
+                                                            {
+                                                              "pkg": "strings"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "x.json"
+                                                              }
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": ".json"
+                                                              }
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "==": [
+                                                        {
+                                                          "TrimSuffix": [
+                                                            {
+                                                              "pkg": "strings"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "x.json"
+                                                              }
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": ".json"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "literal": {
+                                                            "type": "string",
+                                                            "value": "x"
+                                                          }
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "==": [
+                                                    {
+                                                      "TrimRight": [
+                                                        {
+                                                          "pkg": "strings"
+                                                        },
+                                                        {
+                                                          "literal": {
+                                                            "type": "string",
+                                                            "value": "abccc"
+                                                          }
+                                                        },
+                                                        {
+                                                          "literal": {
+                                                            "type": "string",
+                                                            "value": "c"
+                                                          }
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "literal": {
+                                                        "type": "string",
+                                                        "value": "ab"
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "==": [
+                                                {
+                                                  "TrimSpace": [
+                                                    {
+                                                      "pkg": "strings"
+                                                    },
+                                                    {
+                                                      "literal": {
+                                                        "type": "string",
+                                                        "value": "\t a \n"
+                                                      }
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "a"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "==": [
+                                            {
+                                              "ToLower": [
+                                                {
+                                                  "pkg": "strings"
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "ABC"
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "abc"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "==": [
+                                        {
+                                          "ReplaceAll": [
+                                            {
+                                              "pkg": "strings"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "a-b-c"
+                                              }
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": "-"
+                                              }
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "string",
+                                                "value": ""
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "abc"
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "HasPrefix": [
+                                    {
+                                      "pkg": "strings"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "abc"
+                                      }
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "ab"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "TrimPrefix": [
+                                    {
+                                      "pkg": "strings"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "abc"
+                                      }
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "ab"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "c"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "==": [
+                            {
+                              "Sprintf": [
+                                {
+                                  "pkg": "fmt"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "%v"
+                                  }
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": ""
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": ""
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "==": [
+                        {
+                          "Join": [
+                            {
+                              "pkg": "strings"
+                            },
+                            {
+                              "call": {
+                                "args": [],
+                                "fn": {
+                                  "fn": {
+                                    "do": [
+                                      {
+                                        "let": {
+                                          "zzNil1": {
+                                            "zero": "array\u003cstring\u003e"
+                                          }
+                                        }
+                                      },
+                                      {
+                                        "return": {
+                                          "var": "zzNil1"
+                                        }
+                                      }
+                                    ],
+                                    "params": [],
+                                    "returns": [
+                                      "array\u003cstring\u003e"
+                                    ]
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": ","
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ""
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizOut",
+                {
+                  "List": {
+                    "var": "out"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "strconv": "strconv",
+      "strings": "strings"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "*bizprobe.BizLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "f3bf6f3db280b43e34fa5b1713675e29bb33625cc1b3b7ec079e6ec35b6540c0"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "array\u003cbizprobe.BizLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "ba65d2e414e05d03cca05c31b1fa81be2b841f56bd2ac38038bf2acd3306df88"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+        "language_name": "bizprobe.BizIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Order",
+            "json_name": "Order",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder"
+          },
+          {
+            "go_name": "Raw",
+            "json_name": "Raw",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Nums",
+            "json_name": "Nums",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Kv",
+            "json_name": "Kv",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "U",
+            "json_name": "U",
+            "type_id": "uint32"
+          },
+          {
+            "go_name": "I8",
+            "json_name": "I8",
+            "type_id": "int8"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Dur",
+            "json_name": "Dur",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "587f306605ed53876d8b3b0220be2e49d6127fdeb9fd7e3000c2cfff72051ce4"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "bizprobe.BizLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Price",
+            "json_name": "Price",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Cents",
+            "json_name": "Cents",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Meta",
+            "json_name": "Meta",
+            "type_id": "map[string]string"
+          }
+        ],
+        "fingerprint": "206520cbc54e8bb0ebb2166c701983c42b5e83e7380ad55a5c778b7f5fc01794"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder",
+        "language_name": "bizprobe.BizOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Customer",
+            "json_name": "Customer",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Coupons",
+            "json_name": "Coupons",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Notes",
+            "json_name": "Notes",
+            "type_id": "map[string][]string"
+          },
+          {
+            "go_name": "Priority",
+            "json_name": "Priority",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          }
+        ],
+        "fingerprint": "28823e7d62ead46eb16b113ab786414de52d32581d280fe26e35cc191b25b62f"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOut",
+        "language_name": "bizprobe.BizOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "N64",
+            "json_name": "N64",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Groups",
+            "json_name": "Groups",
+            "type_id": "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Totals",
+            "json_name": "Totals",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "eca4d6a6b4f5895906f39b2ea69e10955c005b7266a2bec82f14b03c38da501b"
+      },
+      "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "map\u003cstring,array\u003cbizprobe.BizLine\u003e\u003e",
+        "kind": "map",
+        "elem": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "key": "string",
+        "fingerprint": "edaa401a699e830745d75af556cbbaf452985a11fb88444ffc5bcdb41647706f"
+      },
+      "map[string][]string": {
+        "id": "map[string][]string",
+        "language_name": "map\u003cstring,array\u003cstring\u003e\u003e",
+        "kind": "map",
+        "elem": "[]string",
+        "key": "string",
+        "fingerprint": "e7ea9e5ac038e828337d6c60548a2a996bace40ae33d86a07c5f06fdf2a49a14"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
