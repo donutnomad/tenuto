@@ -194,7 +194,7 @@ Server 的非 2xx 应答是 `*client.ServiceError{StatusCode, Message}`，用 `e
 | `wait-closed` | `{namespace, workflow_id, run_id, timeout_millis?}` | Run 结束时 `{run, close_event}`；等待到期（缺省 30s，最长 60s）或 Server 停止时 Run 仍在运行则 204，再发一次 |
 | `list` | `{filter}` | Run 列表 |
 | `history`、`history-page` | Run 定位字段 | Event 列表 / 分页 |
-| `signal` | `{namespace, workflow_id, run_id, name, input, request_id?}`；同一 Run 上同一 `request_id` 只记一条 | `{event_id}` |
+| `signal` | `{namespace, workflow_id, run_id, name, input, request_id?}`；同一 Run 上同一 `request_id` 只记一条 | `{event_id}`；Workflow Task 进行期间到达（进缓冲区）时为 0 |
 | `signal-with-start` | `{namespace, workflow_type, workflow_id?, start_input, signal_name, signal_input, request_id?}`；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal | `{run_id, workflow_id, event_id}` |
 | `query` | `{namespace, workflow_id, run_id, name, input}` | `{query_result, query_rejected, query_error}` |
 | `update` | `{namespace, workflow_id, run_id, name, update_id, wait_stage, args:[{encoding:"json/plain-v1", data:<base64 JSON>}]}` | Update 阶段与结果 |

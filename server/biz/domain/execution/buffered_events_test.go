@@ -252,36 +252,59 @@ func TestBufferedEventsFlushOrderOnEveryClose(t *testing.T) {
 	}
 }
 
-// unhandled 判据是「缓冲里有任何事件」（D5）：只缓冲了不需要 Workflow 处理的事实（Activity 的 attempt 失败）时终态决策
-// 同样作废。准入关闭时同一事实写在 History 里，按旧判据（Worker 没看到的激活事实）不作废。
-func TestTerminalDecisionSupersededByAnyBufferedEvent(t *testing.T) {
+// unhandled 判据是「缓冲里有激活事实」（D5，偏离 Temporal 的「任何缓冲事件」）：只缓冲了不需要 Workflow 处理的事实
+// （可重试 Activity 的 attempt 失败）时终态决策照常提交，attempt 失败在终态事件之前写入 History；缓冲里有 Signal 时作废。
+// 准入关闭时同一事实写在 History 里，按旧判据（Worker 没看到的激活事实）判定，结果相同。
+func TestTerminalDecisionSupersededOnlyByBufferedActivationFacts(t *testing.T) {
+	attemptFailed := history.NewActivityAttemptFailedEvent(history.ActivityAttemptFailedEvent{
+		ScheduledEventID: 9, Attempt: 1, Stamp: 1, Error: "boom", Failure: &protocol.Failure{Message: "boom"}})
+	signal := history.NewWorkflowSignaledEvent("tick", nil)
+	cases := []struct {
+		name           string
+		facts          []history.Event
+		wantSuperseded bool
+	}{
+		{"AttemptFailureOnly", []history.Event{attemptFailed}, false},
+		{"Signal", []history.Event{attemptFailed, signal}, true},
+	}
 	for _, admission := range []bool{false, true} {
-		restore := execution.SetBufferAdmissionForTest(admission)
-		store := newStoreWithRun(t, "run-1")
-		seedStartedWorkflowTask(t, store, "run-1")
-		if _, _, err := store.AppendIdempotent("run-1", "run-1", "run-1", history.NewActivityAttemptFailedEvent(history.ActivityAttemptFailedEvent{
-			ScheduledEventID: 9, Attempt: 1, Stamp: 1, Error: "boom", Failure: &protocol.Failure{Message: "boom"}})); err != nil {
-			t.Fatal(err)
+		for _, tc := range cases {
+			restore := execution.SetBufferAdmissionForTest(admission)
+			store := newStoreWithRun(t, "run-1")
+			seedStartedWorkflowTask(t, store, "run-1")
+			for _, fact := range tc.facts {
+				if _, _, err := store.AppendIdempotent("run-1", "run-1", "run-1", fact); err != nil {
+					t.Fatal(err)
+				}
+			}
+			closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
+			closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
+			var result execution.WorkflowTaskCompletionResult
+			if err := store.RunInTx(func(tx execution.ExecutionTx) error {
+				var err error
+				result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
+					Run: mustGetRun(t, store, "run-1"), TreeID: "run-1", BranchID: "run-1",
+					CloseEvent:    closeEvent,
+					CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
+					Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
+				})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if result.Superseded != tc.wantSuperseded {
+				t.Fatalf("admission %v, %s: result = %+v, want superseded %v", admission, tc.name, result, tc.wantSuperseded)
+			}
+			types := historyTypes(t, store, "run-1")
+			last := types[len(types)-1]
+			if tc.wantSuperseded && last == history.EventWorkflowCompleted || !tc.wantSuperseded && last != history.EventWorkflowCompleted {
+				t.Fatalf("admission %v, %s: history = %v", admission, tc.name, types)
+			}
+			if !tc.wantSuperseded && !slices.Contains(types, history.EventActivityAttemptFailed) {
+				t.Fatalf("admission %v, %s: history = %v, want the attempt failure before the terminal event", admission, tc.name, types)
+			}
+			restore()
 		}
-		closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
-		closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
-		var result execution.WorkflowTaskCompletionResult
-		if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-			var err error
-			result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
-				Run: mustGetRun(t, store, "run-1"), TreeID: "run-1", BranchID: "run-1",
-				CloseEvent:    closeEvent,
-				CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
-				Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
-			})
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if result.Superseded != admission {
-			t.Fatalf("admission %v: result = %+v, want superseded %v", admission, result, admission)
-		}
-		restore()
 	}
 }
 

@@ -8,7 +8,7 @@ status: Stable
 
 <FeatureStatus status="Stable" />
 
-Signal 把外部事实追加到 Event History。调用方在事件持久化后取得 Event ID，Workflow 在后续 Workflow Task 中消费它。Signal 没有返回值；需要同步结果时使用 [Update](/develop/updates)。
+Signal 把外部事实追加到 Event History。调用在 Signal 持久化之后返回，Workflow 在后续 Workflow Task 中消费它。Workflow Task 进行期间（已被 Worker 领取、尚未关闭）到达的 Signal 先进 Run 的缓冲区，这个 Workflow Task 关闭时写入 History：HTTP 应答的 `event_id` 此时为 0，Query 在写入之前看不到这条 Signal（见 [Event History](/concepts/event-history#执行期间到达的事实)）。Signal 没有返回值；需要同步结果时使用 [Update](/develop/updates)。
 
 ## 接收 Signal
 

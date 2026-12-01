@@ -47,7 +47,7 @@ err := workflow.SetUpdateHandler(ctx, "change-limit",
                                       └─ failure → WorkflowUpdateCompleted
 ```
 
-`Accepted` 证明 Update 已进入 Run 的持久化历史。`Completed` 证明 Handler 已返回结果或业务错误。
+`Accepted` 证明 Update 已持久化、不会丢失，Handler 一定会在之后的 Workflow Task 里执行（Run 先结束时以 `AcceptedUpdateCompletedWorkflow` 失败）。Update 通常立即写入 History；在 Workflow Task 进行期间（已被 Worker 领取、尚未关闭）被接受时，`WorkflowUpdateAccepted` 先进 Run 的缓冲区，这个 Workflow Task 关闭时写入 History，此时只等 `Accepted` 的 HTTP 应答 `accepted_event_id` 为 0（等 `Completed` 的应答带真实的事件 ID），Query 在写入之前看不到它（见 [Event History](/concepts/event-history#执行期间到达的事实)）。`Completed` 证明 Handler 已返回结果或业务错误。
 
 ## Client
 

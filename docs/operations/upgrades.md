@@ -37,10 +37,22 @@ Workflow Task 被 Worker 领取之后、完成之前到达的事实（Signal、U
 
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
-| N（本版本） | 迁移建表；能读缓冲区、在 Workflow Task 关闭与 Run 关闭时写入 History、按去重键查缓冲区，但不把事实写进缓冲区，事实照常直接写 History（N+1 回滚到 N 后，某个 Run 的缓冲区还有事实时，N 在这个 Workflow Task 关闭前继续缓冲，事实顺序不乱）。新增的用户可见变化只有 `WorkflowTaskFailed(force_close)`（见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)） | 与上一版本混跑、回滚到上一版本都安全：缓冲表一直为空，上一版本不读它；上一版本能读 `force_close` 事件 |
-| N+1 | 开始把事实写进缓冲区 | 只能与 N 混跑、只能回滚到 N：上一版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失 |
+| N | 迁移建表；能读缓冲区、在 Workflow Task 关闭与 Run 关闭时写入 History、按去重键查缓冲区，但不把事实写进缓冲区，事实照常直接写 History（N+1 回滚到 N 后，某个 Run 的缓冲区还有事实时，N 在这个 Workflow Task 关闭前继续缓冲，事实顺序不乱）。新增的用户可见变化只有 `WorkflowTaskFailed(force_close)`（见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)） | 与上一版本混跑、回滚到上一版本都安全：缓冲表一直为空，上一版本不读它；上一版本能读 `force_close` 事件 |
+| N+1（本版本） | 开始把事实写进缓冲区。用户可见变化：WFT 进行期间到达的 Signal 应答 `event_id` 为 0、停在 `Accepted` 阶段的 Update 应答 `accepted_event_id` 为 0；这些 Signal 与 Update 在这个 WFT 关闭之前对 Query 不可见；History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件（见 [Event History](/concepts/event-history#执行期间到达的事实)） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失；N 认识缓冲区，回滚到 N 后缓冲区非空的 Run 在当前 WFT 关闭时照常写入 History |
 
-N 之后的检查：`SELECT COUNT(*) FROM tenuto_buffered_events` 恒为 0。发布 N+1 之前确认全部副本与独立 Workflow Worker 都已是 N（readiness 的版本信息或部署清单）。
+N 之后的检查：`SELECT COUNT(*) FROM tenuto_buffered_events` 恒为 0。
+
+发布 N+1 之前确认全部副本与独立 Workflow Worker 都已是 N（readiness 的版本信息或部署清单），且 N 的检查通过；不能从 N 之前的版本直接升级到 N+1。N+1 之后的检查：缓冲行只属于有已 started Workflow Task 的 Run，下面的查询（缓冲行所属的 Run 没有 open WFT，或 open WFT 尚未 started）恒为 0；负载停止后 `tenuto_buffered_events` 回到 0 行。
+
+```sql
+SELECT COUNT(DISTINCT b.run_id) FROM tenuto_buffered_events b
+JOIN tenuto_execution_states s ON s.run_id = b.run_id
+WHERE s.open_workflow_task_event_id = 0
+   OR COALESCE(CAST(JSON_EXTRACT(s.blocked_json, '$.workflow_task.started_scheduled_event_id') AS SIGNED), 0)
+      <> s.open_workflow_task_event_id;
+```
+
+需要回滚时只回滚到 N。
 
 ## Capability 握手
 

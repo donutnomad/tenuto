@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
@@ -296,6 +297,108 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 		state, err := manager.GetWorkflowExecutionState(runID)
 		if err != nil || !state.CancelRequested || state.BufferedEventCount != 1 {
 			t.Fatalf("state = %+v, err = %v, want CancelRequested with the request buffered", state, err)
+		}
+	})
+
+	// D5：结束 Run 的决策只在缓冲里有激活事实时作废；缓冲里只有可重试 Activity 的 attempt 失败时照常提交，attempt
+	// 失败在终态事件之前写入 History。
+	t.Run("TerminalDecisionSupersededOnlyByBufferedActivationFacts", func(t *testing.T) {
+		defer execution.SetBufferAdmissionForTest(true)()
+		attemptFailed := history.NewActivityAttemptFailedEvent(history.ActivityAttemptFailedEvent{ScheduledEventID: 9, Attempt: 1, Stamp: 1, Error: "boom", Failure: &protocol.Failure{Message: "boom"}})
+		for _, tc := range []struct {
+			runID          string
+			facts          []history.Event
+			wantTypes      []history.EventType
+			wantSuperseded bool
+		}{
+			{"run-buf-d5-attempt", []history.Event{attemptFailed}, []history.EventType{history.EventActivityAttemptFailed}, false},
+			{"run-buf-d5-signal", []history.Event{attemptFailed, signal("")}, []history.EventType{history.EventActivityAttemptFailed, history.EventWorkflowSignaled}, true},
+		} {
+			manager := newManager(t)
+			startedRun(t, manager, tc.runID)
+			for _, fact := range tc.facts {
+				if _, err := manager.Append(tc.runID, tc.runID, tc.runID, fact); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var result execution.WorkflowTaskCompletionResult
+			inTx(t, manager, func(tx execution.ExecutionTx) error {
+				got, err := tx.ListBufferedEventTypes(tc.runID)
+				if err != nil {
+					return err
+				}
+				if !equalTypes(got, tc.wantTypes...) {
+					t.Errorf("%s: buffered types = %v, want %v", tc.runID, got, tc.wantTypes)
+				}
+				run, err := tx.GetRunForUpdate(tc.runID)
+				if err != nil {
+					return err
+				}
+				closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
+				closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
+				result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
+					Run: run, TreeID: tc.runID, BranchID: tc.runID, CloseEvent: closeEvent,
+					CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
+					Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
+				})
+				return err
+			})
+			want := append(append([]history.EventType{}, start...), history.EventWorkflowTaskCompleted, history.EventActivityAttemptFailed, history.EventWorkflowCompleted)
+			if tc.wantSuperseded {
+				want = append(append(append([]history.EventType{}, start...), history.EventWorkflowTaskFailed), tc.wantTypes...)
+			}
+			if got := types(t, manager, tc.runID); result.Superseded != tc.wantSuperseded || !equalTypes(got, want...) {
+				t.Fatalf("%s: superseded = %v, history = %v, want superseded %v and %v", tc.runID, result.Superseded, got, tc.wantSuperseded, want)
+			}
+		}
+	})
+
+	// Timer 在 WFT started 期间触发、TimerFired 进缓冲区：这个 WFT 的命令取消了它时 flush 丢弃这条 TimerFired（对标
+	// Temporal），也不为它调度 WFT；WFT 没有取消它（失败关闭）时照常写入。
+	t.Run("BufferedTimerFiredOfCancelledTimerIsDropped", func(t *testing.T) {
+		defer execution.SetBufferAdmissionForTest(true)()
+		for _, cancel := range []bool{true, false} {
+			manager := newManager(t)
+			runID := "run-buf-timer-kept"
+			if cancel {
+				runID = "run-buf-timer-cancelled"
+			}
+			createContractRun(t, manager, runID)
+			for _, event := range []history.Event{
+				history.NewWorkflowStartedEvent(nil, runID, "", "wf-"+runID, "flow", 0),
+				history.NewTimerScheduledEvent("t", nil, 1000),
+				history.NewWorkflowTaskScheduledEvent(0),
+				history.NewWorkflowTaskStartedEvent(3, "worker-1", "", 0),
+			} {
+				if _, _, err := execution.AppendEvent(manager, runID, runID, runID, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if id, _, err := manager.AppendIdempotent(runID, runID, runID, history.NewTimerFiredEvent("t", 2)); err != nil || id != execution.BufferedEventID {
+				t.Fatalf("buffered TimerFired = (%d, %v)", id, err)
+			}
+			base := []history.EventType{history.EventWorkflowStarted, history.EventTimerScheduled, history.EventWorkflowTaskScheduled, history.EventWorkflowTaskStarted}
+			var want []history.EventType
+			if cancel {
+				inTx(t, manager, func(tx execution.ExecutionTx) error {
+					_, err := tx.AppendWorkflowTaskCompleted(runID, runID, runID, history.NewWorkflowTaskCompletedEvent(3, "worker-1"),
+						[]history.Event{history.NewTimerCancelledEvent("t", 2)})
+					return err
+				})
+				want = append(append(want, base...), history.EventWorkflowTaskCompleted, history.EventTimerCancelled)
+			} else {
+				if _, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{ScheduledEventID: 3, Cause: "workflow_panic"})); err != nil {
+					t.Fatal(err)
+				}
+				want = append(append(want, base...), history.EventWorkflowTaskFailed, history.EventTimerFired)
+			}
+			if got := types(t, manager, runID); !equalTypes(got, want...) {
+				t.Fatalf("cancel %v: history = %v, want %v", cancel, got, want)
+			}
+			state, err := manager.GetWorkflowExecutionState(runID)
+			if err != nil || state.BufferedEventCount != 0 || (cancel && state.WorkflowTask.ActivationPending) {
+				t.Fatalf("cancel %v: state = %+v, err = %v, want an empty buffer and no pending activation for the dropped fire", cancel, state, err)
+			}
 		}
 	})
 

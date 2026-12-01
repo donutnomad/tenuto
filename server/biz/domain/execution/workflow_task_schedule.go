@@ -48,7 +48,8 @@ const RunTaskFastPathGrace = 2 * time.Second
 // 判定（逐条搬自原先事务外的 scheduleWorkflowTask、resumeWorkflowTask、appendWorkflowTask 与
 // scheduleWorkflowTaskAfterSignal）：
 //   - Run 不在 Running，或因 ConfigError 暂停：不调度。暂停期间到达的事实留在 History 里，set-policy 恢复时统一处理；
-//   - 已有 open WFT：不写（未 started 的那份意图仍在，started 的由它的完成事务按 UnseenFacts 调度）；Resume 时重写
+//   - 已有 open WFT：不写（未 started 的那份意图仍在；started 期间到达的事实进了缓冲区，由这个 WFT 的关闭事务 flush
+//     之后按 ActivationPending 调度）；Resume 时重写
 //     未 started 的那份意图；
 //   - 没有待处理的事实（NeedsWorkflowTask 为假）且不在 blocked、不是 Resume：不调度；
 //   - blocked 且退避未到期（Resume 除外）：不调度，事实由退避到期的重试一并处理，与 Temporal 在 WFT 失败后保留

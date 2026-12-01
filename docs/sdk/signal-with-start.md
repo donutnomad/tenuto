@@ -43,7 +43,7 @@ per Namespace + Workflow ID lock
 SDK 为每次 `SignalWithStartWorkflow` 生成一个 request ID，瞬时错误（连接中断、网关 502/503/504）时以同一个 request ID 重发（HTTP 调用方在请求体里给 `request_id`）。语义与 Temporal 的 SignalWithStart 去重相同：
 
 - 启动新 Run 时，request ID 记在 `WorkflowStarted.RequestID`，同时是 `WorkflowSignaled` 的去重键。
-- 重发时 Workflow ID 的 current Run（运行中或已结束）已记过这个 request ID 的 Signal：返回这个 Run 与第一次的 Signal 事件 ID。
+- 重发时 Workflow ID 的 current Run（运行中或已结束）已记过这个 request ID 的 Signal：返回这个 Run 与这条 Signal 的事件 ID（Signal 仍在 Workflow Task 的缓冲区里时为 0，见 [Event History](/concepts/event-history#执行期间到达的事实)）。
 - current Run 是这个 request ID 启动的 Run 经 continue-as-new 或失败重试接续的一代：返回链首的 Run（Signal 所在的 Run）与第一次的事件 ID，不在接续的 Run 上再记 Signal。
 
 所以第一次请求已提交、应答丢失、重发到达之前 Run 已经结束时，重发不会启动第二个 Run。

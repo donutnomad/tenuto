@@ -121,7 +121,7 @@ Activity 的技术性重试使用 Retry Policy；Workflow Timer 表达有业务�
 | Worker 在等待期间退出 | Timer 继续由 Server 管理 |
 | Server 在等待期间重启 | 从 Timer State 恢复 |
 | deadline 已经过期 | 恢复阶段补发 TimerFired |
-| `Sleep` 的 Context 被取消（Run 收到取消请求，或 `WithCancel` 的作用域被取消） | Timer 被取消，History 记 `TimerCancelled`，`Sleep` 立即返回取消错误；到期时间到了也不再触发 |
+| `Sleep` 的 Context 被取消（Run 收到取消请求，或 `WithCancel` 的作用域被取消） | Timer 被取消，History 记 `TimerCancelled`，`Sleep` 立即返回取消错误；到期时间到了也不再触发。Timer 恰好在取消它的 Workflow Task 执行期间触发时，这次触发不写入 History（同 Temporal） |
 | Run 被终止 | Run 关闭，Workflow 代码停止推进 |
 | Run 结束时 Timer 仍未触发 | Timer State 置为 `run_closed`，不写事件，不再触发 |
 | History 重放 | 已有 TimerFired 时立即越过等待 |

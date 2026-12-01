@@ -92,6 +92,16 @@ func UpdateCompletedIn(updateID string, events []history.Event) (*history.Update
 	return nil, false
 }
 
+// UpdateAcceptedEventIDIn 返回 events 里 updateID 的 WorkflowUpdateAccepted 的事件 ID，没有时返回 0。
+func UpdateAcceptedEventIDIn(updateID string, events []history.Event) int64 {
+	for _, event := range events {
+		if accepted := event.WorkflowUpdateAccepted; accepted != nil && accepted.UpdateID == updateID {
+			return event.ID
+		}
+	}
+	return 0
+}
+
 // CompleteUpdateResult 把 handler 的执行结果定型为对外结果。Outcome 是唯一权威来源：
 // Failure 非 nil 即失败（message 可以为空）；否则成功。
 func CompleteUpdateResult(result protocol.WorkflowUpdateResult, outcome *history.UpdateOutcome) protocol.WorkflowUpdateResult {
