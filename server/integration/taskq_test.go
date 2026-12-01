@@ -493,6 +493,11 @@ func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) 
 	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// 首个 WFT 在 firstServer 上因 Activity 路由未登记而失败，Run 进入 blocked；重试时刻在到期列里，由到期扫描触发
+	// （与 Server 应用一样在本进程运行 DueScanner）。
+	scanCtx, stopScan := context.WithCancel(ctx)
+	defer stopScan()
+	go func() { _ = engine.DueScanner{Server: secondServer}.Start(scanCtx) }()
 	worker := assembly.NewWorker(secondServer, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
 	worker.Start(ctx)
 	defer worker.Stop()

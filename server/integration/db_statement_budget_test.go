@@ -50,15 +50,16 @@ const (
 	// Mark 的 UPDATE 共 3 条，5 次 WFT 与 3 次 Activity 投递少 24 条）：步 2b 实测 274.3 条，步 2c 实测 249.8 条。步 3 把
 	// sticky 绑定并进 WFT 完成事务（并进那一条 state UPDATE，不再另开事务加锁读与写回）：实测 241.6 条。步 4 版本 N
 	// （buffered events 只读、只 flush）：缓冲区为空时 flush 与事务内去重不读缓冲表，实测 240.2–241.8 条，不变。步 4 版本
-	// N+1（打开缓冲准入）：实测 241.4–242.5 条，不变（这个负载的 Activity 结果很少落在 started 的 WFT 期间）。
+	// N+1（打开缓冲准入）：实测 241.4–242.5 条，不变（这个负载的 Activity 结果很少落在 started 的 WFT 期间）。步 5（持久
+	// 定时队列：到期扫描每 2s 一条 UNION ALL 读到期事项，到期列并进已有的 state UPDATE）：实测 240.6 条，其中扫描约 2 条。
 	statementBudgetPerWorkflow = 300
 	// budgetIdlePartitions 是测试里载入的 TaskQ 分区：workflow-tasks 与 activity-tasks 各 4 个，Activity 路由的缺省
 	// 物理队列按全局缺省 4 个。
 	budgetIdlePartitions = 12
 	// idleStatementBudgetPerSecond 是空闲时每秒的语句数上界。每个分区：分区锁续约 1 条/秒（UPDATE，锁 TTL 3s、心跳 1s，
 	// 决定易主速度）、锁成员行刷新 1/5 条/秒（INSERT ... ON DUPLICATE KEY UPDATE）与清理 1/15 条/秒（DELETE）、GC 的
-	// ack level CAS 2/5 条/秒（UPDATE，未推进时再 SELECT 一次）；Server 侧（sticky 期限扫描、Worker 登记心跳等）约
-	// 3 条/秒。12 个分区合计约 23 条/秒，加约 15% 余量。修改前实测 41–45 条/秒，其中锁成员行的 INSERT 与 DELETE 各约
+	// ack level CAS 2/5 条/秒（UPDATE，未推进时再 SELECT 一次）；Server 侧（到期扫描每 2s 的到期事项、投递意图与 sticky
+	// 期限三条查询，Worker 登记心跳等）约 3 条/秒，步 5 实测空闲 14.0 条/秒，其中到期扫描 2.0 条/秒。12 个分区合计约 23 条/秒，加约 15% 余量。修改前实测 41–45 条/秒，其中锁成员行的 INSERT 与 DELETE 各约
 	// 12 条/秒。
 	idleStatementBudgetPerSecond = budgetIdlePartitions*(1+1.0/5+1.0/15+2.0/5)*1.15 + 3
 )
