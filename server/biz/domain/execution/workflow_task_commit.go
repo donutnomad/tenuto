@@ -46,7 +46,10 @@ type WorkflowTaskCommit struct {
 // non-terminal decision commits and leaves them to the next workflow task: the
 // flushed activation facts set ActivationPending, and the caller's
 // EnsureWorkflowTaskScheduled in the same transaction schedules it. A decision
-// that closes the Workflow would drop them, so it is closed as failed with
+// that closes the Workflow would drop the ones the Workflow has to handle
+// (hasUnhandledActivationFacts; facts such as a retryable Activity attempt
+// failure do not count and are written before the terminal event), so it is
+// closed as failed with
 // unhandled_events and the caller schedules a new task, like Temporal's
 // UNHANDLED_COMMAND. The failure marks the Run closing
 // (WorkflowExecutionState.WorkflowClosing): while the retried task is started,
@@ -72,11 +75,14 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 		return WorkflowTaskCompletionResult{}, nil
 	}
 	scheduledEventID := commit.CloseEvent.FlatScheduledEventID()
-	// 新事实有两个来源：缓冲区里有任何事件（对标 Temporal HasBufferedEvents，Run 的 WFT 是本次完成的这一个），或旧布局
-	// 下写在 History 里、Worker 没有看到的激活事实（升级前 started 的 WFT，以及不准入缓冲的版本）。
-	unseen := state.WorkflowTaskOpen(scheduledEventID) &&
-		(state.BufferedEventCount > 0 || state.UnseenFacts(commit.CloseEvent.WorkflowTaskCompleted.SeenThroughEventID))
-	if unseen && slices.ContainsFunc(commit.Commands, func(command history.Command) bool { return command.Type.ClosesWorkflow() }) {
+	closesWorkflow := slices.ContainsFunc(commit.Commands, func(command history.Command) bool { return command.Type.ClosesWorkflow() })
+	unhandled := false
+	if closesWorkflow && state.WorkflowTaskOpen(scheduledEventID) {
+		if unhandled, err = hasUnhandledActivationFacts(tx, state, commit.CloseEvent.WorkflowTaskCompleted.SeenThroughEventID); err != nil {
+			return WorkflowTaskCompletionResult{}, err
+		}
+	}
+	if unhandled {
 		_, inserted, err := tx.AppendWorkflowTaskClosed(run.ID, commit.TreeID, commit.BranchID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
 			ScheduledEventID: scheduledEventID,
 			Cause:            WorkflowTaskFailedCauseUnhandledEvents,
@@ -205,6 +211,25 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 		}
 	}
 	return result, nil
+}
+
+// hasUnhandledActivationFacts 报告结束 Run 的决策是否会丢下 Worker 没有看到、需要 Workflow 处理的事实
+// （isWorkflowActivationEvent）：缓冲区里有激活事实，或旧布局下写在 History 里、Worker 没有看到的激活事实（升级前
+// started 的 WFT，以及不准入缓冲的版本）。只缓冲了不需要 Workflow 处理的事实（可重试 Activity 的 ActivityStarted 与
+// attempt 失败或超时、ActivityReset、外部 API 的搜索属性）时不作废：Temporal 的重试 attempt 不产生事件，这类事实在
+// Temporal 里不会让结束命令作废；它们在终态事件之前写入 History（存储在追加终态事件前 flush）。缓冲区非空时才读缓冲行。
+func hasUnhandledActivationFacts(tx ExecutionTx, state *WorkflowExecutionState, seenThroughEventID int64) (bool, error) {
+	if state.UnseenFacts(seenThroughEventID) {
+		return true, nil
+	}
+	if state.BufferedEventCount == 0 {
+		return false, nil
+	}
+	types, err := tx.ListBufferedEventTypes(state.RunID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(types, isWorkflowActivationEvent), nil
 }
 
 // checkActivityIDs 拒绝与仍未关闭的 Activity 重复的 ActivityID（对标 Temporal 的 SCHEDULE_ACTIVITY_DUPLICATE_ID）：

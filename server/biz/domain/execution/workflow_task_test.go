@@ -43,6 +43,9 @@ func (t *workflowTaskTestTx) Append(string, string, string, history.Event) (int6
 func (t *workflowTaskTestTx) ListEventsAfter(string, string, int64) ([]history.Event, error) {
 	return nil, nil
 }
+func (t *workflowTaskTestTx) ListBufferedEventTypes(string) ([]history.EventType, error) {
+	return nil, nil
+}
 func (t *workflowTaskTestTx) AppendWorkflowTaskCompleted(string, string, string, history.Event, []history.Event) (WorkflowTaskCompletionResult, error) {
 	return WorkflowTaskCompletionResult{}, nil
 }

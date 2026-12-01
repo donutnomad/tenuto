@@ -50,6 +50,23 @@ func bufferedSeqs(count int64) []int64 {
 	return seqs
 }
 
+// ListBufferedEventTypes 返回 Run 缓冲区里事件的类型，按 seq 顺序（在 lockBufferedRows 读到的行里取）。
+func (t *gormExecutionTx) ListBufferedEventTypes(runID string) ([]history.EventType, error) {
+	state, err := t.lockedState(runID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := t.lockBufferedRows(state)
+	if err != nil {
+		return nil, err
+	}
+	types := make([]history.EventType, len(rows))
+	for i, row := range rows {
+		types[i] = history.EventType(row.Type)
+	}
+	return types, nil
+}
+
 // bufferedDedupe 报告 Run 缓冲区里是否有去重键为 dedupeKey 的事件（在 lockBufferedRows 读到的行里比对）。
 func (t *gormExecutionTx) bufferedDedupe(state *execution.WorkflowExecutionState, dedupeKey string) (bool, error) {
 	rows, err := t.lockBufferedRows(state)

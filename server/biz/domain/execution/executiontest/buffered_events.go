@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
@@ -296,6 +297,59 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 		state, err := manager.GetWorkflowExecutionState(runID)
 		if err != nil || !state.CancelRequested || state.BufferedEventCount != 1 {
 			t.Fatalf("state = %+v, err = %v, want CancelRequested with the request buffered", state, err)
+		}
+	})
+
+	// D5：结束 Run 的决策只在缓冲里有激活事实时作废；缓冲里只有可重试 Activity 的 attempt 失败时照常提交，attempt
+	// 失败在终态事件之前写入 History。
+	t.Run("TerminalDecisionSupersededOnlyByBufferedActivationFacts", func(t *testing.T) {
+		defer execution.SetBufferAdmissionForTest(true)()
+		attemptFailed := history.NewActivityAttemptFailedEvent(history.ActivityAttemptFailedEvent{ScheduledEventID: 9, Attempt: 1, Stamp: 1, Error: "boom", Failure: &protocol.Failure{Message: "boom"}})
+		for _, tc := range []struct {
+			runID          string
+			facts          []history.Event
+			wantTypes      []history.EventType
+			wantSuperseded bool
+		}{
+			{"run-buf-d5-attempt", []history.Event{attemptFailed}, []history.EventType{history.EventActivityAttemptFailed}, false},
+			{"run-buf-d5-signal", []history.Event{attemptFailed, signal("")}, []history.EventType{history.EventActivityAttemptFailed, history.EventWorkflowSignaled}, true},
+		} {
+			manager := newManager(t)
+			startedRun(t, manager, tc.runID)
+			for _, fact := range tc.facts {
+				if _, err := manager.Append(tc.runID, tc.runID, tc.runID, fact); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var result execution.WorkflowTaskCompletionResult
+			inTx(t, manager, func(tx execution.ExecutionTx) error {
+				got, err := tx.ListBufferedEventTypes(tc.runID)
+				if err != nil {
+					return err
+				}
+				if !equalTypes(got, tc.wantTypes...) {
+					t.Errorf("%s: buffered types = %v, want %v", tc.runID, got, tc.wantTypes)
+				}
+				run, err := tx.GetRunForUpdate(tc.runID)
+				if err != nil {
+					return err
+				}
+				closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
+				closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
+				result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
+					Run: run, TreeID: tc.runID, BranchID: tc.runID, CloseEvent: closeEvent,
+					CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
+					Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
+				})
+				return err
+			})
+			want := append(append([]history.EventType{}, start...), history.EventWorkflowTaskCompleted, history.EventActivityAttemptFailed, history.EventWorkflowCompleted)
+			if tc.wantSuperseded {
+				want = append(append(append([]history.EventType{}, start...), history.EventWorkflowTaskFailed), tc.wantTypes...)
+			}
+			if got := types(t, manager, tc.runID); result.Superseded != tc.wantSuperseded || !equalTypes(got, want...) {
+				t.Fatalf("%s: superseded = %v, history = %v, want superseded %v and %v", tc.runID, result.Superseded, got, tc.wantSuperseded, want)
+			}
 		}
 	})
 

@@ -21,8 +21,8 @@ type WorkflowTaskCommandEventResult struct {
 }
 
 type WorkflowTaskCompletionResult struct {
-	// Superseded 表示本批含终态命令、而 Worker 没有看到 Workflow Task 进行期间到达的新事实（缓冲区非空，或旧布局下
-	// History 里有它没看到的激活事实）：本次完成没有提交，已写入 WorkflowTaskFailed(unhandled_events) 并 flush 缓冲区，
+	// Superseded 表示本批含终态命令、而 Worker 没有看到 Workflow Task 进行期间到达、需要 Workflow 处理的事实（缓冲区里有
+	// 激活事实，或旧布局下 History 里有它没看到的激活事实）：本次完成没有提交，已写入 WorkflowTaskFailed(unhandled_events) 并 flush 缓冲区，
 	// 同一事务按 ActivationPending 调度下一个 WFT。
 	Superseded bool
 	ClosedInserted bool
@@ -182,6 +182,9 @@ type ExecutionTx interface {
 	// ListEventsAfter 返回 Run 自己的 branch 上 ID 大于 afterEventID 的事件（含本事务写入的），按 ID 升序。调用方已持有
 	// 这个 Run 的 execution state 行锁；MySQL 上按 node_id 加锁读取最新提交的行，不受较早建立的一致性读快照影响。
 	ListEventsAfter(runID, branchID string, afterEventID int64) ([]history.Event, error)
+	// ListBufferedEventTypes 返回 Run 缓冲区里事件的类型（含本事务的准入），按到达顺序。调用方已持有这个 Run 的 execution
+	// state 行锁；MySQL 上按主键加锁读缓冲行，缓冲区为空时不读表。
+	ListBufferedEventTypes(runID string) ([]history.EventType, error)
 	UpsertActivityState(state *ActivityState) error
 	// UpdateActivityState 只写已存在的 Activity state 经 setter 改过的列，MySQL 上是一条 UPDATE。
 	// state 来自本事务的 GetActivityStateForUpdate，行已存在且已加锁。

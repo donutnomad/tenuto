@@ -36,6 +36,25 @@ func (t *memExecutionTx) bufferedEvents(runID string) []bufferedEvent {
 	return events
 }
 
+// ListBufferedEventTypes 返回本事务可见的 Run 缓冲区里事件的类型，按到达顺序。
+func (t *memExecutionTx) ListBufferedEventTypes(runID string) ([]history.EventType, error) {
+	if err := t.lockState(runID); err != nil {
+		return nil, err
+	}
+	buffered := t.bufferedEvents(runID)
+	if len(buffered) == 0 {
+		return nil, nil
+	}
+	if err := t.locks.BufferedEventRows(runID); err != nil {
+		return nil, err
+	}
+	types := make([]history.EventType, len(buffered))
+	for i, b := range buffered {
+		types[i] = b.event.EventType()
+	}
+	return types, nil
+}
+
 // historyHasDedupe 报告 Run 已提交或本事务待提交的 History 里是否有去重键为 key 的事件。
 func (t *memExecutionTx) historyHasDedupe(runID, key string) bool {
 	if _, found := t.events.findDedupe(runID, key); found {
