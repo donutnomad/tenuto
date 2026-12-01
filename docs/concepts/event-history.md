@@ -30,7 +30,7 @@ Server 把 Commands 转成 Activity / Timer / Child 等事件
 
 ### 执行期间到达的事实
 
-Workflow Task 被 Worker 领取（`WorkflowTaskStarted`）之后、关闭之前到达的事实（Signal、Update 接受、取消请求、Activity 的开始与结果、Timer 触发、子 Workflow 结果、外部 API 写入的搜索属性）先写进 Run 的缓冲区（表 `tenuto_buffered_events`）：它们已经持久化、不会丢，但还不在 History 里，也还没有事件 ID（同 Temporal 的 buffered events）。这个 Workflow Task 关闭时，缓冲的事实按到达顺序在同一个事务里写入 History：完成时排在这次的命令事件之后，失败或超时时紧跟 `WorkflowTaskFailed` / `WorkflowTaskTimedOut`；Server 关闭 Run 时排在 `WorkflowTaskFailed(force_close)` 之后、终态事件之前。因此 History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件。写入的事实里有需要 Workflow 处理的（Signal、Update、取消请求、Activity / Timer / 子 Workflow 的结果）时，同一个事务调度下一个 Workflow Task 处理它们；只写入了 Activity 的开始、可重试的 attempt 失败这类事实时不调度。
+Workflow Task 被 Worker 领取（`WorkflowTaskStarted`）之后、关闭之前到达的事实（Signal、Update 接受、取消请求、Activity 的开始与结果、Timer 触发、子 Workflow 结果、外部 API 写入的搜索属性）先写进 Run 的缓冲区（表 `tenuto_buffered_events`）：它们已经持久化、不会丢，但还不在 History 里，也还没有事件 ID（同 Temporal 的 buffered events）。这个 Workflow Task 关闭时，缓冲的事实按到达顺序在同一个事务里写入 History：完成时排在这次的命令事件之后，失败或超时时紧跟 `WorkflowTaskFailed` / `WorkflowTaskTimedOut`；Server 关闭 Run 时排在 `WorkflowTaskFailed(force_close)` 之后、终态事件之前。因此 History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件。Timer 在 Workflow Task 执行期间触发、而这个 Workflow Task 的命令取消了它时，缓冲的 `TimerFired` 不写入 History，History 里只有 `TimerCancelled`（同 Temporal）；Activity 与子 Workflow 在取消请求之后到达的结果照常写入。写入的事实里有需要 Workflow 处理的（Signal、Update、取消请求、Activity / Timer / 子 Workflow 的结果）时，同一个事务调度下一个 Workflow Task 处理它们；只写入了 Activity 的开始、可重试的 attempt 失败这类事实时不调度。
 
 缓冲带来的可见变化：
 

@@ -132,13 +132,19 @@ func (t *gormExecutionTx) flushBuffered(state *execution.WorkflowExecutionState,
 		Delete(t.db).Error; err != nil {
 		return err
 	}
-	events := make([]history.Event, len(rows))
-	for i, row := range rows {
+	// 已被本次 WFT 的命令取消的 Timer 的 TimerFired 丢弃（execution.FlushableBufferedEvent）；缓冲行整批删除，seq 不受影响。
+	events := make([]history.Event, 0, len(rows))
+	keys := make([]*string, 0, len(rows))
+	for _, row := range rows {
 		event, err := history.DecodeEventJSON(row.EventJSON)
 		if err != nil {
 			return fmt.Errorf("decode buffered event %d of run %s: %w", row.Seq, runID, err)
 		}
-		events[i] = event
+		if !execution.FlushableBufferedEvent(state, event) {
+			continue
+		}
+		events = append(events, event)
+		keys = append(keys, row.DedupeKey)
 	}
 	state.SetBufferedEvents(0, 0)
 	// 去重键随缓冲行搬进 tenuto_events。History 里已有同键的事件（只会是缓冲非空期间旁路写入的旧数据）时跳过这一行：
@@ -146,7 +152,7 @@ func (t *gormExecutionTx) flushBuffered(state *execution.WorkflowExecutionState,
 	written := make([]history.Event, 0, len(events))
 	for i, event := range execution.WireBufferedEvents(events, state.NextEventID) {
 		event.ID = state.NextEventID
-		if _, inserted, err := t.insertEvent(state, treeID, branchID, event, rows[i].DedupeKey, false); err != nil {
+		if _, inserted, err := t.insertEvent(state, treeID, branchID, event, keys[i], false); err != nil {
 			return err
 		} else if inserted {
 			written = append(written, event)

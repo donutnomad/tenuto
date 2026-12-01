@@ -109,10 +109,18 @@ func (t *memExecutionTx) flushBuffered(runID, treeID, branchID string) error {
 	if err := t.locks.BufferedEventRows(runID); err != nil {
 		return err
 	}
-	// History 里已有同一去重键的事件（只会是缓冲非空期间旁路写入的旧数据）时跳过它，与 MySQL 后端一致。
+	state, err := t.GetWorkflowExecutionStateForUpdate(runID)
+	if err != nil {
+		return err
+	}
+	// History 里已有同一去重键的事件（只会是缓冲非空期间旁路写入的旧数据）时跳过它，与 MySQL 后端一致；已被本次 WFT 的
+	// 命令取消的 Timer 的 TimerFired 丢弃（execution.FlushableBufferedEvent）。
 	events := make([]history.Event, 0, len(buffered))
 	for _, b := range buffered {
 		if key, ok := history.DedupeKey(b.event); ok && t.historyHasDedupe(runID, key) {
+			continue
+		}
+		if !execution.FlushableBufferedEvent(state, b.event) {
 			continue
 		}
 		events = append(events, b.event)

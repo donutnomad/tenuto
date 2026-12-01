@@ -73,7 +73,7 @@ cancel() // 只取消 cctx 里的 Activity / timer / 子 Workflow
 | --- | --- | --- |
 | Activity 未开始（排队或重试退避） | `ActivityCancelRequested` + 同事务 `ActivityCancelled` | 不再派发 |
 | Activity 已开始 | `ActivityCancelRequested`；Heartbeat 得知后返回 `ctx.Err()` / 取消错误 → `ActivityCancelled`（带 details） | 返回成功 → `ActivityCompleted`（完成优先）；其他错误或超时 → 不重试，`retryState` 为 `CancelRequested`；Worker 停止交还 → `ActivityCancelled` |
-| Timer | `TimerCancelled` | 不再触发 |
+| Timer | `TimerCancelled` | 不再触发；在取消它的 Workflow Task 执行期间已触发的，`TimerFired` 不写入 History |
 | 子 Workflow | `ChildWorkflowCancelRequested`，子 Run 写 `WorkflowCancellationRequested` | 子 Workflow 代码决定终态；`cancelled` 时父的 `Get` 返回取消错误 |
 
 设计规则：

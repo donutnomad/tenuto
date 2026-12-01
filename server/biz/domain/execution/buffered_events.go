@@ -186,6 +186,18 @@ func wireActivityStarted(event history.Event, started map[int64]int64) history.E
 	return event
 }
 
+// FlushableBufferedEvent 报告一条缓冲事件 flush 时是否写入 History。state 是 flush 时持锁的 execution state，已包含本次
+// WFT 关闭写下的命令事件。Timer 在 WFT started 期间触发、TimerFired 进了缓冲区，而这个 WFT 的 CancelTimer 命令已经关闭了
+// 它（TimerCancelled 把它从 OpenWaits 移除）时丢弃这条 TimerFired（对标 Temporal 取消 Timer 时从缓冲里删掉它的
+// TimerFired）：Workflow 已经取消了这个 Timer，触发不再需要它处理，也不为它调度一个空的 WFT。其余事件都写入。
+func FlushableBufferedEvent(state *WorkflowExecutionState, event history.Event) bool {
+	if fired := event.TimerFired; fired != nil {
+		_, open := state.OpenWaits[fired.ScheduledEventID]
+		return open
+	}
+	return true
+}
+
 // ExternalEventID 把追加返回的事件 ID 换成对外应答里的值：缓冲中的事件还没有 History 事件 ID，应答 0。
 func ExternalEventID(id int64) int64 {
 	if id == BufferedEventID {
