@@ -159,7 +159,7 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 				ScheduledEventID: inserted.EventID,
 				TimerID:          command.TimerID,
 				Kind:             TimerKindEnums.UserTimer,
-				Deadline:         now.Add(command.Delay),
+				Deadline:         DueTime(now.Add(command.Delay)),
 				Status:           TimerStatusEnums.Scheduled,
 				TraceContext:     cloneStringMap(commit.TraceContext),
 				CreatedAt:        now,

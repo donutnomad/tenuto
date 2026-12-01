@@ -1049,6 +1049,8 @@ type WorkflowExecutionStateSchemaType struct {
 	NeedsWorkflowTask           gsql.IntField      // bool
 	OpenWorkflowTaskEventID     gsql.IntField      // int64
 	OpenWorkflowTaskScheduledAt gsql.DateTimeField // *time.Time
+	WorkflowTaskTimeoutAt       gsql.DateTimeField // *time.Time
+	WorkflowTaskRetryAt         gsql.DateTimeField // *time.Time
 	ExecutionGeneration         gsql.IntField      // int64
 	CurrentActivationID         gsql.StringField   // string
 	CurrentActivationAttempt    gsql.IntField      // int
@@ -1092,6 +1094,8 @@ func (t *WorkflowExecutionStateSchemaType) WithTable(tableName string) {
 	t.NeedsWorkflowTask = t.NeedsWorkflowTask.WithTable(&tn)
 	t.OpenWorkflowTaskEventID = t.OpenWorkflowTaskEventID.WithTable(&tn)
 	t.OpenWorkflowTaskScheduledAt = t.OpenWorkflowTaskScheduledAt.WithTable(&tn)
+	t.WorkflowTaskTimeoutAt = t.WorkflowTaskTimeoutAt.WithTable(&tn)
+	t.WorkflowTaskRetryAt = t.WorkflowTaskRetryAt.WithTable(&tn)
 	t.ExecutionGeneration = t.ExecutionGeneration.WithTable(&tn)
 	t.CurrentActivationID = t.CurrentActivationID.WithTable(&tn)
 	t.CurrentActivationAttempt = t.CurrentActivationAttempt.WithTable(&tn)
@@ -1139,6 +1143,8 @@ func (t WorkflowExecutionStateSchemaType) AllFields() field.BaseFields {
 		t.NeedsWorkflowTask,
 		t.OpenWorkflowTaskEventID,
 		t.OpenWorkflowTaskScheduledAt,
+		t.WorkflowTaskTimeoutAt,
+		t.WorkflowTaskRetryAt,
 		t.ExecutionGeneration,
 		t.CurrentActivationID,
 		t.CurrentActivationAttempt,
@@ -1179,6 +1185,8 @@ var WorkflowExecutionStateSchema = WorkflowExecutionStateSchemaType{
 	NeedsWorkflowTask:           gsql.IntFieldOf[bool]("tenuto_execution_states", "needs_workflow_task"),
 	OpenWorkflowTaskEventID:     gsql.IntFieldOf[int64]("tenuto_execution_states", "open_workflow_task_event_id"),
 	OpenWorkflowTaskScheduledAt: gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "open_workflow_task_scheduled_at"),
+	WorkflowTaskTimeoutAt:       gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "workflow_task_timeout_at"),
+	WorkflowTaskRetryAt:         gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "workflow_task_retry_at"),
 	ExecutionGeneration:         gsql.IntFieldOf[int64]("tenuto_execution_states", "execution_generation"),
 	CurrentActivationID:         gsql.StringFieldOf[string]("tenuto_execution_states", "current_activation_id"),
 	CurrentActivationAttempt:    gsql.IntFieldOf[int]("tenuto_execution_states", "current_activation_attempt"),
@@ -1443,11 +1451,11 @@ func (t *TimerStatePO) ToPatch(input *execution.TimerState) map[string]any {
 	return values
 }
 
-// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation, sticky_expires_at, sticky_generation, sticky_worker_build_id, sticky_worker_identity
+// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation, sticky_expires_at, sticky_generation, sticky_worker_build_id, sticky_worker_identity, workflow_task_timeout_at
 func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionState) map[string]any {
 	b := w.ToPO(input)
 	fields := input.ExportPatch()
-	values := make(map[string]any, 17)
+	values := make(map[string]any, 18)
 	if fields.RunID.IsPresent() {
 		values["run_id"] = b.RunID
 	}
@@ -1485,6 +1493,9 @@ func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionSta
 	// OneToMany: WorkflowTask
 	if fields.WorkflowTask.IsPresent() {
 		values["open_workflow_task_scheduled_at"] = b.OpenWorkflowTaskScheduledAt
+	}
+	if fields.WorkflowTaskRetryAt.IsPresent() {
+		values["workflow_task_retry_at"] = b.WorkflowTaskRetryAt
 	}
 	if fields.ExecutionGeneration.IsPresent() {
 		values["execution_generation"] = b.ExecutionGeneration

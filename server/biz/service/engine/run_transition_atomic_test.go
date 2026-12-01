@@ -234,7 +234,7 @@ func TestChildRunCommitsWithParentStartedState(t *testing.T) {
 	}
 
 	mgr.setFault(nil)
-	if _, err := server.reconcileRun(ctx, parentRunID, reconcilePeriodic, testRecoveryHorizon); err != nil {
+	if _, err := server.reconcileRun(ctx, parentRunID, reconcileFull); err != nil {
 		t.Fatal(err)
 	}
 	state, found, err := mgr.GetChildWorkflowState(parentRunID, states[0].ScheduledEventID)
@@ -374,7 +374,8 @@ func TestStartWritesRunDeadlinesWithRun(t *testing.T) {
 	if run.RunDeadlineAt == nil || !run.RunDeadlineAt.Equal(now.Add(10*time.Minute)) {
 		t.Fatalf("run deadline = %v, want %v", run.RunDeadlineAt, now.Add(10*time.Minute))
 	}
-	if !timerArmed(server, timerRef{Kind: timerWorkflowExecution, RunID: runID}) || !timerArmed(server, timerRef{Kind: timerWorkflowRun, RunID: runID}) {
-		t.Fatal("deadline timers must be armed after start")
+	// 截止时间在扫描窗口之外：提交副本不挂，由扫描者按到期列触发。
+	if timerArmed(server, timerRef{Kind: timerWorkflowExecution, RunID: runID}) || timerArmed(server, timerRef{Kind: timerWorkflowRun, RunID: runID}) {
+		t.Fatal("deadlines beyond the scan window must be left to the due scanner")
 	}
 }

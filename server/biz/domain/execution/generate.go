@@ -588,6 +588,7 @@ type WorkflowExecutionStatePatch struct {
 	CancelRequested          mo.Option[bool]
 	BufferedEventCount       mo.Option[int64]
 	BufferedSizeBytes        mo.Option[int64]
+	WorkflowTaskRetryAt      mo.Option[*time.Time]
 }
 
 func (w *WorkflowExecutionState) setRunID(runID string) {
@@ -708,6 +709,11 @@ func (w *WorkflowExecutionState) setBufferedEventCount(bufferedEventCount int64)
 func (w *WorkflowExecutionState) setBufferedSizeBytes(bufferedSizeBytes int64) {
 	w.BufferedSizeBytes = bufferedSizeBytes
 	w.patch.BufferedSizeBytes = mo.Some(bufferedSizeBytes)
+}
+
+func (w *WorkflowExecutionState) setWorkflowTaskRetryAt(workflowTaskRetryAt *time.Time) {
+	w.WorkflowTaskRetryAt = workflowTaskRetryAt
+	w.patch.WorkflowTaskRetryAt = mo.Some(workflowTaskRetryAt)
 }
 
 func (w *WorkflowExecutionState) ClearPatch() {

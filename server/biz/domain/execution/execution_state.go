@@ -73,7 +73,11 @@ type WorkflowExecutionState struct {
 	// 按最大事件 ID 估算的字节数，准入时计入 History 硬上限。缓冲区只在 Workflow Task started 期间非空。
 	BufferedEventCount int64 `json:"buffered_event_count,omitempty"`
 	BufferedSizeBytes  int64 `json:"buffered_size_bytes,omitempty"`
-	patch              WorkflowExecutionStatePatch
+	// WorkflowTaskRetryAt 是 blocked 的 Run 重试 WFT 的时刻（到期索引 DueWorkflowTaskRetry）：WFT 失败把 Run 带进 blocked
+	// 的事务按当时的退避参数写入（RecordWorkflowTaskFailure，截到毫秒），WFT 生命周期事件与终态清空。为 nil 而 Run blocked
+	// 时（上一版本写下的行、或从 History 重建的 state），BlockedRetryAt 按退避参数现算。
+	WorkflowTaskRetryAt *time.Time `json:"workflow_task_retry_at,omitempty"`
+	patch               WorkflowExecutionStatePatch
 }
 
 // WorkflowTaskProjection 记录调度与恢复 WFT 所需的当前事实。
@@ -162,6 +166,10 @@ func CloneWorkflowExecutionState(state *WorkflowExecutionState) *WorkflowExecuti
 		clone.Blocked.Since = &since
 	}
 	clone.WorkflowTask = cloneWorkflowTaskProjection(state.WorkflowTask)
+	if state.WorkflowTaskRetryAt != nil {
+		retryAt := *state.WorkflowTaskRetryAt
+		clone.WorkflowTaskRetryAt = &retryAt
+	}
 	return &clone
 }
 
@@ -325,11 +333,21 @@ func (s *WorkflowExecutionState) WorkflowTaskFailureBackoff(base, cap time.Durat
 	return WorkflowTaskFailureBackoff(s.Blocked.ConsecutiveFailures, base, cap)
 }
 
-// BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：最近一次 WorkflowTaskFailed 加当前档位的退避。
-// Run 不在 blocked 时 blocked 为 false。退避到期之前到达的事实只写入 History，由这次重试一并处理。
+// SetWorkflowTaskRetryAt 记下 blocked 的 Run 重试 WFT 的时刻（到期列 workflow_task_retry_at），截到毫秒。只由
+// ExecutionTx.SetWorkflowTaskRetryAt 的实现调用；之后的 WFT 生命周期事件与终态清空它。
+func (s *WorkflowExecutionState) SetWorkflowTaskRetryAt(retryAt time.Time) {
+	s.setWorkflowTaskRetryAt(dueTimePtr(&retryAt))
+}
+
+// BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：持久化的 WorkflowTaskRetryAt；没有时（上一版本写下的行）
+// 为最近一次 WorkflowTaskFailed 加当前档位的退避。Run 不在 blocked 时 blocked 为 false。退避到期之前到达的事实只写入
+// History，由这次重试一并处理。扫描器按 workflow_task_retry_at 读出的事项与这里用的是同一个值。
 func (s *WorkflowExecutionState) BlockedRetryAt(base, cap time.Duration) (retryAt time.Time, blocked bool) {
 	if !s.Blocked.Blocked {
 		return time.Time{}, false
+	}
+	if s.WorkflowTaskRetryAt != nil {
+		return *s.WorkflowTaskRetryAt, true
 	}
 	if s.WorkflowTask.LastFailedAt != nil {
 		retryAt = *s.WorkflowTask.LastFailedAt
@@ -438,6 +456,10 @@ func applyWaitingEvent(state *WorkflowExecutionState, event history.Event) {
 
 func applyBlockedEvent(state *WorkflowExecutionState, event history.Event) {
 	blocked := state.Blocked
+	// WFT 生命周期事件与终态清空重试时刻：失败事务在追加 WorkflowTaskFailed 之后按退避参数重新写入（RecordWorkflowTaskFailure）。
+	if state.WorkflowTaskRetryAt != nil && (isWorkflowTaskLifecycleEvent(event.EventType()) || history.IsWorkflowTerminalEventType(event.EventType())) {
+		state.setWorkflowTaskRetryAt(nil)
+	}
 	if history.IsWorkflowTerminalEventType(event.EventType()) {
 		// 已结束的 Run 不再调度 Workflow Task，blocked 只描述运行中的 Run。
 		state.setBlocked(BlockedInfo{})
@@ -514,7 +536,7 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 		task.StartedProgramVersion = event.WorkflowTaskStarted.ProgramVersion
 		task.StartToCloseDeadline = nil
 		if timeoutMs := event.WorkflowTaskStarted.TimeoutMs; timeoutMs > 0 {
-			deadline := event.Timestamp.Add(time.Duration(timeoutMs) * time.Millisecond)
+			deadline := DueTime(event.Timestamp.Add(time.Duration(timeoutMs) * time.Millisecond))
 			task.StartToCloseDeadline = &deadline
 		}
 	case history.EventWorkflowTaskCompleted, history.EventWorkflowTaskTimedOut:

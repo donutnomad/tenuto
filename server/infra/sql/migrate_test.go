@@ -14,6 +14,7 @@ var appliedChecksums = map[string]map[string]string{
 		"0002_run_tasks":       "a5ced85aa32ccc9496415fc1a8146d51a034802e08e7ee46c2a3d13e4b2097df",
 		"0003_sticky_session":  "91e2d166e8ed5fcca7707aeb14139c399f0b5191f348173db6a795b7ab5cf6bd",
 		"0004_buffered_events": "0262b97085def34879a8b685c5d2f192365483843de68a1b65e9b0b138860faf",
+		"0005_due_columns":     "a23868025d749897bf41650aae1a46bc23940b64b474d75782c1366b43f951d5",
 	},
 	"taskq": {
 		"0001_init": "8fb9cecc9a83a709b4fc302c70e457813d48d5c362ca65d5775f3286b170020e",

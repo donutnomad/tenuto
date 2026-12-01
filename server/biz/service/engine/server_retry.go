@@ -96,8 +96,8 @@ func (s *Server) prepareRetryRun(ctx context.Context, oldRunID, retryRunID strin
 	}, nil
 }
 
-// activateRetryRun 是重试 run 提交后的进程内动作：释放旧 run 的资源，挂新 run 的内存 timer。
-// 崩溃恢复由 recoverDurableTimers 与 reconcileRun 重挂 Run 截止时间覆盖。
+// activateRetryRun 是重试 run 提交后的进程内动作：释放旧 run 的资源，为新 run 挂扫描窗口内到期的加速 timer；更晚的
+// 与进程退出丢掉的由扫描器按到期列触发。
 func (s *Server) activateRetryRun(start retryRunStart) {
 	s.runClosed(start.commit.OldRunID)
 	timer := start.commit.TimerState

@@ -49,12 +49,12 @@ func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 		name    string
 		recover func(*Server) error
 	}{
-		{"reconcile", func(s *Server) error {
-			_, err := s.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead)
+		{"scan", func(s *Server) error {
+			_, err := s.ScanDue(context.Background())
 			return err
 		}},
 		{"restart", func(s *Server) error {
-			return s.RecoverRunningWorkflows(context.Background(), DefaultReconcileLookahead)
+			return s.RecoverRunningWorkflows(context.Background())
 		}},
 	}
 	for _, tc := range cases {

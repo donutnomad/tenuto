@@ -15,23 +15,14 @@ func workflowTaskTimeoutRef(runID string, scheduledEventID int64) timerRef {
 	return timerRef{Kind: timerWorkflowTaskTimeout, RunID: runID, ScheduledEventID: scheduledEventID}
 }
 
-// armWorkflowTaskTimeout 让已 started 的 WFT 在 deadline 到期；同一个 WFT 再次被领取时替换旧的 timer。
+// armWorkflowTaskTimeout 是提交副本的加速：已 started 的 WFT 的截止时间落在扫描窗口内时挂到本进程（armNear），同一个
+// WFT 再次被领取时替换旧的 timer；更晚的由扫描器按 workflow_task_timeout_at 触发。
 func (s *Server) armWorkflowTaskTimeout(runID string, scheduledEventID int64, deadline time.Time) {
-	s.timers.Arm(workflowTaskTimeoutRef(runID, scheduledEventID), deadline)
+	s.armNear(workflowTaskTimeoutRef(runID, scheduledEventID), deadline)
 }
 
 func (s *Server) stopWorkflowTaskTimeout(runID string, scheduledEventID int64) {
 	s.timers.Stop(workflowTaskTimeoutRef(runID, scheduledEventID))
-}
-
-// restoreWorkflowTaskTimeout 按 execution state 记录的截止时间重挂已 started 的 open WFT 的超时 timer。
-// armOverdue 为 false 时跳过已过期的截止时间，留给 FireOverdueTimers 按宽限期接管。
-func (s *Server) restoreWorkflowTaskTimeout(runID string, state *execution.WorkflowExecutionState, armOverdue bool) {
-	scheduledEventID, deadline, ok := state.WorkflowTaskTimeoutDeadline()
-	if !ok || (!armOverdue && !deadline.After(s.clock.Now())) {
-		return
-	}
-	s.armWorkflowTaskTimeout(runID, scheduledEventID, deadline)
 }
 
 // handleWorkflowTaskTimeoutFired 是 Server 侧 WFT start-to-close 超时的到期入口：领取它的 Worker 没有在
@@ -43,7 +34,7 @@ func (s *Server) handleWorkflowTaskTimeoutFired(ctx context.Context, runID strin
 	}
 	defer release()
 	if err := s.timeoutWorkflowTask(ctx, runID, scheduledEventID, workflowTaskTimeoutMessage, true); err != nil {
-		s.logger.Error("time out workflow task failed; the overdue scan times it out again",
+		s.logger.Error("time out workflow task failed; the due scanner times it out again",
 			slog.String("run_id", runID),
 			slog.Int64("scheduled_event_id", scheduledEventID),
 			slog.Any("err", err),

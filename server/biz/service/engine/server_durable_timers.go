@@ -11,10 +11,11 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-// startDurableTimer 让 durable timer 在 deadline 到期；deadline 已过时立即到期。
-// 到期处理用 context.Background()：触发时机由 deadline 决定，与调用方请求的生命周期无关。
+// startDurableTimer 是提交副本的加速：durable timer 的 deadline 落在扫描窗口内时挂到本进程（armNear），已过时立即
+// 到期；更晚的由扫描器按 tenuto_timer_states.deadline 触发。到期处理用 context.Background()：触发时机由 deadline
+// 决定，与调用方请求的生命周期无关。
 func (s *Server) startDurableTimer(runID string, scheduledEventID int64, deadline time.Time) {
-	s.timers.Arm(timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: scheduledEventID}, deadline)
+	s.armNear(timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: scheduledEventID}, deadline)
 }
 
 // handleTimerFired 按 TimerState.Kind 把触发分发给对应的 handler，每个 Kind 是完整独立的路径。

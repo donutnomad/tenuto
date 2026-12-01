@@ -62,6 +62,10 @@ func TestRecoverFailedAutoUpgradeAttemptRetriesLatest(t *testing.T) {
 	if err := server.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
+	// 失败直接追加、没有重试时刻：扫描器按 state 现算退避（ScanUnindexedDue）。
+	if _, err := server.ScanUnindexedDue(); err != nil {
+		t.Fatal(err)
+	}
 	waitForEngineEventCount(t, mgr, run.ID, history.EventWorkflowTaskScheduled, 2, time.Second)
 
 	recovered, err := mgr.Get(run.ID)

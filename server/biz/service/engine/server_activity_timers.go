@@ -23,13 +23,27 @@ func (s *Server) activityTaskFromState(st *execution.ActivityState) protocol.Tas
 	return task
 }
 
-// startActivityTimers 为刚调度的 Activity 的首个 attempt 挂 ScheduleToClose 与 ScheduleToStart，now 是调度时刻。
+// startActivityTimers 为刚调度的 Activity 的首个 attempt 挂扫描窗口内到期的 ScheduleToClose 与 ScheduleToStart（armNear），
+// now 是调度时刻。
 func (s *Server) startActivityTimers(runID string, cmd history.Command, scheduledEventID int64, now time.Time) {
 	if cmd.ScheduleToCloseTimeout > 0 {
-		s.timers.Arm(activityTimerRef(timerActivityScheduleToClose, runID, scheduledEventID), now.Add(cmd.ScheduleToCloseTimeout))
+		s.armNear(activityTimerRef(timerActivityScheduleToClose, runID, scheduledEventID), now.Add(cmd.ScheduleToCloseTimeout))
 	}
 	if cmd.ScheduleToStartTimeout > 0 {
-		s.timers.Arm(activityTimerRef(timerActivityScheduleToStart, runID, scheduledEventID), now.Add(cmd.ScheduleToStartTimeout))
+		s.armNear(activityTimerRef(timerActivityScheduleToStart, runID, scheduledEventID), now.Add(cmd.ScheduleToStartTimeout))
+	}
+}
+
+// handleActivityTimeoutDue 是扫描器按 Activity 到期列（最早生效的超时）挂的 timer 的入口：读 state，处理截止时间已到的
+// 那一类超时（execution.ExpiredActivityTimeout，优先级同 activityTimeoutTypes）。心跳推后了超时、attempt 已换或已结束时
+// 没有已到的超时，直接返回；下一轮扫描按新的到期列重挂。
+func (s *Server) handleActivityTimeoutDue(runID string, scheduledEventID int64) {
+	st, ok, err := s.mgr.GetActivityState(runID, scheduledEventID)
+	if err != nil || !ok {
+		return
+	}
+	if reason, expired := execution.ExpiredActivityTimeout(st, s.clock.Now()); expired {
+		s.handleActivityTimeoutAttempt(runID, scheduledEventID, st.Attempt, reason)
 	}
 }
 

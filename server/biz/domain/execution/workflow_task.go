@@ -20,9 +20,10 @@ type WorkflowTaskCloseResult struct {
 }
 
 // RecordWorkflowTaskFailure 以 failed（WorkflowTaskFailed）关闭 Workflow Task。失败的 WFT 若在 AutoUpgrade 候选版本上
-// started，Run 的 UpgradeError 诊断在同一事务写入。inserted 为 false 表示该 WFT 已被关闭，事务不做修改；
-// 返回的 state 包含本次关闭，调用方据它取退避档位。
-func RecordWorkflowTaskFailure(tx ExecutionTx, run *Run, treeID, branchID string, failed history.Event) (inserted bool, state *WorkflowExecutionState, err error) {
+// started，Run 的 UpgradeError 诊断在同一事务写入。失败让 Run 进入 blocked 时，按退避参数 backoffBase、backoffCap（非正
+// 取默认值）把重试时刻写进 WorkflowTaskRetryAt（到期列 workflow_task_retry_at，截到毫秒），由扫描器到期触发。inserted 为
+// false 表示该 WFT 已被关闭，事务不做修改；返回的 state 包含本次关闭。
+func RecordWorkflowTaskFailure(tx ExecutionTx, run *Run, treeID, branchID string, failed history.Event, backoffBase, backoffCap time.Duration) (inserted bool, state *WorkflowExecutionState, err error) {
 	attrs := failed.WorkflowTaskFailed
 	if attrs == nil {
 		return false, nil, fmt.Errorf("workflow task failed event required for run %s", run.ID)
@@ -32,6 +33,14 @@ func RecordWorkflowTaskFailure(tx ExecutionTx, run *Run, treeID, branchID string
 	}
 	if state, err = tx.GetWorkflowExecutionStateForUpdate(run.ID); err != nil {
 		return false, nil, err
+	}
+	if retryAt, blocked := state.BlockedRetryAt(backoffBase, backoffCap); blocked {
+		if err := tx.SetWorkflowTaskRetryAt(run.ID, retryAt); err != nil {
+			return false, nil, err
+		}
+		if state, err = tx.GetWorkflowExecutionStateForUpdate(run.ID); err != nil {
+			return false, nil, err
+		}
 	}
 	if run.RecordUpgradeFailure(state.WorkflowTaskProgramVersion(attrs.ScheduledEventID), attrs.ScheduledEventID, attrs.Cause, attrs.Reason) {
 		if err := tx.UpdateRun(run); err != nil {

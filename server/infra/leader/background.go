@@ -18,8 +18,11 @@ const (
 	reconcilerLeaseTTL       = 30 * time.Second
 	reconcilerHeartbeat      = 10 * time.Second
 
-	// 兜底扫描的租约比周期补偿短：leader 切换期间投递意图最多晚一个 TTL 加一个扫描间隔。
-	dueScannerLeaderLockName = "workflow:due-scanner"
+	// 到期扫描的租约比全量补偿短：leader 切换期间到期事项与投递意图最多晚一个 TTL 加一个扫描间隔。
+	// 锁名带 -v2：上一版本的扫描器（锁名 workflow:due-scanner）只补投投递意图、不触发到期事项。滚动升级期间若沿用同一个
+	// 锁名，旧副本持有它时没有任何副本触发到期事项；换锁名后新旧扫描器各选各的 leader，新版本的扫描器只要有一个新副本
+	// 就在运行，并存期间同一行投递意图至多多投一份（领取时按 state 丢弃）。
+	dueScannerLeaderLockName = "workflow:due-scanner-v2"
 	dueScannerLeaseTTL       = 10 * time.Second
 	dueScannerHeartbeat      = 3 * time.Second
 
@@ -37,13 +40,13 @@ func StartRetentionGC(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manag
 	return startLeaderTask(retentionGCLeaderLockName, task, db, nodeAddr, retentionGCLeaseTTL, retentionGCHeartbeat)
 }
 
-// StartReconciler 启动周期补偿（仅 gorm 模式调用）：只有 leader 实例运行 task。
+// StartReconciler 启动全量补偿（仅 gorm 模式调用）：只有 leader 实例运行 task。
 func StartReconciler(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manager, error) {
 	return startLeaderTask(reconcilerLeaderLockName, task, db, nodeAddr, reconcilerLeaseTTL, reconcilerHeartbeat)
 }
 
-// StartDueScanner 启动兜底扫描（仅 gorm 模式调用）：只有 leader 实例运行 task。锁名与周期补偿不同，两者各选各的
-// leader；滚动升级期间旧版本副本只竞争周期补偿的锁。
+// StartDueScanner 启动到期扫描（仅 gorm 模式调用）：只有 leader 实例运行 task。锁名与全量补偿不同，两者各选各的
+// leader；滚动升级期间上一版本副本竞争的是旧锁名 workflow:due-scanner，不与本版本的扫描器争锁。
 func StartDueScanner(task leader.LeaderTask, db db.DB, nodeAddr string) (*Manager, error) {
 	return startLeaderTask(dueScannerLeaderLockName, task, db, nodeAddr, dueScannerLeaseTTL, dueScannerHeartbeat)
 }

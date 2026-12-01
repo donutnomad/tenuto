@@ -67,11 +67,11 @@ var activityTimeoutTypes = []protocol.TimeoutType{
 	protocol.TimeoutTypeScheduleToStart,
 }
 
-// OverdueActivityTimeout reports the first activity timeout whose persisted
-// deadline is before cutoff.
-func OverdueActivityTimeout(state *ActivityState, cutoff time.Time) (protocol.TimeoutType, bool) {
+// ExpiredActivityTimeout 返回截止时间在 now 或之前的第一类 Activity 超时（按 activityTimeoutTypes 的优先级），与
+// TimeoutActivity 的判定（deadline <= now）一致。
+func ExpiredActivityTimeout(state *ActivityState, now time.Time) (protocol.TimeoutType, bool) {
 	for _, timeoutType := range activityTimeoutTypes {
-		if deadline, ok := ActivityTimeoutDeadline(state, timeoutType); ok && deadline.Before(cutoff) {
+		if deadline, ok := ActivityTimeoutDeadline(state, timeoutType); ok && !deadline.After(now) {
 			return timeoutType, true
 		}
 	}
@@ -100,8 +100,9 @@ func RecoveryCandidateActivity(state *ActivityState, dueBefore time.Time) bool {
 	return state.IsStarted() && timeoutAt != nil && timeoutAt.Before(dueBefore)
 }
 
-// ActivityTimeoutDeadline returns the persisted deadline of one timeout type,
-// reporting false when that type is not armed in the current state.
+// ActivityTimeoutDeadline returns the persisted deadline of one timeout type
+// (truncated to milliseconds, see DueTime), reporting false when that type is
+// not armed in the current state.
 // ScheduleToStart guards every attempt, counted from the moment the attempt
 // becomes dispatchable (see ActivityState.DispatchableAt); it closes the
 // Activity without retry.
@@ -110,7 +111,7 @@ func ActivityTimeoutDeadline(state *ActivityState, timeoutType protocol.TimeoutT
 		return time.Time{}, false
 	}
 	deadline := func(base time.Time, timeoutMs int64) (time.Time, bool) {
-		return base.Add(time.Duration(timeoutMs) * time.Millisecond), timeoutMs > 0
+		return DueTime(base.Add(time.Duration(timeoutMs) * time.Millisecond)), timeoutMs > 0
 	}
 	startedAt := state.ScheduledTime
 	if state.StartedTime != nil {

@@ -123,6 +123,6 @@ Workflow 级的等待上限用 Timer 表达：一条协程 `workflow.Sleep`，�
 
 - Worker 超时内没执行完时自己上报超时；Worker 领取后崩溃或失联时，Server 到期记 `WorkflowTaskTimedOut`。同一个 Workflow Task 只记一次。
 - 超时后 Server 立即调度新的 Workflow Task 并结束 sticky 会话，新任务进普通队列，任何 Worker 都能领取。超时与新任务的调度同事务提交；提交后投递失败时，兜底扫描按投递意图重新投递。
-- 计时持久化：Server 重启后继续计时；持有计时的副本下线后，其他副本的到期扫描在 30 秒宽限期后接管。
+- 计时持久化：截止时间在数据库到期列里，leader 的到期扫描按截止时间触发；Server 重启、领取它的副本下线都不影响计时，leader 切换期间最多晚约 12 秒。
 
 Workflow 函数体里的纯计算受执行预算约束（见 `go-subset.md`）；耗时计算放进 Activity。

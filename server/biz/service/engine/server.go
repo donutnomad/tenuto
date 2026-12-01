@@ -87,6 +87,8 @@ type Server struct {
 
 	// timers 保存全部进程内 timer 句柄，到期统一进入 fireTimer。锁顺序：keyedMu -> timers 内部锁。
 	timers *timerSet
+	// dueFireSlots 限制扫描器挂上的到期事项同时触发的数量（fireDue）。
+	dueFireSlots chan struct{}
 
 	// mu 保护 workflowWorkers。
 	mu sync.Mutex
@@ -142,6 +144,7 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 		updateSoftTimeout: updateSoftTimeout,
 		payloadSizeLimit:  resolved.payloadSizeLimit,
 		keyedMu:           NewKeyedLock(),
+		dueFireSlots:      make(chan struct{}, dueFireConcurrency),
 		workflowWorkers:   make(map[string]executionview.WorkflowWorkerStatus),
 		updateValidators:  make(map[string]InputValidator),
 		telemetry:         newEngineTelemetry(resolved.telemetry, deps.Clock),

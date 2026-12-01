@@ -35,6 +35,7 @@ func newBuildRoutingHarness(t *testing.T) *buildRoutingHarness {
 	deps := assembleServerDeps(mgr, newTestTaskQueue(), memory.NewActivityQueueRouter(16))
 	deps.Clock = clk
 	server := NewServer(deps)
+	startFakeDueScan(server, clk)
 	t.Cleanup(server.Stop)
 	return &buildRoutingHarness{t: t, mgr: mgr, server: server, clk: clk, tasks: activitytasks.NewUseCase(server)}
 }

@@ -140,7 +140,7 @@ func StatePatchContract(t *testing.T, newManager func(t *testing.T) execution.Ex
 		inTx(t, manager, func(tx execution.ExecutionTx) error {
 			fired, err := execution.FireTimer(staleTx{ExecutionTx: tx, timer: snapshot}, execution.TimerFire{
 				RunID: runID, TreeID: runID, BranchID: runID, ScheduledEventID: 4,
-				Kind: execution.TimerKindEnums.UserTimer, Now: now.Add(time.Minute),
+				Kind: execution.TimerKindEnums.UserTimer, Now: now.Add(2 * time.Hour),
 			})
 			if err == nil && !fired {
 				t.Fatal("FireTimer did not apply")
@@ -151,7 +151,7 @@ func StatePatchContract(t *testing.T, newManager func(t *testing.T) execution.Ex
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Status != execution.TimerStatusEnums.Fired || !got.UpdatedAt.Equal(now.Add(time.Minute)) {
+		if got.Status != execution.TimerStatusEnums.Fired || !got.UpdatedAt.Equal(now.Add(2*time.Hour)) {
 			t.Errorf("fire not recorded: status=%s updated_at=%v", got.Status, got.UpdatedAt)
 		}
 		if got.TimerID != "sleep-1" || !got.Deadline.Equal(deadline) || got.TraceContext["traceparent"] != "00-abc" {
@@ -456,14 +456,23 @@ func StatePatchContract(t *testing.T, newManager func(t *testing.T) execution.Ex
 		if got, _, err := manager.GetActivityState(otherRunID, 10); err != nil || got.Status != execution.ActivityStatusEnums.Started {
 			t.Errorf("another run's activity = %+v (err %v), want it to stay started", got, err)
 		}
-		// 关闭后的 Activity 不再是周期补偿的候选。
-		ids, err := manager.ListRecoveryRunIDs(now.Add(time.Hour))
+		// 关闭后的 Activity 不再是恢复候选，也不再有到期的超时。
+		ids, err := manager.ListRecoveryRunIDs()
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, id := range ids {
 			if id == runID {
 				t.Errorf("closed run %s is still a recovery candidate", runID)
+			}
+		}
+		items, err := manager.ListDueItems(now.Add(24*time.Hour), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range items {
+			if item.RunID == runID {
+				t.Errorf("closed run %s still has a due item %+v", runID, item)
 			}
 		}
 	})
@@ -701,7 +710,7 @@ func WorkflowTaskStartContract(t *testing.T, newManager func(t *testing.T) execu
 			result, err := execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 				RunID: runID, TreeID: runID, BranchID: runID, ScheduledEventID: scheduledID,
 				ExecutionGeneration: state.ExecutionGeneration,
-				ActivationID: activationID, WorkerIdentity: "worker-1", ProgramVersion: "v1", Timeout: 10 * time.Second, Now: startedAt,
+				ActivationID:        activationID, WorkerIdentity: "worker-1", ProgramVersion: "v1", Timeout: 10 * time.Second, Now: startedAt,
 			})
 			begun = result.Started
 			if err != nil || after == nil {

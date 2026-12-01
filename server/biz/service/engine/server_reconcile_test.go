@@ -108,7 +108,7 @@ func TestWorkflowTaskPostCommit_ChildStartFailureKeepsRemainingCommands(t *testi
 	mgr.failOn(historypkg.EventWorkflowStarted)
 	err = srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, []historypkg.Command{
 		{Type: historypkg.CmdStartChildWorkflow, ChildID: "child_1", WorkflowType: childRef.WorkflowType},
-		{Type: historypkg.CmdScheduleTimer, TimerID: "sleep-1", Delay: time.Hour},
+		{Type: historypkg.CmdScheduleTimer, TimerID: "sleep-1", Delay: 3 * time.Second},
 	}, "")
 	mgr.failOn("")
 	if err != nil {
@@ -261,7 +261,7 @@ func TestReconcileRunningRuns_OneFailingRunDoesNotStopOthers(t *testing.T) {
 	}
 
 	// 启动恢复走同一条路径：坏 run 的错误汇总返回，不中断。
-	if err := srv.RecoverRunningWorkflows(ctx, DefaultReconcileLookahead); err == nil || !strings.Contains(err.Error(), bad.ID) {
+	if err := srv.RecoverRunningWorkflows(ctx); err == nil || !strings.Contains(err.Error(), bad.ID) {
 		t.Fatalf("expected startup recovery to report the failing run, got %v", err)
 	}
 }
@@ -294,10 +294,20 @@ func TestRunTimeoutReleasesTimersOnlyAfterTerminalCommit(t *testing.T) {
 	srv, mgr := newFailingServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-timeout-release-order", Program: programtest.Noop()})
 	wftID := openWorkflowTaskForTest(t, mgr, runID)
-	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, []historypkg.Command{{Type: historypkg.CmdScheduleTimer, TimerID: "sleep-1", Delay: time.Hour}}, ""); err != nil {
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, []historypkg.Command{{Type: historypkg.CmdScheduleTimer, TimerID: "sleep-1", Delay: 3 * time.Second}}, ""); err != nil {
 		t.Fatal(err)
 	}
 	armedTimers := func() int { return timerCount(srv, timerDurable) }
+	// Run 截止时间已到：超时处理按持久化的截止时间判定。
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		run, err := tx.GetRunForUpdate(runID)
+		if err != nil {
+			return err
+		}
+		return execution.RestoreRunTimeouts(tx, run, 0, time.Millisecond, time.Now().Add(-time.Second))
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	mgr.failOn(historypkg.EventWorkflowFailed)
 	srv.handleRunTimeout(runID)
@@ -324,7 +334,7 @@ func TestStopCancelsPendingWorkflowTaskReschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv.scheduleWorkflowTaskAfter(run.ID, 20*time.Millisecond)
+	srv.armDue(timerRef{Kind: timerWorkflowTaskRetry, RunID: run.ID}, time.Now().Add(20*time.Millisecond))
 	srv.Stop()
 	time.Sleep(80 * time.Millisecond)
 

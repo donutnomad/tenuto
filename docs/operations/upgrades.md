@@ -54,6 +54,26 @@ WHERE s.open_workflow_task_event_id = 0
 
 需要回滚时只回滚到 N。
 
+### 持久定时队列（迁移 `0005_due_columns`）
+
+到期事项（Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避）改为以数据库到期列为准：leader 的到期扫描（锁名 `workflow:due-scanner-v2`，每 2 秒）把 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer。`0005` 给 `tenuto_execution_states` 加 `workflow_task_timeout_at` 与 `workflow_task_retry_at` 两列及索引，只加列，先执行迁移再滚动发布。
+
+| 版本 | 行为 | 混跑与回滚 |
+| --- | --- | --- |
+| N（本版本） | 写两个到期列；到期扫描触发全部到期事项；上一版本写下的、到期列为 NULL 的 started Workflow Task 与 blocked Run 每 30 秒按 state 现算一次；上一版本留下的旧到期时间由加锁读到这一行的事务改写正确；删除周期补偿（`WORKFLOW_RECONCILE_INTERVAL` 不再读取）与启动恢复里的定时器挂载 | 可以与上一版本混跑、回滚到上一版本：扫描锁换了名字，上一版本持有旧锁 `workflow:due-scanner` 时本版本的扫描照常运行，两边的兜底扫描并存期间同一行投递意图至多多投一份（领取时丢弃）；上一版本 leader 的到期接管与本版本的扫描同时触发同一个事项时，由 state 行锁判定只生效一次；回滚后上一版本不读新列 |
+| N+1 | 删除到期列为 NULL 的现算（`ListUnindexedDueRunIDs`）与旧到期时间的改写 | 只能与 N 混跑、只能回滚到 N |
+
+发布 N+1 之前确认全部副本都已是 N，并且下面的查询为 0（没有到期列为 NULL 的 started Workflow Task 与 blocked Run）：
+
+```sql
+SELECT COUNT(*) FROM tenuto_execution_states
+WHERE status = 'Running'
+  AND ((open_workflow_task_event_id > 0 AND open_workflow_task_scheduled_at IS NULL AND workflow_task_timeout_at IS NULL)
+    OR (blocked = TRUE AND workflow_task_retry_at IS NULL));
+```
+
+N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。
@@ -73,6 +93,7 @@ Artifact fingerprint、Executor ABI、Build ID 或 generation 变化会触发 se
 - 回滚 Worker 可以解释升级期间写入的 Marker 和 Payload。
 - Console WASM 与 Server artifact capability 保持配套。
 - Schedule leader 和 TaskQ membership 在滚动期间保持多数可用。
+- 到期扫描 leader（`workflow:due-scanner-v2`）在滚动期间有存活的新版本副本；leader 切换期间到期事项最多晚锁 TTL（10 秒）加一个扫描间隔（2 秒）触发。
 
 ## 验证
 

@@ -233,7 +233,7 @@ func TestClosedRunClosesOpenActivityStates(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ids, err := store.Executions.ListRecoveryRunIDs(now)
+	ids, err := store.Executions.ListRecoveryRunIDs()
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("recovery candidates = %v, %v", ids, err)
 	}

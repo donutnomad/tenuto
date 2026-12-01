@@ -74,7 +74,7 @@ Ctrl-C 停止全部子进程并删除库。工具被 `kill -9` 时子进程不�
 | `TASKQ_MATCHING_ADVERTISE_ADDR` | 启用代理时是本副本的 matching 代理 `127.0.0.1:<base+201+i>`：成员表里是这个地址，其他副本经它连进来 | 唯一 |
 | `WORKFLOW_PPROF_ADDR` | `127.0.0.1:<base+401+i>`：副本的 pprof 监听（见下文「CPU profile」） | 唯一 |
 
-`-server-env KEY=VALUE`（可重复）给每个副本追加变量，例如 `-server-env WORKFLOW_RECONCILE_INTERVAL=10s`。
+`-server-env KEY=VALUE`（可重复）给每个副本追加变量，例如 `-server-env WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL=1m`。
 
 Workflow Task 由副本内嵌的 Workflow Worker 执行（缺省部署）。Worker 进程是 `tenuto-cluster worker`，`Role: worker.RoleActivity`，启动时登记负载的两个 Workflow 定义。Worker 与工具自己的 Client 都连到 `-base-port` 上的进程内 L4 负载均衡器：新连接轮询分给可用的副本。副本被 kill 或暂停前先摘除，重启后 `/health/ready` 返回 200 再加回；此外负载均衡器每秒直连各副本探测一次 `/health/ready`（1s 超时），失败的副本不再分到新连接，与常见网关的 readiness 探测相同（例如数据库卡死时副本的 readiness 失败）。已建立的连接不迁移，副本被 kill 时连接断开、客户端重连。
 
@@ -139,7 +139,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 
 ### 核对
 
-全部 Run 关闭（最多等 `-deadline`）后再等 `-settle`（缺省 45s，覆盖 reconciler 接管的 30s 宽限期加一个周期），然后：
+全部 Run 关闭（最多等 `-deadline`）后再等 `-settle`（缺省 45s，留出到期扫描 leader 切换的租约 10s 加扫描间隔，以及补投等待 30s），然后：
 
 | 核对 | 违规条件 |
 | --- | --- |

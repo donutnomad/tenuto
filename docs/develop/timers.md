@@ -42,7 +42,7 @@ ScheduleTimer Command
   → Workflow 从 Sleep 后继续
 ```
 
-Timer ID 由协程路径和该协程内的 Timer 序号生成，例如主协程的第一个 Timer 是 `#t1`。Server 启动恢复时读取近期到期（两个补偿周期内）的 open Timer 状态，已到期的 Timer 立即补写 `TimerFired`；更晚到期的 Timer 由周期补偿在到期前挂上，按原截止时间触发。
+Timer ID 由协程路径和该协程内的 Timer 序号生成，例如主协程的第一个 Timer 是 `#t1`。Timer 的截止时间（截到毫秒）随 `TimerScheduled` 同事务写进数据库，Server 的 leader 副本每 2 秒读出 4 秒内到期的 Timer 挂到本进程、按截止时间写 `TimerFired`；提交副本下线、Server 重启或启动恢复失败都不影响 Timer 准时，leader 切换期间最多晚约 12 秒。
 
 ## 并发中的 Timer
 

@@ -50,7 +50,7 @@ func TestWorkflowTaskStartToCloseTimeout(t *testing.T) {
 	}
 }
 
-// NewRetryBackoffTimer 的身份是 (重试 Run, now 的纳秒时间戳)，在 now 之后 backoff 到期。
+// NewRetryBackoffTimer 的身份是 (重试 Run, now 的纳秒时间戳)，在 now 之后 backoff 到期（截止时间截到毫秒）。
 func TestNewRetryBackoffTimer(t *testing.T) {
 	now := time.Date(2026, time.November, 11, 9, 0, 0, 123, time.UTC)
 	trace := map[string]string{"traceparent": "00-abc"}
@@ -65,7 +65,7 @@ func TestNewRetryBackoffTimer(t *testing.T) {
 			got := execution.NewRetryBackoffTimer("retry-run", test.backoff, now, trace)
 			want := &execution.TimerState{
 				RunID: "retry-run", ScheduledEventID: now.UnixNano(),
-				Kind: execution.TimerKindEnums.RetryBackoff, Deadline: now.Add(test.backoff),
+				Kind: execution.TimerKindEnums.RetryBackoff, Deadline: execution.DueTime(now.Add(test.backoff)),
 				Status: execution.TimerStatusEnums.Scheduled, TraceContext: trace,
 				CreatedAt: now, UpdatedAt: now,
 			}

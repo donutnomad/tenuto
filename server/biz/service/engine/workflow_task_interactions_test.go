@@ -68,7 +68,7 @@ func TestFactsDuringBlockedBackoffWaitForRetry(t *testing.T) {
 	if err := server.CancelWorkflow(ctx, "", workflowType, "", "stop"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.Reconcile(ctx, 0, time.Minute); err != nil {
+	if _, err := server.ScanDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -95,7 +95,7 @@ func TestFactsDuringBlockedBackoffWaitForRetry(t *testing.T) {
 	}
 }
 
-// 启动恢复遇到退避期内收到事实的 Blocked Run：不提前调度，重挂退避 timer，到期后调度。
+// 启动恢复遇到退避期内收到事实的 Blocked Run：不提前调度；重试时刻在到期列里，扫描者到期后调度。
 func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -114,15 +114,15 @@ func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
 
 	restarted := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk)
 	defer restarted.Stop()
-	if err := restarted.RecoverRunningWorkflows(ctx, time.Minute); err != nil {
+	if err := restarted.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if open := openWorkflowTaskID(t, mgr, runID); open != 0 {
 		t.Fatalf("startup recovery scheduled workflow task %d inside the backoff", open)
 	}
-	clk.Advance(time.Second)
+	advanceScanning(t, restarted, clk, time.Second)
 	if openWorkflowTaskID(t, mgr, runID) == 0 {
-		t.Fatal("no workflow task after the backoff re-armed by startup recovery elapsed")
+		t.Fatal("no workflow task after the backoff elapsed on the restarted replica")
 	}
 }
 
@@ -131,7 +131,7 @@ func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
 func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 	for name, recover := range map[string]func(ctx context.Context, server *Server) error{
 		"startup recovery": func(ctx context.Context, server *Server) error {
-			return server.RecoverRunningWorkflows(ctx, time.Minute)
+			return server.RecoverRunningWorkflows(ctx)
 		},
 		"full reconcile": func(ctx context.Context, server *Server) error {
 			_, err := server.DispatchPendingTasks(ctx)

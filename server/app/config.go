@@ -47,9 +47,8 @@ const (
 	//
 	// WriteTimeout 从读完请求头起算（不是从开始写响应起算），覆盖的是
 	// 「poll 阻塞 + 响应序列化」的总和，故在上界之上留 100% 余量。
-	defaultWriteTimeout      = 2 * runtimeapi.MaxRuntimePollTimeout
-	defaultReconcileInterval = 30 * time.Second
-	// 全量补偿兜底没有到期索引的崩溃窗口，频率远低于按到期索引的周期补偿。
+	defaultWriteTimeout = 2 * runtimeapi.MaxRuntimePollTimeout
+	// 全量补偿兜底没有到期索引的崩溃窗口；到期事项由每 2 秒一轮的到期扫描触发。
 	defaultReconcileFullScanInterval = 10 * time.Minute
 	defaultTaskQPollTimeout          = 30 * time.Second
 	defaultMembershipPollInterval    = 3 * time.Second
@@ -96,8 +95,6 @@ type Config struct {
 	Telemetry       telemetry.Config
 	NodeID          string
 	StartupTimeout  time.Duration
-	// ReconcileInterval 是周期补偿的间隔：每轮只处理有到期或待处理事项的 Running Run。
-	ReconcileInterval time.Duration
 	// ReconcileFullScanInterval 是全量补偿的间隔：逐个检查全部 Running Run，兜底没有到期索引的崩溃窗口。
 	ReconcileFullScanInterval time.Duration
 	// Retention 控制终态数据的自动回收。零值 = 关闭，行为与引入 GC 之前完全一致。
@@ -377,7 +374,6 @@ func loadConfig(lookup envLookup, hostname string) (Config, error) {
 		PprofAddr:                 envOrDefault(lookup, "WORKFLOW_PPROF_ADDR", ""),
 		StartupTimeout:            defaultStartupTimeout,
 		PayloadSizeLimit:          protocol.DefaultPayloadSizeLimit,
-		ReconcileInterval:         defaultReconcileInterval,
 		ReconcileFullScanInterval: defaultReconcileFullScanInterval,
 		QueryConcurrency:          engine.DefaultQueryConcurrency,
 		Retention: RetentionConfig{
@@ -425,7 +421,6 @@ func loadConfig(lookup envLookup, hostname string) (Config, error) {
 		target *time.Duration
 	}{
 		{"WORKFLOW_STARTUP_TIMEOUT", &cfg.StartupTimeout},
-		{"WORKFLOW_RECONCILE_INTERVAL", &cfg.ReconcileInterval},
 		{"WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL", &cfg.ReconcileFullScanInterval},
 		{"WORKFLOW_HTTP_SHUTDOWN_TIMEOUT", &cfg.HTTP.ShutdownTimeout},
 		{"WORKFLOW_HTTP_READ_HEADER_TIMEOUT", &cfg.HTTP.ReadHeaderTimeout},
@@ -549,7 +544,7 @@ func (c Config) validate(workflowDBInjected, taskQDBInjected bool) error {
 	if strings.TrimSpace(c.NodeID) == "" {
 		return fmt.Errorf("WORKFLOW_NODE_ID is empty")
 	}
-	if c.StartupTimeout <= 0 || c.ReconcileInterval <= 0 || c.ReconcileFullScanInterval <= 0 || c.HTTP.ShutdownTimeout <= 0 || c.HTTP.ReadHeaderTimeout <= 0 || c.HTTP.IdleTimeout <= 0 {
+	if c.StartupTimeout <= 0 || c.ReconcileFullScanInterval <= 0 || c.HTTP.ShutdownTimeout <= 0 || c.HTTP.ReadHeaderTimeout <= 0 || c.HTTP.IdleTimeout <= 0 {
 		return fmt.Errorf("workflow timeouts and reconcile interval must be positive")
 	}
 	if c.HTTP.MaxInFlight <= 0 {

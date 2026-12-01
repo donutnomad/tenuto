@@ -11,6 +11,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/sdk/activity"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/definition"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
@@ -125,14 +126,35 @@ func (r QueueActivityRouter) Nack(ctx context.Context, lease protocol.TaskLease)
 }
 
 // assembleServerWithClock 用 clk 作为时间来源装配 Server，测试经 clocktest.Fake 手动推进时间。
-// 内存存储换成同一个时钟，事件与 execution state 的时间和 Server 一致。
+// 内存存储换成同一个时钟，事件与 execution state 的时间和 Server 一致。时钟是 clocktest.Fake 时另外在假时间上运行
+// 到期扫描的定时部分（startFakeDueScan）。
 func assembleServerWithClock(mgr execution.ExecutionManager, wfQueue, actQueue dispatch.TaskQueue, clk clock.Clock, options ...ServerOption) *Server {
 	if store, ok := mgr.(*memory.ExecutionManager); ok {
 		store.WithClock(clk)
 	}
 	deps := assembleServerDeps(mgr, wfQueue, QueueActivityRouter{Queue: actQueue})
 	deps.Clock = clk
-	return NewServer(deps, options...)
+	srv := NewServer(deps, options...)
+	if fake, ok := clk.(*clocktest.Fake); ok {
+		startFakeDueScan(srv, fake)
+	}
+	return srv
+}
+
+// startFakeDueScan 立即并在假时间上每 DefaultDueScanInterval 挂一轮到期事项（armDueItems），直到 Server Stop：与内存
+// 后端的 Server 应用在本进程运行 DueScanner 一样，提交副本不挂的远期事项（窗口外）由它在进入窗口时挂上、按截止时间触发。
+// 只做定时部分：投递意图的补投留给显式调用 ScanDue 的测试，假时间推进不额外投递任务。
+func startFakeDueScan(srv *Server, clk *clocktest.Fake) {
+	_, _ = srv.armDueItems(clk.Now())
+	var tick func()
+	tick = func() {
+		if srv.longPolls.Err() != nil {
+			return
+		}
+		_, _ = srv.armDueItems(clk.Now())
+		clk.AfterFunc(DefaultDueScanInterval, tick)
+	}
+	clk.AfterFunc(DefaultDueScanInterval, tick)
 }
 
 func assembleServerWithActivityRouter(mgr execution.ExecutionManager, wfQueue dispatch.TaskQueue, actQueue dispatch.ActivityTaskQueueRouter, options ...ServerOption) *Server {

@@ -358,7 +358,7 @@ func TestLoadConfigParsesExplicitSettings(t *testing.T) {
 	env := validEnvironment()
 	env["WORKFLOW_HTTP_ADDR"] = "127.0.0.1:8080"
 	env["WORKFLOW_NODE_ID"] = "workflow-01"
-	env["WORKFLOW_RECONCILE_INTERVAL"] = "45s"
+	env["WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL"] = "45s"
 	env["WORKFLOW_DB_MAX_OPEN_CONNS"] = "80"
 	env["WORKFLOW_DB_MAX_IDLE_CONNS"] = "20"
 	env["TASKQ_ACTIVITY_QUEUES_JSON"] = `{"tenant-a/payments":{"physical":"activity-tenant-a-payments"},"tenant-a/default":{"physical":"activity-tenant-a-default"}}`
@@ -469,7 +469,6 @@ func TestValidateRejectsActivityPhysicalEqualToWorkflowQueue(t *testing.T) {
 		Database:                  DatabaseConfig{DSN: "d", HistoryPageTokenKey: []byte("0123456789abcdef0123456789abcdef"), MaxOpenConns: 10, MaxIdleConns: 5, ConnMaxLifetime: time.Minute, ConnMaxIdleTime: time.Minute},
 		NodeID:                    "n",
 		StartupTimeout:            time.Second,
-		ReconcileInterval:         time.Second,
 		ReconcileFullScanInterval: time.Minute,
 		TaskQ: TaskQConfig{
 			DSN:                     "d",

@@ -12,9 +12,13 @@ import (
 
 type timerKind uint8
 
+// 进程内 timer 只是到期事项的触发方：到期事项以持久化的到期列为准（execution.DueItemStore），leader 的扫描器
+// （DueScanner）把窗口内到期的事项挂到这里（timer gate），提交副本只为窗口内到期的事项挂加速 timer（armNear）。
+// 同一个事项被两处挂上、或被扫描器每轮重挂时同键替换；同时触发时由 handler 在 state 行锁下判定只生效一次。
 const (
 	timerWorkflowExecution timerKind = iota + 1
 	timerWorkflowRun
+	// timerWorkflowTaskRetry 是 WFT 失败退避到期（workflow_task_retry_at）。
 	timerWorkflowTaskRetry
 	timerWorkflowTaskTimeout
 	timerDurable
@@ -25,6 +29,9 @@ const (
 	// timerActivityTask 在 Activity 投递意图的延迟行（重试退避）到期时投递，只用 ArmFunc 挂（带投递意图的快照），
 	// 见 deliverActivityTask。
 	timerActivityTask
+	// timerActivityTimeout 是扫描器按 Activity 的到期列（最早生效的超时，timeout_at）挂的 timer：到期时读 state，处理
+	// 截止时间已到的那一类超时（handleActivityTimeoutDue）。提交副本按类型挂上面四种。
+	timerActivityTimeout
 )
 
 // activityTimeoutKinds 是 Activity 四类超时的 timer 种类及其超时种类。
@@ -83,7 +90,7 @@ func (t *timerSet) Arm(ref timerRef, deadline time.Time) {
 }
 
 // ArmFunc 同 Arm，到期时调用 fn 而不是 timerSet.fire：timer 需要带上键之外的数据（投递意图的快照）时使用。
-// fn 为 nil 时与 Arm 相同。
+// fn 为 nil 时与 Arm 相同。同键已挂着同一截止时间的 timer 时保留它（扫描器每轮重挂同一个事项，不重建 timer）。
 func (t *timerSet) ArmFunc(ref timerRef, deadline time.Time, fn func()) {
 	entry := &armedTimer{deadline: deadline, fn: fn}
 	t.mu.Lock()
@@ -94,6 +101,9 @@ func (t *timerSet) ArmFunc(ref timerRef, deadline time.Time, fn func()) {
 		t.runs[ref.RunID] = run
 	}
 	if old := run[ref]; old != nil {
+		if old.deadline.Equal(deadline) {
+			return
+		}
 		old.timer.Stop()
 	}
 	// 回调先取 t.mu，此时 entry.timer 已赋值、条目已登记。
@@ -188,6 +198,8 @@ func (s *Server) fireTimer(ref timerRef) {
 		s.handleWorkflowTaskTimeoutFired(ctx, ref.RunID, ref.ScheduledEventID)
 	case timerDurable:
 		s.handleTimerFired(ctx, ref.RunID, ref.ScheduledEventID)
+	case timerActivityTimeout:
+		s.handleActivityTimeoutDue(ref.RunID, ref.ScheduledEventID)
 	default:
 		if reason, ok := activityTimeoutKinds[ref.Kind]; ok {
 			s.handleActivityTimeout(ref.RunID, ref.ScheduledEventID, reason)
@@ -195,17 +207,22 @@ func (s *Server) fireTimer(ref timerRef) {
 	}
 }
 
-// armActivityTimeouts 按持久化状态排定该 Activity 当前生效的超时 timer，停掉已不适用的。
-// armOverdue 为 false 时跳过已过期的截止时间，留给 FireOverdueTimers 按宽限期接管。
-func (s *Server) armActivityTimeouts(st *execution.ActivityState, armOverdue bool) {
+// armNear 是提交副本的加速：deadline 落在扫描窗口（dueScanLookahead）之内时把 ref 挂到本进程，已过期的立即触发；更晚
+// 的由扫描器在进入窗口时挂上。
+func (s *Server) armNear(ref timerRef, deadline time.Time) {
+	if deadline.Before(s.clock.Now().Add(dueScanLookahead)) {
+		s.timers.Arm(ref, deadline)
+	}
+}
+
+// armActivityTimeouts 按持久化状态排定该 Activity 当前生效、落在扫描窗口内的超时 timer（armNear），停掉已不适用的。
+func (s *Server) armActivityTimeouts(st *execution.ActivityState) {
 	for kind, reason := range activityTimeoutKinds {
 		ref := activityTimerRef(kind, st.RunID, st.ScheduledEventID)
-		deadline, ok := execution.ActivityTimeoutDeadline(st, reason)
-		switch {
-		case !ok:
+		if deadline, ok := execution.ActivityTimeoutDeadline(st, reason); ok {
+			s.armNear(ref, deadline)
+		} else {
 			s.timers.Stop(ref)
-		case armOverdue || deadline.After(s.clock.Now()):
-			s.timers.Arm(ref, deadline)
 		}
 	}
 }
@@ -224,12 +241,14 @@ func (s *Server) stopActivityTimers(runID string, scheduledEventID int64) {
 		activityTimerRef(timerActivityTask, runID, scheduledEventID))
 }
 
-// handleWorkflowTaskRetryFired 在 WFT 失败退避到期后重调度，trace 接续最近一次 WorkflowTaskFailed。
+// handleWorkflowTaskRetryFired 在 WFT 失败退避到期后重调度，trace 接续最近一次 WorkflowTaskFailed。是否调度由
+// EnsureWorkflowTaskScheduled 在 state 行锁下判定：Run 仍 blocked 且持久化的重试时刻（BlockedRetryAt）已到、没有 open
+// WFT 时调度；已不在 blocked（其他触发方已经调度过）或退避还没到（读到的是旧的重试时刻）时不写。
 func (s *Server) handleWorkflowTaskRetryFired(ctx context.Context, runID string) {
 	if state, err := s.mgr.GetWorkflowExecutionState(runID); err == nil && state != nil {
 		ctx = s.telemetry.extract(ctx, state.WorkflowTask.LastFailureTraceContext)
 	}
-	if err := s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{Resume: true}); err != nil {
+	if err := s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{}); err != nil {
 		s.logger.Error("reschedule workflow task after workflow task failure failed", "run_id", runID, "err", err)
 	}
 }

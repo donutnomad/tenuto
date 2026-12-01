@@ -202,10 +202,14 @@ func TestScheduleToStartTimeoutRecoversAfterServerRestart(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	recovered := assembly.NewServer(assembly.Options{Stores: workflowStores, WorkflowQueue: workflowTasks, ActivityRouter: activityTasks})
-	if err := recovered.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := recovered.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer recovered.Stop()
+	// 启动恢复不重建定时器：已过期的超时由到期扫描按到期列触发。
+	if _, err := recovered.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
@@ -253,10 +257,14 @@ func TestHeartbeatTimeoutRecoversAfterServerRestart(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	recovered := assembly.NewServer(assembly.Options{Stores: workflowStores, WorkflowQueue: workflowTasks, ActivityRouter: activityTasks})
-	if err := recovered.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := recovered.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer recovered.Stop()
+	// 启动恢复不重建定时器：已过期的超时由到期扫描按到期列触发。
+	if _, err := recovered.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
@@ -300,10 +308,14 @@ func TestStartToCloseTimeoutRecoversAfterServerRestart(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	recovered := assembly.NewServer(assembly.Options{Stores: workflowStores, WorkflowQueue: workflowTasks, ActivityRouter: activityTasks})
-	if err := recovered.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := recovered.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer recovered.Stop()
+	// 启动恢复不重建定时器：已过期的超时由到期扫描按到期列触发。
+	if _, err := recovered.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
 	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
@@ -331,10 +343,14 @@ func TestWorkflowExecutionTimeoutRecoversAfterServerRestart(t *testing.T) {
 	time.Sleep(80 * time.Millisecond)
 
 	recovered := assembly.NewServer(assembly.Options{Stores: workflowStores, WorkflowQueue: workflowTasks, ActivityRouter: activityTasks})
-	if err := recovered.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := recovered.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer recovered.Stop()
+	// 启动恢复不重建定时器：已过期的超时由到期扫描按到期列触发。
+	if _, err := recovered.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
 
 	waitForServerRunStatus(t, recovered, runID, historypkg.StatusFailed, time.Second)
 	waitForServerEventCount(t, recovered, runID, historypkg.EventWorkflowFailed, 1, time.Second)

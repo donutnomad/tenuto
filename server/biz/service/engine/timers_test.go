@@ -164,10 +164,10 @@ func TestArmActivityTimeoutsIgnoresPreviousAttemptHeartbeat(t *testing.T) {
 		LastHeartbeatAt:    &previousHeartbeat,
 		Status:             execution.ActivityStatusEnums.Started,
 		Attempt:            2,
-		HeartbeatTimeoutMs: time.Minute.Milliseconds(),
-	}, false)
+		HeartbeatTimeoutMs: (3 * time.Second).Milliseconds(),
+	})
 	deadline, armed := srv.timers.Deadline(activityTimerRef(timerActivityHeartbeat, "run-retry-heartbeat", 7))
-	if !armed || !deadline.Equal(now.Add(time.Minute)) {
+	if !armed || !deadline.Equal(execution.DueTime(now.Add(3*time.Second))) {
 		t.Fatalf("heartbeat timer must be armed from the current attempt's start time, got %v armed=%v", deadline, armed)
 	}
 }

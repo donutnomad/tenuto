@@ -26,7 +26,7 @@ func TestRecoveryRebuildsFromState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	count, err := srv2.recoverActivityRetries(run, reconcileStartup, testRecoveryHorizon)
+	count, err := srv2.ensureActivityTaskIntents(run)
 	if err != nil {
 		t.Fatal(err)
 	}

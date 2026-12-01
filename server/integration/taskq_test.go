@@ -419,7 +419,7 @@ func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
 		return m{"ok": true}, nil
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// 重试退避已在重启期间到期：持久的投递意图由兜底扫描投递，不依赖重启前进程里的 timer。
@@ -490,7 +490,7 @@ func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) 
 		return m{"ok": true}, nil
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	worker := assembly.NewWorker(secondServer, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
@@ -557,7 +557,7 @@ func TestTaskQRedeliversOpenWorkflowTaskWhoseEnqueueFailed(t *testing.T) {
 		return m{"ok": true}, nil
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := secondServer.ScanDue(ctx); err != nil {
@@ -649,7 +649,7 @@ func TestTaskQRedeliversOpenActivityWhoseEnqueueFailed(t *testing.T) {
 		return m{"ok": true}, nil
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := secondServer.ScanDue(ctx); err != nil {
@@ -740,7 +740,7 @@ func TestTaskQCompensationContinuesAfterServerWorkerRestart(t *testing.T) {
 		return m{"refunded": true}, nil
 	})
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	worker := assembly.NewWorker(secondServer, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
@@ -1106,7 +1106,7 @@ func TestTaskQWorkflowTaskTimeoutRequeuesAndCompletesWithNewWorker(t *testing.T)
 	firstServer.Stop()
 
 	secondServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(workflowStore), WorkflowQueue: taskq.NewQueue(h.frontend(t, "workflow-tasks")), ActivityRouter: h.activityRouter(t, nil)})
-	if err := secondServer.RecoverRunningWorkflows(ctx, engine.DefaultReconcileLookahead); err != nil {
+	if err := secondServer.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	secondWorker := assembly.NewWorker(secondServer, wfsdk.NewRegistry(), worker.WorkerOptions{

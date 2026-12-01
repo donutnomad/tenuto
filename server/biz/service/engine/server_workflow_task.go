@@ -506,12 +506,13 @@ func (s *Server) recordWorkflowTaskFailure(ctx context.Context, runID string, wo
 		if err != nil {
 			return err
 		}
-		inserted, state, err = execution.RecordWorkflowTaskFailure(tx, run, treeID, branchID, failed)
+		inserted, state, err = execution.RecordWorkflowTaskFailure(tx, run, treeID, branchID, failed, s.wftBackoffBase, s.wftBackoffCap)
 		if err != nil || !inserted {
 			return err
 		}
-		// 失败的 WFT 让 Run 进入 blocked，退避（WorkflowTaskFailureBackoff 至少为 base）未到期时这里不调度，由退避
-		// timer 到期的事务调度重试的 WFT；Run 没有进入 blocked 时照常在本事务调度。
+		// 失败的 WFT 让 Run 进入 blocked，退避（WorkflowTaskFailureBackoff 至少为 base）未到期时这里不调度：重试时刻随本事务
+		// 写进到期列 workflow_task_retry_at，到期时由扫描器（或下面的加速 timer）触发的事务调度重试的 WFT；Run 没有进入
+		// blocked 时照常在本事务调度。
 		return s.ensureWorkflowTask(ctx, tx, runID, run)
 	}); err != nil {
 		return err
@@ -521,16 +522,8 @@ func (s *Server) recordWorkflowTaskFailure(ctx context.Context, runID string, wo
 		return nil
 	}
 	s.stopWorkflowTaskTimeout(runID, workflowTaskScheduledID)
-	s.scheduleWorkflowTaskAfter(runID, state.WorkflowTaskFailureBackoff(s.wftBackoffBase, s.wftBackoffCap))
-	return nil
-}
-
-// scheduleWorkflowTaskAfter 在 delay 之后重调度 WFT（Block 的节流）。每个 run 至多一个待触发的延迟 timer，
-// 由 runClosed / Stop 停掉；到期后 handleWorkflowTaskRetryFired 从 execution state 取 trace 接续。delay 不为正时不挂
-// timer。进程重启丢失的 timer 由 recoverWorkflowActivation 与 FireOverdueTimers 兜底。
-func (s *Server) scheduleWorkflowTaskAfter(runID string, delay time.Duration) {
-	if delay <= 0 {
-		return
+	if state.WorkflowTaskRetryAt != nil {
+		s.armNear(timerRef{Kind: timerWorkflowTaskRetry, RunID: runID}, *state.WorkflowTaskRetryAt)
 	}
-	s.timers.Arm(timerRef{Kind: timerWorkflowTaskRetry, RunID: runID}, s.clock.Now().Add(delay))
+	return nil
 }

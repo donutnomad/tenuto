@@ -52,9 +52,8 @@ type Options struct {
 	TaskTokens *dispatch.TaskTokenCodec
 	// Clock 是 Server 的时间来源，留空时使用系统时钟；测试传入 clocktest.Fake 手动推进时间。
 	Clock clock.Clock
-	// ReconcileInterval 与 ReconcileFullScanInterval 是 Engine 周期补偿与全量补偿的间隔，留空时取
-	// engine.DefaultReconcileInterval 与 engine.DefaultReconcileFullScanInterval。NewServer 不使用它们。
-	ReconcileInterval         time.Duration
+	// ReconcileFullScanInterval 是 Engine 全量补偿的间隔，留空时取 engine.DefaultReconcileFullScanInterval。NewServer
+	// 不使用它。
 	ReconcileFullScanInterval time.Duration
 }
 

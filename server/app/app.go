@@ -695,20 +695,21 @@ func (a *application) startRecovery(ctx context.Context) {
 // reconciler 继续补偿。
 func (a *application) recoverRunningWorkflows(ctx context.Context) {
 	started := a.clock.Now()
-	if err := a.server.RecoverRunningWorkflows(ctx, a.reconcileLoop().Lookahead()); err != nil {
+	if err := a.server.RecoverRunningWorkflows(ctx); err != nil {
 		a.telemetry.Logger.Error("recover running workflows incomplete; reconciler will retry", "err", err)
 	}
 	a.telemetry.Logger.Info("startup recovery finished", "duration", a.clock.Now().Sub(started))
 }
 
-// reconcileLoop 是本应用的周期补偿循环（见 engine.Reconciler）。
+// reconcileLoop 是本应用的全量补偿循环（见 engine.Reconciler）。
 func (a *application) reconcileLoop() engine.Reconciler {
-	return engine.Reconciler{Server: a.server, Interval: a.cfg.ReconcileInterval, FullScanInterval: a.cfg.ReconcileFullScanInterval}
+	return engine.Reconciler{Server: a.server, FullScanInterval: a.cfg.ReconcileFullScanInterval}
 }
 
-// startReconciler 启动周期补偿与兜底扫描（engine.DueScanner）。单副本（内存后端）在本进程里运行；MySQL 后端经
+// startReconciler 启动全量补偿与到期扫描（engine.DueScanner）。单副本（内存后端）在本进程里运行；MySQL 后端经
 // dbleader 选主，两者各用一个锁名，只有 leader 副本扫描，副本数不放大扫描量。补偿与扫描的每一步都幂等，租约切换
-// 瞬间的两个 leader 不会造成重复副作用（至多多投一份任务，领取时按 state 丢弃）。
+// 瞬间的两个 leader 不会造成重复副作用（至多多投一份任务，领取时按 state 丢弃；同一个到期事项由 handler 在 state
+// 行锁下判定只生效一次）。
 func (a *application) startReconciler(ctx context.Context) error {
 	reconcile := a.reconcileLoop()
 	scan := engine.DueScanner{Server: a.server}

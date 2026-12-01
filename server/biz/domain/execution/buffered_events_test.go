@@ -200,7 +200,7 @@ func TestBufferedEventsFlushOrderOnEveryClose(t *testing.T) {
 		}, withPrefix(history.EventWorkflowTaskFailed, history.EventWorkflowSignaled)},
 		{"Failed", func(t *testing.T, store *memory.ExecutionManager, run *execution.Run) error {
 			return store.RunInTx(func(tx execution.ExecutionTx) error {
-				_, _, err := execution.RecordWorkflowTaskFailure(tx, run, run.ID, run.ID, failure(history.WorkflowTaskFailedCauseWorkflowPanic))
+				_, _, err := execution.RecordWorkflowTaskFailure(tx, run, run.ID, run.ID, failure(history.WorkflowTaskFailedCauseWorkflowPanic), 0, 0)
 				return err
 			})
 		}, withPrefix(history.EventWorkflowTaskFailed, history.EventWorkflowSignaled)},

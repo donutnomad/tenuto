@@ -31,8 +31,8 @@ func (p *RunPO) ToPO(run *execution.Run) *RunPO {
 		BranchTokenJSON:        run.BranchToken,
 		Status:                 string(run.Status),
 		CreatedAt:              run.CreatedAt,
-		DeadlineAt:             run.DeadlineAt,
-		RunDeadlineAt:          run.RunDeadlineAt,
+		DeadlineAt:             truncateMillis(run.DeadlineAt),
+		RunDeadlineAt:          truncateMillis(run.RunDeadlineAt),
 		Attempt:                run.Attempt,
 		Initiator:              run.Initiator,
 		IsCurrent:              run.IsCurrent,
@@ -56,6 +56,7 @@ func (p *WorkflowExecutionStatePO) ToPO(state *execution.WorkflowExecutionState)
 		Blocked:                     state.Blocked.Blocked,
 		OpenWorkflowTaskEventID:     state.OpenWorkflowTaskEventID,
 		OpenWorkflowTaskScheduledAt: state.WorkflowTask.OpenScheduledAt,
+		WorkflowTaskRetryAt:         truncateMillis(state.WorkflowTaskRetryAt),
 		ExecutionGeneration:         state.ExecutionGeneration,
 		CurrentActivationID:         state.CurrentActivationID,
 		CurrentActivationAttempt:    state.CurrentActivationAttempt,
@@ -64,16 +65,16 @@ func (p *WorkflowExecutionStatePO) ToPO(state *execution.WorkflowExecutionState)
 	}
 }
 
-// truncateMillis 把时间截断到毫秒。activity state 的时间列是 DATETIME(3)，MySQL 写入时把亚毫秒部分四舍五入，
-// 持久化的超时截止时间可能比进程内按纳秒计时的 timer 晚最多 0.5ms，timer 触发后复核会判为未到期。写入前向下截断，
-// 持久化的截止时间不晚于进程内 timer。ActivityStatePO.ToPO 是 activity state 写入的唯一入口：整行插入直接用它，
-// patch 写入的生成代码 ToPatch 也先调 ToPO 再取改过的列，两条路径写入的都是截断后的值。
-// 其他表不需要截断：timer 触发与 Run 超时不按持久化的截止时间复核，WFT 的超时时刻存在 execution state 的 JSON 列里。
+// truncateMillis 把时间截断到毫秒（execution.DueTime）。时间列是 DATETIME(3)，MySQL 写入时把亚毫秒部分四舍五入，
+// 持久化的截止时间可能比进程内按纳秒计时的值晚最多 0.5ms，扫描按 <= now 读出的事项在 handler 复核时会判为未到期。
+// 到期时间（Activity 的各个计时起点、timer 与 Run 的截止时间、WFT 的到期列）写入前一律向下截断；领域层构造截止
+// 时间时已经截过，这里再截一次，保证落库的值与进程内的值相同。ToPO 是这些行写入的唯一入口：整行插入直接用它，
+// patch 写入的生成代码 ToPatch 也先调 ToPO 再取改过的列。
 func truncateMillis(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
 	}
-	truncated := t.Truncate(time.Millisecond)
+	truncated := execution.DueTime(*t)
 	return &truncated
 }
 
@@ -120,7 +121,7 @@ func (p *TimerStatePO) ToPO(state *execution.TimerState) *TimerStatePO {
 		RunID:            state.RunID,
 		ScheduledEventID: state.ScheduledEventID,
 		TimerID:          state.TimerID,
-		Deadline:         state.Deadline,
+		Deadline:         execution.DueTime(state.Deadline),
 		Status:           string(state.Status),
 		Kind:             string(state.Kind),
 		CreatedAt:        state.CreatedAt,

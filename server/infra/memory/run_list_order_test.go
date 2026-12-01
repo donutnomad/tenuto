@@ -16,6 +16,10 @@ func TestRunListVisibilityContract(t *testing.T) {
 	executiontest.RunListVisibilityContract(t, func(*testing.T) execution.ExecutionManager { return memory.NewExecutionManager() })
 }
 
+func TestDueItemsContract(t *testing.T) {
+	executiontest.DueItemsContract(t, func(*testing.T) execution.ExecutionManager { return memory.NewExecutionManager() })
+}
+
 func TestRecoveryRunIDsContract(t *testing.T) {
 	executiontest.RecoveryRunIDsContract(t, func(*testing.T) execution.ExecutionManager { return memory.NewExecutionManager() })
 }

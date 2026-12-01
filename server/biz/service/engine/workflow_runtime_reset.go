@@ -251,7 +251,7 @@ func resetTermination(run *execution.Run) (execution.ResetTermination, error) {
 // 已过期的 Timer 立即触发。
 func (s *Server) startResetPendingWork(pending execution.ResetPendingWork) {
 	for _, st := range pending.Activities {
-		s.armActivityTimeouts(st, true)
+		s.armActivityTimeouts(st)
 	}
 	for _, st := range pending.Timers {
 		s.startDurableTimer(st.RunID, st.ScheduledEventID, st.Deadline)
