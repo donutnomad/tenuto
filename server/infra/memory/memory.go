@@ -660,7 +660,7 @@ func (q *TaskQueue) DequeueForWorker(ctx context.Context, workerIdentity string)
 	return q.take(ctx, sticky, untargeted)
 }
 
-// HandlesStickyRoutingDeadline 返回 false：sticky 期限到期后由引擎的期限扫描清除会话，扫描器把任务改投普通通道。
+// HandlesStickyRoutingDeadline 返回 false：sticky 期限到期后由引擎的 sticky 回落清除会话，并把任务按普通路由再投一份。
 func (q *TaskQueue) HandlesStickyRoutingDeadline() bool { return false }
 
 func (q *TaskQueue) Ack(ctx context.Context, lease protocol.TaskLease) error {

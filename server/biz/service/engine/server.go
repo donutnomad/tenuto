@@ -164,21 +164,7 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	server.scheduleUseCase = schedules.NewUseCase(deps.Schedules, server, deps.Clock, server.logger)
 	server.batches = batches.NewUseCase(deps.Batches, mgr, server, deps.Clock, server.logger)
 	server.runtime = execution.NewRuntime(mgr)
-	server.dispatcher = dispatch.NewService(wfQueue, actQueue, deps.TaskTokens.Attach,
-		// sticky 路由在投递时按会话解析（快路径与兜底扫描都经这里）；期限从 open WFT 的调度时间推导，投递晚了不推后它。
-		func(runID string, now time.Time) (dispatch.StickyAssignment, bool) {
-			session, state, err := mgr.GetStickySession(runID)
-			if err != nil || !session.Routable(state.WorkflowTaskView(), now) {
-				return dispatch.StickyAssignment{}, false
-			}
-			deadline, _ := session.Deadline(state.WorkflowTaskView())
-			return dispatch.StickyAssignment{
-				WorkerIdentity:      session.WorkerIdentity,
-				StickyGeneration:    session.Generation,
-				ExecutionGeneration: state.ExecutionGeneration,
-				Deadline:            deadline,
-			}, true
-		}, deps.Clock)
+	server.dispatcher = dispatch.NewService(wfQueue, actQueue, deps.TaskTokens.Attach, server.stickyAssignment, deps.Clock)
 	return server
 }
 

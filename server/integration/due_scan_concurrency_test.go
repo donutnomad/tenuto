@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,5 +237,117 @@ func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
 		if stale != 0 {
 			t.Fatal("the stale workflow_task_retry_at left by an older version was not rewritten")
 		}
+	}
+}
+
+// sticky 回落事务（execution.FallBackStickySession，到期 handler 在 runInTx 里执行的就是它）与同一个 Run 上的 WFT 领取、
+// 完成和 Signal 并发：两个 Server（MySQL 下各自的连接池）反复触发回落，同时 Worker 领取并完成 open WFT、Signal 不断到达。
+// 每轮先把会话绑定给 owner，回落与领取先到先得。没有事务因死锁或锁序违例失败（测试二进制里锁序违例让事务失败），
+// 每个 WFT 只 started 一次，Signal 全部落库。
+func TestStickyFallbackRacesWorkflowTaskCompletionAndSignals(t *testing.T) {
+	ctx := context.Background()
+	openStores := newReopenableWorkflowStores(t)
+	stores, secondStores := openStores(), openStores()
+	newServer := func(stores assembly.Stores) *engine.Server {
+		server := assembly.NewServer(assembly.Options{Stores: stores, WorkflowQueue: memory.NewTaskQueue(256), ActivityRouter: memory.NewActivityQueueRouter(64)})
+		t.Cleanup(server.Stop)
+		return server
+	}
+	first, second := newServer(stores), newServer(secondStores)
+	wf := &program.WorkflowConfig{Type: "sticky-fallback-race", Program: programtest.Noop()}
+	for _, server := range []*engine.Server{first, second} {
+		if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, wf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runID, err := startedRunID(first.StartWorkflow(ctx, "", wf.Type, wf.Type, "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const rounds, signalsEach = 8, 4
+	signals := 0
+	var fallbacks atomic.Int32
+	for round := range rounds {
+		// 上一轮完成之后到达的 Signal 让下一个 WFT 已调度；没有的话补一个 Signal。
+		wftID := openWorkflowTaskID(t, first, runID)
+		if wftID == 0 {
+			if _, err := first.SignalWorkflow(ctx, "", "", runID, "poke", fmt.Sprintf("open-%d", round), nil); err != nil {
+				t.Fatal(err)
+			}
+			signals++
+			wftID = openWorkflowTaskID(t, first, runID)
+		}
+		if err := stores.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+			_, err := execution.CommitWorkflowTaskStickySession(tx, runID, wftID-1, "owner", "build-1")
+			return err
+		}); err != nil {
+			t.Fatalf("round %d: bind sticky: %v", round, err)
+		}
+		errs := make(chan error, 64)
+		var wg sync.WaitGroup
+		for _, store := range []execution.ExecutionManager{stores.Executions, secondStores.Executions} {
+			wg.Go(func() {
+				for range 5 {
+					var result execution.StickyFallback
+					if err := store.RunInTx(func(tx execution.ExecutionTx) error {
+						var err error
+						result, err = execution.FallBackStickySession(tx, runID, time.Now().Add(time.Hour))
+						return err
+					}); err != nil {
+						errs <- fmt.Errorf("fallback: %w", err)
+						return
+					}
+					if result.FallbackDue {
+						fallbacks.Add(1)
+					}
+				}
+			})
+		}
+		for i := range signalsEach {
+			server := []*engine.Server{first, second}[i%2]
+			wg.Go(func() {
+				if _, err := server.SignalWorkflow(ctx, "", "", runID, "poke", fmt.Sprintf("sig-%d-%d", round, i), nil); err != nil {
+					errs <- fmt.Errorf("signal: %w", err)
+				}
+			})
+		}
+		wg.Go(func() {
+			if err := first.HandleWorkflowTaskCompleted(workflowTaskContext(t, ctx, first, stores.Executions, runID, wftID), runID, wftID, nil, ""); err != nil {
+				errs <- fmt.Errorf("complete workflow task %d: %w", wftID, err)
+			}
+		})
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Errorf("round %d: %v", round, err)
+		}
+		signals += signalsEach
+	}
+	t.Logf("sticky fallbacks that won the race: %d of %d rounds", fallbacks.Load(), rounds)
+	if n := fallbacks.Load(); n > rounds {
+		t.Errorf("fell back %d times in %d rounds, want at most one per bound workflow task", n, rounds)
+	}
+
+	events, err := first.GetEvents(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[historypkg.EventType]int{}
+	started := map[int64]int{}
+	for _, event := range events {
+		counts[event.EventType()]++
+		if event.EventType() == historypkg.EventWorkflowTaskStarted {
+			started[event.WorkflowTaskStarted.ScheduledEventID]++
+		}
+	}
+	for scheduledEventID, n := range started {
+		if n != 1 {
+			t.Errorf("workflow task %d started %d times", scheduledEventID, n)
+		}
+	}
+	if counts[historypkg.EventWorkflowSignaled] != signals || counts[historypkg.EventWorkflowTaskCompleted] != rounds {
+		t.Fatalf("WorkflowSignaled=%d WorkflowTaskCompleted=%d, want %d, %d",
+			counts[historypkg.EventWorkflowSignaled], counts[historypkg.EventWorkflowTaskCompleted], signals, rounds)
 	}
 }

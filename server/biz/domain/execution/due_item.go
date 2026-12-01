@@ -10,7 +10,7 @@ import "time"
 // 行锁下判定，只生效一次。
 // ============================================
 
-// DueItemKind 是到期事项的种类，每种对应一个到期列与一个单列范围的索引。
+// DueItemKind 是到期事项的种类，每种对应一个到期列（sticky 回落是 open WFT 的调度时间列）与一个能按它做范围扫描的索引。
 type DueItemKind string
 
 const (
@@ -29,10 +29,14 @@ const (
 	// DueWorkflowTaskRetry：blocked 的 Run 重试 WFT 的时刻 tenuto_execution_states.workflow_task_retry_at
 	// （WorkflowExecutionState.WorkflowTaskRetryAt）。
 	DueWorkflowTaskRetry DueItemKind = "workflow_task_retry"
+	// DueStickyFallback：sticky 会话有 Worker 的 Run 上 open 且尚未 started 的 WFT 的 sticky schedule-to-start 期限
+	// （tenuto_execution_states.open_workflow_task_scheduled_at 加 sticky.ScheduleToStartTimeout，不另存列），到期时按
+	// FallBackStickySession 改投普通队列。
+	DueStickyFallback DueItemKind = "sticky_fallback"
 )
 
-// DueItem 是一个到期事项：种类、Run、子项（timer 与 Activity 的调度事件 ID；WFT 超时为 open WFT 的调度事件 ID；Run
-// 截止时间与 WFT 退避为 0）与持久化的截止时间。
+// DueItem 是一个到期事项：种类、Run、子项（timer 与 Activity 的调度事件 ID；WFT 超时与 sticky 回落为 open WFT 的调度
+// 事件 ID；Run 截止时间与 WFT 退避为 0）与持久化的截止时间（sticky 回落为从调度时间推导的期限）。
 type DueItem struct {
 	Kind             DueItemKind
 	RunID            string
@@ -42,8 +46,9 @@ type DueItem struct {
 
 // DueItemStore 读到期索引。
 type DueItemStore interface {
-	// ListDueItems 返回截止时间在 dueBefore 或之前（<=）的到期事项，按截止时间升序，每种至多 limit 条。每种一条走单列
-	// 范围索引的查询；MySQL 上合成一条 UNION ALL。
+	// ListDueItems 返回截止时间在 dueBefore 或之前（<=）的到期事项，按截止时间升序，每种至多 limit 条。每种一条走索引
+	// 范围扫描的查询；MySQL 上合成一条 UNION ALL。sticky 回落只按会话有 Worker 与调度时间选取，会话是否仍
+	// 有效由触发时的 FallBackStickySession 判定。
 	ListDueItems(dueBefore time.Time, limit int) ([]DueItem, error)
 	// ListUnindexedDueRunIDs 返回到期列为 NULL、按 state 却有到期事项的 Running Run（至多 limit 个，升序）：已 started
 	// 的 open WFT 没有 workflow_task_timeout_at，或 blocked 的 Run 没有 workflow_task_retry_at。这样的行只来自不写

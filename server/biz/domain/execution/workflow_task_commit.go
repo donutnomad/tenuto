@@ -281,3 +281,40 @@ func CommitWorkflowTaskStickySession(tx ExecutionTx, runID string, closedEventID
 	}
 	return session, tx.UpdateStickySession(session)
 }
+
+// StickyFallback 是 FallBackStickySession 的结果。Cleared 表示清除了会话；FallbackDue 表示清除的原因是 open WFT
+// （调度事件 ScheduledEventID）过了 sticky schedule-to-start 期限、要改投普通队列，为 false 时清除的是已经失效（不再
+// Bound）的会话。
+type StickyFallback struct {
+	Cleared          bool
+	FallbackDue      bool
+	ScheduledEventID int64
+}
+
+// FallBackStickySession 是 sticky schedule-to-start 到期（DueStickyFallback）的事务（对标 Temporal 的 sticky
+// schedule-to-start timer task：到期时清 sticky、改在普通队列调度）。在 Run 的 execution state 行锁下按会话谓词判定：
+//
+//   - 会话没有 Worker、Run 不在运行、没有 open 且尚未 started 的 WFT（已被领取的留给领取它的 Worker 完成，已关闭的不用
+//     回落）：不写；
+//   - 会话此刻仍 Routable（期限还没到，例如副本间的时钟偏差让 timer 早到）：不写，扫描器下一轮再挂上；
+//   - 其余清除会话（sticky.Session.Cleared）：期限已过（FallbackDue）的由调用方在提交后改投普通队列；已失效的（WFT 超时
+//     或失败、reset 之后不再 Bound）只清除，它因此离开到期索引。
+//
+// 领取 WFT 的事务（BeginWorkflowActivation）与 WFT 完成事务（CommitWorkflowTaskStickySession）都取同一把行锁：判定到
+// 清除之间会话与 WFT 状态不变，回落与迟到的领取只有先拿到行锁的一方生效。
+func FallBackStickySession(tx ExecutionTx, runID string, now time.Time) (StickyFallback, error) {
+	session, err := tx.GetStickySessionForUpdate(runID)
+	if err != nil || session.WorkerIdentity == "" {
+		return StickyFallback{}, err
+	}
+	state, err := tx.GetWorkflowExecutionStateForUpdate(runID)
+	if err != nil {
+		return StickyFallback{}, err
+	}
+	view := state.WorkflowTaskView()
+	if !view.Running || view.OpenScheduledAt == nil || view.StartedScheduledEventID == view.OpenScheduledEventID || session.Routable(view, now) {
+		return StickyFallback{}, nil
+	}
+	result := StickyFallback{Cleared: true, FallbackDue: session.FallbackDue(view, now), ScheduledEventID: view.OpenScheduledEventID}
+	return result, tx.UpdateStickySession(session.Cleared())
+}

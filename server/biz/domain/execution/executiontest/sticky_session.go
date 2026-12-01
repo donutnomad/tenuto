@@ -2,6 +2,8 @@ package executiontest
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,8 +13,9 @@ import (
 )
 
 // StickySessionContract 是 execution.StickySessionStore 与 ExecutionTx 会话读写的契约，两个后端共用：会话只经事务的
-// UpdateStickySession 与 ClearStickySession 改写，与事件追加互不覆盖；事务回滚时会话不变；ClearStickySession 按代数乐观
-// 校验；回落候选只选会话有 Worker、运行中、open WFT 尚未领取且调度不晚于给定时刻的 Run，按调度时间升序。
+// UpdateStickySession 改写，与事件追加互不覆盖；事务回滚时会话不变；sticky 回落事务（FallBackStickySession）只在期限
+// 已过或会话已失效时清除会话，已领取的 WFT 不动；到期索引的 sticky 回落段（DueStickyFallback）只选会话有 Worker、open WFT
+// 尚未领取且期限（调度时间截到毫秒加 sticky.ScheduleToStartTimeout）不晚于给定时刻的 Run。
 func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution.ExecutionManager) {
 	manager := newManager(t)
 	base := contractNow.Truncate(time.Millisecond)
@@ -60,8 +63,11 @@ func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution
 		if _, _, err := manager.GetStickySession("run-sticky-missing"); !errors.Is(err, execution.ErrRunNotFound) {
 			t.Fatalf("missing run: err=%v, want ErrRunNotFound", err)
 		}
-		if _, _, err := manager.ClearStickySession(sticky.Session{RunID: "run-sticky-missing", Generation: 1}); !errors.Is(err, execution.ErrRunNotFound) {
-			t.Fatalf("clear missing run: err=%v, want ErrRunNotFound", err)
+		if err := manager.RunInTx(func(tx execution.ExecutionTx) error {
+			_, err := execution.FallBackStickySession(tx, "run-sticky-missing", base)
+			return err
+		}); !errors.Is(err, execution.ErrRunNotFound) {
+			t.Fatalf("fall back on a missing run: err=%v, want ErrRunNotFound", err)
 		}
 	})
 
@@ -110,87 +116,150 @@ func StickySessionContract(t *testing.T, newManager func(t *testing.T) execution
 		}
 	})
 
-	t.Run("ClearChecksGeneration", func(t *testing.T) {
-		const runID = "run-sticky-clear"
+	fallBack := func(runID string, now time.Time) execution.StickyFallback {
+		t.Helper()
+		var result execution.StickyFallback
+		inTx(t, manager, func(tx execution.ExecutionTx) error {
+			var err error
+			result, err = execution.FallBackStickySession(tx, runID, now)
+			return err
+		})
+		return result
+	}
+
+	t.Run("FallbackTransaction", func(t *testing.T) {
+		// 先调度再绑定：没有 open WFT 时事务提交前的调度核对要求本事务调度它。绑定事件 ID 取 1，早于 WFT 的调度。
+		const runID = "run-sticky-fallback"
 		start(runID)
-		schedule(runID, base)
+		scheduledID := schedule(runID, base)
 		bound := bind(runID, "worker-1", 1)
-		stale := bound
-		stale.Generation++
-		if generation, ok, err := manager.ClearStickySession(stale); err != nil || ok || generation != bound.Generation {
-			t.Fatalf("clear with a stale generation: generation=%d ok=%v err=%v", generation, ok, err)
+		deadline := base.Add(sticky.ScheduleToStartTimeout)
+		// 期限之前不清除（timer 早到）。
+		if result := fallBack(runID, deadline.Add(-time.Millisecond)); result != (execution.StickyFallback{}) {
+			t.Fatalf("fallback before the deadline = %+v", result)
 		}
 		if session, _ := get(runID); session != bound {
-			t.Fatalf("session changed by a rejected clear: %+v", session)
+			t.Fatalf("session changed before the deadline: %+v", session)
 		}
-		// 同一个 Worker 重新绑定：代数不变、BoundEventID 变了，按旧会话的清除不生效（ABA）。
-		rebound := bind(runID, "worker-1", 2)
-		if rebound.Generation != bound.Generation || rebound.BoundEventID == bound.BoundEventID {
-			t.Fatalf("rebound session = %+v, want the generation of %+v with a new bound event", rebound, bound)
-		}
-		if generation, ok, err := manager.ClearStickySession(bound); err != nil || ok || generation != bound.Generation {
-			t.Fatalf("clear of a superseded binding: generation=%d ok=%v err=%v", generation, ok, err)
-		}
-		if session, _ := get(runID); session != rebound {
-			t.Fatalf("session changed by a superseded clear: %+v, want %+v", session, rebound)
-		}
-		bound = rebound
-		if generation, ok, err := manager.ClearStickySession(bound); err != nil || !ok || generation != bound.Generation+1 {
-			t.Fatalf("clear: generation=%d ok=%v err=%v", generation, ok, err)
+		if result := fallBack(runID, deadline); result != (execution.StickyFallback{Cleared: true, FallbackDue: true, ScheduledEventID: scheduledID}) {
+			t.Fatalf("fallback at the deadline = %+v", result)
 		}
 		if session, _ := get(runID); session != bound.Cleared() {
-			t.Fatalf("cleared session = %+v, want %+v", session, bound.Cleared())
+			t.Fatalf("session after fallback = %+v, want %+v", session, bound.Cleared())
+		}
+		// 重复触发不再写。
+		if result := fallBack(runID, deadline.Add(time.Minute)); result != (execution.StickyFallback{}) {
+			t.Fatalf("second fallback = %+v", result)
 		}
 	})
 
-	t.Run("FallbackCandidates", func(t *testing.T) {
-		// late 与 early 有绑定、open WFT 待领取；started 的 WFT 已领取；unbound 没有绑定；closed 已结束。
-		for _, runID := range []string{"run-fb-late", "run-fb-early", "run-fb-started", "run-fb-unbound", "run-fb-closed", "run-fb-future"} {
+	t.Run("FallbackLeavesStartedWorkflowTask", func(t *testing.T) {
+		const runID = "run-sticky-fallback-started"
+		start(runID)
+		scheduledID := schedule(runID, base)
+		bound := bind(runID, "worker-1", 1)
+		if _, err := manager.Append(runID, runID, runID, history.NewWorkflowTaskStartedEvent(scheduledID, "worker-1", "build-1", 0)); err != nil {
+			t.Fatal(err)
+		}
+		if result := fallBack(runID, base.Add(time.Hour)); result != (execution.StickyFallback{}) {
+			t.Fatalf("fallback of a started workflow task = %+v", result)
+		}
+		if session, _ := get(runID); session != bound {
+			t.Fatalf("session changed by the fallback of a started workflow task: %+v", session)
+		}
+	})
+
+	t.Run("FallbackClearsInvalidatedSession", func(t *testing.T) {
+		// WFT 超时之后会话不再 Bound：下一个 WFT 走普通队列，到期时只清除会话，不算回落。
+		const runID = "run-sticky-fallback-abandoned"
+		start(runID)
+		firstID := schedule(runID, base)
+		bound := bind(runID, "worker-1", 1)
+		if _, err := manager.Append(runID, runID, runID, history.NewWorkflowTaskStartedEvent(firstID, "worker-1", "build-1", 0)); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := manager.AppendWorkflowTaskClosed(runID, runID, runID, history.NewWorkflowTaskTimedOutEvent(firstID, "timeout")); err != nil {
+			t.Fatal(err)
+		}
+		nextID := schedule(runID, base.Add(time.Second))
+		if session, state := get(runID); session != bound || session.Bound(state.WorkflowTaskView()) {
+			t.Fatalf("session after the timeout = %+v, want %+v and no longer bound", session, bound)
+		}
+		if result := fallBack(runID, base.Add(time.Second)); result != (execution.StickyFallback{Cleared: true, ScheduledEventID: nextID}) {
+			t.Fatalf("fallback of an invalidated session = %+v", result)
+		}
+		if session, _ := get(runID); session != bound.Cleared() {
+			t.Fatalf("invalidated session after fallback = %+v, want %+v", session, bound.Cleared())
+		}
+	})
+
+	t.Run("DueItems", func(t *testing.T) {
+		// due 与 early 有绑定、open WFT 待领取；started 的 WFT 已领取；unbound 没有绑定；cleared 的会话已回落；closed 已
+		// 结束；future 的期限在窗口之外。due 在亚毫秒时刻调度：期限从截到毫秒的调度时间推导。
+		subMilli := base.Add(time.Hour + 600*time.Microsecond)
+		dueAt := subMilli.Truncate(time.Millisecond).Add(sticky.ScheduleToStartTimeout)
+		runs := []string{"run-due-sticky", "run-due-early", "run-due-started", "run-due-unbound", "run-due-cleared", "run-due-closed", "run-due-future"}
+		for _, runID := range runs {
 			start(runID)
 		}
-		// 先调度再绑定：没有 open WFT 时事务提交前的调度核对要求本事务调度它。绑定事件 ID 取 1，早于这些 WFT 的调度。
-		schedule("run-fb-late", base.Add(2*time.Second))
-		bind("run-fb-late", "worker-1", 1)
-		schedule("run-fb-early", base.Add(time.Second))
-		bind("run-fb-early", "worker-1", 1)
-		startedID := schedule("run-fb-started", base)
-		bind("run-fb-started", "worker-1", 1)
-		if _, err := manager.Append("run-fb-started", "run-fb-started", "run-fb-started", history.NewWorkflowTaskStartedEvent(startedID, "worker-1", "build-1", 0)); err != nil {
+		dueID := schedule("run-due-sticky", subMilli)
+		bind("run-due-sticky", "worker-1", 1)
+		earlyID := schedule("run-due-early", subMilli.Add(-time.Second))
+		bind("run-due-early", "worker-1", 1)
+		startedID := schedule("run-due-started", subMilli.Add(-time.Minute))
+		bind("run-due-started", "worker-1", 1)
+		if _, err := manager.Append("run-due-started", "run-due-started", "run-due-started", history.NewWorkflowTaskStartedEvent(startedID, "worker-1", "build-1", 0)); err != nil {
 			t.Fatal(err)
 		}
-		schedule("run-fb-unbound", base)
-		schedule("run-fb-closed", base)
-		bind("run-fb-closed", "worker-1", 1)
-		if _, err := manager.Append("run-fb-closed", "run-fb-closed", "run-fb-closed", history.NewWorkflowTerminatedEvent("stop")); err != nil {
+		schedule("run-due-unbound", subMilli.Add(-time.Minute))
+		schedule("run-due-cleared", subMilli.Add(-time.Minute))
+		bind("run-due-cleared", "worker-1", 1)
+		if result := fallBack("run-due-cleared", dueAt); !result.FallbackDue {
+			t.Fatalf("fallback of run-due-cleared = %+v", result)
+		}
+		schedule("run-due-closed", subMilli.Add(-time.Minute))
+		bind("run-due-closed", "worker-1", 1)
+		if _, err := manager.Append("run-due-closed", "run-due-closed", "run-due-closed", history.NewWorkflowTerminatedEvent("stop")); err != nil {
 			t.Fatal(err)
 		}
-		schedule("run-fb-future", base.Add(time.Minute))
-		bind("run-fb-future", "worker-1", 1)
+		schedule("run-due-future", subMilli.Add(time.Minute))
+		bind("run-due-future", "worker-1", 1)
 
-		candidates, err := manager.ListStickyFallbackCandidates(base.Add(2*time.Second), 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, candidate := range candidates {
-			got = append(got, candidate.State.RunID)
-			if candidate.Session.RunID != candidate.State.RunID || candidate.Session.WorkerIdentity != "worker-1" {
-				t.Errorf("candidate %s session = %+v", candidate.State.RunID, candidate.Session)
+		stickyDue := func(dueBefore time.Time, limit int) []string {
+			t.Helper()
+			items, err := manager.ListDueItems(dueBefore, limit)
+			if err != nil {
+				t.Fatal(err)
 			}
+			var got []string
+			for _, item := range items {
+				if item.Kind == execution.DueStickyFallback && slices.Contains(runs, item.RunID) {
+					got = append(got, fmt.Sprintf("%s/%d@%s", item.RunID, item.ScheduledEventID, item.Deadline.UTC().Format(time.RFC3339Nano)))
+				}
+			}
+			return got
 		}
-		if want := []string{"run-fb-early", "run-fb-late"}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-			t.Fatalf("fallback candidates = %v, want %v", got, want)
+		item := func(runID string, scheduledEventID int64, deadline time.Time) string {
+			return fmt.Sprintf("%s/%d@%s", runID, scheduledEventID, deadline.UTC().Format(time.RFC3339Nano))
 		}
-		if limited, err := manager.ListStickyFallbackCandidates(base.Add(2*time.Second), 1); err != nil || len(limited) != 1 || limited[0].State.RunID != "run-fb-early" {
-			t.Fatalf("limited candidates = %+v err=%v", limited, err)
+		early := item("run-due-early", earlyID, dueAt.Add(-time.Second))
+		due := item("run-due-sticky", dueID, dueAt)
+		if got := stickyDue(dueAt, 100); !slices.Equal(got, []string{early, due}) {
+			t.Fatalf("sticky due items at the deadline = %v, want %v", got, []string{early, due})
 		}
-		// 清除之后不再是候选。
-		early := candidates[0].Session
-		if _, ok, err := manager.ClearStickySession(early); err != nil || !ok {
-			t.Fatalf("clear early: ok=%v err=%v", ok, err)
+		// 毫秒边界：早 1ms 的 dueBefore 不返回 due。
+		if got := stickyDue(dueAt.Add(-time.Millisecond), 100); !slices.Equal(got, []string{early}) {
+			t.Fatalf("sticky due items 1ms before the deadline = %v, want %v", got, []string{early})
 		}
-		if after, err := manager.ListStickyFallbackCandidates(base.Add(2*time.Second), 0); err != nil || len(after) != 1 || after[0].State.RunID != "run-fb-late" {
-			t.Fatalf("candidates after clearing = %+v err=%v", after, err)
+		if got := stickyDue(dueAt, 1); !slices.Equal(got, []string{early}) {
+			t.Fatalf("limited sticky due items = %v, want %v", got, []string{early})
+		}
+		// 回落之后不再返回。
+		if result := fallBack("run-due-early", dueAt); !result.FallbackDue {
+			t.Fatalf("fallback of run-due-early = %+v", result)
+		}
+		if got := stickyDue(dueAt, 100); !slices.Equal(got, []string{due}) {
+			t.Fatalf("sticky due items after a fallback = %v, want %v", got, []string{due})
 		}
 	})
 }

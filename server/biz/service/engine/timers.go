@@ -32,6 +32,9 @@ const (
 	// timerActivityTimeout 是扫描器按 Activity 的到期列（最早生效的超时，timeout_at）挂的 timer：到期时读 state，处理
 	// 截止时间已到的那一类超时（handleActivityTimeoutDue）。提交副本按类型挂上面四种。
 	timerActivityTimeout
+	// timerStickyFallback 是 open WFT 的 sticky schedule-to-start 期限（DueStickyFallback），ScheduledEventID 为 open WFT
+	// 的调度事件 ID：到期时按会话谓词清除会话、改投普通队列（handleStickyFallbackDue）。
+	timerStickyFallback
 )
 
 // activityTimeoutKinds 是 Activity 四类超时的 timer 种类及其超时种类。
@@ -200,6 +203,8 @@ func (s *Server) fireTimer(ref timerRef) {
 		s.handleTimerFired(ctx, ref.RunID, ref.ScheduledEventID)
 	case timerActivityTimeout:
 		s.handleActivityTimeoutDue(ref.RunID, ref.ScheduledEventID)
+	case timerStickyFallback:
+		s.handleStickyFallbackDue(ctx, ref.RunID)
 	default:
 		if reason, ok := activityTimeoutKinds[ref.Kind]; ok {
 			s.handleActivityTimeout(ref.RunID, ref.ScheduledEventID, reason)

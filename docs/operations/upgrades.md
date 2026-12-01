@@ -38,7 +38,7 @@ Workflow Task 被 Worker 领取之后、完成之前到达的事实（Signal、U
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
 | N | 迁移建表；能读缓冲区、在 Workflow Task 关闭与 Run 关闭时写入 History、按去重键查缓冲区，但不把事实写进缓冲区，事实照常直接写 History（N+1 回滚到 N 后，某个 Run 的缓冲区还有事实时，N 在这个 Workflow Task 关闭前继续缓冲，事实顺序不乱）。新增的用户可见变化只有 `WorkflowTaskFailed(force_close)`（见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)） | 与上一版本混跑、回滚到上一版本都安全：缓冲表一直为空，上一版本不读它；上一版本能读 `force_close` 事件 |
-| N+1（本版本） | 开始把事实写进缓冲区。用户可见变化：WFT 进行期间到达的 Signal 应答 `event_id` 为 0、停在 `Accepted` 阶段的 Update 应答 `accepted_event_id` 为 0；这些 Signal 与 Update 在这个 WFT 关闭之前对 Query 不可见；History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件（见 [Event History](/concepts/event-history#执行期间到达的事实)） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失；N 认识缓冲区，回滚到 N 后缓冲区非空的 Run 在当前 WFT 关闭时照常写入 History |
+| N+1 | 开始把事实写进缓冲区。用户可见变化：WFT 进行期间到达的 Signal 应答 `event_id` 为 0、停在 `Accepted` 阶段的 Update 应答 `accepted_event_id` 为 0；这些 Signal 与 Update 在这个 WFT 关闭之前对 Query 不可见；History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件（见 [Event History](/concepts/event-history#执行期间到达的事实)） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失；N 认识缓冲区，回滚到 N 后缓冲区非空的 Run 在当前 WFT 关闭时照常写入 History |
 
 N 之后的检查：`SELECT COUNT(*) FROM tenuto_buffered_events` 恒为 0。
 
@@ -60,7 +60,7 @@ WHERE s.open_workflow_task_event_id = 0
 
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
-| N（本版本） | 写两个到期列；到期扫描触发全部到期事项；上一版本写下的、到期列为 NULL 的 started Workflow Task 与 blocked Run 每 30 秒按 state 现算一次；上一版本留下的旧到期时间由加锁读到这一行的事务改写正确；删除周期补偿（`WORKFLOW_RECONCILE_INTERVAL` 不再读取）与启动恢复里的定时器挂载 | 可以与上一版本混跑、回滚到上一版本：扫描锁换了名字，上一版本持有旧锁 `workflow:due-scanner` 时本版本的扫描照常运行，两边的兜底扫描并存期间同一行投递意图至多多投一份（领取时丢弃）；上一版本 leader 的到期接管与本版本的扫描同时触发同一个事项时，由 state 行锁判定只生效一次；回滚后上一版本不读新列 |
+| N | 写两个到期列；到期扫描触发全部到期事项；上一版本写下的、到期列为 NULL 的 started Workflow Task 与 blocked Run 每 30 秒按 state 现算一次；上一版本留下的旧到期时间由加锁读到这一行的事务改写正确；删除周期补偿（`WORKFLOW_RECONCILE_INTERVAL` 不再读取）与启动恢复里的定时器挂载 | 可以与上一版本混跑、回滚到上一版本：扫描锁换了名字，上一版本持有旧锁 `workflow:due-scanner` 时本版本的扫描照常运行，两边的兜底扫描并存期间同一行投递意图至多多投一份（领取时丢弃）；上一版本 leader 的到期接管与本版本的扫描同时触发同一个事项时，由 state 行锁判定只生效一次；回滚后上一版本不读新列 |
 | N+1 | 删除到期列为 NULL 的现算（`ListUnindexedDueRunIDs`）与旧到期时间的改写 | 只能与 N 混跑、只能回滚到 N |
 
 发布 N+1 之前确认全部副本都已是 N，并且下面的查询为 0（没有到期列为 NULL 的 started Workflow Task 与 blocked Run；它按 `open_workflow_task_event_id` 与 `blocked` 两个索引取行，再按主键关联 `tenuto_runs`）：
@@ -76,6 +76,17 @@ WHERE s.status = 'Running' AND r.config_error = ''
 ConfigError 暂停的 Run 不计：退避到期时它的重试时刻被清掉，等 set-policy 恢复或升级重新调度。
 
 N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现。
+
+### Sticky 回落进到期队列（无迁移）
+
+sticky schedule-to-start 期限（Workflow Task 调度后 5 秒）改为到期事项：从待领取 Workflow Task 的调度时间列推导，不新增列；定向投递的副本按期限挂 timer，到期扫描的 leader 兜底，回落在 Run 的 state 行锁下判定。兜底扫描里单独的回落循环删除。旧的 sticky 期限列 `sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与已退役的派发记录表 `tenuto_task_dispatches` 本版本不再引用（不读不写，保留期整树删除不再删派发记录），下一版删除。
+
+| 版本 | 行为 | 混跑与回滚 |
+| --- | --- | --- |
+| N（本版本） | sticky 回落按到期事项触发；不写 `sticky_expires_at`，不读写 `tenuto_task_dispatches` | 可以与上一版本混跑、回滚到上一版本：上一版本是到期扫描 leader 时按它的回落扫描处理，本版本是 leader 时按到期事项处理，两者都按 sticky 会话判定，同一个 Workflow Task 只回落一次；上一版本不读 `sticky_expires_at`，它在整树删除时删除的派发记录只剩步 2c 之前的版本留下的行 |
+| N+1 | 迁移删除 `sticky_expires_at`、`idx_wf_exec_states_sticky_fallback` 与 `tenuto_task_dispatches` | 只能与 N 混跑、只能回滚到 N：N 之前的版本写 sticky 会话时写 `sticky_expires_at`、整树删除时删 `tenuto_task_dispatches`，表与列删除之后报错 |
+
+发布 N+1 之前确认全部副本都已是 N（readiness 的版本信息或部署清单）。
 
 ## Capability 握手
 

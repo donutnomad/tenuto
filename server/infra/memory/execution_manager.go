@@ -192,7 +192,7 @@ func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execu
 	add(scheduled)
 	add(started)
 
-	var wftTimeouts, wftRetries []execution.DueItem
+	var wftTimeouts, wftRetries, stickyFallbacks []execution.DueItem
 	m.WorkflowExecutionStateStore.mu.RLock()
 	for runID, state := range m.WorkflowExecutionStateStore.states {
 		if scheduledEventID, deadline, ok := state.WorkflowTaskTimeoutDeadline(); ok && due(deadline) {
@@ -201,10 +201,17 @@ func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execu
 		if state.Blocked.Blocked && state.WorkflowTaskRetryAt != nil && due(*state.WorkflowTaskRetryAt) {
 			wftRetries = append(wftRetries, execution.DueItem{Kind: execution.DueWorkflowTaskRetry, RunID: runID, Deadline: *state.WorkflowTaskRetryAt})
 		}
+		// sticky 回落与 MySQL 的那一段相同：会话有 Worker、open WFT 尚未领取，期限从调度时间推导，不看会话是否仍 Bound。
+		if scheduledAt := state.WorkflowTask.OpenScheduledAt; scheduledAt != nil && m.WorkflowExecutionStateStore.sessionLocked(runID).WorkerIdentity != "" {
+			if deadline := scheduledAt.Add(sticky.ScheduleToStartTimeout); due(deadline) {
+				stickyFallbacks = append(stickyFallbacks, execution.DueItem{Kind: execution.DueStickyFallback, RunID: runID, ScheduledEventID: state.OpenWorkflowTaskEventID, Deadline: deadline})
+			}
+		}
 	}
 	m.WorkflowExecutionStateStore.mu.RUnlock()
 	add(wftTimeouts)
 	add(wftRetries)
+	add(stickyFallbacks)
 
 	slices.SortStableFunc(items, func(a, b execution.DueItem) int { return a.Deadline.Compare(b.Deadline) })
 	return items, nil
@@ -401,14 +408,6 @@ func (m *ExecutionManager) ForkBranch(req execution.ForkBranchRequest) (*executi
 	}
 	m.forkEventsTo(req.SourceRunID, req.NewRunID, req.ForkNodeID)
 	return &execution.ForkBranchResponse{BranchToken: token}, nil
-}
-
-// ClearStickySession 与事务串行（持有 txMu）：事务读到会话到提交写回之间，扫描不能插进来清除它，否则提交会用读到的
-// 旧会话覆盖清除的结果、代数倒退。MySQL 上同样由行锁串行。
-func (m *ExecutionManager) ClearStickySession(seen sticky.Session) (int64, bool, error) {
-	m.txMu.Lock()
-	defer m.txMu.Unlock()
-	return m.WorkflowExecutionStateStore.clearStickySession(seen)
 }
 
 // RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；存储自带的单写入便捷方法
@@ -1378,7 +1377,7 @@ func (t *memExecutionTx) commit() error {
 	if err := t.commitBufferOps(); err != nil {
 		return err
 	}
-	// 会话与 execution state 同一行：在这一行的事件之后写入。事务持有 txMu，期间没有别的写入改它（见 ClearStickySession）。
+	// 会话与 execution state 同一行：在这一行的事件之后写入。会话只经事务改写，事务持有 txMu，期间没有别的写入改它。
 	for _, session := range t.pendingSessions {
 		t.executionStates.putSession(session)
 	}

@@ -53,8 +53,8 @@ func TestMySQLUsesDefaultStrictSQLMode(t *testing.T) {
 // 零值 time.Time 落库会被写成 '0000-00-00'，在默认 sql_mode 下报
 // Error 1292: Incorrect datetime value —— 即使列 nullable 也拒绝。
 //
-// 可空的时间列（open_workflow_task_scheduled_at、sticky_expires_at）都用 *time.Time，无值时写 SQL NULL。
-// 本用例跑完整链路：Create → 调度 WFT → 事务内绑定 sticky → 清 sticky → 领取 WFT → 回读，全程不得报错。
+// 可空的时间列（open_workflow_task_scheduled_at）用 *time.Time，无值时写 SQL NULL；不再引用的 sticky_expires_at 插入时
+// 取列默认值 NULL。本用例跑完整链路：Create → 调度 WFT → 事务内绑定 sticky → sticky 回落 → 领取 WFT → 回读，全程不得报错。
 func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
 	store := requireMySQL(t)
 
@@ -89,11 +89,15 @@ func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
 		t.Fatal("open_workflow_task_scheduled_at is NULL while the workflow task waits to be claimed")
 	}
 
-	// 关键一步：清 sticky 写 NULL —— 修复前这里直接 Error 1292。
-	if _, cleared, err := store.Executions.ClearStickySession(session); err != nil {
-		t.Fatalf("ClearStickySession 在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
-	} else if !cleared {
-		t.Fatal("ClearStickySession 未生效")
+	// 关键一步：sticky 回落事务清除会话并写回这一行 —— 修复前写零值时间这里直接 Error 1292。
+	var fallback execution.StickyFallback
+	if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+		fallback, err = execution.FallBackStickySession(tx, run.ID, time.Now().Add(sticky.ScheduleToStartTimeout+time.Second))
+		return err
+	}); err != nil {
+		t.Fatalf("sticky 回落在默认 sql_mode 下失败（缺陷 4 回归）: %v", err)
+	} else if !fallback.Cleared {
+		t.Fatalf("sticky 回落未生效: %+v", fallback)
 	}
 	cleared, _, err := store.Executions.GetStickySession(run.ID)
 	if err != nil {

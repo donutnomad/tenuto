@@ -1059,7 +1059,6 @@ type WorkflowExecutionStateSchemaType struct {
 	StickyGeneration            gsql.IntField      // int64
 	StickyExecutionGeneration   gsql.IntField      // int64
 	StickyBoundEventID          gsql.IntField      // int64
-	StickyExpiresAt             gsql.DateTimeField // *time.Time
 	StateVersion                gsql.IntField      // int64
 	UpdatedAt                   gsql.DateTimeField // time.Time
 	fieldType                   WorkflowExecutionStatePO
@@ -1104,7 +1103,6 @@ func (t *WorkflowExecutionStateSchemaType) WithTable(tableName string) {
 	t.StickyGeneration = t.StickyGeneration.WithTable(&tn)
 	t.StickyExecutionGeneration = t.StickyExecutionGeneration.WithTable(&tn)
 	t.StickyBoundEventID = t.StickyBoundEventID.WithTable(&tn)
-	t.StickyExpiresAt = t.StickyExpiresAt.WithTable(&tn)
 	t.StateVersion = t.StateVersion.WithTable(&tn)
 	t.UpdatedAt = t.UpdatedAt.WithTable(&tn)
 }
@@ -1153,7 +1151,6 @@ func (t WorkflowExecutionStateSchemaType) AllFields() field.BaseFields {
 		t.StickyGeneration,
 		t.StickyExecutionGeneration,
 		t.StickyBoundEventID,
-		t.StickyExpiresAt,
 		t.StateVersion,
 		t.UpdatedAt,
 	}
@@ -1195,7 +1192,6 @@ var WorkflowExecutionStateSchema = WorkflowExecutionStateSchemaType{
 	StickyGeneration:            gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_generation"),
 	StickyExecutionGeneration:   gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_execution_generation"),
 	StickyBoundEventID:          gsql.IntFieldOf[int64]("tenuto_execution_states", "sticky_bound_event_id"),
-	StickyExpiresAt:             gsql.DateTimeFieldOf[*time.Time]("tenuto_execution_states", "sticky_expires_at"),
 	StateVersion:                gsql.IntFieldOf[int64]("tenuto_execution_states", "state_version"),
 	UpdatedAt:                   gsql.DateTimeFieldOf[time.Time]("tenuto_execution_states", "updated_at"),
 	fieldType:                   WorkflowExecutionStatePO{},
@@ -1451,7 +1447,7 @@ func (t *TimerStatePO) ToPatch(input *execution.TimerState) map[string]any {
 	return values
 }
 
-// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation, sticky_expires_at, sticky_generation, sticky_worker_build_id, sticky_worker_identity, workflow_task_timeout_at
+// Missing fields: blocked_json, current_waiting_json, needs_workflow_task, open_waits_json, search_attributes_json, sticky_bound_event_id, sticky_execution_generation, sticky_generation, sticky_worker_build_id, sticky_worker_identity, workflow_task_timeout_at
 func (w *WorkflowExecutionStatePO) ToPatch(input *execution.WorkflowExecutionState) map[string]any {
 	b := w.ToPO(input)
 	fields := input.ExportPatch()

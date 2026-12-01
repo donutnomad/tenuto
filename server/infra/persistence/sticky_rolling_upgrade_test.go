@@ -31,7 +31,6 @@ func previousVersionWorkflowTaskFence(task protocol.Task, row *executionrepo.Wor
 // TestPreviousVersionFenceAcceptsTokensOfThisVersion 固定滚动升级的兼容（设计 C 1.5）：本版本在 WFT 完成事务里维护
 // sticky_generation 与 sticky_worker_identity / build（换 Worker 与清除时代数加一），并照常把会话代数签进 token；
 // 上一版本副本按旧 fence 校验本版本签发的 token，结果与升级前相同：当前的 sticky 与普通 token 通过，会话更替之后的旧 token 被拒绝。
-// 本版本写会话时把 sticky_expires_at 置 NULL，上一版本的回落扫描不会按残留的期限误判。
 func TestPreviousVersionFenceAcceptsTokensOfThisVersion(t *testing.T) {
 	store := requireMySQL(t)
 	const runID = "run-sticky-rolling"
@@ -116,8 +115,8 @@ func TestPreviousVersionFenceAcceptsTokensOfThisVersion(t *testing.T) {
 	firstTask := issue(first, "worker-a")
 	accepts("first workflow task (normal route)", firstTask)
 	complete(first, "worker-a")
-	if po := row(); po.StickyWorkerIdentity != "worker-a" || po.StickyGeneration != 1 || po.StickyExpiresAt != nil {
-		t.Fatalf("after binding worker-a: identity=%q generation=%d expires=%v", po.StickyWorkerIdentity, po.StickyGeneration, po.StickyExpiresAt)
+	if po := row(); po.StickyWorkerIdentity != "worker-a" || po.StickyGeneration != 1 {
+		t.Fatalf("after binding worker-a: identity=%q generation=%d", po.StickyWorkerIdentity, po.StickyGeneration)
 	}
 
 	second := schedule()
@@ -139,8 +138,8 @@ func TestPreviousVersionFenceAcceptsTokensOfThisVersion(t *testing.T) {
 
 	// 全量完成清除绑定：代数再加一，之后的普通投递照常通过旧 fence。
 	complete(third, "")
-	if po := row(); po.StickyWorkerIdentity != "" || po.StickyGeneration != 3 || po.StickyExpiresAt != nil {
-		t.Fatalf("after a full completion: identity=%q generation=%d expires=%v", po.StickyWorkerIdentity, po.StickyGeneration, po.StickyExpiresAt)
+	if po := row(); po.StickyWorkerIdentity != "" || po.StickyGeneration != 3 {
+		t.Fatalf("after a full completion: identity=%q generation=%d", po.StickyWorkerIdentity, po.StickyGeneration)
 	}
 	fourth := schedule()
 	fourthTask := issue(fourth, "worker-c")

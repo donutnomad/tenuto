@@ -173,8 +173,7 @@ func stickySessionOf(row *WorkflowExecutionStatePO) sticky.Session {
 	}
 }
 
-// stickySessionColumns 是写会话的列。sticky_expires_at 一并置 NULL：本版本不再写这个期限，滚动升级期间上一版本副本按它
-// 扫描回落，留下的旧值不能让它误判。
+// stickySessionColumns 是写会话的列。旧列 sticky_expires_at 不再引用：上一版本副本不读它，下一版迁移删除（见 po.go）。
 func stickySessionColumns(session sticky.Session) map[string]any {
 	return map[string]any{
 		"sticky_worker_identity":      session.WorkerIdentity,
@@ -182,7 +181,6 @@ func stickySessionColumns(session sticky.Session) map[string]any {
 		"sticky_generation":           session.Generation,
 		"sticky_execution_generation": session.ExecutionGeneration,
 		"sticky_bound_event_id":       session.BoundEventID,
-		"sticky_expires_at":           nil,
 	}
 }
 
@@ -201,59 +199,6 @@ func (s *Repository) GetStickySession(runID string) (sticky.Session, *execution.
 		return sticky.Session{}, nil, err
 	}
 	return stickySessionOf(rows[0]), state, nil
-}
-
-// ClearStickySession 是一条带 sticky_generation = ? AND sticky_bound_event_id = ? 条件的 UPDATE。没有更新到行时再读一次，
-// 区分 Run 不存在与会话已变。
-func (s *Repository) ClearStickySession(seen sticky.Session) (int64, bool, error) {
-	runID := seen.RunID
-	cleared := seen.Cleared()
-	result := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
-		Where(WorkflowExecutionStateSchema.RunID.Eq(runID),
-			WorkflowExecutionStateSchema.StickyGeneration.Eq(seen.Generation),
-			WorkflowExecutionStateSchema.StickyBoundEventID.Eq(seen.BoundEventID)).
-		Update(s.db, stickySessionColumns(cleared))
-	if result.Error != nil {
-		return 0, false, result.Error
-	}
-	if result.RowsAffected > 0 {
-		return cleared.Generation, true, nil
-	}
-	session, _, err := s.GetStickySession(runID)
-	if err != nil {
-		return 0, false, err
-	}
-	return session.Generation, false, nil
-}
-
-// ListStickyFallbackCandidates 走索引 idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity)：
-// open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，范围扫描只经过等待领取超过期限的 WFT，sticky_worker_identity
-// 在索引里过滤。已结束的 Run 这一列为 NULL，惰性失效的会话不会因为 Run 结束而堆进扫描范围。
-func (s *Repository) ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]execution.StickyFallbackCandidate, error) {
-	query := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
-		Where(
-			WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt.Lte(&scheduledBefore),
-			WorkflowExecutionStateSchema.StickyWorkerIdentity.Not(""),
-			WorkflowExecutionStateSchema.Status.Eq(string(history.StatusRunning)),
-		).
-		// 只按索引的第一列排序：顺序直接来自索引，LIMIT 读够即停。
-		Order(WorkflowExecutionStateSchema.OpenWorkflowTaskScheduledAt)
-	if limit > 0 {
-		query = query.Limit(limit)
-	}
-	rows, err := infradb.Find(s.db, query)
-	if err != nil {
-		return nil, err
-	}
-	candidates := make([]execution.StickyFallbackCandidate, 0, len(rows))
-	for _, row := range rows {
-		state, err := executionStateRowToState(row)
-		if err != nil {
-			return nil, err
-		}
-		candidates = append(candidates, execution.StickyFallbackCandidate{Session: stickySessionOf(row), State: state})
-	}
-	return candidates, nil
 }
 
 // SetWorkflowTaskRetryAt 在本事务持有行锁的 state 上记下重试时刻，随 flushStates 写回（workflow_task_retry_at）。

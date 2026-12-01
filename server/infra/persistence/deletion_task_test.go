@@ -8,8 +8,6 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
-	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
-	"github.com/donutnomad/tenuto/server/infra/persistence/dispatchrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/executionrepo"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 	"gorm.io/gorm"
@@ -80,14 +78,7 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 	if n := countRows(t, store, &executionrepo.RunSearchAttributePO{}, "run_id = ?", "run-1"); n != 1 {
 		t.Fatalf("run search attribute rows = %d, want 1", n)
 	}
-	// 附属状态：dispatch + 投递意图 + activity state + timer state。
-	if err := store.db.Create(&dispatchrepo.TaskDispatchPO{
-		Namespace: "default", TaskType: "activity", RunID: "run-1",
-		ScheduledEventID: 1, Attempt: 1, Status: "pending",
-		CreatedAt: time.Now(), UpdatedAt: time.Now(),
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
+	// 附属状态：投递意图 + activity state + timer state。
 	if err := store.db.Create(&executionrepo.RunTaskPO{
 		RunID: "run-1", Kind: "activity_task", ScheduledEventID: 1, Namespace: "default",
 		FireAt: time.Now(), CreatedAt: time.Now(), UpdatedAt: time.Now(),
@@ -125,7 +116,6 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 		{"runs", &executionrepo.RunPO{}, "id = ?", []any{"run-1"}},
 		{"execution states", &executionrepo.WorkflowExecutionStatePO{}, "run_id = ?", []any{"run-1"}},
 		{"run search attributes", &executionrepo.RunSearchAttributePO{}, "run_id = ?", []any{"run-1"}},
-		{"task dispatches", &dispatchrepo.TaskDispatchPO{}, "run_id = ?", []any{"run-1"}},
 		{"run tasks", &executionrepo.RunTaskPO{}, "run_id = ?", []any{"run-1"}},
 		{"timer states", &executionrepo.TimerStatePO{}, "run_id = ?", []any{"run-1"}},
 		{"history tree", &executionrepo.HistoryTreePO{}, "tree_id = ?", []any{"tree-1"}},
@@ -273,7 +263,7 @@ func TestRetentionDeleteOrderInvariantUnderInterruption(t *testing.T) {
 func simulateDeleteSteps(t *testing.T, store *Store, treeID string, runIDs []string, stopAfter int) {
 	t.Helper()
 	if stopAfter >= 1 {
-		if err := store.db.Where("run_id IN ?", runIDs).Delete(&dispatchrepo.TaskDispatchPO{}).Error; err != nil {
+		if err := store.db.Where("run_id IN ?", runIDs).Delete(&executionrepo.RunTaskPO{}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -339,9 +329,6 @@ func TestRetentionDeleteTreeIsIdempotent(t *testing.T) {
 		}
 	}
 }
-
-// ── 验收 11：task_dispatches 被清理 ──
-// （已在验收 1 的表清单里逐表断言。）
 
 // ── 验收 13：5 种终态全部触发投递 ──
 
@@ -593,9 +580,11 @@ func TestLateCallbacksOnCollectedRunReturnRunNotFound(t *testing.T) {
 				return err
 			})
 		},
-		"ClearStickySession": func() error {
-			_, _, err := store.Executions.ClearStickySession(sticky.Session{RunID: "run-gone", Generation: 1})
-			return err
+		"FallBackStickySession": func() error {
+			return store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+				_, err := execution.FallBackStickySession(tx, "run-gone", time.Now())
+				return err
+			})
 		},
 	}
 	for name, call := range calls {

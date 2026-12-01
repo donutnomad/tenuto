@@ -101,7 +101,8 @@ type WorkflowTaskProjection struct {
 	// 下一个 WFT 关闭时清除。
 	CloseAttempted bool `json:"close_attempted,omitempty"`
 	// OpenScheduledAt 是 open 且尚未 started 的 WFT 的 WorkflowTaskScheduled 时间；WFT started、关闭或 Run 结束时清空。
-	// sticky schedule-to-start 期限从它推导（sticky.Session），MySQL 上另存一列供回落扫描按索引选取。
+	// sticky schedule-to-start 期限从它推导（sticky.Session），MySQL 上另存一列，到期索引按它选取 sticky 回落
+	// （DueStickyFallback）。截到毫秒（DueTime），与 DATETIME(3) 列的值相同。
 	OpenScheduledAt *time.Time `json:"open_scheduled_at,omitempty"`
 	// LastAbandonedEventID 是最近一个 WorkflowTaskTimedOut 或非重做 WorkflowTaskFailed 的事件 ID：在它之前绑定的
 	// sticky 会话不再接手后续的 WFT（对标 Temporal 在 WFT 超时与失败时 ClearStickyTaskQueue）。
@@ -114,25 +115,12 @@ type WorkflowExecutionStateStore interface {
 	ListWorkflowExecutionStates(runIDs []string) (map[string]*WorkflowExecutionState, error)
 }
 
-// StickySessionStore 读写 Run 的 sticky 会话（sticky.Session）。会话与 execution state 存在同一行，但不经
-// reducer：只有 WFT 完成事务（ExecutionTx.UpdateStickySession）与回落扫描（ClearStickySession）改写它。Run 不存在时
-// 各方法返回 ErrRunNotFound。
+// StickySessionStore 读 Run 的 sticky 会话（sticky.Session）。会话与 execution state 存在同一行，但不经 reducer：只有
+// WFT 完成事务（CommitWorkflowTaskStickySession）与 sticky 回落事务（FallBackStickySession）经 ExecutionTx 改写它。
+// Run 不存在时返回 ErrRunNotFound。
 type StickySessionStore interface {
 	// GetStickySession 返回 Run 的 sticky 会话与同一次读取得到的 execution state。
 	GetStickySession(runID string) (sticky.Session, *WorkflowExecutionState, error)
-	// ClearStickySession 在 Run 的会话仍是读到的 seen（代数与 BoundEventID 都没变）时清除它（sticky.Session.Cleared），
-	// 返回当前代数与是否清除。同一个 Worker 重新绑定不改代数、只改 BoundEventID，所以两项都要比较，扫描不会清掉刚建立的
-	// 绑定。不在事务里：MySQL 上是一条带 sticky_generation 与 sticky_bound_event_id 条件的 UPDATE，只锁这一行。
-	ClearStickySession(seen sticky.Session) (int64, bool, error)
-	// ListStickyFallbackCandidates 返回会话有 Worker、Run 运行中、open WFT 尚未领取且在 scheduledBefore 或之前调度的 Run，
-	// 按调度时间升序，limit > 0 时封顶。调用方按 sticky.Session 的谓词复核。
-	ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]StickyFallbackCandidate, error)
-}
-
-// StickyFallbackCandidate 是回落扫描选出的一个 Run：会话与同一次读取得到的 execution state。
-type StickyFallbackCandidate struct {
-	Session sticky.Session
-	State   *WorkflowExecutionState
 }
 
 func NewWorkflowExecutionState(run *Run) *WorkflowExecutionState {
@@ -557,7 +545,7 @@ func applyWorkflowTaskRoutingFacts(task *WorkflowTaskProjection, event history.E
 	typ := event.EventType()
 	switch {
 	case typ == history.EventWorkflowTaskScheduled:
-		scheduledAt := event.Timestamp
+		scheduledAt := DueTime(event.Timestamp)
 		task.OpenScheduledAt = &scheduledAt
 	case typ == history.EventWorkflowTaskStarted || history.IsWorkflowTaskCloseEventType(typ) || history.IsWorkflowTerminalEventType(typ):
 		if task.OpenScheduledAt == nil && !abandonsWorkflowTask(event) {

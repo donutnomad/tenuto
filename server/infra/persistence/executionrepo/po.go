@@ -227,7 +227,7 @@ type WorkflowExecutionStatePO struct {
 	Blocked                 bool       `gorm:"column:blocked"`
 	NeedsWorkflowTask       bool       `gorm:"column:needs_workflow_task"`
 	OpenWorkflowTaskEventID int64      `gorm:"column:open_workflow_task_event_id"`
-	// OpenWorkflowTaskScheduledAt 投影 WorkflowTaskProjection.OpenScheduledAt，供 sticky 回落扫描按索引选取。
+	// OpenWorkflowTaskScheduledAt 投影 WorkflowTaskProjection.OpenScheduledAt，到期索引按它选取 sticky 回落（DueStickyFallback）。
 	OpenWorkflowTaskScheduledAt *time.Time `gorm:"column:open_workflow_task_scheduled_at"`
 	// WorkflowTaskTimeoutAt 投影已 started 的 open WFT 的 start-to-close 截止时间（WorkflowTaskTimeoutDeadline），
 	// WorkflowTaskRetryAt 是 blocked 的 Run 重试 WFT 的时刻（WorkflowExecutionState.WorkflowTaskRetryAt）：到期索引
@@ -242,13 +242,10 @@ type WorkflowExecutionStatePO struct {
 	StickyGeneration         int64      `gorm:"column:sticky_generation"`
 	// StickyExecutionGeneration 与 StickyBoundEventID 是 sticky 会话绑定时 Run 的执行代数与绑定所依据的
 	// WorkflowTaskCompleted 事件 ID（sticky.Session）。
-	StickyExecutionGeneration int64 `gorm:"column:sticky_execution_generation"`
-	StickyBoundEventID        int64 `gorm:"column:sticky_bound_event_id"`
-	// StickyExpiresAt 是上一版本的 sticky schedule-to-start 期限：本版本不读它，写会话时置 NULL（见 stickySessionColumns），
-	// 下一版迁移删除。nil 写成 SQL NULL，零值 time.Time 在严格 sql_mode 下写不进去。
-	StickyExpiresAt *time.Time `gorm:"column:sticky_expires_at"`
-	StateVersion    int64      `gorm:"column:state_version"`
-	UpdatedAt       time.Time  `gorm:"column:updated_at"`
+	StickyExecutionGeneration int64     `gorm:"column:sticky_execution_generation"`
+	StickyBoundEventID        int64     `gorm:"column:sticky_bound_event_id"`
+	StateVersion              int64     `gorm:"column:state_version"`
+	UpdatedAt                 time.Time `gorm:"column:updated_at"`
 }
 
 func (WorkflowExecutionStatePO) TableName() string { return "tenuto_execution_states" }
@@ -294,11 +291,11 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   INDEX idx_workflow_execution_states_open_wft (open_workflow_task_event_id),
   INDEX idx_workflow_execution_states_needs_wft (needs_workflow_task),
   INDEX idx_workflow_execution_states_is_reset (is_reset),
-  -- 上一版本的 sticky 回落扫描用的索引与 sticky_expires_at 列：本版本不读它们，只在写 sticky 会话时把这一列置 NULL，
-  -- 留给滚动升级期间的上一版本副本，下一版迁移删除。
+  -- 旧的 sticky 期限列 sticky_expires_at 与索引：本版本与上一版本都不读它们，本版本也不再写（PO 没有这一列，登记在
+  -- schema 守卫的 schemaOnlyColumns），下一版迁移删除。
   INDEX idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at),
-  -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
-  -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
+  -- 到期索引的 sticky 回落段（ListDueItems 的 DueStickyFallback）：open_workflow_task_scheduled_at 只在有待领取的 WFT 时
+  -- 非空，范围扫描只经过期限已进入窗口的 WFT，sticky_worker_identity 在索引里过滤。
   INDEX idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity),
   -- 到期扫描（ListDueItems）的单列范围索引。
   INDEX idx_wf_exec_states_wft_timeout (workflow_task_timeout_at),

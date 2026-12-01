@@ -2,20 +2,17 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
-	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
 )
 
-// stickyFallbackScanLimit 给单轮 sticky 期限扫描封顶，避免大批量 sticky 同时过期时单轮无界。
-// 未处理完的剩余部分由下一轮扫描继续。
-const stickyFallbackScanLimit = 256
-
 // dequeueWorkflowTask 长轮询一个 Workflow Task：定向给 workerIdentity 的 sticky 投递与普通投递都能领到。轮询按调用方
-// 与队列的期限进行；sticky schedule-to-start 期限的回落由兜底扫描负责（fallbackExpiredStickyAssignments）。
+// 与队列的期限进行；sticky schedule-to-start 期限的回落由到期事项触发（handleStickyFallbackDue）。
 func (s *Server) dequeueWorkflowTask(ctx context.Context, workerIdentity string) (protocol.TaskLease, error) {
 	lease, err := s.wfQueue.DequeueForWorker(ctx, workerIdentity)
 	if err != nil && ctx.Err() != nil {
@@ -24,51 +21,61 @@ func (s *Server) dequeueWorkflowTask(ctx context.Context, workerIdentity string)
 	return lease, err
 }
 
-// fallbackExpiredStickyAssignments 是兜底扫描（ScanDue）的 sticky 回落扫描，返回清除的会话数。候选是会话有 Worker、
-// open WFT 等待领取已超过 sticky schedule-to-start 期限的运行中 Run（ListStickyFallbackCandidates），按会话谓词复核：
-// 此刻仍 Routable 的跳过；其余清除会话（sticky.Session.Cleared）——期限已过的（FallbackDue）之后改投普通队列，
-// 已经失效的（WFT 超时或失败、reset 之后不再 Bound）顺手清理，不让它们一直占着扫描名额。已 started 的 WFT 跳过，
-// 留给领取它的 Worker 完成。
+// stickyAssignment 是投递时的 sticky 路由解析（dispatch.StickyAssignmentLookup，快路径与兜底扫描的投递都经这里）：
+// Run 的会话此刻 Routable 时把 open WFT 投给会话的 Worker，期限从 open WFT 的调度时间推导，投递晚了不推后它。
 //
-// 队列自己在 routing deadline 把定向投递交给普通 poller 时（TaskQ，HandlesStickyRoutingDeadline），扫描只清除会话；其它
-// 队列（内存队列）的定向投递不会自己回落，清除会话后把 open WFT 的投递意图推到 now（DeferRunTask），同一轮扫描随后把它
-// 投进普通通道。
-func (s *Server) fallbackExpiredStickyAssignments(now time.Time) (int, error) {
-	candidates, err := s.mgr.ListStickyFallbackCandidates(now.Add(-sticky.ScheduleToStartTimeout), stickyFallbackScanLimit)
+// 定向投递时顺带挂 sticky 回落的加速 timer（timerStickyFallback）：期限总在调度之后 sticky.ScheduleToStartTimeout，
+// 比扫描窗口（dueScanLookahead）略远，按 armNear 的规则提交副本挂不上，所以这里直接挂；进程退出丢掉的 timer 由 leader
+// 的到期扫描在期限进入窗口时挂上（DueStickyFallback）。
+func (s *Server) stickyAssignment(runID string, now time.Time) (dispatch.StickyAssignment, bool) {
+	session, state, err := s.mgr.GetStickySession(runID)
+	if err != nil || !session.Routable(state.WorkflowTaskView(), now) {
+		return dispatch.StickyAssignment{}, false
+	}
+	deadline, _ := session.Deadline(state.WorkflowTaskView())
+	s.timers.Arm(stickyFallbackRef(runID, state.OpenWorkflowTaskEventID), deadline)
+	return dispatch.StickyAssignment{
+		WorkerIdentity:      session.WorkerIdentity,
+		StickyGeneration:    session.Generation,
+		ExecutionGeneration: state.ExecutionGeneration,
+		Deadline:            deadline,
+	}, true
+}
+
+func stickyFallbackRef(runID string, scheduledEventID int64) timerRef {
+	return timerRef{Kind: timerStickyFallback, RunID: runID, ScheduledEventID: scheduledEventID}
+}
+
+// handleStickyFallbackDue 是 sticky schedule-to-start 期限的到期入口（对标 Temporal 的 sticky schedule-to-start timer
+// task）：在 Run 的 execution state 行锁下按会话谓词判定并清除会话（execution.FallBackStickySession，已 started 的 WFT
+// 不动，期限未到的不写，已失效的会话只清除）。
+//
+// 期限已过时 WFT 改投普通队列：队列自己在 routing deadline 把定向投递交给普通 poller 时（TaskQ，
+// HandlesStickyRoutingDeadline）只清除会话；其它队列（内存队列）的定向投递不会自己回落，提交后按普通路由再投一份
+// （会话已清除，DispatchWorkflow 解析为普通通道）。投递意图不改：没被领取时扫描器按它原来的补投时刻再投。sticky Worker
+// 之后领到定向的那一份时，领取事务按 WFT 是否已 started 只让一方开始。
+func (s *Server) handleStickyFallbackDue(ctx context.Context, runID string) {
+	var result execution.StickyFallback
+	err := s.runInTx(ctx, "sticky_fallback", func(tx execution.ExecutionTx) error {
+		var err error
+		result, err = execution.FallBackStickySession(tx, runID, s.clock.Now())
+		return err
+	})
+	if errors.Is(err, execution.ErrRunNotFound) {
+		return
+	}
 	if err != nil {
-		return 0, err
+		s.logger.Error("sticky schedule-to-start fallback failed; the due scanner fires it again",
+			slog.String("run_id", runID), slog.Any("err", err))
+		return
 	}
-	handledByQueue := s.wfQueue.HandlesStickyRoutingDeadline()
-	cleared := 0
-	for _, candidate := range candidates {
-		runID, state := candidate.State.RunID, candidate.State
-		// 已被领取的 WFT 留给领取它的 Worker 完成。正常情况下领取时调度时间清空、它不会是候选；滚动升级期间上一版本副本
-		// 领取的 WFT 不清 open_workflow_task_scheduled_at 列，仍会被选中：这时清除会话会让 sticky_generation 加一，上一版本
-		// 副本随后按旧 fence 拒绝这个 WFT 的合法完成，只能等 start-to-close 超时。
-		if state.WorkflowTask.StartedScheduledEventID == state.OpenWorkflowTaskEventID {
-			continue
-		}
-		if candidate.Session.Routable(state.WorkflowTaskView(), now) {
-			continue
-		}
-		_, ok, err := s.mgr.ClearStickySession(candidate.Session)
-		if err != nil {
-			return cleared, err
-		}
-		// 没清掉说明会话已被 WFT 完成事务更替。
-		if !ok {
-			continue
-		}
-		cleared++
-		if handledByQueue || state.WorkflowTask.OpenScheduledAt == nil {
-			continue
-		}
-		key := execution.RunTaskKey{RunID: runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: state.OpenWorkflowTaskEventID}
-		if err := s.mgr.DeferRunTask(key, now, "sticky schedule-to-start timeout"); err != nil {
-			// 会话已清除：投递意图在它原来的补投时刻投进普通通道。
-			s.logger.Warn("move sticky workflow task intent to now failed; it is redelivered at its next redelivery time",
-				slog.String("run_id", runID), slog.Int64("scheduled_event_id", key.ScheduledEventID), slog.Any("err", err))
-		}
+	if !result.FallbackDue || s.wfQueue.HandlesStickyRoutingDeadline() {
+		return
 	}
-	return cleared, nil
+	task := protocol.Task{Namespace: s.runNamespace(runID), RunID: runID, ScheduledEventID: result.ScheduledEventID}
+	if err := s.dispatchWorkflowTask(ctx, task); err != nil {
+		// 会话已清除：投递意图在它原来的补投时刻投进普通通道。
+		s.logger.Warn("redispatch workflow task after sticky schedule-to-start timeout failed; it is redelivered at its next redelivery time",
+			slog.String("run_id", runID), slog.Int64("scheduled_event_id", result.ScheduledEventID), slog.Any("err", err))
+	}
 }
