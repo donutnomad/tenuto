@@ -73,6 +73,7 @@ type engineTelemetry struct {
 	transactionDuration metric.Float64Histogram
 	backlogCounter      metric.Int64Counter
 	wftRepairCounter    metric.Int64Counter
+	dueSaturatedCounter metric.Int64Counter
 	gcReclaimedCounter  metric.Int64Counter
 	gcFailureCounter    metric.Int64Counter
 	gcBacklog           metric.Int64Gauge
@@ -94,6 +95,7 @@ func newEngineTelemetry(providers tenutotel.Providers, clk clock.Clock) *engineT
 	t.transactionDuration, _ = meter.Float64Histogram("tenuto.persistence.transaction.duration", metric.WithUnit("s"))
 	t.backlogCounter, _ = meter.Int64Counter("tenuto.task.backlog", metric.WithUnit("{task}"))
 	t.wftRepairCounter, _ = meter.Int64Counter(workflowTaskRepairMetric, metric.WithUnit("{run}"))
+	t.dueSaturatedCounter, _ = meter.Int64Counter(dueFireSaturatedMetric, metric.WithUnit("{item}"))
 	t.gcReclaimedCounter, _ = meter.Int64Counter("tenuto.retention.gc.reclaimed", metric.WithUnit("{object}"))
 	t.gcFailureCounter, _ = meter.Int64Counter("tenuto.retention.gc.failures", metric.WithUnit("{task}"))
 	t.gcBacklog, _ = meter.Int64Gauge("tenuto.retention.gc.backlog", metric.WithUnit("{task}"))
@@ -157,6 +159,14 @@ const workflowTaskRepairMetric = "tenuto.recovery.workflow_task_repairs"
 // recordWorkflowTaskRepair 记录恢复审计补调度的 WFT：WFT 调度与事实同事务提交之后，它只应来自旧版本写下的 Run。
 func (t *engineTelemetry) recordWorkflowTaskRepair(ctx context.Context) {
 	t.wftRepairCounter.Add(ctx, 1)
+}
+
+// dueFireSaturatedMetric 统计到期事项触发时等待空闲槽位的次数：持续增长说明到期扫描的 leader 触发跟不上到期的事项。
+const dueFireSaturatedMetric = "tenuto.due.fire_saturated"
+
+// recordDueFireSaturated 记录一次到期事项等待触发槽位。
+func (t *engineTelemetry) recordDueFireSaturated(ctx context.Context) {
+	t.dueSaturatedCounter.Add(ctx, 1)
 }
 
 // recordGCReclaimed 记录保留期回收删除的对象数。

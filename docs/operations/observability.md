@@ -67,6 +67,7 @@ Task Token 本身包含签名材料，日志使用哈希或截断值，避免泄
 | `tenuto.task.dispatches` / `tenuto.task.dispatch.duration` | namespace、task type、task queue、outcome |
 | `tenuto.task.backlog` | task type；leader 的兜底扫描补投的任务数：投递过、补投等待（30s 起翻倍）到期仍没有被领取的任务。被推后过的任务（契约拒绝、sticky 期限回落、入队失败）到期再投不计 |
 | `tenuto.recovery.workflow_task_repairs` | 无；启动恢复与全量补偿发现「有待处理事实、没有调度 Workflow Task」的 Run 并补调度的次数。调度与事实同事务提交，正常恒为 0，只在滚动升级期间来自旧版本写下的 Run |
+| `tenuto.due.fire_saturated` | 无；到期扫描触发到期事项时等待空闲槽位的次数（同时最多 16 个 handler 事务）。持续增长说明到期扫描的 leader 跟不上到期的事项，事项会晚于截止时间触发；同时有 WARN `due item triggers are waiting for a free slot`（每 10 秒至多一条） |
 | `tenuto.persistence.transactions` / `tenuto.persistence.transaction.duration` | operation、outcome |
 | `tenuto.persistence.pool.connections`（gauge）/ `tenuto.persistence.pool.wait.count` / `tenuto.persistence.pool.wait.duration` | operation（`workflow` 或 `taskq` 连接池）、pool state（`in_use` / `idle`） |
 | `tenuto.retention.gc.reclaimed` | gc object（`tree`、`orphan_event_run`、`orphan_tree_row`） |

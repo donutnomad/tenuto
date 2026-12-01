@@ -229,12 +229,17 @@ type WorkflowExecutionStatePO struct {
 	OpenWorkflowTaskEventID int64      `gorm:"column:open_workflow_task_event_id"`
 	// OpenWorkflowTaskScheduledAt 投影 WorkflowTaskProjection.OpenScheduledAt，供 sticky 回落扫描按索引选取。
 	OpenWorkflowTaskScheduledAt *time.Time `gorm:"column:open_workflow_task_scheduled_at"`
-	ExecutionGeneration         int64      `gorm:"column:execution_generation"`
-	CurrentActivationID         string     `gorm:"column:current_activation_id"`
-	CurrentActivationAttempt    int        `gorm:"column:current_activation_attempt"`
-	StickyWorkerIdentity        string     `gorm:"column:sticky_worker_identity"`
-	StickyWorkerBuildID         string     `gorm:"column:sticky_worker_build_id"`
-	StickyGeneration            int64      `gorm:"column:sticky_generation"`
+	// WorkflowTaskTimeoutAt 投影已 started 的 open WFT 的 start-to-close 截止时间（WorkflowTaskTimeoutDeadline），
+	// WorkflowTaskRetryAt 是 blocked 的 Run 重试 WFT 的时刻（WorkflowExecutionState.WorkflowTaskRetryAt）：到期索引
+	// （DueWorkflowTaskTimeout、DueWorkflowTaskRetry），扫描器按它们读出到期的事项。
+	WorkflowTaskTimeoutAt    *time.Time `gorm:"column:workflow_task_timeout_at"`
+	WorkflowTaskRetryAt      *time.Time `gorm:"column:workflow_task_retry_at"`
+	ExecutionGeneration      int64      `gorm:"column:execution_generation"`
+	CurrentActivationID      string     `gorm:"column:current_activation_id"`
+	CurrentActivationAttempt int        `gorm:"column:current_activation_attempt"`
+	StickyWorkerIdentity     string     `gorm:"column:sticky_worker_identity"`
+	StickyWorkerBuildID      string     `gorm:"column:sticky_worker_build_id"`
+	StickyGeneration         int64      `gorm:"column:sticky_generation"`
 	// StickyExecutionGeneration 与 StickyBoundEventID 是 sticky 会话绑定时 Run 的执行代数与绑定所依据的
 	// WorkflowTaskCompleted 事件 ID（sticky.Session）。
 	StickyExecutionGeneration int64 `gorm:"column:sticky_execution_generation"`
@@ -269,6 +274,9 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   needs_workflow_task            BOOLEAN      NOT NULL DEFAULT FALSE,
   open_workflow_task_event_id    BIGINT       NOT NULL DEFAULT 0,
   open_workflow_task_scheduled_at DATETIME(3),
+  -- 到期列：已 started 的 open WFT 的 start-to-close 截止时间、blocked 的 Run 重试 WFT 的时刻；没有到期事项时为 NULL。
+  workflow_task_timeout_at       DATETIME(3)  NULL,
+  workflow_task_retry_at         DATETIME(3)  NULL,
   execution_generation           BIGINT       NOT NULL DEFAULT 1,
   current_activation_id          VARCHAR(191) NOT NULL DEFAULT '',
   current_activation_attempt     INT          NOT NULL DEFAULT 0,
@@ -291,7 +299,10 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   INDEX idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at),
   -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
   -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
-  INDEX idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity)
+  INDEX idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity),
+  -- 到期扫描（ListDueItems）的单列范围索引。
+  INDEX idx_wf_exec_states_wft_timeout (workflow_task_timeout_at),
+  INDEX idx_wf_exec_states_wft_retry (workflow_task_retry_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 `
 }

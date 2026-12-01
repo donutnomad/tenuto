@@ -458,7 +458,7 @@ func PlanResetPendingWork(in ResetPendingInput) ResetPendingWork {
 		event := timers[id]
 		work.Timers = append(work.Timers, &TimerState{
 			RunID: in.NewRunID, ScheduledEventID: id, TimerID: event.TimerScheduled.TimerID, Kind: TimerKindEnums.UserTimer,
-			Deadline: event.Timestamp.Add(time.Duration(event.TimerScheduled.DelayMs) * time.Millisecond),
+			Deadline: DueTime(event.Timestamp.Add(time.Duration(event.TimerScheduled.DelayMs) * time.Millisecond)),
 			Status:   TimerStatusEnums.Scheduled, TraceContext: cloneStringMap(event.TimerScheduled.TraceContext),
 			CreatedAt: in.Now, UpdatedAt: in.Now,
 		})

@@ -61,9 +61,10 @@ func TestScheduleTimerCreatesState(t *testing.T) {
 
 // Happy Path: timer fire 后 TimerState=fired，history 有 1 个 TimerFired 事件。
 func TestTimerFiredMarksStateFired(t *testing.T) {
-	srv, mgr := newServerForTest(t)
+	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-fire", time.Hour)
 
+	clk.Advance(time.Hour)
 	srv.handleTimerFired(context.Background(), runID, schedID)
 
 	st, _, _ := mgr.GetTimerState(runID, schedID)
@@ -78,9 +79,10 @@ func TestTimerFiredMarksStateFired(t *testing.T) {
 
 // Edge Case（幂等）: 重复 fire 被 Status 终态拦截——不写第二个 TimerFired（替代 timerAlreadyClosed 历史扫描）。
 func TestTimerFiredIdempotentOnRepeat(t *testing.T) {
-	srv, mgr := newServerForTest(t)
+	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-dup", time.Hour)
 
+	clk.Advance(time.Hour) // 扫描者在截止时间触发一次
 	srv.handleTimerFired(context.Background(), runID, schedID)
 	srv.handleTimerFired(context.Background(), runID, schedID) // 重复（旧句柄/重投）
 
@@ -91,7 +93,7 @@ func TestTimerFiredIdempotentOnRepeat(t *testing.T) {
 }
 
 // Happy Path（崩溃恢复）: 写 TimerState(scheduled) 后"重启"（Stop 清空内存 timer，复用同 mgr），
-// recoverDurableTimers 从 ListTimerStates 读回重建内存句柄；deadline 已过的 timer 立即 fire（不扫历史）。
+// 扫描者按到期列读回并挂上；deadline 已过的 timer 立即 fire（不扫历史）。
 func TestRecoverDurableTimersFromState(t *testing.T) {
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-recover", time.Hour)
@@ -100,7 +102,7 @@ func TestRecoverDurableTimersFromState(t *testing.T) {
 	srv.Stop()
 	clk.Advance(time.Hour + time.Minute)
 
-	if err := srv.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {
+	if _, err := srv.armDueItems(clk.Now()); err != nil {
 		t.Fatal(err)
 	}
 	// 已过期 timer 重建后立即 fire（startDurableTimer 的 remaining<=0 路径 → go handleTimerFired）。
@@ -114,11 +116,11 @@ func TestRecoverDurableTimersFromState(t *testing.T) {
 	t.Fatal("recovered timer did not fire from TimerState")
 }
 
-// Edge Case: 已 fired 的 TimerState 在 recovery 时被跳过（不重建、不重复 fire）。
+// Edge Case: 已 fired 的 TimerState 不在到期索引里（不重挂、不重复 fire）。
 func TestRecoverDurableTimersSkipsFired(t *testing.T) {
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-recover-fired", time.Hour)
-	srv.handleTimerFired(context.Background(), runID, schedID)
+	clk.Advance(time.Hour)
 	if st, _, _ := mgr.GetTimerState(runID, schedID); !st.IsTerminal() {
 		t.Fatalf("timer must be fired before restart, got %+v", st)
 	}
@@ -127,7 +129,7 @@ func TestRecoverDurableTimersSkipsFired(t *testing.T) {
 	historyBefore, _ := mgr.GetEvents(runID)
 	firedBefore := countEngineEvents(historyBefore, historypkg.EventTimerFired)
 
-	if err := srv.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {
+	if _, err := srv.armDueItems(clk.Now()); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(2 * time.Hour)
@@ -137,17 +139,14 @@ func TestRecoverDurableTimersSkipsFired(t *testing.T) {
 	}
 }
 
-// Edge Case: 未来 deadline 的 timer 经 recovery 重建后不立即 fire，按持久化的 deadline 到期。
+// Edge Case: 未来 deadline 的 timer 不立即 fire，扫描者按持久化的 deadline 触发。
 func TestRecoverDurableTimersFutureDeadlineNotFiredImmediately(t *testing.T) {
 	srv, mgr, clk := newFakeServerForTest(t)
 	// schedule 一个 1 小时后到期的 timer（未来 deadline）。
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-future", time.Hour)
 	srv.Stop() // "重启"：清空内存 timer，TimerState（scheduled, deadline=+1h）保留
 
-	if err := srv.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {
-		t.Fatal(err)
-	}
-	clk.Advance(time.Hour - time.Millisecond)
+	advanceScanning(t, srv, clk, time.Hour-time.Millisecond)
 	st, _, _ := mgr.GetTimerState(runID, schedID)
 	if st.Status != execution.TimerStatusEnums.Scheduled {
 		t.Fatalf("future-deadline timer must stay scheduled after recovery, got %q", st.Status)
@@ -156,7 +155,7 @@ func TestRecoverDurableTimersFutureDeadlineNotFiredImmediately(t *testing.T) {
 	if got := countEngineEvents(history, historypkg.EventTimerFired); got != 0 {
 		t.Fatalf("future-deadline timer must NOT fire before its deadline, got %d TimerFired", got)
 	}
-	clk.Advance(time.Millisecond)
+	advanceScanning(t, srv, clk, time.Millisecond)
 	if st, _, _ := mgr.GetTimerState(runID, schedID); st.Status != execution.TimerStatusEnums.Fired {
 		t.Fatalf("recovered timer status at its deadline = %q, want fired", st.Status)
 	}
@@ -234,7 +233,7 @@ func TestRunCloseClosesPendingTimers(t *testing.T) {
 			before, _ := mgr.GetEvents(runID)
 
 			clk.Advance(2 * time.Hour)
-			if err := srv.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {
+			if _, err := srv.armDueItems(clk.Now()); err != nil {
 				t.Fatal(err)
 			}
 			srv.handleTimerFired(context.Background(), runID, schedID) // 另一个副本上残留的内存句柄

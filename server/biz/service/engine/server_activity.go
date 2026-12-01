@@ -275,7 +275,7 @@ func (s *Server) failActivityAttempt(ctx context.Context, runID string, branch r
 func (s *Server) settleActivityFailure(runID string, scheduledEventID int64, failure execution.ActivityFailureResult) {
 	if st := failure.RetryState; st != nil {
 		s.stopActivityAttemptTimers(st.RunID, st.ScheduledEventID)
-		s.armActivityTimeouts(st, true)
+		s.armActivityTimeouts(st)
 		return
 	}
 	if failure.Terminal {
@@ -338,7 +338,7 @@ func (s *Server) ResetActivity(namespace, runID, activityID string, opts executi
 
 	// 换上新 attempt（attempt=1, 新 stamp）的 timer，ScheduleToStart 从 reset 时刻起算。
 	s.stopActivityAttemptTimers(runID, scheduledEventID)
-	s.armActivityTimeouts(newState, true)
+	s.armActivityTimeouts(newState)
 	return nil
 }
 
@@ -394,7 +394,7 @@ func (s *Server) releaseActivityAttempt(ctx context.Context, runID string, branc
 	// 换下 StartToClose 与心跳 timer，ScheduleToStart 从交还时刻起算。交还的 attempt 的投递意图随事务写入，
 	// 提交后由快路径立即投递。
 	s.stopActivityAttemptTimers(runID, scheduledEventID)
-	s.armActivityTimeouts(released, true)
+	s.armActivityTimeouts(released)
 	return nil
 }
 

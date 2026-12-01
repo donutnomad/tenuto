@@ -10,7 +10,6 @@ import (
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
-	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 	"github.com/donutnomad/tenuto/server/infra/persistence"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
@@ -27,9 +26,9 @@ func TestFullReconcileCostIsPerPage(t *testing.T) {
 	const (
 		idleRuns = 450 // 3 页（每页 200）
 		pages    = 3
-		// 每页：Run 列表、页内 execution state、页内 open 子关联；另加最后一次空页与 ListRecoveryRunIDs 的 8 条查询。
+		// 每页：Run 列表、页内 execution state、页内 open 子关联；另加最后一次空页与 ListRecoveryRunIDs 的 3 条查询。
 		pageStatements      = 3
-		candidateStatements = 8
+		candidateStatements = 3
 	)
 	db := mysqltest.NewDB(t)
 	var statements atomic.Int64
@@ -81,14 +80,14 @@ func TestFullReconcileCostIsPerPage(t *testing.T) {
 	})
 	defer server.Stop()
 
-	if candidates, err := store.Executions.ListRecoveryRunIDs(time.Now().Add(time.Minute)); err != nil || len(candidates) != 0 {
+	if candidates, err := store.Executions.ListRecoveryRunIDs(); err != nil || len(candidates) != 0 {
 		t.Fatalf("recovery candidates = %d, %v; want none", len(candidates), err)
 	}
 	budget := int64(candidateStatements + (pages+1)*pageStatements)
 	for name, run := range map[string]func() error{
 		"full reconciliation": func() error { _, err := server.DispatchPendingTasks(context.Background()); return err },
 		"startup recovery": func() error {
-			return server.RecoverRunningWorkflows(context.Background(), engine.DefaultReconcileLookahead)
+			return server.RecoverRunningWorkflows(context.Background())
 		},
 	} {
 		statements.Store(0)

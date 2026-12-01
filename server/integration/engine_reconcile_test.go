@@ -11,16 +11,16 @@ import (
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/biz/service/engine"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-// 内嵌的 Engine 重启后，启动恢复只挂 lookahead 内到期的定时器；更晚到期的 timer 由 Engine 运行的周期补偿
-// （engine.Reconciler）在进入 lookahead 时挂上，并在截止时间准点触发。
-func TestEngineRestartFiresTimerBeyondStartupLookahead(t *testing.T) {
+// 内嵌的 Engine 重启后不重建进程内 timer：远期 timer 由 Engine 运行的到期扫描（engine.DueScanner，每
+// DefaultDueScanInterval 一轮）在进入窗口时挂上，并在截止时间准点触发。
+func TestEngineRestartFiresTimerFromDueScan(t *testing.T) {
 	ctx := context.Background()
 	stores := newWorkflowStores(t)
 	clk := clocktest.NewFake(time.Now().UTC().Truncate(time.Millisecond))
-	const interval = 50 * time.Millisecond // lookahead 100ms
 	deadline := clk.Now().Add(10 * time.Minute)
 
 	// 重启前的进程留下一个已处理完首个 WFT、正在等 10 分钟后 timer 的 Run。
@@ -54,7 +54,7 @@ func TestEngineRestartFiresTimerBeyondStartupLookahead(t *testing.T) {
 
 	eng := assembly.NewEngine(assembly.Options{
 		Stores: stores, WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: memory.NewActivityQueueRouter(16),
-		Clock: clk, ReconcileInterval: interval, ReconcileFullScanInterval: time.Hour,
+		Clock: clk, ReconcileFullScanInterval: time.Hour,
 	}, activity.NewRegistry(), worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 1})
 	eng.Start(ctx)
 	defer eng.Stop()
@@ -71,17 +71,17 @@ func TestEngineRestartFiresTimerBeyondStartupLookahead(t *testing.T) {
 		}
 		return false
 	}
-	// 截止时间进入 lookahead：等几轮周期补偿把 timer 挂上，此时还没到期。
-	clk.Advance(deadline.Sub(clk.Now()) - interval/2)
-	time.Sleep(6 * interval)
+	// 截止时间进入窗口：等一轮扫描（真实时间的扫描间隔）把 timer 挂上，此时还没到期。
+	clk.Advance(deadline.Sub(clk.Now()) - time.Second)
+	time.Sleep(engine.DefaultDueScanInterval + 500*time.Millisecond)
 	if timerFired() {
 		t.Fatal("timer fired before its deadline")
 	}
-	clk.Advance(interval / 2)
+	clk.Advance(time.Second)
 	waitUntil := time.Now().Add(3 * time.Second)
 	for !timerFired() {
 		if time.Now().After(waitUntil) {
-			t.Fatal("timer beyond the startup lookahead never fired after an Engine restart")
+			t.Fatal("timer never fired from the due scan after an Engine restart")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

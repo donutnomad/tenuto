@@ -93,9 +93,8 @@ func TestResetRedispatchesUnstartedActivity(t *testing.T) {
 	if state.Attempt != 1 || state.Stamp != 1 || !state.IsScheduled() || !state.ScheduledTime.Equal(resetAt) {
 		t.Fatalf("new run activity state = %+v, want attempt 1 scheduled at the reset", state)
 	}
-	if deadline, armed := server.timers.Deadline(activityTimerRef(timerActivityScheduleToClose, newRunID, oldTask.ScheduledEventID)); !armed || !deadline.Equal(resetAt.Add(time.Minute)) {
-		t.Fatalf("schedule-to-close timer = %v armed=%v, want one minute after the reset", deadline, armed)
-	}
+	// ScheduleToClose 从 reset 起算，写进到期列由扫描者触发。
+	requireDueItem(t, mgr, execution.DueItem{Kind: execution.DueActivityTimeout, RunID: newRunID, ScheduledEventID: oldTask.ScheduledEventID, Deadline: resetAt.Add(time.Minute)})
 	newTask := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.RunID == newRunID })
 	if newTask.Attempt != 1 || newTask.ActivityID != "charge" || !newTask.ScheduledTime.Equal(resetAt) {
 		t.Fatalf("redispatched task = %+v", newTask)

@@ -189,12 +189,10 @@ func TestStaleHeartbeatTimerFromOtherReplicaIgnored(t *testing.T) {
 	if err := holder.HandleActivityStarted(runID, st.ScheduledEventID, st.Attempt, st.Stamp, 0, heartbeatTimeout); err != nil {
 		t.Fatal(err)
 	}
-	// other 的周期重建按当前持久化状态装定时器，之后的心跳只刷新 holder 的内存定时器。
-	if _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
-		t.Fatal(err)
-	}
-	if !timerArmed(other, activityTimerRef(timerActivityHeartbeat, runID, st.ScheduledEventID)) {
-		t.Fatal("other replica must hold a rebuilt heartbeat timer")
+	// other 作为扫描者按当前的到期列（最早生效的超时）挂上触发，之后的心跳只推后持久化的截止时间与 holder 的内存定时器。
+	armDue(t, other)
+	if !timerArmed(other, activityTimerRef(timerActivityTimeout, runID, st.ScheduledEventID)) {
+		t.Fatal("the scanning replica must arm the activity's due timeout")
 	}
 
 	// 每 50ms 心跳一次，跨过 other 按启动时刻装的截止时间。
@@ -252,20 +250,18 @@ func TestScheduleToStartArmedForEachAttempt(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedAt := clk.Now()
-	// lookahead 覆盖第 2 次 attempt 的 ScheduleToStart 截止时间（退避 30s + 1m）。
-	if _, err := other.Reconcile(context.Background(), DefaultOverdueTimerGrace, 2*time.Minute); err != nil {
+	// 第 2 次 attempt 的 ScheduleToStart 截止时间（退避 30s + 1m）写进到期列，扫描者（other）按它触发。
+	want := failedAt.Add(backoff + scheduleToStart)
+	items, err := mgr.ListDueItems(want, 10)
+	if err != nil {
 		t.Fatal(err)
 	}
-	ref := activityTimerRef(timerActivityScheduleToStart, runID, st.ScheduledEventID)
-	want := failedAt.Add(backoff + scheduleToStart)
-	for name, srv := range map[string]*Server{"holder": server, "other": other} {
-		if deadline, armed := srv.timers.Deadline(ref); !armed || !deadline.Equal(want) {
-			t.Fatalf("%s schedule-to-start for attempt 2: deadline=%v armed=%v, want %v", name, deadline, armed, want)
-		}
+	if len(items) != 1 || items[0].Kind != execution.DueActivityTimeout || !items[0].Deadline.Equal(want) {
+		t.Fatalf("due items for attempt 2 = %+v, want one activity timeout at %v", items, want)
 	}
 
 	// Edge Case: 退避期加上一个 ScheduleToStart 周期之内不超时。
-	clk.Advance(backoff + scheduleToStart - time.Millisecond)
+	advanceScanning(t, other, clk, backoff+scheduleToStart-time.Millisecond)
 	if events, _ := mgr.GetEvents(runID); countEngineEvents(events, history.EventActivityTimedOut) != 0 {
 		t.Fatal("attempt 2 timed out before its schedule-to-start deadline")
 	}
@@ -274,7 +270,7 @@ func TestScheduleToStartArmedForEachAttempt(t *testing.T) {
 	}
 
 	// Happy Path: 到期后 Activity 失败，不派发 attempt 3。
-	clk.Advance(time.Millisecond)
+	advanceScanning(t, other, clk, time.Millisecond)
 	events, _ := mgr.GetEvents(runID)
 	if reasons := timeoutReasons(events); len(reasons) != 1 || reasons[0] != (protocol.TimeoutTypeScheduleToStart) {
 		t.Fatalf("timeout reasons = %v, want [%s]", reasons, (protocol.TimeoutTypeScheduleToStart))
@@ -301,7 +297,7 @@ func TestScheduleToStartCountsFromActivityReset(t *testing.T) {
 	t.Cleanup(server.Stop)
 
 	runID, _ := scheduleTimedCommand(t, server, mgr, "reset-s2s", history.Command{
-		StartToCloseTimeout: time.Minute,
+		StartToCloseTimeout: time.Hour,
 		Type:                history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow",
 		ScheduleToStartTimeout: scheduleToStart, RetryPolicy: retryPolicy(3, time.Second),
 	})
@@ -318,9 +314,13 @@ func TestScheduleToStartCountsFromActivityReset(t *testing.T) {
 	if err := server.ResetActivity("", runID, st.ActivityID, execution.ResetActivityOptions{Reason: "retry by hand"}); err != nil {
 		t.Fatal(err)
 	}
-	ref := activityTimerRef(timerActivityScheduleToStart, runID, st.ScheduledEventID)
-	if deadline, armed := server.timers.Deadline(ref); !armed || !deadline.Equal(resetAt.Add(scheduleToStart)) {
-		t.Fatalf("schedule-to-start after reset: deadline=%v armed=%v, want %v", deadline, armed, resetAt.Add(scheduleToStart))
+	// reset 出的 attempt 的 ScheduleToStart 截止时间写进到期列，扫描者按它触发。
+	items, err := mgr.ListDueItems(resetAt.Add(scheduleToStart), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].Kind != execution.DueActivityTimeout || !items[0].Deadline.Equal(resetAt.Add(scheduleToStart)) {
+		t.Fatalf("due items after reset = %+v, want one activity timeout at %v", items, resetAt.Add(scheduleToStart))
 	}
 	clk.Advance(scheduleToStart)
 	events, _ := mgr.GetEvents(runID)

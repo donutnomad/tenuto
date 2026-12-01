@@ -1494,7 +1494,7 @@ func TestServerRecoveryPropagatesClosedChildWorkflowToParent(t *testing.T) {
 	}
 	markRunTerminalForTest(t, mgr, child.ID, historypkg.StatusCompleted, child.Output)
 
-	if err := server.RecoverRunningWorkflows(ctx, DefaultReconcileLookahead); err != nil {
+	if err := server.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1510,6 +1510,7 @@ func TestServerRecoveryPropagatesClosedChildWorkflowToParent(t *testing.T) {
 	}
 }
 
+// 重启的副本不在启动恢复里重建 timer：已过期的 timer 由扫描者按到期列触发。
 func TestServerRecoverRunFiresExpiredTimerFromHistory(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -1542,6 +1543,7 @@ func TestServerRecoverRunFiresExpiredTimerFromHistory(t *testing.T) {
 	if err := recoveredServer.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
+	armDue(t, recoveredServer)
 
 	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventTimerFired, 1, 100*time.Millisecond)
 	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 100*time.Millisecond)
@@ -1562,7 +1564,7 @@ func TestServerFailWorkflowCancelsOpenActivityTimers(t *testing.T) {
 		Type:                   historypkg.CmdScheduleActivity,
 		ActivityID:             "open-step",
 		ActivityType:           "work",
-		ScheduleToCloseTimeout: time.Hour,
+		ScheduleToCloseTimeout: 3 * time.Second, // 扫描窗口内：提交副本挂上加速 timer
 	}}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -1704,8 +1706,8 @@ func TestServerRecoverRunReconcilesTerminalEventStatus(t *testing.T) {
 	}
 }
 
+// 已过期的执行截止时间由扫描者触发（启动恢复不触发定时），扫描不补投任务。
 func TestServerRecoverRunAppliesExpiredWorkflowTimeoutBeforeQueueRecovery(t *testing.T) {
-	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
@@ -1735,17 +1737,8 @@ func TestServerRecoverRunAppliesExpiredWorkflowTimeoutBeforeQueueRecovery(t *tes
 		t.Fatal(err)
 	}
 
-	if err := server.RecoverRun(ctx, run.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	history, err := mgr.GetEvents(run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if countEngineEvents(history, historypkg.EventWorkflowFailed) != 1 {
-		t.Fatalf("expected expired deadline to fail workflow during recovery, got history %+v", history)
-	}
+	armDue(t, server)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowFailed, 1, time.Second)
 	if len(workflowTasks.tasks) != 0 {
 		t.Fatalf("expected expired deadline to skip workflow task recovery, got %d", len(workflowTasks.tasks))
 	}

@@ -29,6 +29,8 @@ Blocked 期间到达的 Signal、Update、Activity 结果、Timer 触发与取�
 
 Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffered_events`），WFT 关闭时写入 History：History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件；Signal 应答 `event_id`、停在 Accepted 阶段的 Update 应答 `accepted_event_id` 此时为 0；Query 在这个 WFT 关闭前看不到它们。升级约束：缓冲版本（N+1）只能与 N 混跑、只能回滚到 N，发布前确认全部副本与独立 Workflow Worker 已是 N（`docs/operations/upgrades.md`「分两版上线的改动」）；之后核对「有缓冲行的 Run 都有 open WFT」、负载停止后缓冲表为空。
 
+持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`，只加列）：本版本（N）写 `tenuto_execution_states` 的 `workflow_task_timeout_at` / `workflow_task_retry_at`，到期扫描换锁名 `workflow:due-scanner-v2`，可以与上一版本混跑、回滚到上一版本；上一版本写下的、到期列为 NULL 的 started WFT 与 blocked Run 由扫描器每 30s 按 state 现算（日志 `due items without due columns armed`），旧的到期时间由加锁读到这一行的事务改写。下一版本（N+1）删除这项现算，发布前用 `operations/upgrades.md` 里的 SQL 确认没有到期列为 NULL 的行。Schedule 启动失败的重试次数与下一次尝试时刻随 Schedule 落库（`start_retry_*`），leader 切换后接着计时。
+
 错误原文与成因：
 
 | 原文 | 成因 |
@@ -223,8 +225,8 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 - 语句来源：`TENUTO_TEST_MYSQL=1 GOWORK=off go test ./server/integration -run TestStatementBudgetPerWorkflow -count=1 -v` 在单进程里跑同一负载，按操作、表与入口（`engine.PollWorkflowTask`、`taskq.queue.(*taskRuntime).tryGetTask` 等）列出每个 Workflow 的语句数与空闲时每秒的语句数（不含 `BEGIN`/`COMMIT`），超出预算（300 条 / Workflow；空闲约 26 条/秒，按分区锁续约、锁成员行与 GC 的节拍计算）时失败。不需要 MySQL 的 `TestRepositoryReadsPerWorkflow`（内存后端）统计每个 Workflow 在事务之外读 Run 与 execution state 的次数。
 - 每条语句一次往返：Server 给 `WORKFLOW_DB_DSN` 与 `TASKQ_DB_DSN` 设置 `parseTime=true`、`loc=UTC`、`interpolateParams=true`（客户端插值，不再 prepare、execute、close 三步）、`clientFoundRows=false`（仓储按 affected rows 区分新写入与去重命中；`app.WithDatabase` 注入的句柄带 `clientFoundRows=true` 时启动探测失败）；字符集用 `utf8mb4`，GBK、Big5、SJIS 等字符集启动失败。一个事务里 execution state 只加锁读一次、提交前写回一次，与追加几个事件无关。
 - 空闲时：TaskQ 分区的行都已投递或确认时 poll 与可见性扫描不读库；内嵌 Workflow Worker 的 Workflow Task 长轮询持续 `TASKQ_POLL_TIMEOUT`（默认 30s），不再每秒重新开始。
-- leader 副本是 `tenuto_leader_lock` 里 `lock_name = 'workflow:reconciler'`（周期与全量补偿）或 `'workflow:due-scanner'`（任务投递的兜底扫描）且未过期的 `leader_ip`，值等于该副本的 `WORKFLOW_NODE_ID`；两把锁各自选主。
-- 投递丢失由兜底扫描补投：open 未 started 的 Workflow Task 或 Scheduled Activity attempt 的投递意图（`tenuto_run_tasks`）投递过、超过等待时长（30s 起按投递次数翻倍，最长 1 小时）没被领取时，`workflow:due-scanner` 的 leader 再投一份，日志 `task dispatched but not claimed; redelivering`。运行中出现它说明有投递丢失，记下 `run_id` 与 `scheduled_event_id` 查原因；无故障的 `bench` 里不应出现。被推后的任务（契约拒绝的退避、sticky 期限回落、入队失败）到期再投不记这条，也不计 `tenuto.task.backlog`。
+- leader 副本是 `tenuto_leader_lock` 里 `lock_name = 'workflow:reconciler'`（全量补偿）或 `'workflow:due-scanner-v2'`（到期扫描：到期事项的触发与任务投递的兜底；上一版本的锁名是 `workflow:due-scanner`）且未过期的 `leader_ip`，值等于该副本的 `WORKFLOW_NODE_ID`；两把锁各自选主。
+- 投递丢失由兜底扫描补投：open 未 started 的 Workflow Task 或 Scheduled Activity attempt 的投递意图（`tenuto_run_tasks`）投递过、超过等待时长（30s 起按投递次数翻倍，最长 1 小时）没被领取时，`workflow:due-scanner-v2` 的 leader 再投一份，日志 `task dispatched but not claimed; redelivering`。运行中出现它说明有投递丢失，记下 `run_id` 与 `scheduled_event_id` 查原因；无故障的 `bench` 里不应出现。被推后的任务（契约拒绝的退避、sticky 期限回落、入队失败）到期再投不记这条，也不计 `tenuto.task.backlog`。
 - 指标 `tenuto.recovery.workflow_task_repairs` 正常恒为 0：启动恢复与全量补偿发现「有待处理事实、没有调度 Workflow Task」的 Run 时补调度并计数（日志 WARN `run needed a workflow task but none was scheduled`），只在滚动升级期间来自旧版本写下的 Run。
 - 重启的副本在后台做启动恢复（日志 `startup recovery finished`），不占 `WORKFLOW_STARTUP_TIMEOUT`，恢复慢时副本照常就绪。启动恢复只处理到期索引选出的 Run，只挂两个补偿周期内到期的定时器，再逐页批量检查子 Run 相关的窗口；代价与待处理事项数和页数成正比。Run 缺少配置声明的截止时间（升级到声明超时的 Program）只在它被选为候选时补写。matching owner 被 kill 后、成员表剔除它之前，入队换到其他 owner 的分区，不再报 `frontend: enqueue: max retries exceeded`。
 - 已关闭 Workflow Task 的投递由 Server 在领取时确认丢弃，日志里不再出现成片的 `workflow task activation fence is stale`。

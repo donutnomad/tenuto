@@ -111,6 +111,7 @@ func (tree *policyTree) closeRun(t *testing.T, runID, typ, kind string) {
 			t.Fatal(err)
 		}
 	case "timed_out":
+		expireRunDeadlines(t, tree.mgr, runID, tree.srv.clock.Now())
 		tree.srv.handleWorkflowTimeout(runID)
 	default:
 		t.Fatalf("unknown close kind %q", kind)
@@ -307,7 +308,7 @@ func TestParentClosePolicyRecoveredAfterCrash(t *testing.T) {
 	tree.assertRunning(t, terminateRunID, false)
 	tree.assertRunning(t, cancelRunID, false)
 
-	if err := tree.srv.RecoverRunningWorkflows(context.Background(), DefaultReconcileLookahead); err != nil {
+	if err := tree.srv.RecoverRunningWorkflows(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -315,7 +316,7 @@ func TestParentClosePolicyRecoveredAfterCrash(t *testing.T) {
 	tree.assertRunning(t, cancelRunID, true)
 	tree.assertRunning(t, abandonRunID, false)
 	// 补做幂等：再扫一轮不追加取消请求。
-	if err := tree.srv.RecoverRunningWorkflows(context.Background(), DefaultReconcileLookahead); err != nil {
+	if err := tree.srv.RecoverRunningWorkflows(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	events, _ := tree.mgr.GetEvents(cancelRunID)

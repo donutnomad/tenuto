@@ -99,11 +99,11 @@ func TestCrossRecoveryRebuildsAllStatesFromDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv2.recoverActivityRetries(run, reconcileStartup, testRecoveryHorizon); err != nil {
-		t.Fatalf("recoverActivityRetries: %v", err)
+	if _, err := srv2.ensureActivityTaskIntents(run); err != nil {
+		t.Fatalf("ensureActivityTaskIntents: %v", err)
 	}
-	if err := srv2.recoverDurableTimers(context.Background(), runID, true, testRecoveryHorizon); err != nil {
-		t.Fatalf("recoverDurableTimers: %v", err)
+	if _, err := srv2.armDueItems(srv2.clock.Now().Add(100 * 365 * 24 * time.Hour)); err != nil {
+		t.Fatalf("armDueItems: %v", err)
 	}
 	if err := srv2.recoverChildWorkflows(context.Background(), runID); err != nil {
 		t.Fatalf("recoverChildWorkflows: %v", err)

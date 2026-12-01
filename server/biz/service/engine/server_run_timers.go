@@ -24,30 +24,15 @@ func configTimeouts(wf *programpkg.WorkflowConfig) (executionTimeout, runTimeout
 	return execution.ConfiguredTimeout(wf.ExecutionTimeout), execution.ConfiguredTimeout(wf.RunTimeout)
 }
 
-// armRunTimers 按 Run 持久化的截止时间挂进程内 timer。
+// armRunTimers 是提交副本的加速：Run 持久化的截止时间落在扫描窗口内时挂到本进程（armNear）；更晚的由扫描器按
+// tenuto_runs 的到期列触发。
 func (s *Server) armRunTimers(run *execution.Run) {
 	if run.DeadlineAt != nil {
-		s.timers.Arm(timerRef{Kind: timerWorkflowExecution, RunID: run.ID}, *run.DeadlineAt)
+		s.armNear(timerRef{Kind: timerWorkflowExecution, RunID: run.ID}, *run.DeadlineAt)
 	}
 	if run.RunDeadlineAt != nil {
-		s.timers.Arm(timerRef{Kind: timerWorkflowRun, RunID: run.ID}, *run.RunDeadlineAt)
+		s.armNear(timerRef{Kind: timerWorkflowRun, RunID: run.ID}, *run.RunDeadlineAt)
 	}
-}
-
-// recoverRunTimers 是恢复路径的 armRunTimers：只挂 horizon 之前到期的截止时间（见 recoveryArmable）。
-func (s *Server) recoverRunTimers(run *execution.Run, horizon time.Time, armOverdue bool) {
-	if run.DeadlineAt != nil && s.recoveryArmable(*run.DeadlineAt, horizon, armOverdue) {
-		s.timers.Arm(timerRef{Kind: timerWorkflowExecution, RunID: run.ID}, *run.DeadlineAt)
-	}
-	if run.RunDeadlineAt != nil && s.recoveryArmable(*run.RunDeadlineAt, horizon, armOverdue) {
-		s.timers.Arm(timerRef{Kind: timerWorkflowRun, RunID: run.ID}, *run.RunDeadlineAt)
-	}
-}
-
-// recoveryArmable 报告恢复路径是否把 deadline 挂到本进程：只挂 horizon 之前到期的，更晚的由之后一轮周期补偿在
-// 进入 lookahead 时挂上；已过期的只在 armOverdue（启动恢复）时挂上、立即触发，周期补偿交给 FireOverdueTimers。
-func (s *Server) recoveryArmable(deadline, horizon time.Time, armOverdue bool) bool {
-	return deadline.Before(horizon) && (armOverdue || deadline.After(s.clock.Now()))
 }
 
 // restoreRunDeadlines 是启动恢复：Run 缺少配置声明的截止时间时（例如升级到声明了超时的 Program）从现在起算，
@@ -85,7 +70,7 @@ func (s *Server) handleWorkflowTimeout(runID string) {
 	defer release()
 
 	status, err := s.GetRunStatus(runID)
-	if err != nil || status != history.StatusRunning {
+	if err != nil || status != history.StatusRunning || !s.runDeadlineReached(runID, execution.WorkflowDeadlineExpired) {
 		return
 	}
 	// 资源释放在 failWorkflow 提交终态之后进行；提交失败时保留现场，由到期扫描重试。
@@ -104,11 +89,19 @@ func (s *Server) handleRunTimeout(runID string) {
 	defer release()
 
 	status, err := s.GetRunStatus(runID)
-	if err != nil || status != history.StatusRunning {
+	if err != nil || status != history.StatusRunning || !s.runDeadlineReached(runID, execution.RunDeadlineExpired) {
 		return
 	}
 	// run timeout 对标 Temporal 也走 retry 决策：failWorkflow 统一决定重试或终结，并在提交后释放资源。
 	if err := s.failWorkflow(runID, protocol.Failure{Message: "workflow run timeout"}, TimeoutTypeRun); err != nil {
 		s.logger.Error("fail workflow on run timeout failed", "run_id", runID, "err", err)
 	}
+}
+
+// runDeadlineReached 在 keyed lock 下按持久化的 Run 判定截止时间已到（expired 为 WorkflowDeadlineExpired 或
+// RunDeadlineExpired）。触发方至少一次：扫描器按到期列读出的事项、提交副本的加速 timer 都只说明「应该看一看」；Run
+// 运行中的截止时间只会从无到有（restoreRunDeadlines），不会提前，读到时已到才关闭 Run。
+func (s *Server) runDeadlineReached(runID string, expired func(*execution.Run, time.Time) bool) bool {
+	run, err := s.mgr.Get(runID)
+	return err == nil && expired(run, s.clock.Now())
 }

@@ -158,7 +158,7 @@ func NewRetryRun(old *Run, id string, now time.Time, startAttrs map[string]strin
 func NewRetryBackoffTimer(retryRunID string, backoff time.Duration, now time.Time, traceContext map[string]string) *TimerState {
 	return &TimerState{
 		RunID: retryRunID, ScheduledEventID: now.UnixNano(),
-		Kind: TimerKindEnums.RetryBackoff, Deadline: now.Add(backoff),
+		Kind: TimerKindEnums.RetryBackoff, Deadline: DueTime(now.Add(backoff)),
 		Status: TimerStatusEnums.Scheduled, TraceContext: traceContext,
 		CreatedAt: now, UpdatedAt: now,
 	}

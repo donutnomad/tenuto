@@ -110,6 +110,34 @@ func EnsureWorkflowTaskScheduled(tx ExecutionTx, runID string, opts ScheduleWork
 	return upsertWorkflowTaskIntent(tx, run, eventID, opts)
 }
 
+// ScheduleBlockedRetry 是 WFT 失败退避到期的事务：按 EnsureWorkflowTaskScheduled 调度重试的 WFT。到期却不能调度时
+// （Run 因 ConfigError 暂停），清掉 workflow_task_retry_at：否则这一行一直排在到期索引的队头，扫描器每轮都读出它、
+// 触发一个不做事的事务。暂停的 Run 由 set-policy 恢复或升级（EnsureWorkflowTaskScheduled 的 Resume，不看 blocked 与
+// 重试时刻）重新调度，不依赖这个到期列。
+func ScheduleBlockedRetry(tx ExecutionTx, runID string, opts ScheduleWorkflowTaskOptions) (*RunTask, error) {
+	task, err := EnsureWorkflowTaskScheduled(tx, runID, opts)
+	if err != nil || task != nil {
+		return task, err
+	}
+	state, err := tx.GetWorkflowExecutionStateForUpdate(runID)
+	if err != nil {
+		return nil, err
+	}
+	if !state.Blocked.Blocked || state.WorkflowTaskRetryAt == nil || state.WorkflowTaskRetryAt.After(opts.Now) || state.Status != history.StatusRunning {
+		return nil, nil
+	}
+	run := opts.Run
+	if run == nil {
+		if run, err = tx.GetRunForUpdate(runID); err != nil {
+			return nil, err
+		}
+	}
+	if run.ConfigError == "" {
+		return nil, nil
+	}
+	return nil, tx.SetWorkflowTaskRetryAt(runID, nil)
+}
+
 func upsertWorkflowTaskIntent(tx ExecutionTx, run *Run, scheduledEventID int64, opts ScheduleWorkflowTaskOptions) (*RunTask, error) {
 	task := &RunTask{
 		RunTaskKey:   RunTaskKey{RunID: run.ID, Kind: RunTaskWorkflowTask, ScheduledEventID: scheduledEventID},

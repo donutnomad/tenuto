@@ -12,9 +12,8 @@ import (
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-// 启动恢复只挂 lookahead 内到期的定时器：空闲 Running Run 的执行截止时间晚于 lookahead 时，重启的副本启动时不挂它，
-// 截止时间进入 lookahead 后由周期补偿挂上，并按原截止时间触发。
-func TestPeriodicReconcileArmsRunDeadlineEnteringLookahead(t *testing.T) {
+// 启动恢复不挂任何定时器：重启的副本上空闲 Running Run 的执行截止时间由扫描者在进入窗口时挂上，并按原截止时间触发。
+func TestDueScanArmsRunDeadlineOfIdleRunAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -44,17 +43,15 @@ func TestPeriodicReconcileArmsRunDeadlineEnteringLookahead(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := timerRef{Kind: timerWorkflowExecution, RunID: runID}
-	if err := restarted.RecoverRunningWorkflows(ctx, DefaultReconcileLookahead); err != nil {
+	if err := restarted.RecoverRunningWorkflows(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if timerArmed(restarted, ref) {
-		t.Fatal("startup recovery armed a run deadline beyond the lookahead")
+		t.Fatal("startup recovery armed a run deadline")
 	}
 
-	advanceTo(clk, deadline.Add(-DefaultReconcileLookahead/2))
-	if _, err := restarted.Reconcile(ctx, DefaultOverdueTimerGrace, DefaultReconcileLookahead); err != nil {
-		t.Fatal(err)
-	}
+	advanceTo(clk, deadline.Add(-dueScanLookahead/2))
+	armDue(t, restarted)
 	if armed, ok := restarted.timers.Deadline(ref); !ok || !armed.Equal(deadline) {
 		t.Fatalf("run deadline timer = %v (armed %v), want %v", armed, ok, deadline)
 	}

@@ -8,37 +8,7 @@ import (
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
 )
 
-// 周期补偿只处理有到期或待处理事项的 Run：远期 timer 的 Run 不被选中，定时器不挂到本副本；
-// 进入 lookahead 后下一轮才挂上，仍按原截止时间触发。
-func TestReconcileArmsOnlyTimersDueWithinLookahead(t *testing.T) {
-	srv, mgr, clk := newOverdueServer(t)
-	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-reconcile-lookahead", time.Hour)
-	survivor := loseReplica(t, srv, mgr, clk)
-	ref := timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: schedID}
-	const lookahead = 10 * time.Minute
-
-	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
-		t.Fatal(err)
-	}
-	if timerArmed(survivor, ref) {
-		t.Fatal("timer due in an hour must not be armed by a pass with a 10m lookahead")
-	}
-
-	clk.Advance(55 * time.Minute)
-	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, lookahead); err != nil {
-		t.Fatal(err)
-	}
-	deadline, armed := survivor.timers.Deadline(ref)
-	st, _, err := mgr.GetTimerState(runID, schedID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !armed || !deadline.Equal(st.Deadline) {
-		t.Fatalf("timer within lookahead must be armed at its persisted deadline: armed=%v deadline=%s want %s", armed, deadline, st.Deadline)
-	}
-}
-
-// 新事实已提交、WFT 调度失败的 Run（NeedsWorkflowTask，只来自旧版本）是审计项：周期补偿不处理，全量补偿补调度并
+// 新事实已提交、WFT 调度失败的 Run（NeedsWorkflowTask，只来自旧版本）是审计项：到期扫描不处理，全量补偿补调度并
 // 计数一次（tenuto.recovery.workflow_task_repairs）。
 func TestFullReconcileSchedulesLostWorkflowActivation(t *testing.T) {
 	srv, mgr, clk := newOverdueServer(t)
@@ -62,11 +32,11 @@ func TestFullReconcileSchedulesLostWorkflowActivation(t *testing.T) {
 		t.Fatal("signal without a scheduled WFT must leave the run needing a workflow task")
 	}
 
-	if _, err := survivor.Reconcile(context.Background(), overdueTestGrace, 0); err != nil {
+	if _, err := survivor.ScanDue(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ := mgr.GetWorkflowExecutionState(runID); state.OpenWorkflowTaskEventID != 0 {
-		t.Fatal("periodic reconcile must leave the audit to the full reconcile")
+		t.Fatal("the due scan must leave the audit to the full reconcile")
 	}
 	if _, err := survivor.DispatchPendingTasks(context.Background()); err != nil {
 		t.Fatal(err)
@@ -99,7 +69,7 @@ func TestReconcileDoesNotCountRetryRunInBackoff(t *testing.T) {
 		if _, err := env.server.DispatchPendingTasks(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := env.server.RecoverRunningWorkflows(ctx, DefaultReconcileLookahead); err != nil {
+		if err := env.server.RecoverRunningWorkflows(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}

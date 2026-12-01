@@ -124,7 +124,7 @@ func TestTimerRecoveryNeeded(t *testing.T) {
 	}
 }
 
-func TestOverdueActivityTimeout(t *testing.T) {
+func TestExpiredActivityTimeout(t *testing.T) {
 	cutoff := time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 	const minuteMs = int64(time.Minute / time.Millisecond)
 	past := cutoff.Add(-2 * time.Minute)
@@ -148,7 +148,7 @@ func TestOverdueActivityTimeout(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, overdue := execution.OverdueActivityTimeout(&tt.state, cutoff)
+			got, overdue := execution.ExpiredActivityTimeout(&tt.state, cutoff)
 			if got != tt.want || overdue != (tt.want != "") {
 				t.Fatalf("got (%q, %v), want %q", got, overdue, tt.want)
 			}

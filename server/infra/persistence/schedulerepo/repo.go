@@ -69,6 +69,9 @@ func rowToSchedule(row *SchedulePO) (*schedule.Schedule, error) {
 		StartFailed:         row.StartFailed,
 		BufferDropFrom:      row.BufferDropFrom,
 		BufferDropUntil:     row.BufferDropUntil,
+		StartRetryFireTime:  row.StartRetryFireTime,
+		StartRetryAttempts:  row.StartRetryAttempts,
+		StartRetryAt:        row.StartRetryAt,
 		CreatedAt:           row.CreatedAt,
 		UpdatedAt:           row.UpdatedAt,
 	}, nil

@@ -62,6 +62,7 @@ func TestUpdateFailsWhenRunCloses(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "timed_out":
+				expireRunDeadlines(t, mgr, run.ID, srv.clock.Now())
 				srv.handleWorkflowTimeout(run.ID)
 			}
 

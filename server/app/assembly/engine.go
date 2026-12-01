@@ -14,9 +14,8 @@ import (
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
 )
 
-// Engine 把一个 Server 与同进程的 Worker 组合起来，供示例与测试使用。Start 之后与 Server 应用一样运行周期补偿
-// （engine.Reconciler，重启后晚于启动恢复窗口的定时器由它在到期前挂上）与兜底扫描（engine.DueScanner，投递意图的
-// 补投）；Stop 时停止。
+// Engine 把一个 Server 与同进程的 Worker 组合起来，供示例与测试使用。Start 之后与 Server 应用一样运行全量补偿
+// （engine.Reconciler）与到期扫描（engine.DueScanner：到期事项的触发、投递意图的补投）；Stop 时停止。
 type Engine struct {
 	server     *engine.Server
 	worker     *worker.Worker
@@ -28,13 +27,7 @@ type Engine struct {
 }
 
 func newEngine(server *engine.Server, mgr execution.ExecutionManager, registry *activity.Registry, workerOpts worker.WorkerOptions, opts Options) *Engine {
-	reconciler := engine.Reconciler{Server: server, Interval: opts.ReconcileInterval, FullScanInterval: opts.ReconcileFullScanInterval}
-	if reconciler.Interval <= 0 {
-		reconciler.Interval = engine.DefaultReconcileInterval
-	}
-	if reconciler.FullScanInterval <= 0 {
-		reconciler.FullScanInterval = engine.DefaultReconcileFullScanInterval
-	}
+	reconciler := engine.Reconciler{Server: server, FullScanInterval: opts.ReconcileFullScanInterval}
 	return &Engine{server: server, worker: NewWorker(server, registry, workerOpts), mgr: mgr, reconciler: reconciler}
 }
 
@@ -43,7 +36,7 @@ func (e *Engine) RegisterWorkflow(wf *program.WorkflowConfig) (definition.Workfl
 }
 
 func (e *Engine) Start(ctx context.Context) {
-	if err := e.server.RecoverRunningWorkflows(ctx, e.reconciler.Lookahead()); err != nil {
+	if err := e.server.RecoverRunningWorkflows(ctx); err != nil {
 		e.server.Logger().Error("recover running workflows failed", "err", err)
 	}
 	reconcileCtx, cancel := context.WithCancel(ctx)

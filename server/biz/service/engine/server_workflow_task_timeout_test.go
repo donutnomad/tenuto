@@ -185,7 +185,7 @@ func TestWorkflowTaskTimeoutReportedByWorkerAndServerClosesOnce(t *testing.T) {
 	}
 }
 
-// Server 重启后按 execution state 记录的截止时间重挂 WFT 超时，到期照常超时。
+// Server 重启后不重建进程内 timer：WFT 超时在到期列里（workflow_task_timeout_at），重启的副本作为扫描者按截止时间超时。
 func TestWorkflowTaskTimeoutSurvivesServerRestart(t *testing.T) {
 	clk := clocktest.NewFake(testClockStart)
 	// 两个 Server 共用同一组仓储，相当于重启后连回同一个数据库。
@@ -201,53 +201,16 @@ func TestWorkflowTaskTimeoutSurvivesServerRestart(t *testing.T) {
 	deps.WorkflowQueue = &ackRecordingQueue{}
 	restarted := NewServer(deps)
 	t.Cleanup(restarted.Stop)
-	if err := restarted.RecoverRunningWorkflows(context.Background(), DefaultReconcileLookahead); err != nil {
+	if err := restarted.RecoverRunningWorkflows(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	advanceScanning(t, restarted, clk, testWorkflowTaskTimeout-10*time.Second-time.Millisecond)
 	if got, armed := restarted.timers.Deadline(workflowTaskTimeoutRef(runID, lease.Task.ScheduledEventID)); !armed || !got.Equal(deadline) {
-		t.Fatalf("recovered timeout: deadline=%v armed=%v, want %v", got, armed, deadline)
+		t.Fatalf("scanned timeout: deadline=%v armed=%v, want %v", got, armed, deadline)
 	}
-	clk.Advance(testWorkflowTaskTimeout - 10*time.Second)
+	advanceScanning(t, restarted, clk, time.Millisecond)
 	if got := countWorkflowTaskTimeouts(t, mgr, runID); got != 1 {
 		t.Fatalf("WorkflowTaskTimedOut after restart = %d, want 1", got)
-	}
-}
-
-// 持有 timer 的副本下线后，另一个副本的到期扫描在宽限期之后接管 WFT 超时。
-func TestWorkflowTaskTimeoutTakenOverByOverdueScan(t *testing.T) {
-	const grace = 30 * time.Second
-	mgr := memory.NewExecutionManager()
-	clk := clocktest.NewFake(testClockStart)
-	holder := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clk)
-	other := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clk)
-	t.Cleanup(other.Stop)
-	runID, lease := startPolledWorkflowTask(t, holder, "wft-timeout-takeover")
-	holder.Stop()
-
-	clk.Advance(testWorkflowTaskTimeout + grace)
-	result, err := other.FireOverdueTimers(context.Background(), grace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.WorkflowTaskTimeouts != 0 || countWorkflowTaskTimeouts(t, mgr, runID) != 0 {
-		t.Fatalf("overdue scan took over within the grace period: %+v", result)
-	}
-
-	clk.Advance(time.Millisecond)
-	result, err = other.FireOverdueTimers(context.Background(), grace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.WorkflowTaskTimeouts != 1 || countWorkflowTaskTimeouts(t, mgr, runID) != 1 {
-		t.Fatalf("overdue scan result %+v, timeouts=%d; want 1/1", result, countWorkflowTaskTimeouts(t, mgr, runID))
-	}
-	// 第二轮扫描与迟到的 timer 都不再写入。
-	if _, err := other.FireOverdueTimers(context.Background(), grace); err != nil {
-		t.Fatal(err)
-	}
-	other.handleWorkflowTaskTimeoutFired(context.Background(), runID, lease.Task.ScheduledEventID)
-	if got := countWorkflowTaskTimeouts(t, mgr, runID); got != 1 {
-		t.Fatalf("WorkflowTaskTimedOut = %d after repeated takeovers, want 1", got)
 	}
 }
 

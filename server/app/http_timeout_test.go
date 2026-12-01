@@ -165,7 +165,6 @@ func validTimeoutConfig() Config {
 		},
 		NodeID:                    "n",
 		StartupTimeout:            time.Second,
-		ReconcileInterval:         time.Second,
 		ReconcileFullScanInterval: time.Minute,
 		TaskQ: TaskQConfig{
 			DSN:                     "d",

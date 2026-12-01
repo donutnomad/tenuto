@@ -17,6 +17,10 @@ type TimerFire struct {
 
 // FireTimer records the durable timer transition in the caller's transaction.
 // User timers append a History event; retry backoff timers remain internal.
+// A timer fires only once its persisted deadline is at or before request.Now:
+// triggers (the due scanner, the committing replica's local timer, both
+// leaders during a lease handover) are at-least-once, and the transition
+// Scheduled → Fired under the row lock makes the effect exactly-once.
 //
 // The Run's execution state is locked before the timer row, in the same order
 // as a Workflow Task that cancels the timer and as closing the Run.
@@ -25,7 +29,7 @@ func FireTimer(tx ExecutionTx, request TimerFire) (bool, error) {
 		return false, err
 	}
 	state, found, err := tx.GetTimerStateForUpdate(request.RunID, request.ScheduledEventID)
-	if err != nil || !found || state.IsTerminal() || state.Kind != request.Kind {
+	if err != nil || !found || state.IsTerminal() || state.Kind != request.Kind || state.Deadline.After(request.Now) {
 		return false, err
 	}
 	if request.Kind == TimerKindEnums.UserTimer {

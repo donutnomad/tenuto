@@ -372,12 +372,11 @@ func (s *Server) validateWorkflowTaskToken(ctx context.Context, run *execution.R
 	return dispatch.ValidateTaskNamespace(task, run.Namespace)
 }
 
-// DispatchPendingTasks 是全量补偿：对 ListRecoveryRunIDs(now) 选出的 Run 做 reconcileRun（含给早于投递意图的版本
-// 留下的待领取任务补行），再逐页做没有到期索引的兜底（reconcileRunningRuns），返回本轮补写的投递意图数。补写的行
-// 由扫描器投递。单个 run 失败计入返回的 error，不影响其余 run。每页 Running Run 是固定的几条批量查询，reconciler 按
+// DispatchPendingTasks 是全量补偿：对 ListRecoveryRunIDs 选出的 Run 做 reconcileRun（含给早于投递意图的版本留下的
+// 待领取任务补行），再逐页做没有到期索引的兜底（reconcileRunningRuns），返回本轮补写的投递意图数。补写的行由扫描器投递。单个 run 失败计入返回的 error，不影响其余 run。每页 Running Run 是固定的几条批量查询，reconciler 按
 // ReconcileFullScanInterval 低频调用，HTTP 的 dispatch-pending 也经这里。
 func (s *Server) DispatchPendingTasks(ctx context.Context) (dispatch.WorkflowDispatchResult, error) {
-	result, err := s.reconcileCandidates(ctx, s.clock.Now(), reconcileFull)
+	result, err := s.reconcileCandidates(ctx, reconcileFull)
 	return result, errors.Join(err, s.reconcileRunningRuns(ctx))
 }
 
@@ -397,8 +396,8 @@ func (s *Server) ensureWorkflowTask(ctx context.Context, tx execution.ExecutionT
 	return err
 }
 
-// scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿与 WFT 失败退避到期这类没有新事实、
-// 只是时间到了的场合使用。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
+// scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿这类没有新事实的场合使用（WFT 失败退避到期
+// 走 execution.ScheduleBlockedRetry）。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
 func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string, mode execution.ScheduleWorkflowTaskOptions) error {
 	_, err := s.scheduleWorkflowTaskReporting(ctx, runID, mode)
 	return err

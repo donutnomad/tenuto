@@ -67,7 +67,7 @@ func TestTimerKeyedLock_UserTimerFired_ConcurrentWithSignal_Serialized(t *testin
 		ScheduledEventID: schedID,
 		TimerID:          "sleep-1",
 		Kind:             execution.TimerKindEnums.UserTimer,
-		Deadline:         now.Add(time.Hour),
+		Deadline:         now.Add(-time.Second), // 已到期：测试直接触发它
 		Status:           execution.TimerStatusEnums.Scheduled,
 		CreatedAt:        now,
 		UpdatedAt:        now,
@@ -149,6 +149,7 @@ func TestTimerKeyedLock_WorkflowTimeout_NoReentrantDeadlock(t *testing.T) {
 		Status:                history.StatusRunning,
 		IsCurrent:             true,
 		CreatedAt:             time.Now(),
+		DeadlineAt:            new(time.Now().Add(-time.Second)), // 执行截止时间已到：测试直接触发它
 	}
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) }); err != nil {
 		t.Fatal(err)
@@ -206,6 +207,7 @@ func TestTimerKeyedLock_RunTimeout_WithRetry_NoReentrantDeadlock(t *testing.T) {
 		IsCurrent:             true, // retry CAS expectedOld=旧run 需其为 current
 		Attempt:               1,
 		CreatedAt:             time.Now(),
+		RunDeadlineAt:         new(time.Now().Add(-time.Second)), // Run 截止时间已到：测试直接触发它
 	}
 	createStartedRunForTest(t, mgr, run)
 

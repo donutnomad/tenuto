@@ -97,22 +97,13 @@ func (m *ExecutionManager) List(filter execution.StoreListFilter) (execution.Sto
 	})
 }
 
-// ListRecoveryRunIDs 按与 gorm 后端相同的条件选出周期补偿的候选 Run（见 execution.Store）。
-func (m *ExecutionManager) ListRecoveryRunIDs(dueBefore time.Time) ([]string, error) {
+// ListRecoveryRunIDs 按与 gorm 后端相同的条件选出恢复候选 Run（见 execution.Store）。
+func (m *ExecutionManager) ListRecoveryRunIDs() ([]string, error) {
 	candidates := map[string]bool{}
-	m.TimerStateStore.mu.RLock()
-	for runID, timers := range m.TimerStateStore.states {
-		for _, timer := range timers {
-			if timer.IsScheduled() && timer.Deadline.Before(dueBefore) {
-				candidates[runID] = true
-			}
-		}
-	}
-	m.TimerStateStore.mu.RUnlock()
 	m.ActivityStateStore.mu.RLock()
 	for runID, activities := range m.ActivityStateStore.states {
 		for _, activity := range activities {
-			if execution.RecoveryCandidateActivity(activity, dueBefore) {
+			if activity.IsScheduled() {
 				candidates[runID] = true
 			}
 		}
@@ -120,7 +111,7 @@ func (m *ExecutionManager) ListRecoveryRunIDs(dueBefore time.Time) ([]string, er
 	m.ActivityStateStore.mu.RUnlock()
 	m.WorkflowExecutionStateStore.mu.RLock()
 	for runID, state := range m.WorkflowExecutionStateStore.states {
-		if state.OpenWorkflowTaskEventID > 0 || state.NeedsWorkflowTask() || state.Blocked.Blocked {
+		if state.OpenWorkflowTaskEventID > 0 || state.NeedsWorkflowTask() {
 			candidates[runID] = true
 		}
 	}
@@ -129,16 +120,120 @@ func (m *ExecutionManager) ListRecoveryRunIDs(dueBefore time.Time) ([]string, er
 	m.RunStore.mu.RLock()
 	defer m.RunStore.mu.RUnlock()
 	var runIDs []string
-	for runID, run := range m.RunStore.runs {
-		if run.Status != history.StatusRunning {
-			continue
-		}
-		due := func(deadline *time.Time) bool { return deadline != nil && deadline.Before(dueBefore) }
-		if candidates[runID] || due(run.DeadlineAt) || due(run.RunDeadlineAt) {
+	for runID := range candidates {
+		if run := m.RunStore.runs[runID]; run != nil && run.Status == history.StatusRunning {
 			runIDs = append(runIDs, runID)
 		}
 	}
 	slices.Sort(runIDs)
+	return runIDs, nil
+}
+
+// ListDueItems 按与 gorm 后端相同的条件列出到期事项（见 execution.DueItemStore）：到期列的值由 state 现算（WFT 超时取
+// WorkflowTaskTimeoutDeadline，Activity 取 ActivityTimeoutAt），与 MySQL 后端写入到期列的投影相同。
+func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execution.DueItem, error) {
+	var items []execution.DueItem
+	add := func(byKind []execution.DueItem) {
+		slices.SortStableFunc(byKind, func(a, b execution.DueItem) int { return a.Deadline.Compare(b.Deadline) })
+		if limit > 0 && len(byKind) > limit {
+			byKind = byKind[:limit]
+		}
+		items = append(items, byKind...)
+	}
+	due := func(deadline time.Time) bool { return !deadline.After(dueBefore) }
+
+	var execTimeouts, runTimeouts []execution.DueItem
+	m.RunStore.mu.RLock()
+	for runID, run := range m.RunStore.runs {
+		if run.Status != history.StatusRunning {
+			continue
+		}
+		if run.DeadlineAt != nil && due(*run.DeadlineAt) {
+			execTimeouts = append(execTimeouts, execution.DueItem{Kind: execution.DueRunExecutionTimeout, RunID: runID, Deadline: *run.DeadlineAt})
+		}
+		if run.RunDeadlineAt != nil && due(*run.RunDeadlineAt) {
+			runTimeouts = append(runTimeouts, execution.DueItem{Kind: execution.DueRunTimeout, RunID: runID, Deadline: *run.RunDeadlineAt})
+		}
+	}
+	m.RunStore.mu.RUnlock()
+	add(execTimeouts)
+	add(runTimeouts)
+
+	var timers []execution.DueItem
+	m.TimerStateStore.mu.RLock()
+	for runID, states := range m.TimerStateStore.states {
+		for _, timer := range states {
+			if timer.IsScheduled() && due(timer.Deadline) {
+				timers = append(timers, execution.DueItem{Kind: execution.DueTimer, RunID: runID, ScheduledEventID: timer.ScheduledEventID, Deadline: timer.Deadline})
+			}
+		}
+	}
+	m.TimerStateStore.mu.RUnlock()
+	add(timers)
+
+	var scheduled, started []execution.DueItem
+	m.ActivityStateStore.mu.RLock()
+	for runID, states := range m.ActivityStateStore.states {
+		for _, activity := range states {
+			timeoutAt := execution.ActivityTimeoutAt(activity)
+			if timeoutAt == nil || !due(*timeoutAt) {
+				continue
+			}
+			item := execution.DueItem{Kind: execution.DueActivityTimeout, RunID: runID, ScheduledEventID: activity.ScheduledEventID, Deadline: *timeoutAt}
+			switch {
+			case activity.IsScheduled():
+				scheduled = append(scheduled, item)
+			case activity.IsStarted():
+				started = append(started, item)
+			}
+		}
+	}
+	m.ActivityStateStore.mu.RUnlock()
+	add(scheduled)
+	add(started)
+
+	var wftTimeouts, wftRetries []execution.DueItem
+	m.WorkflowExecutionStateStore.mu.RLock()
+	for runID, state := range m.WorkflowExecutionStateStore.states {
+		if scheduledEventID, deadline, ok := state.WorkflowTaskTimeoutDeadline(); ok && due(deadline) {
+			wftTimeouts = append(wftTimeouts, execution.DueItem{Kind: execution.DueWorkflowTaskTimeout, RunID: runID, ScheduledEventID: scheduledEventID, Deadline: deadline})
+		}
+		if state.Blocked.Blocked && state.WorkflowTaskRetryAt != nil && due(*state.WorkflowTaskRetryAt) {
+			wftRetries = append(wftRetries, execution.DueItem{Kind: execution.DueWorkflowTaskRetry, RunID: runID, Deadline: *state.WorkflowTaskRetryAt})
+		}
+	}
+	m.WorkflowExecutionStateStore.mu.RUnlock()
+	add(wftTimeouts)
+	add(wftRetries)
+
+	slices.SortStableFunc(items, func(a, b execution.DueItem) int { return a.Deadline.Compare(b.Deadline) })
+	return items, nil
+}
+
+// ListUnindexedDueRunIDs 返回 blocked 而没有重试时刻（WorkflowTaskRetryAt 为 nil）、没有因 ConfigError 暂停的 Running Run
+// （见 execution.DueItemStore）。内存后端没有上一版本写下的行，WFT 超时由 state 现算；没有重试时刻的 blocked 只来自不经
+// RecordWorkflowTaskFailure 直接追加的 WorkflowTaskFailed，或暂停时被清掉重试时刻（排除）。
+func (m *ExecutionManager) ListUnindexedDueRunIDs(limit int) ([]string, error) {
+	m.WorkflowExecutionStateStore.mu.RLock()
+	var blocked []string
+	for runID, state := range m.WorkflowExecutionStateStore.states {
+		if state.Status == history.StatusRunning && state.Blocked.Blocked && state.WorkflowTaskRetryAt == nil {
+			blocked = append(blocked, runID)
+		}
+	}
+	m.WorkflowExecutionStateStore.mu.RUnlock()
+	m.RunStore.mu.RLock()
+	var runIDs []string
+	for _, runID := range blocked {
+		if run := m.RunStore.runs[runID]; run != nil && run.ConfigError == "" {
+			runIDs = append(runIDs, runID)
+		}
+	}
+	m.RunStore.mu.RUnlock()
+	slices.Sort(runIDs)
+	if limit > 0 && len(runIDs) > limit {
+		runIDs = runIDs[:limit]
+	}
 	return runIDs, nil
 }
 
@@ -388,7 +483,10 @@ type memExecutionTx struct {
 	pendingResetRunIDs    []pendingResetRunID
 	pendingCurrentCASes   []pendingCurrentRunCAS
 	pendingActivations    []pendingActivation
-	pendingSessions       map[string]sticky.Session
+	// pendingRetryAts 是 SetWorkflowTaskRetryAt 的写入，afterEvents 是写入时本事务已追加的事件数：重放与提交都在第
+	// afterEvents 个事件之后应用它，与 MySQL 后端在同一份 state 上依次改动的结果相同。
+	pendingRetryAts []pendingRetryAt
+	pendingSessions map[string]sticky.Session
 	// pendingRunTaskOps 按调用顺序记录本事务对投递意图的写入：同一事务里先删后写（或先写后删）以最后一次为准。
 	pendingRunTaskOps []pendingRunTaskOp
 }
@@ -659,16 +757,42 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 			state.BeginActivation(activation.scheduledEventID, activation.executionGeneration, activation.activationID, t.clock.Now())
 		}
 	}
-	for _, pending := range t.pendingEvents {
+	t.applyRetryAts(state, runID, 0)
+	for i, pending := range t.pendingEvents {
 		if pending.runID == runID {
 			execution.ApplyEventToExecutionState(state, pending.event, pending.size)
 		}
+		t.applyRetryAts(state, runID, i+1)
 	}
 	t.applyBufferOps(state, runID)
 	return state, nil
 }
 
 func (t *memExecutionTx) HistoryLimits() history.HistoryLimits { return t.historyLimits }
+
+type pendingRetryAt struct {
+	runID       string
+	retryAt     *time.Time
+	afterEvents int
+}
+
+// SetWorkflowTaskRetryAt 缓冲重试时刻的写入，在本事务可见的 state 与提交时按写入时的事件位置应用。
+func (t *memExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error {
+	if err := t.lockState(runID); err != nil {
+		return err
+	}
+	t.pendingRetryAts = append(t.pendingRetryAts, pendingRetryAt{runID: runID, retryAt: retryAt, afterEvents: len(t.pendingEvents)})
+	return nil
+}
+
+// applyRetryAts 把在第 index 个事件之后写入的重试时刻应用到 state。
+func (t *memExecutionTx) applyRetryAts(state *execution.WorkflowExecutionState, runID string, index int) {
+	for _, pending := range t.pendingRetryAts {
+		if pending.runID == runID && pending.afterEvents == index {
+			state.SetWorkflowTaskRetryAt(pending.retryAt)
+		}
+	}
+}
 
 // BeginWorkflowActivation 在本事务可见的 state 上判定激活；成功的激活缓冲到提交时写入。
 // 同一事务里激活先于事件追加。
@@ -1185,6 +1309,22 @@ func (t *memExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledE
 	return t.children.GetChildWorkflowState(runID, scheduledEventID)
 }
 
+// commitRetryAts 把在第 index 个事件之后写入的重试时刻写进已提交的 state。
+func (t *memExecutionTx) commitRetryAts(index int) error {
+	for _, pending := range t.pendingRetryAts {
+		if pending.afterEvents != index {
+			continue
+		}
+		state, err := t.executionStates.GetWorkflowExecutionState(pending.runID)
+		if err != nil {
+			return err
+		}
+		state.SetWorkflowTaskRetryAt(pending.retryAt)
+		t.executionStates.put(state)
+	}
+	return nil
+}
+
 // commit 把缓冲的写入按顺序应用到底层 store。各写入方法在调用时已校验 Run 是否存在，
 // 这里遇到的错误仍然向上返回，RunInTx 不把失败的提交报告成成功。
 func (t *memExecutionTx) commit() error {
@@ -1220,7 +1360,10 @@ func (t *memExecutionTx) commit() error {
 			return fmt.Errorf("workflow activation %s of run %s changed during the transaction", activation.activationID, activation.runID)
 		}
 	}
-	for _, pe := range t.pendingEvents {
+	if err := t.commitRetryAts(0); err != nil {
+		return err
+	}
+	for i, pe := range t.pendingEvents {
 		state, err := t.executionStates.GetWorkflowExecutionState(pe.runID)
 		if err != nil {
 			return err
@@ -1228,6 +1371,9 @@ func (t *memExecutionTx) commit() error {
 		t.events.appendPrebuilt(pe.runID, pe.event)
 		execution.ApplyEventToExecutionState(state, pe.event, pe.size)
 		t.executionStates.put(state)
+		if err := t.commitRetryAts(i + 1); err != nil {
+			return err
+		}
 	}
 	if err := t.commitBufferOps(); err != nil {
 		return err

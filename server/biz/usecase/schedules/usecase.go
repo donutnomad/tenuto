@@ -21,22 +21,10 @@ type UseCase struct {
 	firer  schedule.Firer
 	clock  clock.Clock
 	logger *slog.Logger
-	// startRetries 是启动失败、正在退避重试的到期点，每个 Schedule 至多一个。只由驱动 goroutine（FireDue）读写；
-	// 保存在内存里，重启或 leader 切换后从新的第一次尝试重新计时。
-	startRetries map[scheduleKey]*startRetry
-}
-
-type scheduleKey struct{ namespace, id string }
-
-// startRetry 是到期点 fireTime 的启动重试状态。
-type startRetry struct {
-	fireTime    time.Time
-	attempts    int
-	nextAttempt time.Time
 }
 
 func NewUseCase(repo schedule.Repository, firer schedule.Firer, clk clock.Clock, logger *slog.Logger) *UseCase {
-	return &UseCase{repo: repo, firer: firer, clock: clk, logger: logger, startRetries: make(map[scheduleKey]*startRetry)}
+	return &UseCase{repo: repo, firer: firer, clock: clk, logger: logger}
 }
 
 func (u *UseCase) Create(req CreateRequest) (*schedule.Schedule, error) {
@@ -164,19 +152,11 @@ func (u *UseCase) FireDue(ctx context.Context) {
 		u.logger.Error("schedule driver: list due schedules failed", "err", err)
 		return
 	}
-	stillDue := make(map[scheduleKey]bool, len(due))
 	for _, entity := range due {
 		if ctx.Err() != nil {
 			return
 		}
-		stillDue[scheduleKey{entity.Namespace, entity.ID}] = true
 		u.fire(ctx, entity)
-	}
-	// 不再到期的 Schedule（被暂停、删除、改了 cron，或由其他实例推进）不再有要重试的到期点。
-	for key := range u.startRetries {
-		if !stillDue[key] {
-			delete(u.startRetries, key)
-		}
 	}
 }
 
@@ -222,12 +202,9 @@ func (u *UseCase) fire(ctx context.Context, entity *schedule.Schedule) {
 // fireAt 处理到期点 NextRunAt，返回 false 表示这一轮不再继续（启动失败后等待重试，或 CAS 被抢先）。
 func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now time.Time) bool {
 	fireTime := *entity.NextRunAt
-	key := scheduleKey{entity.Namespace, entity.ID}
-	retry := u.startRetries[key]
-	if retry != nil && !retry.fireTime.Equal(fireTime) {
-		retry = nil
-	}
-	if retry != nil && now.Before(retry.nextAttempt) {
+	// 启动重试状态随 Schedule 落库（StartRetryFor），leader 切换或进程重启后接着原来的退避计时。
+	attempts, nextAttempt := entity.StartRetryFor(fireTime)
+	if attempts > 0 && now.Before(nextAttempt) {
 		return false
 	}
 	if !u.overlapAllowsStart(entity) {
@@ -245,7 +222,7 @@ func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now tim
 		if ctx.Err() != nil {
 			return false
 		}
-		return u.startFailed(entity, key, retry, now, err)
+		return u.startFailed(entity, attempts, now, err)
 	}
 	return u.recordStarted(entity, fireTime, runID, now)
 }
@@ -256,8 +233,9 @@ func (u *UseCase) recordStarted(entity *schedule.Schedule, fireTime time.Time, r
 	if !u.casNextRunAt(entity, entity.AdvanceNextRunAt(fireTime, now)) {
 		return false
 	}
-	// 记录 LastRunAt/LastRunID/RunCount（失败无害，NextRunAt 已通过 CAS 推进）
+	// 记录 LastRunAt/LastRunID/RunCount 并清除重试状态（失败无害，NextRunAt 已通过 CAS 推进，旧的重试状态不再匹配）
 	entity.RecordRun(runID, now)
+	entity.ClearStartRetry()
 	entity.Touch(now)
 	if err := u.repo.UpdateSchedule(entity); err != nil {
 		u.logger.Warn("schedule driver: update last run failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
@@ -266,8 +244,9 @@ func (u *UseCase) recordStarted(entity *schedule.Schedule, fireTime time.Time, r
 }
 
 // startFailed 处理到期点 NextRunAt 的一次启动失败，语义与 Temporal scheduler 的 processBuffer 一致：
-//   - 暂时性错误：记下重试状态，按 schedule.StartRetryBackoff 退避（1s 起翻倍，最长 60s）后由之后的扫描重试，返回 false；
-//     退避期间不睡眠，其他 Schedule 与这个 Schedule 的跳过检查照常进行；
+//   - 暂时性错误：把重试状态写进 Schedule（RecordStartRetry，只写这三列），按 schedule.StartRetryBackoff 退避（1s 起翻倍，
+//     最长 60s）后由之后的扫描重试，返回 false；退避期间不睡眠，其他 Schedule 与这个 Schedule 的跳过检查照常进行；
+//     重试状态落库，leader 切换后新 leader 接着原来的次数与退避计时；写入失败只记日志，下一轮按第一次尝试处理；
 //   - 配置错误（schedule.IsConfigStartError），或下一次尝试会晚于到期点之后的 schedule.StartRetryTimeout：丢弃这个
 //     到期点，计入 StartFailed，CAS 推进 NextRunAt，返回 true 继续处理后面的到期点。丢弃之前先用 Firer.CronRunStarted
 //     确认启动是否其实已经提交，已提交时按启动成功记录，不计入 StartFailed。
@@ -279,22 +258,21 @@ func (u *UseCase) recordStarted(entity *schedule.Schedule, fireTime time.Time, r
 // ScheduleToCloseTimeout 上限）；补触发时已落后 1 小时以上的到期点只尝试一次。这样启动持续失败时 NextRunAt 最多落后
 // now 1 小时，恢复后补出的到期点不超过这 1 小时内的（按 Overlap Policy），不会逐个到期点各重试 1 小时而越积越多。
 //
-// retry 是这个到期点之前的重试状态，第一次失败时为 nil。
-func (u *UseCase) startFailed(entity *schedule.Schedule, key scheduleKey, retry *startRetry, now time.Time, err error) bool {
+// attempts 是这个到期点之前已失败的次数，第一次失败时为 0。
+func (u *UseCase) startFailed(entity *schedule.Schedule, attempts int, now time.Time, err error) bool {
 	fireTime := *entity.NextRunAt
-	if retry == nil {
-		retry = &startRetry{fireTime: fireTime}
-	}
-	retry.attempts++
-	retry.nextAttempt = now.Add(schedule.StartRetryBackoff(retry.attempts))
+	attempts++
+	nextAttempt := now.Add(schedule.StartRetryBackoff(attempts))
 	configErr := schedule.IsConfigStartError(err)
-	if !configErr && retry.nextAttempt.Sub(fireTime) <= schedule.StartRetryTimeout {
-		u.startRetries[key] = retry
+	if !configErr && nextAttempt.Sub(fireTime) <= schedule.StartRetryTimeout {
+		entity.RecordStartRetry(fireTime, attempts, nextAttempt)
+		if updateErr := u.repo.UpdateSchedule(entity); updateErr != nil {
+			u.logger.Warn("schedule driver: save start retry state failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", updateErr)
+		}
 		u.logger.Warn("schedule driver: start workflow failed, will retry", "namespace", entity.Namespace, "schedule_id", entity.ID,
-			"fire_time", fireTime.UTC().Format(time.RFC3339), "attempt", retry.attempts, "next_attempt", retry.nextAttempt, "err", err)
+			"fire_time", fireTime.UTC().Format(time.RFC3339), "attempt", attempts, "next_attempt", nextAttempt, "err", err)
 		return false
 	}
-	delete(u.startRetries, key)
 	// 启动可能已经提交，只是提交之后入队失败或应答丢失：丢弃之前按到期点的 Workflow ID（即 requestID）确认一次，
 	// 已启动时按启动成功记录。确认本身失败时照常丢弃。
 	runID, lookupErr := u.firer.CronRunStarted(entity.Namespace, entity.RunWorkflowID(fireTime))
@@ -308,10 +286,11 @@ func (u *UseCase) startFailed(entity *schedule.Schedule, key scheduleKey, retry 
 		return u.recordStarted(entity, fireTime, runID, now)
 	}
 	u.logger.Error("schedule driver: start workflow failed, dropping this fire time", "namespace", entity.Namespace, "schedule_id", entity.ID,
-		"fire_time", fireTime.UTC().Format(time.RFC3339), "attempts", retry.attempts, "config_error", configErr, "err", err)
+		"fire_time", fireTime.UTC().Format(time.RFC3339), "attempts", attempts, "config_error", configErr, "err", err)
 	if !u.casNextRunAt(entity, entity.DropFailedStart(now)) {
 		return false
 	}
+	entity.ClearStartRetry()
 	if err := u.repo.UpdateSchedule(entity); err != nil {
 		u.logger.Warn("schedule driver: update start_failed failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
 	}

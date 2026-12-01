@@ -21,7 +21,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 
 | 故障 | 行为 |
 | --- | --- |
-| 副本崩溃（`kill -9`） | 它持有的 TaskQ 分区由其他副本接管，期间投递短暂停顿（见[已知限制](#已知限制与非目标)）；成员表约 20s 后剔除它，在此之前入队换到其他 owner 的分区；它刚提交、还没投递的任务由持有 `workflow:due-scanner` 租约的 leader 在约 4s 内投出（leader 是它自己时，另一个副本在租约 10s 到期后接任）；它进程内的定时器、超时与在途 Workflow Task 由其他副本与 leader 的 reconciler 接管 |
+| 副本崩溃（`kill -9`） | 它持有的 TaskQ 分区由其他副本接管，期间投递短暂停顿（见[已知限制](#已知限制与非目标)）；成员表约 20s 后剔除它，在此之前入队换到其他 owner 的分区；它刚提交、还没投递的任务由持有 `workflow:due-scanner-v2` 租约的 leader 在约 4s 内投出（leader 是它自己时，另一个副本在租约 10s 到期后接任）；它提交的定时器与超时都在数据库到期列里，由 leader 的到期扫描按截止时间触发（不晚于一个扫描间隔，leader 是它自己时最多晚租约 10s 加一个间隔），在途 Workflow Task 由 leader 按 start-to-close 截止时间超时后重新调度 |
 | 副本卡顿（`SIGSTOP`） | 租约与锁在恢复前不释放，到期后由其他副本接管，与崩溃相同 |
 | MySQL 连接中断、主从切换 | 进行中的事务失败；Runtime API 对可以重发的调用应答 503（带 `Retry-After`），对 Reset、Schedule Create / Trigger、批量操作启动应答 502；Go SDK 重试 503 与连接错误。见 [HTTP API 失败应答](/reference/http-api#失败应答) |
 | MySQL 卡死（连接不断、无应答） | 副本的 readiness 失败，网关不再分给它新请求；驱动在停滞连接上等多久由 DSN 的 `timeout`、`readTimeout`、`writeTimeout` 决定，不设时等到恢复 |
@@ -86,7 +86,8 @@ Console 在真实浏览器里完整走查两遍，一遍开启认证、一遍关
 | --- | --- |
 | 单个 MySQL 主库是扩展与可用性上限 | 没有分片；所有副本共享 Workflow 库与 TaskQ 库（`TASKQ_DB_DSN` 可以指向另一个实例分担负载）。数据库高可用、备份与故障切换由运维方负责，见[备份、恢复与灾难演练](/operations/backup-recovery) |
 | TaskQ 分区易主时投递停顿 | 副本加入或离开时分区 ownership 变化，期间投递停顿 2–3 s；B1 的 p99 尾部即来自这里。这期间入队失败的任务由兜底扫描在 2s 后重试；已入队却在队列里丢失的任务，由兜底扫描在 30s 补投等待（按投递次数翻倍）之后补投 |
-| 下线副本的定时器接管有延迟 | 由 leader 的 reconciler 接管，最长约 30s 宽限期加一个 `WORKFLOW_RECONCILE_INTERVAL` |
+| leader 切换期间定时有延迟 | 定时器、超时与 Workflow Task 失败退避以数据库到期列为准，由 leader 的到期扫描（每 2s，窗口 4s）按截止时间触发；提交副本下线不影响准时，leader 下线时最多晚 `workflow:due-scanner-v2` 租约 10s 加一个扫描间隔 2s。大批事项同时到期时由 leader 一个副本触发（同时最多 16 个事务） |
+| 崩溃窗口内的子 Workflow 后续动作有延迟 | 副本在提交之后、完成后续动作之前崩溃时，子 Run 补建、子 Run 取消请求补发、子 Run 终态向父 Run 的传播与终态写回、父关闭策略由启动恢复与全量补偿兜底，最长晚 `WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL`（默认 10min） |
 | WLang 只限制单个值 | 单个字符串 16 MiB、数组 10 万元素、对象 10 万键，没有每次执行的总内存上限；`Budget.MaxAllocBytes` 接受但不执行。合计内存由副本的内存限制兜底，只登记受信流水线构建的 Program。见[资源上限](/deploy/security#资源上限) |
 | 没有内置多租户授权 | 认证通过的调用方拥有全部 Namespace 的全部权限，Namespace 只是寻址范围；按调用方或 Namespace 分权在网关按路径分组做，见[网关授权](/deploy/security#网关授权) |
 | Activity 至少一次 | 同上文「保证」，Activity 必须幂等 |

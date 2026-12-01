@@ -117,7 +117,7 @@ func TestSameTypeChildren_TypeHasRunningTopLevelRun(t *testing.T) {
 	}
 }
 
-// 恢复时子 Run 启动失败：错误上报，同一父 Run 的 durable timer 仍被恢复。
+// 恢复时子 Run 启动失败：错误上报，同一父 Run 缺少的 Activity 投递意图仍被补写。
 func TestReconcileRun_ChildStartFailureKeepsRemainingRecoverySteps(t *testing.T) {
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
@@ -132,20 +132,30 @@ func TestReconcileRun_ChildStartFailureKeepsRemainingRecoverySteps(t *testing.T)
 	defer mgr.failOn("")
 	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, runID, wftID), runID, wftID, []history.Command{
 		{Type: history.CmdStartChildWorkflow, ChildID: "child_1", WorkflowType: childRef.WorkflowType},
-		{Type: history.CmdScheduleTimer, TimerID: "sleep-1", Delay: time.Hour},
+		{Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour},
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
-	srv.timers.StopAll()
-	if got := timerCount(srv, timerDurable); got != 0 {
-		t.Fatalf("precondition: want no armed durable timer, got %d", got)
+	activities, err := mgr.ListActivityStates(runID)
+	if err != nil || len(activities) != 1 {
+		t.Fatalf("activity states = %v, err = %v", activities, err)
+	}
+	// 模拟早于投递意图的版本留下的 Scheduled Activity：没有投递意图。
+	key := execution.RunTaskKey{RunID: runID, Kind: execution.RunTaskActivityTask, ScheduledEventID: activities[0].ScheduledEventID}
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		if _, err := tx.GetWorkflowExecutionStateForUpdate(runID); err != nil {
+			return err
+		}
+		return tx.DeleteRunTask(key)
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	_, err = srv.reconcileRun(ctx, runID, reconcileStartup, testRecoveryHorizon)
+	result, err := srv.reconcileRun(ctx, runID, reconcileStartup)
 	if err == nil {
 		t.Fatal("expected the child start failure to be reported")
 	}
-	if got := timerCount(srv, timerDurable); got != 1 {
-		t.Fatalf("durable timer must be recovered despite the child start failure (%v), got %d timers", err, got)
+	if result.ActivityTasks != 1 {
+		t.Fatalf("the activity intent must be ensured despite the child start failure (%v), ensured %d", err, result.ActivityTasks)
 	}
 }

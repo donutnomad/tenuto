@@ -101,6 +101,9 @@ CREATE TABLE `tenuto_execution_states` (
   `needs_workflow_task`            BOOLEAN      NOT NULL DEFAULT FALSE,
   `open_workflow_task_event_id`    BIGINT       NOT NULL DEFAULT 0,
   `open_workflow_task_scheduled_at` DATETIME(3),
+  -- 到期列：已 started 的 open WFT 的 start-to-close 截止时间、blocked 的 Run 重试 WFT 的时刻；没有到期事项时为 NULL。
+  `workflow_task_timeout_at`       DATETIME(3)  NULL,
+  `workflow_task_retry_at`         DATETIME(3)  NULL,
   `execution_generation`           BIGINT       NOT NULL DEFAULT 1,
   `current_activation_id`          VARCHAR(191) NOT NULL DEFAULT '',
   `current_activation_attempt`     INT          NOT NULL DEFAULT 0,
@@ -123,7 +126,10 @@ CREATE TABLE `tenuto_execution_states` (
   INDEX `idx_wf_exec_states_sticky_fallback` (`sticky_worker_identity`, `sticky_expires_at`),
   -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
   -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
-  INDEX `idx_wf_exec_states_sticky_open_wft` (`open_workflow_task_scheduled_at`, `sticky_worker_identity`)
+  INDEX `idx_wf_exec_states_sticky_open_wft` (`open_workflow_task_scheduled_at`, `sticky_worker_identity`),
+  -- 到期扫描（ListDueItems）的单列范围索引。
+  INDEX `idx_wf_exec_states_wft_timeout` (`workflow_task_timeout_at`),
+  INDEX `idx_wf_exec_states_wft_retry` (`workflow_task_retry_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- tenuto_run_search_attributes 是搜索属性过滤的索引：每个 (Run, term) 一行，term 见 execution.SearchAttributeTerms
@@ -328,6 +334,11 @@ CREATE TABLE IF NOT EXISTS `tenuto_schedules` (
   -- buffer_drop_from / buffer_drop_until 是 buffer 满时丢弃的到期点区间，处理完保留的到期点后跳过它；没有时为 NULL。
   `buffer_drop_from`      DATETIME(3),
   `buffer_drop_until`     DATETIME(3),
+  -- start_retry_* 是当前到期点启动失败后的重试状态（到期点、已失败次数、下一次尝试的时刻），leader 切换后接着计时；
+  -- 只对 next_run_at 仍等于 start_retry_fire_time 的到期点有效，没有重试时为 NULL 与 0。
+  `start_retry_fire_time` DATETIME(3),
+  `start_retry_attempts`  INT    NOT NULL DEFAULT 0,
+  `start_retry_at`        DATETIME(3),
   `created_at`      DATETIME(3)  NOT NULL,
   `updated_at`      DATETIME(3)  NOT NULL,
   PRIMARY KEY (`namespace`, `id`),

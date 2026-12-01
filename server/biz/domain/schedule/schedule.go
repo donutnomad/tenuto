@@ -112,9 +112,15 @@ type Schedule struct {
 	// 保留的 MaxBufferSize 个到期点处理完、NextRunAt 走到 BufferDropFrom 时跳到 BufferDropUntil 之后。没有丢弃时为 nil。
 	BufferDropFrom  *time.Time `json:"-"`
 	BufferDropUntil *time.Time `json:"-"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	patch           SchedulePatch
+	// StartRetryFireTime、StartRetryAttempts 与 StartRetryAt 是到期点启动失败后的重试状态：到期点 StartRetryFireTime 已失败
+	// StartRetryAttempts 次，下一次尝试不早于 StartRetryAt。它随 Schedule 落库，leader 切换或进程重启后接着原来的退避
+	// 计时；只对 NextRunAt 仍等于 StartRetryFireTime 的到期点有效（见 StartRetryFor）。没有重试时为 nil 与 0。
+	StartRetryFireTime *time.Time `json:"-"`
+	StartRetryAttempts int        `json:"-"`
+	StartRetryAt       *time.Time `json:"-"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	patch              SchedulePatch
 }
 
 type NewParams struct {
@@ -365,6 +371,32 @@ func (s *Schedule) AllowsStart(previous history.Status, previousErr error) bool 
 		return errors.Is(previousErr, execution.ErrRunNotFound)
 	}
 	return history.IsTerminalStatus(previous)
+}
+
+// StartRetryFor 返回到期点 fireTime 的启动重试状态：已失败的次数与下一次尝试的时刻。记下的重试属于别的到期点
+// （NextRunAt 已被推进）时返回 0，按第一次尝试处理。
+func (s *Schedule) StartRetryFor(fireTime time.Time) (attempts int, nextAttempt time.Time) {
+	if s.StartRetryFireTime == nil || !s.StartRetryFireTime.Equal(fireTime) || s.StartRetryAt == nil {
+		return 0, time.Time{}
+	}
+	return s.StartRetryAttempts, *s.StartRetryAt
+}
+
+// RecordStartRetry 记下到期点 fireTime 的第 attempts 次启动失败，下一次尝试不早于 nextAttempt。
+func (s *Schedule) RecordStartRetry(fireTime time.Time, attempts int, nextAttempt time.Time) {
+	s.setStartRetryFireTime(&fireTime)
+	s.setStartRetryAttempts(attempts)
+	s.setStartRetryAt(&nextAttempt)
+}
+
+// ClearStartRetry 清除启动重试状态（到期点已启动或已丢弃）；没有重试状态时不改动。
+func (s *Schedule) ClearStartRetry() {
+	if s.StartRetryFireTime == nil && s.StartRetryAttempts == 0 && s.StartRetryAt == nil {
+		return
+	}
+	s.setStartRetryFireTime(nil)
+	s.setStartRetryAttempts(0)
+	s.setStartRetryAt(nil)
 }
 
 // RecordRun 记录一次成功触发。

@@ -128,7 +128,8 @@ func TestEngineWritePathsReadRunInTransaction(t *testing.T) {
 		"prepareContinuedRun": true, "prepareReset": true, "resetDuplicateOf": true,
 		// 扫描：列出要补偿或触发的 Run，每个 Run 的写入各自在事务内读取。
 		"forEachRunningRunPage": true, "reconcileRun": true, "recoverChildWorkflow": true,
-		"FireOverdueTimers": true, "Reconcile": true,
+		// 到期触发：按持久化的 Run 判定截止时间已到；关闭 Run 的事务在锁下重读 Run。
+		"runDeadlineReached": true,
 		// 兜底扫描：按 Run 判定投递意图是否陈旧（暂停），删除与投递都是单语句，不开事务。
 		"workflowTaskIntentCurrent": true,
 	}

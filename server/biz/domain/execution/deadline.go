@@ -17,12 +17,12 @@ func ConfiguredTimeout(value string) time.Duration {
 func (r *Run) ApplyTimeouts(executionTimeout, runTimeout time.Duration, now time.Time) bool {
 	changed := false
 	if executionTimeout > 0 && r.DeadlineAt == nil {
-		deadline := now.Add(executionTimeout)
+		deadline := DueTime(now.Add(executionTimeout))
 		r.setDeadlineAt(&deadline)
 		changed = true
 	}
 	if runTimeout > 0 && r.RunDeadlineAt == nil {
-		deadline := now.Add(runTimeout)
+		deadline := DueTime(now.Add(runTimeout))
 		r.setRunDeadlineAt(&deadline)
 		changed = true
 	}

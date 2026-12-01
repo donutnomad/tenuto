@@ -24,7 +24,7 @@ type WorkflowTaskCompletionResult struct {
 	// Superseded 表示本批含终态命令、而 Worker 没有看到 Workflow Task 进行期间到达、需要 Workflow 处理的事实（缓冲区里有
 	// 激活事实，或旧布局下 History 里有它没看到的激活事实）：本次完成没有提交，已写入 WorkflowTaskFailed(unhandled_events) 并 flush 缓冲区，
 	// 同一事务按 ActivationPending 调度下一个 WFT。
-	Superseded bool
+	Superseded     bool
 	ClosedInserted bool
 	ClosedEventID  int64
 	CommandEvents  []WorkflowTaskCommandEventResult
@@ -116,13 +116,12 @@ type Store interface {
 	// ListRunningTargetWorkers 返回 Running Run 指定的 Activity Worker（去重）：这些 Run 的 Activity 只投给这个
 	// Identity，它的登记即使已到期也要保留，Run 才能按它最后登记的队列排队。
 	ListRunningTargetWorkers() ([]TargetWorker, error)
-	// ListRecoveryRunIDs 返回周期补偿要处理的 Running Run 的 ID（去重、升序），即满足任一条件的 Run：
-	//   - Run 的执行截止时间或 Run 截止时间早于 dueBefore；
-	//   - 有 deadline 早于 dueBefore 的 Scheduled timer；
-	//   - 有 Scheduled 的 Activity（待派发、等重试退避或等领取），或有 ActivityTimeoutAt 早于 dueBefore 的 Started Activity；
-	//   - execution state 有 open Workflow Task、有新事实待调度 Workflow Task（NeedsWorkflowTask）或处于 blocked。
-	// 每个条件都走索引，结果规模与到期或待处理的事项数成正比，与 Running Run 总数无关。
-	ListRecoveryRunIDs(dueBefore time.Time) ([]string, error)
+	// ListRecoveryRunIDs 返回启动恢复与全量补偿要检查的 Running Run 的 ID（去重、升序），即有待处理任务的 Run：
+	//   - 有 Scheduled 的 Activity（待领取或等重试退避）；
+	//   - execution state 有 open Workflow Task，或有新事实待调度 Workflow Task（NeedsWorkflowTask）。
+	// 每个条件都走索引，结果规模与待处理的事项数成正比，与 Running Run 总数无关。到期事项不在这里：由扫描器按到期索引
+	// （DueItemStore）触发。
+	ListRecoveryRunIDs() ([]string, error)
 }
 
 var (
@@ -157,6 +156,7 @@ type ExecutionManager interface {
 	WorkflowExecutionStateStore
 	StickySessionStore
 	RunTaskStore
+	DueItemStore
 	// RunInTx 在一个事务里执行 fn。数据库因死锁回滚事务时，后端可以用新事务把 fn 整体再执行一次（MySQL 最多
 	// 3 次）：fn 只经 tx 读写，结果赋给外层变量，并在开头把这些变量重置为零值（重放可能走另一条分支，不能残留
 	// 上一次尝试的值）；提交后的副作用（调度、timer、通知）放在 RunInTx 返回之后。
@@ -240,6 +240,10 @@ type ExecutionTx interface {
 	// BeginWorkflowActivation 在事务内加锁的 execution state 上执行 BeginActivation，语义见它；
 	// 返回 true 时激活随事务提交。
 	BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error)
+	// SetWorkflowTaskRetryAt 在事务内加锁的 execution state 上记下 blocked 的 Run 重试 WFT 的时刻（截到毫秒，见
+	// WorkflowExecutionState.SetWorkflowTaskRetryAt），nil 清除；随事务提交，MySQL 上并进提交前写回 execution state 行的
+	// 那一条 UPDATE。
+	SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error
 	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
 	// Run 的 execution state 行锁（L1），不另加锁。
 	GetStickySessionForUpdate(runID string) (sticky.Session, error)

@@ -194,7 +194,7 @@ func TestResetCarriesPendingWorkIntoNewRun(t *testing.T) {
 				return
 			}
 			timer, found, err := mgr.GetTimerState(newRunID, pendingID)
-			if err != nil || !found || !timer.IsScheduled() || !timer.Deadline.Equal(now.Add(time.Hour)) {
+			if err != nil || !found || !timer.IsScheduled() || !timer.Deadline.Equal(execution.DueTime(now.Add(time.Hour))) {
 				t.Fatalf("new run timer=%+v found=%v err=%v, want the original deadline", timer, found, err)
 			}
 		})

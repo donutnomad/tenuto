@@ -269,8 +269,8 @@ func TestTimersCleanedUpOnCompletion(t *testing.T) {
 	_, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{
 		Program:          programtest.Noop(),
 		Type:             "wf-timer-cleanup",
-		ExecutionTimeout: "10s",
-		RunTimeout:       "10s",
+		ExecutionTimeout: "3s", // 扫描窗口内：启动时挂上加速 timer
+		RunTimeout:       "3s",
 	})
 
 	if err != nil {
