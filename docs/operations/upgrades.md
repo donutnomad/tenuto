@@ -54,9 +54,9 @@ WHERE s.open_workflow_task_event_id = 0
 
 需要回滚时只回滚到 N。
 
-### 持久定时队列（迁移 `0005_due_columns`）
+### 持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`）
 
-到期事项（Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避）改为以数据库到期列为准：leader 的到期扫描（锁名 `workflow:due-scanner-v2`，每 2 秒）把 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer。`0005` 给 `tenuto_execution_states` 加 `workflow_task_timeout_at` 与 `workflow_task_retry_at` 两列及索引，只加列，先执行迁移再滚动发布。
+到期事项（Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避）改为以数据库到期列为准：leader 的到期扫描（锁名 `workflow:due-scanner-v2`，每 2 秒）把 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer。`0005` 给 `tenuto_execution_states` 加 `workflow_task_timeout_at` 与 `workflow_task_retry_at` 两列及索引；`0006` 给 `tenuto_schedules` 加 Schedule 启动重试状态三列。两个迁移都只加列，先执行迁移再滚动发布。
 
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |

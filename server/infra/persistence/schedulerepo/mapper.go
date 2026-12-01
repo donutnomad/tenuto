@@ -25,6 +25,9 @@ func (p *SchedulePO) ToPO(entity *schedule.Schedule) *SchedulePO {
 		StartFailed:         entity.StartFailed,
 		BufferDropFrom:      entity.BufferDropFrom,
 		BufferDropUntil:     entity.BufferDropUntil,
+		StartRetryFireTime:  entity.StartRetryFireTime,
+		StartRetryAttempts:  entity.StartRetryAttempts,
+		StartRetryAt:        entity.StartRetryAt,
 		CreatedAt:           entity.CreatedAt,
 		UpdatedAt:           entity.UpdatedAt,
 	}

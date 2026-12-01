@@ -31,6 +31,9 @@ type ScheduleSchemaType struct {
 	StartFailed         gsql.IntField      // int64
 	BufferDropFrom      gsql.DateTimeField // *time.Time
 	BufferDropUntil     gsql.DateTimeField // *time.Time
+	StartRetryFireTime  gsql.DateTimeField // *time.Time
+	StartRetryAttempts  gsql.IntField      // int
+	StartRetryAt        gsql.DateTimeField // *time.Time
 	CreatedAt           gsql.DateTimeField // time.Time
 	UpdatedAt           gsql.DateTimeField // time.Time
 	fieldType           SchedulePO
@@ -67,6 +70,9 @@ func (t *ScheduleSchemaType) WithTable(tableName string) {
 	t.StartFailed = t.StartFailed.WithTable(&tn)
 	t.BufferDropFrom = t.BufferDropFrom.WithTable(&tn)
 	t.BufferDropUntil = t.BufferDropUntil.WithTable(&tn)
+	t.StartRetryFireTime = t.StartRetryFireTime.WithTable(&tn)
+	t.StartRetryAttempts = t.StartRetryAttempts.WithTable(&tn)
+	t.StartRetryAt = t.StartRetryAt.WithTable(&tn)
 	t.CreatedAt = t.CreatedAt.WithTable(&tn)
 	t.UpdatedAt = t.UpdatedAt.WithTable(&tn)
 }
@@ -107,6 +113,9 @@ func (t ScheduleSchemaType) AllFields() field.BaseFields {
 		t.StartFailed,
 		t.BufferDropFrom,
 		t.BufferDropUntil,
+		t.StartRetryFireTime,
+		t.StartRetryAttempts,
+		t.StartRetryAt,
 		t.CreatedAt,
 		t.UpdatedAt,
 	}
@@ -140,6 +149,9 @@ var ScheduleSchema = ScheduleSchemaType{
 	StartFailed:         gsql.IntFieldOf[int64]("tenuto_schedules", "start_failed"),
 	BufferDropFrom:      gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "buffer_drop_from"),
 	BufferDropUntil:     gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "buffer_drop_until"),
+	StartRetryFireTime:  gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "start_retry_fire_time"),
+	StartRetryAttempts:  gsql.IntFieldOf[int]("tenuto_schedules", "start_retry_attempts"),
+	StartRetryAt:        gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "start_retry_at"),
 	CreatedAt:           gsql.DateTimeFieldOf[time.Time]("tenuto_schedules", "created_at"),
 	UpdatedAt:           gsql.DateTimeFieldOf[time.Time]("tenuto_schedules", "updated_at"),
 	fieldType:           SchedulePO{},
@@ -151,7 +163,7 @@ var ScheduleSchema = ScheduleSchemaType{
 func (s *SchedulePO) ToPatch(input *schedule.Schedule) map[string]any {
 	b := s.ToPO(input)
 	fields := input.ExportPatch()
-	values := make(map[string]any, 20)
+	values := make(map[string]any, 23)
 	if fields.ID.IsPresent() {
 		values["id"] = b.ID
 	}
@@ -205,6 +217,15 @@ func (s *SchedulePO) ToPatch(input *schedule.Schedule) map[string]any {
 	}
 	if fields.BufferDropUntil.IsPresent() {
 		values["buffer_drop_until"] = b.BufferDropUntil
+	}
+	if fields.StartRetryFireTime.IsPresent() {
+		values["start_retry_fire_time"] = b.StartRetryFireTime
+	}
+	if fields.StartRetryAttempts.IsPresent() {
+		values["start_retry_attempts"] = b.StartRetryAttempts
+	}
+	if fields.StartRetryAt.IsPresent() {
+		values["start_retry_at"] = b.StartRetryAt
 	}
 	if fields.CreatedAt.IsPresent() {
 		values["created_at"] = b.CreatedAt

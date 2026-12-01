@@ -29,6 +29,9 @@ type SchedulePatch struct {
 	StartFailed         mo.Option[int64]
 	BufferDropFrom      mo.Option[*time.Time]
 	BufferDropUntil     mo.Option[*time.Time]
+	StartRetryFireTime  mo.Option[*time.Time]
+	StartRetryAttempts  mo.Option[int]
+	StartRetryAt        mo.Option[*time.Time]
 	CreatedAt           mo.Option[time.Time]
 	UpdatedAt           mo.Option[time.Time]
 }
@@ -126,6 +129,21 @@ func (s *Schedule) setBufferDropFrom(bufferDropFrom *time.Time) {
 func (s *Schedule) setBufferDropUntil(bufferDropUntil *time.Time) {
 	s.BufferDropUntil = bufferDropUntil
 	s.patch.BufferDropUntil = mo.Some(bufferDropUntil)
+}
+
+func (s *Schedule) setStartRetryFireTime(startRetryFireTime *time.Time) {
+	s.StartRetryFireTime = startRetryFireTime
+	s.patch.StartRetryFireTime = mo.Some(startRetryFireTime)
+}
+
+func (s *Schedule) setStartRetryAttempts(startRetryAttempts int) {
+	s.StartRetryAttempts = startRetryAttempts
+	s.patch.StartRetryAttempts = mo.Some(startRetryAttempts)
+}
+
+func (s *Schedule) setStartRetryAt(startRetryAt *time.Time) {
+	s.StartRetryAt = startRetryAt
+	s.patch.StartRetryAt = mo.Some(startRetryAt)
 }
 
 func (s *Schedule) setCreatedAt(createdAt time.Time) {

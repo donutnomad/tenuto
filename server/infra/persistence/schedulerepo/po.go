@@ -26,6 +26,9 @@ type SchedulePO struct {
 	StartFailed         int64         `gorm:"column:start_failed"`
 	BufferDropFrom      *time.Time    `gorm:"column:buffer_drop_from"`
 	BufferDropUntil     *time.Time    `gorm:"column:buffer_drop_until"`
+	StartRetryFireTime  *time.Time    `gorm:"column:start_retry_fire_time"`
+	StartRetryAttempts  int           `gorm:"column:start_retry_attempts"`
+	StartRetryAt        *time.Time    `gorm:"column:start_retry_at"`
 	CreatedAt           time.Time     `gorm:"column:created_at"`
 	UpdatedAt           time.Time     `gorm:"column:updated_at"`
 }
@@ -60,6 +63,11 @@ CREATE TABLE IF NOT EXISTS tenuto_schedules (
   -- buffer_drop_from / buffer_drop_until 是 buffer 满时丢弃的到期点区间，处理完保留的到期点后跳过它；没有时为 NULL。
   buffer_drop_from      DATETIME(3),
   buffer_drop_until     DATETIME(3),
+  -- start_retry_* 是当前到期点启动失败后的重试状态（到期点、已失败次数、下一次尝试的时刻），leader 切换后接着计时；
+  -- 只对 next_run_at 仍等于 start_retry_fire_time 的到期点有效，没有重试时为 NULL 与 0。
+  start_retry_fire_time DATETIME(3),
+  start_retry_attempts  INT    NOT NULL DEFAULT 0,
+  start_retry_at        DATETIME(3),
   created_at      DATETIME(3)  NOT NULL,
   updated_at      DATETIME(3)  NOT NULL,
   PRIMARY KEY (namespace, id),

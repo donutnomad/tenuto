@@ -39,6 +39,8 @@ func cloneSchedule(entity *schedule.Schedule) *schedule.Schedule {
 	clone.NextRunAt = cloneTime(entity.NextRunAt)
 	clone.BufferDropFrom = cloneTime(entity.BufferDropFrom)
 	clone.BufferDropUntil = cloneTime(entity.BufferDropUntil)
+	clone.StartRetryFireTime = cloneTime(entity.StartRetryFireTime)
+	clone.StartRetryAt = cloneTime(entity.StartRetryAt)
 	clone.ClearPatch()
 	return &clone
 }
