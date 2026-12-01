@@ -218,7 +218,7 @@ complete · activation · complete-activation · timed-out · failed
 }
 ```
 
-`args` / `update_args` 按 Handler 业务参数的顺序排列，零参数 Handler 传空数组。`wait_stage` 取 `Accepted` 或 `Completed`（区分大小写），省略为 `Accepted`；其他取值返回 400。响应是 `{update_id, run_id, accepted_event_id, stage, outcome}`；`run_id` 是接受这次 Update 的 Run，之后按它等待结果；`accepted_event_id` 是 `WorkflowUpdateAccepted` 的事件 ID，Update 在 Workflow Task 进行期间被接受时为 0（已持久化、在缓冲区里，这个 Workflow Task 关闭时写入 History，见 [Event History](/concepts/event-history#执行期间到达的事实)），同一个 Update ID 的重发在写入 History 之后应答真实的事件 ID；`outcome` 在 Update 完成后出现，只含 `success`（结果 Payload）或 `failure`（`message`、`type`、`timeoutType`、`nonRetryable`、`details`、`cause`）之一。
+`args` / `update_args` 按 Handler 业务参数的顺序排列，零参数 Handler 传空数组。`wait_stage` 取 `Accepted` 或 `Completed`（区分大小写），省略为 `Accepted`；其他取值返回 400。响应是 `{update_id, run_id, accepted_event_id, stage, outcome}`；`run_id` 是接受这次 Update 的 Run，之后按它等待结果；`accepted_event_id` 是 `WorkflowUpdateAccepted` 的事件 ID，只在应答停在 `Accepted` 阶段、而这条事件仍在缓冲区里（Update 在 Workflow Task 进行期间被接受，这个 Workflow Task 关闭时才写入 History，见 [Event History](/concepts/event-history#执行期间到达的事实)）时为 0；等 `Completed` 的应答与写入 History 之后的重发带真实的事件 ID；`outcome` 在 Update 完成后出现，只含 `success`（结果 Payload）或 `failure`（`message`、`type`、`timeoutType`、`nonRetryable`、`details`、`cause`）之一。
 
 ## 等待 Run 结束
 

@@ -27,7 +27,7 @@ Blocked 期间到达的 Signal、Update、Activity 结果、Timer 触发与取�
 
 `WorkflowTaskFailed` 的 `cause`：Worker 上报的只有 `non_deterministic_error`、`execution_session_invalid`（Execution Cache 的 session 校验失败，下一次从完整 History 恢复）与 `workflow_panic`（Workflow 代码越界、nil 解引用、`panic` 或解释器 panic），计入连续失败并退避；`unhandled_events`、`run_resumed`、`reset_workflow` 由 Server 写入，表示 Workflow Task 需要重做，不计连续失败、不退避；`force_close` 由 Server 在不经过 Workflow Task 关闭 Run（Terminate、execution / run 超时、History 超限、Reset 终止被取代的 Run、父关闭策略终止子 Run）时写入，关闭已 started 的 Workflow Task，紧跟着终态事件。`POST /runtime/workflow-task/failed` 收到其他取值（含后四个）返回 400。`unhandled_events` 只在一批含结束 Workflow 的命令（Complete、Fail、Cancel、ContinueAsNew）、而 Workflow Task 执行期间有需要 Workflow 处理的事实（Signal、Update、取消请求、Activity / Timer / 子 Workflow 结果）进了缓冲区时写入，只缓冲了可重试 attempt 的失败时结束命令照常提交；其他命令照常提交，缓冲的事实随完成写入 History、交给下一个 Workflow Task。
 
-Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffered_events`），WFT 关闭时写入 History：History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件；Signal 应答 `event_id`、Update 应答 `accepted_event_id` 此时为 0；Query 在这个 WFT 关闭前看不到它们。升级约束：缓冲版本（N+1）只能与 N 混跑、只能回滚到 N，发布前确认全部副本与独立 Workflow Worker 已是 N（`docs/operations/upgrades.md`「分两版上线的改动」）；之后核对「有缓冲行的 Run 都有 open WFT」、负载停止后缓冲表为空。
+Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffered_events`），WFT 关闭时写入 History：History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件；Signal 应答 `event_id`、停在 Accepted 阶段的 Update 应答 `accepted_event_id` 此时为 0；Query 在这个 WFT 关闭前看不到它们。升级约束：缓冲版本（N+1）只能与 N 混跑、只能回滚到 N，发布前确认全部副本与独立 Workflow Worker 已是 N（`docs/operations/upgrades.md`「分两版上线的改动」）；之后核对「有缓冲行的 Run 都有 open WFT」、负载停止后缓冲表为空。
 
 错误原文与成因：
 

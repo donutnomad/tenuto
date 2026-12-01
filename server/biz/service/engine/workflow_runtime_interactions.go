@@ -249,7 +249,8 @@ func (s *Server) UpdateWorkflow(ctx context.Context, namespace, workflowID, runI
 	return s.awaitUpdateResult(ctx, namespace, updateRunID, updateID, result), nil
 }
 
-// awaitUpdateResult 等待 runID 上已接受的 Update 完成：Update 完成时是 handler 的结果，Run 先结束时是
+// awaitUpdateResult 等待 runID 上已接受的 Update 完成（应答的 accepted_event_id 为 0 时，从读到的 WorkflowUpdateAccepted
+// 补上真实事件 ID）：Update 完成时是 handler 的结果，Run 先结束时是
 // AcceptedUpdateCompletedWorkflow 失败（与 execution.UpdateRecordsFromEvents 的投影一致）。
 // 第一轮按 update ID 的去重键索引查找，之后每轮先读 execution state，再只读上一轮之后新增的事件；未完成时经 runWatch
 // 等 Run 变化，Run 在哪个副本上变化都会唤醒。读取量与等待期间新增的事件数成正比，与 History 长度无关。
@@ -267,13 +268,22 @@ func (s *Server) awaitUpdateResult(ctx context.Context, namespace, runID, update
 			return result
 		}
 		if first {
-			if rec, ok := s.lookupUpdate(namespace, "", runID, updateID); ok && rec.CompletedEventID != 0 {
+			rec, ok := s.lookupUpdate(namespace, "", runID, updateID)
+			if ok && result.AcceptedEventID == 0 {
+				result.AcceptedEventID = rec.AcceptedEventID
+			}
+			if ok && rec.CompletedEventID != 0 {
 				return execution.CompleteUpdateResult(result, rec.Outcome)
 			}
 		} else {
 			events, err := s.mgr.GetEventsRange(runID, cursor, state.LastEventID)
 			if err != nil {
 				return result
+			}
+			// 在 WFT 进行期间接受的 Update 应答时还在缓冲区里（accepted_event_id 为 0），WFT 关闭时写入 History：从新增的
+			// 事件里补上它的真实事件 ID。
+			if result.AcceptedEventID == 0 {
+				result.AcceptedEventID = execution.UpdateAcceptedEventIDIn(updateID, events)
 			}
 			if outcome, ok := execution.UpdateCompletedIn(updateID, events); ok {
 				return execution.CompleteUpdateResult(result, outcome)

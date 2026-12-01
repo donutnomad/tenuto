@@ -44,6 +44,11 @@ func W(ctx workflow.Context, p Params) (State, error) {
 	}); err != nil {
 		return s, err
 	}
+	if err := workflow.SetUpdateHandler(ctx, "peek", func(ctx workflow.Context, v int) (int, error) {
+		return s.N + v, nil
+	}); err != nil {
+		return s, err
+	}
 	for i := 0; i < p.Want; i++ {
 		var t Tick
 		if err := workflow.WaitSignal(ctx, "tick").Get(ctx, &t); err != nil {
@@ -173,10 +178,43 @@ func TestLongWorkflowTaskBuffersSignals(t *testing.T) {
 	if n := count(); n != 0 {
 		t.Errorf("query handler sees %d signals while their workflow task is started, want 0", n)
 	}
+	// 同一个 WFT 进行期间接受的 Update：只等 Accepted 的应答 accepted_event_id 为 0；等 Completed 的应答在 WFT 关闭、
+	// WorkflowUpdateAccepted 写入 History 之后补上真实事件 ID。
+	accepted, err := server.UpdateWorkflow(ctx, "", wfID, "", "peek", "upd-accepted", protocol.UpdateWaitStageEnums.Accepted, jsonPayloads(t, 0))
+	if err != nil || accepted.AcceptedEventID != 0 {
+		t.Errorf("update accepted while the workflow task is started = (%+v, %v), want accepted_event_id 0", accepted, err)
+	}
+	completedCh := make(chan protocol.WorkflowUpdateResult, 1)
+	go func() {
+		r, err := server.UpdateWorkflow(ctx, "", wfID, "", "peek", "upd-completed", protocol.UpdateWaitStageEnums.Completed, jsonPayloads(t, 0))
+		if err != nil {
+			t.Errorf("update waiting for completion: %v", err)
+		}
+		completedCh <- r
+	}()
+	waitFor(t, 10*time.Second, func() bool {
+		state, err := server.GetWorkflowExecutionState(runID)
+		return err == nil && state.BufferedEventCount == 3
+	}, "the second update to be buffered")
 	slow.gate.Store(false)
 	slow.proceed <- struct{}{}
 	// 这个 Workflow Task 完成时 B 写入 History，下一个 Workflow Task 处理它之后 Query 看到 A 与 B。
 	waitFor(t, 10*time.Second, func() bool { return count() == 2 }, "query to see signals A and B")
+	var completed protocol.WorkflowUpdateResult
+	select {
+	case completed = <-completedCh:
+	case <-time.After(30 * time.Second):
+		t.Fatal("update waiting for completion never returned")
+	}
+	var acceptedEventID int64
+	for _, event := range h.events(runID) {
+		if a := event.WorkflowUpdateAccepted; a != nil && a.UpdateID == "upd-completed" {
+			acceptedEventID = event.ID
+		}
+	}
+	if completed.Stage != protocol.UpdateReachedStageEnums.Completed || acceptedEventID == 0 || completed.AcceptedEventID != acceptedEventID {
+		t.Errorf("update waiting for completion = %+v, want stage Completed and accepted_event_id %d", completed, acceptedEventID)
+	}
 
 	// Workflow Task 每次延迟 50ms 上报，Signal 每 5ms 一条，每 4 条重发一次上一条的 request ID。
 	slow.delay.Store(int64(50 * time.Millisecond))
