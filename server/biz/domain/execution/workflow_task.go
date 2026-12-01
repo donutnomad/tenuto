@@ -35,7 +35,7 @@ func RecordWorkflowTaskFailure(tx ExecutionTx, run *Run, treeID, branchID string
 		return false, nil, err
 	}
 	if retryAt, blocked := state.BlockedRetryAt(backoffBase, backoffCap); blocked {
-		if err := tx.SetWorkflowTaskRetryAt(run.ID, retryAt); err != nil {
+		if err := tx.SetWorkflowTaskRetryAt(run.ID, &retryAt); err != nil {
 			return false, nil, err
 		}
 		if state, err = tx.GetWorkflowExecutionStateForUpdate(run.ID); err != nil {

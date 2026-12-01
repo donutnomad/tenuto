@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
@@ -42,17 +43,19 @@ type DueScanner struct {
 
 func (DueScanner) Name() string { return "workflow-due-scanner" }
 
-// Start 立即扫描一轮（进程启动或刚成为 leader 时，已到期的事项不再等一个间隔），之后每隔 Interval 扫描，ctx 取消后
-// 返回。每 unindexedDueScanEvery 轮（含第一轮）另外按 state 现算一次缺到期列的行（ScanUnindexedDue）。
+// Start 运行两个独立的循环，ctx 取消且两者都返回后返回：到期事项（armDueItems，每 unindexedDueScanEvery 轮含第一轮
+// 另外按 state 现算一次缺到期列的行，ScanUnindexedDue）与投递意图的补投（scanDeliveries：sticky 期限回落与到期的投递
+// 意图）。两个循环都立即扫描一轮（进程启动或刚成为 leader 时，已到期的事项不再等一个间隔），之后每隔 Interval 扫描；
+// 一边慢（例如大批投递入队）不推后另一边。
 func (d DueScanner) Start(ctx context.Context) error {
 	interval := d.Interval
 	if interval <= 0 {
 		interval = DefaultDueScanInterval
 	}
 	round := 0
-	scan := func(ctx context.Context) {
-		if _, err := d.Server.ScanDue(ctx); err != nil {
-			d.Server.logger.Error("workflow due scan incomplete", "err", err)
+	scanItems := func(ctx context.Context) {
+		if _, err := d.Server.armDueItems(d.Server.clock.Now()); err != nil {
+			d.Server.logger.Error("workflow due item scan incomplete", "err", err)
 		}
 		if round%unindexedDueScanEvery == 0 {
 			if _, err := d.Server.ScanUnindexedDue(); err != nil {
@@ -61,8 +64,19 @@ func (d DueScanner) Start(ctx context.Context) error {
 		}
 		round++
 	}
-	scan(ctx)
-	runEvery(ctx, interval, scan)
+	scanDeliveries := func(ctx context.Context) {
+		if _, err := d.Server.scanDeliveries(ctx, d.Server.clock.Now()); err != nil {
+			d.Server.logger.Error("workflow due delivery scan incomplete", "err", err)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, scan := range []func(context.Context){scanItems, scanDeliveries} {
+		wg.Go(func() {
+			scan(ctx)
+			runEvery(ctx, interval, scan)
+		})
+	}
+	wg.Wait()
 	return nil
 }
 
@@ -85,11 +99,17 @@ type DueScanResult struct {
 // 到期的行来自：提交副本在快路径投递前退出（立即行的 fire_at 是提交时刻加 RunTaskFastPathGrace）、投递失败的推后、
 // 超出本地 timer 窗口的 Activity 重试退避与契约拒绝的退避、投递之后迟迟没有被领取（队列里丢失或在等空闲 Worker）。
 func (s *Server) ScanDue(ctx context.Context) (DueScanResult, error) {
-	var result DueScanResult
 	now := s.clock.Now()
-	armed, err := s.armDueItems(now)
+	armed, armErr := s.armDueItems(now)
+	result, err := s.scanDeliveries(ctx, now)
 	result.DueItems = armed
-	errs := []error{err}
+	return result, errors.Join(armErr, err)
+}
+
+// scanDeliveries 是一轮扫描里投递意图的部分：sticky 期限回落与到期投递意图的补投（见 ScanDue）。
+func (s *Server) scanDeliveries(ctx context.Context, now time.Time) (DueScanResult, error) {
+	var result DueScanResult
+	var errs []error
 	fallbacks, err := s.fallbackExpiredStickyAssignments(now)
 	result.StickyFallbacks = fallbacks
 	errs = append(errs, err)
@@ -268,17 +288,86 @@ func dueItemTimerRef(item execution.DueItem) (timerRef, bool) {
 	return ref, true
 }
 
-// armDue 把扫描器读到的到期事项挂到 timer gate 上：到期时经 fireDue 在有界并发下触发。
+// armDue 把扫描器读到的到期事项挂到 timer gate 上：到期时经 fireDue 在有界并发下触发。事项已到期、正在排队或执行
+// handler（在途）时不再挂：timer 到期时条目已摘除，积压期间下一轮扫描读到同一个事项不会再起一个触发。
 func (s *Server) armDue(ref timerRef, deadline time.Time) {
+	if s.dueInFlight.contains(ref) {
+		return
+	}
 	s.timers.ArmFunc(ref, deadline, func() { s.fireDue(ref) })
 }
 
 // fireDue 在 dueFireSlots 的并发上限内触发一个到期事项：一批事项同时到期时，handler 事务最多 dueFireConcurrency 个
-// 同时执行，其余的 timer goroutine 排队等待，扫描循环不被阻塞。
+// 同时执行，其余的 timer goroutine 排队等待，扫描循环不被阻塞。从排队起到 handler 返回，事项登记为在途（armDue 跳过
+// 它）；同一个事项已在途时这次触发直接返回。槽位满时记 WARN（限频）与计数 tenuto.due.fire_saturated。
 func (s *Server) fireDue(ref timerRef) {
-	s.dueFireSlots <- struct{}{}
+	if !s.dueInFlight.add(ref) {
+		return
+	}
+	defer s.dueInFlight.remove(ref)
+	select {
+	case s.dueFireSlots <- struct{}{}:
+	default:
+		s.reportDueFireSaturated()
+		s.dueFireSlots <- struct{}{}
+	}
 	defer func() { <-s.dueFireSlots }()
 	s.fireTimer(ref)
+}
+
+// dueFireSaturatedLogInterval 是触发槽位满时 WARN 的最小间隔。
+const dueFireSaturatedLogInterval = 10 * time.Second
+
+// reportDueFireSaturated 记一次「到期事项等待触发槽位」：计数每次都记，WARN 每 dueFireSaturatedLogInterval 至多一条。
+func (s *Server) reportDueFireSaturated() {
+	s.telemetry.recordDueFireSaturated(context.Background())
+	now := s.clock.Now()
+	last := s.dueSaturatedLoggedAt.Load()
+	if last != 0 && now.Sub(time.Unix(0, last)) < dueFireSaturatedLogInterval {
+		return
+	}
+	if s.dueSaturatedLoggedAt.CompareAndSwap(last, now.UnixNano()) {
+		s.logger.Warn("due item triggers are waiting for a free slot; the due scanner leader is behind",
+			slog.Int("concurrency", dueFireConcurrency), slog.Int("in_flight", s.dueInFlight.len()))
+	}
+}
+
+// dueInFlightSet 是正在排队或执行 handler 的到期事项（键为 timerRef）。
+type dueInFlightSet struct {
+	mu   sync.Mutex
+	refs map[timerRef]struct{}
+}
+
+func newDueInFlightSet() *dueInFlightSet { return &dueInFlightSet{refs: make(map[timerRef]struct{})} }
+
+// add 登记 ref，已在途时返回 false。
+func (d *dueInFlightSet) add(ref timerRef) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.refs[ref]; ok {
+		return false
+	}
+	d.refs[ref] = struct{}{}
+	return true
+}
+
+func (d *dueInFlightSet) remove(ref timerRef) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.refs, ref)
+}
+
+func (d *dueInFlightSet) contains(ref timerRef) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.refs[ref]
+	return ok
+}
+
+func (d *dueInFlightSet) len() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.refs)
 }
 
 // ScanUnindexedDue 按 state 现算缺到期列的行（ListUnindexedDueRunIDs，至多 unindexedDueLimit 个 Run）并挂到 timer gate

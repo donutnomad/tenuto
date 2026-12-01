@@ -333,10 +333,10 @@ func (s *WorkflowExecutionState) WorkflowTaskFailureBackoff(base, cap time.Durat
 	return WorkflowTaskFailureBackoff(s.Blocked.ConsecutiveFailures, base, cap)
 }
 
-// SetWorkflowTaskRetryAt 记下 blocked 的 Run 重试 WFT 的时刻（到期列 workflow_task_retry_at），截到毫秒。只由
+// SetWorkflowTaskRetryAt 记下 blocked 的 Run 重试 WFT 的时刻（到期列 workflow_task_retry_at），截到毫秒；nil 清除。只由
 // ExecutionTx.SetWorkflowTaskRetryAt 的实现调用；之后的 WFT 生命周期事件与终态清空它。
-func (s *WorkflowExecutionState) SetWorkflowTaskRetryAt(retryAt time.Time) {
-	s.setWorkflowTaskRetryAt(dueTimePtr(&retryAt))
+func (s *WorkflowExecutionState) SetWorkflowTaskRetryAt(retryAt *time.Time) {
+	s.setWorkflowTaskRetryAt(dueTimePtr(retryAt))
 }
 
 // BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：持久化的 WorkflowTaskRetryAt；没有时（上一版本写下的行）

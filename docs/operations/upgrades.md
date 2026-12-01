@@ -63,14 +63,17 @@ WHERE s.open_workflow_task_event_id = 0
 | N（本版本） | 写两个到期列；到期扫描触发全部到期事项；上一版本写下的、到期列为 NULL 的 started Workflow Task 与 blocked Run 每 30 秒按 state 现算一次；上一版本留下的旧到期时间由加锁读到这一行的事务改写正确；删除周期补偿（`WORKFLOW_RECONCILE_INTERVAL` 不再读取）与启动恢复里的定时器挂载 | 可以与上一版本混跑、回滚到上一版本：扫描锁换了名字，上一版本持有旧锁 `workflow:due-scanner` 时本版本的扫描照常运行，两边的兜底扫描并存期间同一行投递意图至多多投一份（领取时丢弃）；上一版本 leader 的到期接管与本版本的扫描同时触发同一个事项时，由 state 行锁判定只生效一次；回滚后上一版本不读新列 |
 | N+1 | 删除到期列为 NULL 的现算（`ListUnindexedDueRunIDs`）与旧到期时间的改写 | 只能与 N 混跑、只能回滚到 N |
 
-发布 N+1 之前确认全部副本都已是 N，并且下面的查询为 0（没有到期列为 NULL 的 started Workflow Task 与 blocked Run）：
+发布 N+1 之前确认全部副本都已是 N，并且下面的查询为 0（没有到期列为 NULL 的 started Workflow Task 与 blocked Run；它按 `open_workflow_task_event_id` 与 `blocked` 两个索引取行，再按主键关联 `tenuto_runs`）：
 
 ```sql
-SELECT COUNT(*) FROM tenuto_execution_states
-WHERE status = 'Running'
-  AND ((open_workflow_task_event_id > 0 AND open_workflow_task_scheduled_at IS NULL AND workflow_task_timeout_at IS NULL)
-    OR (blocked = TRUE AND workflow_task_retry_at IS NULL));
+SELECT COUNT(*) FROM tenuto_execution_states s
+JOIN tenuto_runs r ON r.id = s.run_id
+WHERE s.status = 'Running' AND r.config_error = ''
+  AND ((s.open_workflow_task_event_id > 0 AND s.open_workflow_task_scheduled_at IS NULL AND s.workflow_task_timeout_at IS NULL)
+    OR (s.blocked = TRUE AND s.workflow_task_retry_at IS NULL));
 ```
+
+ConfigError 暂停的 Run 不计：退避到期时它的重试时刻被清掉，等 set-policy 恢复或升级重新调度。
 
 N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现。
 

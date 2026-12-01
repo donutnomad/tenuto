@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -87,8 +88,11 @@ type Server struct {
 
 	// timers 保存全部进程内 timer 句柄，到期统一进入 fireTimer。锁顺序：keyedMu -> timers 内部锁。
 	timers *timerSet
-	// dueFireSlots 限制扫描器挂上的到期事项同时触发的数量（fireDue）。
-	dueFireSlots chan struct{}
+	// dueFireSlots 限制扫描器挂上的到期事项同时触发的数量（fireDue）；dueInFlight 是正在排队或执行的到期事项；
+	// dueSaturatedLoggedAt 是上一次槽位满 WARN 的时刻（UnixNano）。
+	dueFireSlots         chan struct{}
+	dueInFlight          *dueInFlightSet
+	dueSaturatedLoggedAt atomic.Int64
 
 	// mu 保护 workflowWorkers。
 	mu sync.Mutex
@@ -145,6 +149,7 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 		payloadSizeLimit:  resolved.payloadSizeLimit,
 		keyedMu:           NewKeyedLock(),
 		dueFireSlots:      make(chan struct{}, dueFireConcurrency),
+		dueInFlight:       newDueInFlightSet(),
 		workflowWorkers:   make(map[string]executionview.WorkflowWorkerStatus),
 		updateValidators:  make(map[string]InputValidator),
 		telemetry:         newEngineTelemetry(resolved.telemetry, deps.Clock),

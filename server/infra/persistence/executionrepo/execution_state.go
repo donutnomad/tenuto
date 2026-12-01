@@ -257,7 +257,7 @@ func (s *Repository) ListStickyFallbackCandidates(scheduledBefore time.Time, lim
 }
 
 // SetWorkflowTaskRetryAt 在本事务持有行锁的 state 上记下重试时刻，随 flushStates 写回（workflow_task_retry_at）。
-func (t *gormExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt time.Time) error {
+func (t *gormExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error {
 	state, err := t.lockedState(runID)
 	if err != nil {
 		return err

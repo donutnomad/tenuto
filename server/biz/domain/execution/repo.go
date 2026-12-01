@@ -241,8 +241,9 @@ type ExecutionTx interface {
 	// 返回 true 时激活随事务提交。
 	BeginWorkflowActivation(runID string, scheduledEventID, executionGeneration int64, activationID string) (bool, error)
 	// SetWorkflowTaskRetryAt 在事务内加锁的 execution state 上记下 blocked 的 Run 重试 WFT 的时刻（截到毫秒，见
-	// WorkflowExecutionState.SetWorkflowTaskRetryAt），随事务提交；MySQL 上并进提交前写回 execution state 行的那一条 UPDATE。
-	SetWorkflowTaskRetryAt(runID string, retryAt time.Time) error
+	// WorkflowExecutionState.SetWorkflowTaskRetryAt），nil 清除；随事务提交，MySQL 上并进提交前写回 execution state 行的
+	// 那一条 UPDATE。
+	SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error
 	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
 	// Run 的 execution state 行锁（L1），不另加锁。
 	GetStickySessionForUpdate(runID string) (sticky.Session, error)

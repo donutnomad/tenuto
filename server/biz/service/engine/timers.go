@@ -242,13 +242,17 @@ func (s *Server) stopActivityTimers(runID string, scheduledEventID int64) {
 }
 
 // handleWorkflowTaskRetryFired 在 WFT 失败退避到期后重调度，trace 接续最近一次 WorkflowTaskFailed。是否调度由
-// EnsureWorkflowTaskScheduled 在 state 行锁下判定：Run 仍 blocked 且持久化的重试时刻（BlockedRetryAt）已到、没有 open
-// WFT 时调度；已不在 blocked（其他触发方已经调度过）或退避还没到（读到的是旧的重试时刻）时不写。
+// execution.ScheduleBlockedRetry 在 state 行锁下判定：Run 仍 blocked 且持久化的重试时刻（BlockedRetryAt）已到、没有 open
+// WFT 时调度；已不在 blocked（其他触发方已经调度过）或退避还没到（读到的是旧的重试时刻）时不写；到期却因 ConfigError
+// 暂停而不能调度时清掉重试时刻。
 func (s *Server) handleWorkflowTaskRetryFired(ctx context.Context, runID string) {
 	if state, err := s.mgr.GetWorkflowExecutionState(runID); err == nil && state != nil {
 		ctx = s.telemetry.extract(ctx, state.WorkflowTask.LastFailureTraceContext)
 	}
-	if err := s.scheduleWorkflowTask(ctx, runID, execution.ScheduleWorkflowTaskOptions{}); err != nil {
+	if err := s.runInTx(ctx, "schedule_blocked_retry", func(tx execution.ExecutionTx) error {
+		_, err := execution.ScheduleBlockedRetry(tx, runID, s.workflowTaskScheduleOptions(ctx, nil))
+		return err
+	}); err != nil {
 		s.logger.Error("reschedule workflow task after workflow task failure failed", "run_id", runID, "err", err)
 	}
 }

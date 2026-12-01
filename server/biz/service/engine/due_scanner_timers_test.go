@@ -455,7 +455,8 @@ func TestCommittingReplicaArmsNearWorkflowTaskRetry(t *testing.T) {
 	}
 }
 
-// ConfigError 暂停的 Run：退避到期的触发不调度 WFT。
+// ConfigError 暂停的 Run：退避到期的触发不调度 WFT，并清掉重试时刻（不再排在到期索引的队头，也不进缺到期列的现算）；
+// set-policy 恢复照常调度。
 func TestDueScannerSkipsConfigErrorRun(t *testing.T) {
 	srv, mgr, clk := newOverdueServer(t)
 	srv.wftBackoffBase = time.Minute
@@ -476,8 +477,91 @@ func TestDueScannerSkipsConfigErrorRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	advanceScanning(t, survivor, clk, time.Minute)
-	if state, _ := mgr.GetWorkflowExecutionState(runID); state.OpenWorkflowTaskEventID != 0 {
+	state, _ := mgr.GetWorkflowExecutionState(runID)
+	if state.OpenWorkflowTaskEventID != 0 {
 		t.Fatalf("config-error run got a workflow task: open=%d", state.OpenWorkflowTaskEventID)
+	}
+	if !state.Blocked.Blocked || state.WorkflowTaskRetryAt != nil {
+		t.Fatalf("config-error run after its retry came due: blocked=%v retry_at=%v, want blocked with the retry cleared", state.Blocked.Blocked, state.WorkflowTaskRetryAt)
+	}
+	if got := armDue(t, survivor); got != 0 {
+		t.Fatalf("a paused run still occupies the due index: armed=%d", got)
+	}
+	if ids, err := mgr.ListUnindexedDueRunIDs(10); err != nil || len(ids) != 0 {
+		t.Fatalf("a paused run is listed as missing its due column: %v (err %v)", ids, err)
+	}
+	if _, err := survivor.SetRunPolicy(context.Background(), "default", runID, execution.RunPolicyPinned); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ := mgr.GetWorkflowExecutionState(runID); state.OpenWorkflowTaskEventID == 0 || state.Blocked.Blocked {
+		t.Fatalf("set-policy resume did not schedule a workflow task: open=%d blocked=%v", state.OpenWorkflowTaskEventID, state.Blocked.Blocked)
+	}
+}
+
+// timerReadCounter 统计每个 Run 的 GetTimerState 次数：handleTimerFired 每次执行读一次，用来数 handler 跑了几次。
+type timerReadCounter struct {
+	execution.ExecutionManager
+	mu    sync.Mutex
+	reads map[string]int
+}
+
+func (c *timerReadCounter) GetTimerState(runID string, scheduledEventID int64) (*execution.TimerState, bool, error) {
+	c.mu.Lock()
+	c.reads[runID]++
+	c.mu.Unlock()
+	return c.ExecutionManager.GetTimerState(runID, scheduledEventID)
+}
+
+func (c *timerReadCounter) count(runID string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads[runID]
+}
+
+// 触发槽位全部占满时（积压）多轮扫描读到同一批已过期的事项：在途的事项不再挂第二次，槽位空出之后每个事项的 handler
+// 只跑一次；排队时记槽位满的计数。
+func TestDueScannerDoesNotRearmItemsWaitingForATriggerSlot(t *testing.T) {
+	srv, mgr, clk := newOverdueServer(t)
+	runs := []string{"run-backlog-1", "run-backlog-2", "run-backlog-3"}
+	schedIDs := map[string]int64{}
+	for _, runID := range runs {
+		_, schedIDs[runID] = scheduleDurableTimer(t, srv, mgr, runID, time.Hour)
+	}
+	srv.Stop()
+	advanceTo(clk, timerDeadline(t, mgr, runs[0], schedIDs[runs[0]]).Add(time.Minute))
+
+	providers, collect := newMetricProbe(t)
+	counter := &timerReadCounter{ExecutionManager: mgr, reads: map[string]int{}}
+	scanner := assembleServerWithClock(counter, newTestTaskQueue(), newTestTaskQueue(), clk, WithTelemetry(providers))
+	t.Cleanup(scanner.Stop)
+	for range dueFireConcurrency {
+		scanner.dueFireSlots <- struct{}{}
+	}
+	for range 5 {
+		armDue(t, scanner)
+	}
+	waitFor(t, "every overdue item waiting for a slot", func() bool { return scanner.dueInFlight.len() == len(runs) })
+	for range 5 {
+		armDue(t, scanner)
+	}
+	for range dueFireConcurrency {
+		<-scanner.dueFireSlots
+	}
+	waitFor(t, "every timer fired", func() bool {
+		for _, runID := range runs {
+			if countEngineEvents(mustEvents(t, mgr, runID), historypkg.EventTimerFired) != 1 {
+				return false
+			}
+		}
+		return scanner.dueInFlight.len() == 0
+	})
+	for _, runID := range runs {
+		if got := counter.count(runID); got != 1 {
+			t.Errorf("handler ran %d times for %s, want 1", got, runID)
+		}
+	}
+	if got := sumInt64(t, collect(), dueFireSaturatedMetric, "", ""); got != int64(len(runs)) {
+		t.Errorf("%s = %d, want %d", dueFireSaturatedMetric, got, len(runs))
 	}
 }
 

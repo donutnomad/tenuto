@@ -210,18 +210,26 @@ func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execu
 	return items, nil
 }
 
-// ListUnindexedDueRunIDs 返回 blocked 而没有重试时刻（WorkflowTaskRetryAt 为 nil）的 Running Run（见
-// execution.DueItemStore）。内存后端没有上一版本写下的行，WFT 超时由 state 现算；没有重试时刻的 blocked 只来自不经
-// RecordWorkflowTaskFailure 直接追加的 WorkflowTaskFailed。
+// ListUnindexedDueRunIDs 返回 blocked 而没有重试时刻（WorkflowTaskRetryAt 为 nil）、没有因 ConfigError 暂停的 Running Run
+// （见 execution.DueItemStore）。内存后端没有上一版本写下的行，WFT 超时由 state 现算；没有重试时刻的 blocked 只来自不经
+// RecordWorkflowTaskFailure 直接追加的 WorkflowTaskFailed，或暂停时被清掉重试时刻（排除）。
 func (m *ExecutionManager) ListUnindexedDueRunIDs(limit int) ([]string, error) {
 	m.WorkflowExecutionStateStore.mu.RLock()
-	var runIDs []string
+	var blocked []string
 	for runID, state := range m.WorkflowExecutionStateStore.states {
 		if state.Status == history.StatusRunning && state.Blocked.Blocked && state.WorkflowTaskRetryAt == nil {
-			runIDs = append(runIDs, runID)
+			blocked = append(blocked, runID)
 		}
 	}
 	m.WorkflowExecutionStateStore.mu.RUnlock()
+	m.RunStore.mu.RLock()
+	var runIDs []string
+	for _, runID := range blocked {
+		if run := m.RunStore.runs[runID]; run != nil && run.ConfigError == "" {
+			runIDs = append(runIDs, runID)
+		}
+	}
+	m.RunStore.mu.RUnlock()
 	slices.Sort(runIDs)
 	if limit > 0 && len(runIDs) > limit {
 		runIDs = runIDs[:limit]
@@ -764,12 +772,12 @@ func (t *memExecutionTx) HistoryLimits() history.HistoryLimits { return t.histor
 
 type pendingRetryAt struct {
 	runID       string
-	retryAt     time.Time
+	retryAt     *time.Time
 	afterEvents int
 }
 
 // SetWorkflowTaskRetryAt 缓冲重试时刻的写入，在本事务可见的 state 与提交时按写入时的事件位置应用。
-func (t *memExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt time.Time) error {
+func (t *memExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error {
 	if err := t.lockState(runID); err != nil {
 		return err
 	}

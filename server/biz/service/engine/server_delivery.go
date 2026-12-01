@@ -396,8 +396,8 @@ func (s *Server) ensureWorkflowTask(ctx context.Context, tx execution.ExecutionT
 	return err
 }
 
-// scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿与 WFT 失败退避到期这类没有新事实、
-// 只是时间到了的场合使用。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
+// scheduleWorkflowTask 用一个只做调度判定的事务调度 Workflow Task：恢复补偿这类没有新事实的场合使用（WFT 失败退避到期
+// 走 execution.ScheduleBlockedRetry）。mode 只取 Resume 与 RespectRetryBackoff，其余参数取本 Server 的。
 func (s *Server) scheduleWorkflowTask(ctx context.Context, runID string, mode execution.ScheduleWorkflowTaskOptions) error {
 	_, err := s.scheduleWorkflowTaskReporting(ctx, runID, mode)
 	return err
