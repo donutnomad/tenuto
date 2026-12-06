@@ -28,6 +28,7 @@ const (
 	AttrCacheResult      = "tenuto.cache.result"
 	AttrGCObject         = "tenuto.retention.object"
 	AttrPoolState        = "tenuto.pool.state"
+	AttrRepairKind       = "tenuto.repair.kind"
 )
 
 // TaskSpanAttributes 返回一个 task 的 span 属性。

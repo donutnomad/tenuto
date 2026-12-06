@@ -140,27 +140,27 @@ func (s *Server) enforceParentClosePolicy(ctx context.Context, parentRunID strin
 			errs = append(errs, err)
 			continue
 		}
-		if _, err := s.applyParentClosePolicy(ctx, parent, link, child); err != nil {
+		if _, _, err := s.applyParentClosePolicy(ctx, parent, link, child); err != nil {
 			errs = append(errs, fmt.Errorf("child workflow %s: %w", link.ChildID, err))
 		}
 	}
 	return true, errors.Join(errs...)
 }
 
-// applyParentClosePolicy 按 execution.ParentCloseActionFor 处理子 Workflow 的当前 Run child，terminated 报告是否终止了它。
-// 两种处理都幂等：终止跳过已结束的 Run，请求取消跳过已请求过的 Run。
-func (s *Server) applyParentClosePolicy(ctx context.Context, parent *execution.WorkflowExecutionState, link *execution.ChildWorkflowState, child runRef) (terminated bool, err error) {
+// applyParentClosePolicy 按 execution.ParentCloseActionFor 处理子 Workflow 的当前 Run child，terminated 报告是否终止了它，
+// acted 报告是否有处理要做。两种处理都幂等：终止跳过已结束的 Run，请求取消跳过已请求过的 Run。
+func (s *Server) applyParentClosePolicy(ctx context.Context, parent *execution.WorkflowExecutionState, link *execution.ChildWorkflowState, child runRef) (terminated, acted bool, err error) {
 	state, err := s.mgr.GetWorkflowExecutionState(child.ID)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	switch execution.ParentCloseActionFor(parent, link, state) {
 	case execution.ParentCloseActionTerminate:
-		return true, s.terminateRun(ctx, child.Namespace, child.WorkflowID, child.ID, execution.ParentCloseReason, false)
+		return true, true, s.terminateRun(ctx, child.Namespace, child.WorkflowID, child.ID, execution.ParentCloseReason, false)
 	case execution.ParentCloseActionRequestCancel:
-		return false, s.cancelRun(child.ID, execution.ParentCloseReason)
+		return false, true, s.cancelRun(child.ID, execution.ParentCloseReason)
 	}
-	return false, nil
+	return false, false, nil
 }
 
 // ChildCancelReason 是父 Workflow 取消子 Workflow 时子 Run 取消请求记录的原因。
@@ -195,7 +195,7 @@ func (s *Server) requestChildCancellation(ctx context.Context, parentRunID strin
 	return true, s.cancelRun(child.ID, ChildCancelReason)
 }
 
-// recoverParentClosePolicy 是父 Run 对子 Workflow 处理的恢复路径。父 Run 已关闭时补做父关闭策略
+// recoverParentClosePolicy 是父 Run 对子 Workflow 处理的审计路径（补做时 recoverParentLink 记 WARN 与计数）。父 Run 已关闭时补做父关闭策略
 // （父 Run 关闭之后进程崩溃，或子 Run 在父 Run 关闭之后才建好），terminated 为 true 时子 Run 已被终止；
 // 父 Run 仍在运行且已请求取消这个子 Workflow 时补发子 Run 的取消请求。
 // 父 Run 已被保留期删除时子关联随之删除，不再处理。
@@ -228,9 +228,14 @@ func (s *Server) recoverParentClosePolicy(ctx context.Context, run *execution.Ru
 func (s *Server) recoverParentLink(ctx context.Context, run *execution.Run, state, parent *execution.WorkflowExecutionState,
 	link *execution.ChildWorkflowState) (terminated bool, err error) {
 	if parent.IsTerminal() {
-		return s.applyParentClosePolicy(ctx, parent, link, refOf(run))
+		terminated, acted, err := s.applyParentClosePolicy(ctx, parent, link, refOf(run))
+		if acted {
+			s.auditChildRepair(ctx, string(execution.RunTaskParentClosePolicy), run.ParentRunID, run.ParentScheduledEventID)
+		}
+		return terminated, err
 	}
 	if execution.ChildCancelPending(link, state) {
+		s.auditChildRepair(ctx, string(execution.RunTaskChildCancel), run.ParentRunID, run.ParentScheduledEventID)
 		return false, s.cancelRun(run.ID, ChildCancelReason)
 	}
 	return false, nil

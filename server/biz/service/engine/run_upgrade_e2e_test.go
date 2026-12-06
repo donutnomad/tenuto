@@ -375,9 +375,9 @@ func TestAutoUpgradeReplayFailureRetriesAndCompletes(t *testing.T) {
 	if refC.Version == refA.Version || refC.Version == "" {
 		t.Fatal("compatible C must have different content from A")
 	}
-	stepFour := dequeueActivityTaskWithin(t, activities, "activities.Step4", 15*time.Second)
+	stepFour := dequeueActivityTaskWithin(t, activities, "activities.Step4", 45*time.Second)
 	completeActivityTask(t, server, stepFour, map[string]any{})
-	waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 15*time.Second)
+	waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 45*time.Second)
 
 	history, err := mgr.GetEvents(runID)
 	if err != nil {

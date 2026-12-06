@@ -134,8 +134,8 @@ func (s *Server) terminateRun(ctx context.Context, namespace, workflowID, runID,
 
 // runClosed 是 Run 终态提交之后的收尾，每条关闭路径都调用它，幂等：停掉这个 Run 在本进程的全部内存定时器，
 // 唤醒等待它的调用方（Update 结果、Run 结束），按父关闭策略处理它仍在运行的子 Workflow。
-// 父关闭策略没有做完（进程崩溃或出错）时，由 parent_close_policy 行（写入开关打开时）经扫描器补做；行没有写入的版本由子 Run
-// 的 reconcileRun 补做（recoverParentClosePolicy）。
+// 父关闭策略没有做完（进程崩溃或出错）时，由 parent_close_policy 行（写入开关打开时）经扫描器补做；行没有写入的版本（N 之前）与
+// 行丢失的窗口由子 Run 的 reconcileRun 审计补做（recoverParentClosePolicy，记 WARN 与计数）。
 func (s *Server) runClosed(runID string) {
 	s.timers.StopRun(runID)
 	s.runWatch.Notify(runID)

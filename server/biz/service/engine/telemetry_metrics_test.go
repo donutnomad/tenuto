@@ -289,3 +289,21 @@ type fakePoolStats struct {
 }
 
 func (f *fakePoolStats) Stats() sql.DBStats { return f.stats }
+
+// 恢复审计补做子 Workflow 与关闭后动作时按动作种类计数（tenuto.recovery.child_repairs），没有补做时没有数据点。
+func TestChildRepairMetricCountsByKind(t *testing.T) {
+	providers, collect := newMetricProbe(t)
+	server := &Server{telemetry: newEngineTelemetry(providers, systemclock.Clock{}), logger: slog.New(slog.DiscardHandler)}
+
+	server.auditChildRepair(context.Background(), string(execution.RunTaskChildStart), "run-a", 7)
+	server.auditChildRepair(context.Background(), string(execution.RunTaskChildStart), "run-b", 9)
+	server.auditChildRepair(context.Background(), string(execution.RunTaskParentClosePolicy), "run-a", 0)
+	metrics := collect()
+
+	if got := sumInt64(t, metrics, "tenuto.recovery.child_repairs", tenutotel.AttrRepairKind, string(execution.RunTaskChildStart)); got != 2 {
+		t.Fatalf("child_start repairs = %d, want 2", got)
+	}
+	if got := sumInt64(t, metrics, "tenuto.recovery.child_repairs", tenutotel.AttrRepairKind, string(execution.RunTaskParentClosePolicy)); got != 1 {
+		t.Fatalf("parent_close_policy repairs = %d, want 1", got)
+	}
+}

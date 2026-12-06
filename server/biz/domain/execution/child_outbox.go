@@ -23,12 +23,15 @@ import (
 // 行在 Run 终态时随 closePendingStates 的 DeleteRunTasks 一并删除（父 Run 已终态：未建的子 Run 不再建、取消请求不再发），
 // 所以 child_close 与 parent_close_policy 在它之后写入。
 //
-// 版本：本版本（N）具备读取与执行，不写这些行（childOutboxDefault 为 false）；N+1 把它改为 true。行只在全部副本都已是 N 之后写入：
-// 上一版本的扫描器遇到不认识的种类只记 WARN 并推后，不执行也不删除。
+// 版本：N 具备读取与执行，不写这些行；本版本（N+1）写入（childOutboxDefault 为 true）。行只在全部副本都已是 N 之后写入：
+// N 之前的扫描器遇到不认识的种类只记 WARN 并推后，不执行也不删除。恢复路径（recoverParentLinks、recoverChildWorkflows、
+// reconcileClosedRun 与子 Run 的 recoverParentClosePolicy）降为审计：找到仍要做的动作时补做、记 WARN 与计数
+// tenuto.recovery.child_repairs，正常恒为 0。
 // ============================================
 
-// childOutboxDefault 是生产的写入开关：版本 N 为 false，N+1 为 true。测试用 SetChildOutboxForTest 两种状态都跑。
-const childOutboxDefault = false
+// childOutboxDefault 是生产的写入开关：版本 N 为 false，N+1（本版本）为 true。测试用 SetChildOutboxForTest(false)
+// 模拟 N 版副本。
+const childOutboxDefault = true
 
 var childOutbox atomic.Bool
 

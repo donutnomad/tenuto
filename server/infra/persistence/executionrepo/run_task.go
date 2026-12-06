@@ -64,10 +64,27 @@ func (t *gormExecutionTx) DeleteRunTask(key execution.RunTaskKey) error {
 	return gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Delete(t.db).Error
 }
 
+// DeleteRunTasks 先用一次不加锁的读取列出 Run 现有的行，再按主键逐行删除，不用 `DELETE … WHERE run_id = ?` 的范围删：
+// MySQL 的可重复读下范围删即使没有命中行也锁住间隙，两个处理不同 Run 的终态事务落在同一个间隙里、各自再插入 child_close
+// 或 parent_close_policy 时互相等待（死锁，由 RunInTx 重放）。主键点删只锁存在的行；Run 没有任何行（常见情形）时不加锁。
+// 读取是一致性读：本事务写入的行可见。前提：调用事务在任何不加锁读之前已持有该 Run 的 L1 行锁（所有终态入口都以
+// GetRunForUpdate / lockedState 开头），run_tasks 行的写入方都持有这把锁，所以快照晚于它们的提交，不会漏看它们写的行；
+// 快照之后才由不持 L1 的路径（扫描器、投递）改动的行不属于这里的职责。残留的极低概率死锁：点删一个刚被扫描器删掉的键时
+// 取间隙锁，与另一个终态事务互等，由 RunInTx 重放吸收。
 func (t *gormExecutionTx) DeleteRunTasks(runID string) error {
 	t.locks.Leaf()
 	t.recordWorkflowTaskIntent(execution.RunTaskKey{RunID: runID, Kind: execution.RunTaskWorkflowTask}, false)
-	return gsql.From[RunTaskPO](RunTaskSchema).Where(RunTaskSchema.RunID.Eq(runID)).Delete(t.db).Error
+	rows, err := infradb.Find(t.db, gsql.From[RunTaskPO](RunTaskSchema).Where(RunTaskSchema.RunID.Eq(runID)))
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		key := execution.RunTaskKey{RunID: row.RunID, Kind: execution.RunTaskKind(row.Kind), ScheduledEventID: row.ScheduledEventID}
+		if err := gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Delete(t.db).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListDueRunTasks 先把 dueBefore 截到毫秒：MySQL 拿 DATETIME(3) 列与亚毫秒参数比较时会把参数四舍五入，

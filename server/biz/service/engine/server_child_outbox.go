@@ -94,7 +94,8 @@ func (s *Server) childStartIntent(ctx context.Context, task *execution.RunTask) 
 			return false, err
 		}
 	}
-	return true, s.recoverChildWorkflow(ctx, link, child)
+	_, err = s.recoverChildWorkflow(ctx, link, child)
+	return true, err
 }
 
 // childCancelIntent 对 child_cancel 行对应的子 Workflow 发取消请求：父 Run 已终态（父关闭策略接管）、子关联已不存在或
@@ -128,7 +129,7 @@ func (s *Server) childCloseIntent(ctx context.Context, task *execution.RunTask) 
 		return true, nil
 	}
 	// 父 Run 已被保留期删除（ErrRunNotFound）时没有事可做。
-	err = s.recoverClosedChildWorkflow(ctx, run, status)
+	_, err = s.recoverClosedChildWorkflow(ctx, run, status)
 	if errors.Is(err, execution.ErrRunNotFound) {
 		return true, nil
 	}
