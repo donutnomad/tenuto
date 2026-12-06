@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	"github.com/donutnomad/wlang/types"
 )
@@ -40,11 +41,17 @@ func anyToMap(v any) map[string]any {
 // 按类型表把每个 record 的字段编出来（JSON tag 生效）。
 //
 // reg 为 nil 或值里没有 record 时，行为与 anyToMap 逐字节一致——调用点可以无脑替换。
-func RecordToMap(reg *wlregistry.Registry, v any) (map[string]any, error) {
+//
+// level 是程序的语义级别：v2 下 any 槽位里的元素是装箱的 types.Value，先经 types.Unbox 还原成 v1 形态再判断与编码
+// （containsRecord 与 json.Marshal 都不认识装箱元素）；v1 时与原来逐字节相同。
+func RecordToMap(level capability.Level, reg *wlregistry.Registry, v any) (map[string]any, error) {
+	if level != capability.V1 {
+		v = types.UnboxCarrier(v)
+	}
 	if reg == nil || !containsRecord(v) {
 		return anyToMap(v), nil
 	}
-	raw, err := reg.EncodeJSONValue(types.NewValue(types.TAny, v))
+	raw, err := reg.EncodeJSONValueAt(level, types.NewValue(types.TAny, v))
 	if err != nil {
 		return nil, fmt.Errorf("encode workflow value: %w", err)
 	}
@@ -92,8 +99,8 @@ func containsRecord(v any) bool {
 // 为什么不能静默回落：record 编码失败意味着 descriptor 与值不匹配，回落到
 // anyToMap 会写入一个空 map 并当作成功继续推进——activity 拿到空输入、
 // 历史里留下空载荷，而没有任何信号。宁可让这一轮 WFT 失败。
-func mustRecordToMap(reg *wlregistry.Registry, v any) map[string]any {
-	out, err := RecordToMap(reg, v)
+func mustRecordToMap(level capability.Level, reg *wlregistry.Registry, v any) map[string]any {
+	out, err := RecordToMap(level, reg, v)
 	if err != nil {
 		panic(fmt.Errorf("encode workflow payload: %w", err))
 	}

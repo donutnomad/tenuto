@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	"github.com/donutnomad/wlang/types"
 )
@@ -41,7 +42,7 @@ func typedTestRecord() *types.Record {
 // 后不再变成空 map，且 JSON tag 生效、大整数不失真。
 func TestRecordToMapPreservesFields(t *testing.T) {
 	reg := typedTestRegistry(t)
-	got, err := RecordToMap(reg, typedTestRecord())
+	got, err := RecordToMap(capability.V1, reg, typedTestRecord())
 	if err != nil {
 		t.Fatalf("recordToMap: %v", err)
 	}
@@ -81,7 +82,7 @@ func TestRecordToMapFallsBackForPlainValues(t *testing.T) {
 		}{X: 7}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := RecordToMap(reg, tc.value)
+			got, err := RecordToMap(capability.V1, reg, tc.value)
 			if err != nil {
 				t.Fatalf("recordToMap: %v", err)
 			}
@@ -95,7 +96,7 @@ func TestRecordToMapFallsBackForPlainValues(t *testing.T) {
 
 // TestRecordToMapNilRegistryFallsBack：reg 为 nil 时不能 panic，回落旧行为。
 func TestRecordToMapNilRegistryFallsBack(t *testing.T) {
-	got, err := RecordToMap(nil, typedTestRecord())
+	got, err := RecordToMap(capability.V1, nil, typedTestRecord())
 	if err != nil {
 		t.Fatalf("nil registry 不应报错: %v", err)
 	}
@@ -124,14 +125,14 @@ func TestMustRecordToMapPanicsOnEncodeFailure(t *testing.T) {
 			t.Fatalf("panic 信息应可辨识: %v", err)
 		}
 	}()
-	mustRecordToMap(emptyReg, typedTestRecord())
+	mustRecordToMap(capability.V1, emptyReg, typedTestRecord())
 }
 
 // TestMustRecordToMapPassesThroughPlainValues：非 record 值不受影响，
 // 行为与 anyToMap 一致（这条路径不会 panic）。
 func TestMustRecordToMapPassesThroughPlainValues(t *testing.T) {
 	reg := typedTestRegistry(t)
-	got := mustRecordToMap(reg, map[string]any{"a": 1})
+	got := mustRecordToMap(capability.V1, reg, map[string]any{"a": 1})
 	if len(got) != 1 || got["a"] != 1 {
 		t.Fatalf("普通 map 应原样通过: %#v", got)
 	}
@@ -143,7 +144,7 @@ func TestMustRecordToMapPassesThroughPlainValues(t *testing.T) {
 // 边界，但接收方拿到空 map 且无任何信号，在内存里同样难查。
 func TestMapFromAnyPreservesRecordFields(t *testing.T) {
 	reg := typedTestRegistry(t)
-	got := mapFromAny(reg, typedTestRecord())
+	got := mapFromAny(capability.V1, reg, typedTestRecord())
 	if len(got) == 0 {
 		t.Fatal("channel 交付的 typed record 变成了空 map")
 	}
@@ -156,13 +157,13 @@ func TestMapFromAnyPreservesRecordFields(t *testing.T) {
 // registry 为 nil（activeAPI 未注入）时也不能炸。
 func TestMapFromAnyHandlesPlainValues(t *testing.T) {
 	reg := typedTestRegistry(t)
-	if got := mapFromAny(reg, nil); got != nil {
+	if got := mapFromAny(capability.V1, reg, nil); got != nil {
 		t.Fatalf("nil 应返回 nil: %#v", got)
 	}
-	if got := mapFromAny(reg, map[string]any{"a": 1}); got["a"] != 1 {
+	if got := mapFromAny(capability.V1, reg, map[string]any{"a": 1}); got["a"] != 1 {
 		t.Fatalf("普通 map 应原样通过: %#v", got)
 	}
-	if got := mapFromAny(nil, map[string]any{"a": 1}); got["a"] != 1 {
+	if got := mapFromAny(capability.V1, nil, map[string]any{"a": 1}); got["a"] != 1 {
 		t.Fatalf("registry 为 nil 时普通 map 仍应通过: %#v", got)
 	}
 }
@@ -203,7 +204,7 @@ func TestUnpackTupleIsRequiredForBodyReturn(t *testing.T) {
 	}
 
 	// 端到端：解包后经 recordToMap 应得到完整字段。
-	out, err := RecordToMap(typedTestRegistry(t), vals[0].Go())
+	out, err := RecordToMap(capability.V1, typedTestRegistry(t), vals[0].Go())
 	if err != nil {
 		t.Fatalf("recordToMap: %v", err)
 	}

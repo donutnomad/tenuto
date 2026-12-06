@@ -14,6 +14,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/apperror"
 	wlast "github.com/donutnomad/wlang/ast"
+	"github.com/donutnomad/wlang/capability"
 	wlcompiler "github.com/donutnomad/wlang/compiler"
 	wlerrors "github.com/donutnomad/wlang/errors"
 	wlregistry "github.com/donutnomad/wlang/registry"
@@ -108,18 +109,20 @@ var hostSymbols = map[string]any{
 
 // executeWLang 在 main 协程上执行 Workflow 的 WLang 程序，记录 body 的返回值。
 func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
-	if err := wf.Program.ValidateArtifact(); err != nil {
+	// P3 之前 v2 程序只经测试与 sdkgen.Options.Lang 到这里；注册路径仍只接受 v1。
+	if err := wf.Program.ValidateArtifactAllowingV2(); err != nil {
 		return err
 	}
+	level := capability.LevelOf(wf.Program.Lang)
 	program, err := parsedProgram(wf.Program)
 	if err != nil {
 		return err
 	}
 	reg := wflang.DefaultRegistry()
-	if err := reg.BindDescriptors(program.Types); err != nil {
+	if err := reg.BindDescriptorsAt(level, program.Types); err != nil {
 		return err
 	}
-	api := &runtimeWorkflowAPI{executor: e, registry: reg}
+	api := &runtimeWorkflowAPI{executor: e, registry: reg, level: level}
 	if err := reg.BindGoPackageAuto("workflow", api); err != nil {
 		return err
 	}
@@ -163,13 +166,14 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		if err != nil {
 			return fmt.Errorf("encode workflow entry input: %w", err)
 		}
-		typedInput, err := executor.DecodeTypedJSON(reg, entry.Input, rawInput)
+		typedInput, err := executor.DecodeTypedJSONAt(level, reg, entry.Input, rawInput)
 		if err != nil {
 			return fmt.Errorf("decode workflow entry input %q: %w", entry.Input, err)
 		}
 		scope.LetWritable(entry.InputVar, typedInput)
 	}
 	wlExec := wlruntime.NewExecutor(e.ctx, scope, reg, reg.PackageNames(), workflowWLangBudget())
+	wlExec.SetLevel(level)
 	wlExec.OnStep = func(info wlruntime.StepInfo) error {
 		e.batchSteps++
 		if e.batchSteps > workflowMaxBatchSteps {
@@ -208,7 +212,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		if err := checkEntryOutputType(reg, wf.Program.Entry.Output, vals[0]); err != nil {
 			return err
 		}
-		out, err := RecordToMap(reg, vals[0].Go())
+		out, err := RecordToMap(level, reg, vals[0].Go())
 		if err != nil {
 			return err
 		}
@@ -222,7 +226,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 			e.setWorkflowReturnError(api.registryEncoder(), ret)
 		}
 	case map[string]any, *types.Record:
-		out, err := RecordToMap(reg, ret)
+		out, err := RecordToMap(level, reg, ret)
 		if err != nil {
 			return err
 		}
@@ -235,6 +239,7 @@ type runtimeWorkflowAPI struct {
 	executor       *WorkflowExecutor
 	wlExec         *wlruntime.Executor // 活的 WLang executor（executeWLang 注入，供 handler 协程用 InvokeClosure 回调闭包）
 	registry       *wlregistry.Registry
+	level          capability.Level // 程序的语义级别（capability.LevelOf(Program.Lang)）；v1 时所有 registry 调用与原来相同
 	updateHandlers map[string]registeredUpdateHandler
 	// queryHandlers：name → query handler 闭包，由 SetQueryHandler host 方法登记。
 	// 与 updateHandlers 隔离——query handler 不 spawn 协程、不进 spawnUpdateHandlers /
@@ -351,7 +356,7 @@ func (api *runtimeWorkflowAPI) executeActivity(ctx workflowContext, activityType
 		call:         call,
 		activityType: activityType,
 		taskQueue:    taskQueue,
-		input:        mustRecordToMap(api.registry, input),
+		input:        mustRecordToMap(api.level, api.registry, input),
 	}
 	if e.debugActivities != nil {
 		call.debug = &executor.DebugActivity{
@@ -428,6 +433,14 @@ func (api *runtimeWorkflowAPI) WaitSignal(ctx workflowContext, name string) type
 
 // registry 返回当前 program 的 registry，活 executor 尚未注入时为 nil
 // （activeAPI 在 main 首跑前可为 nil）。nil 时下游按非 typed 值处理。
+func (e *WorkflowExecutor) level() capability.Level {
+	if e == nil || e.activeAPI == nil {
+		return capability.V1
+	}
+	return e.activeAPI.level
+}
+
+// registry 返回当前 program 的 registry（见 level）。
 func (e *WorkflowExecutor) registry() *wlregistry.Registry {
 	if e == nil || e.activeAPI == nil {
 		return nil
@@ -594,7 +607,7 @@ func (api *runtimeWorkflowAPI) ExecuteChildWorkflow(ctx workflowContext, workflo
 			Type:         history.CmdStartChildWorkflow,
 			WorkflowType: workflowType,
 			ChildID:      childID,
-			Input:        mustRecordToMap(api.registry, input),
+			Input:        mustRecordToMap(api.level, api.registry, input),
 		}
 		for _, arg := range args {
 			if opts, ok := arg.(workflow.ChildWorkflowOptions); ok && opts.ParentClosePolicy != "" {
@@ -608,7 +621,7 @@ func (api *runtimeWorkflowAPI) ExecuteChildWorkflow(ctx workflowContext, workflo
 		executor:     e,
 		childID:      childID,
 		workflowType: workflowType,
-		input:        mustRecordToMap(api.registry, input),
+		input:        mustRecordToMap(api.level, api.registry, input),
 	})
 }
 
@@ -640,7 +653,7 @@ func (api *runtimeWorkflowAPI) ContinueAsNew(ctx workflowContext, workflowType s
 	api.executor.emitCommand(history.Command{
 		Type:         history.CmdContinueAsNew,
 		WorkflowType: workflowType,
-		Input:        mustRecordToMap(api.registry, input),
+		Input:        mustRecordToMap(api.level, api.registry, input),
 	})
 	runtime.Goexit()
 	return nil

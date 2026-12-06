@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	"github.com/donutnomad/wlang/types"
@@ -280,10 +281,10 @@ func (h channelHandle) store(out any, v any) {
 	case reflect.TypeOf(v).AssignableTo(elem.Type()):
 		elem.Set(reflect.ValueOf(v))
 	case elem.Type() == reflect.TypeOf(map[string]any{}):
-		elem.Set(reflect.ValueOf(mapFromAny(h.executor.registry(), v)))
+		elem.Set(reflect.ValueOf(mapFromAny(h.executor.level(), h.executor.registry(), v)))
 	default:
 		if containsRecord(v) {
-			v = mustRecordToMap(h.executor.registry(), v)
+			v = mustRecordToMap(h.executor.level(), h.executor.registry(), v)
 		}
 		if err := assignAny(out, v); err != nil {
 			panic(fmt.Errorf("channel receive into %s: %w", elem.Type(), err))
@@ -555,12 +556,12 @@ func (e *WorkflowExecutor) invokeSelectorClosure(cl *wlruntime.Closure, ctx work
 // typed record 也走 registry：Send(ctx, v any) 接受任意值，用户可以直接塞一个
 // 有名 DTO，裸 anyToMap 会让接收方拿到空 map。channel 不跨持久化边界，但
 // "收到空 map 且无任何信号" 在内存里同样难查。
-func mapFromAny(reg *wlregistry.Registry, v any) map[string]any {
+func mapFromAny(level capability.Level, reg *wlregistry.Registry, v any) map[string]any {
 	if v == nil {
 		return nil
 	}
 	if m, ok := v.(map[string]any); ok {
 		return m
 	}
-	return mustRecordToMap(reg, v)
+	return mustRecordToMap(level, reg, v)
 }

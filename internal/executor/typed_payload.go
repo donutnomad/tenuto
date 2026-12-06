@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wltypes "github.com/donutnomad/wlang/types"
 )
@@ -13,6 +14,11 @@ import (
 // DecodeTypedJSON 按类型 typeName 解码载荷 raw，解码之前用 NormalizeTypedPayload 规范化，结果与 Go 的
 // encoding/json 解码进同一类型相同。
 func DecodeTypedJSON(reg *wlregistry.Registry, typeName string, raw json.RawMessage) (wltypes.Value, error) {
+	return DecodeTypedJSONAt(capability.V1, reg, typeName, raw)
+}
+
+// DecodeTypedJSONAt 是带语义级别的 DecodeTypedJSON；v1 时与 DecodeTypedJSON 完全相同。
+func DecodeTypedJSONAt(level capability.Level, reg *wlregistry.Registry, typeName string, raw json.RawMessage) (wltypes.Value, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	var payload any
@@ -21,7 +27,7 @@ func DecodeTypedJSON(reg *wlregistry.Registry, typeName string, raw json.RawMess
 			raw = normalized
 		}
 	}
-	return reg.DecodeJSONValue(typeName, raw)
+	return reg.DecodeJSONValueAt(level, typeName, raw)
 }
 
 // NormalizeTypedPayload 按类型描述符遍历 value，返回交给 wlang 解码之后与 Go 的 encoding/json 结果一致的副本：

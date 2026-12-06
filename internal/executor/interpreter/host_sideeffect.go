@@ -58,7 +58,7 @@ func (api *runtimeWorkflowAPI) markerValue(v any) any {
 	if !ok {
 		return v
 	}
-	encoded, err := RecordToMap(api.registry, record)
+	encoded, err := RecordToMap(api.level, api.registry, record)
 	if err != nil {
 		api.executor.evalErr = err
 		runtime.Goexit()
@@ -181,7 +181,7 @@ func (api *runtimeWorkflowAPI) mseEquals(equals any, old, newVal any) bool {
 	var oldNorm any
 	if record, ok := newVal.(*types.Record); ok {
 		// typed record 的旧值在 marker 里是按字段编码的 map，经 registry 解回同类型的 record。
-		decoded, err := api.registry.DecodeJSONValue(record.TypeName(), blob)
+		decoded, err := api.registry.DecodeJSONValueAt(api.level, record.TypeName(), blob)
 		if err != nil {
 			return false
 		}
