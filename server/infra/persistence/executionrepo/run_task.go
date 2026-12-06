@@ -38,6 +38,7 @@ func (t *gormExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 
 // runTaskRow 把 task 改成 Normalize 之后的样子，返回要插入的行。
 func runTaskRow(task *execution.RunTask, now time.Time) (*RunTaskPO, error) {
+	task.ApplyDefaultFireAt(now)
 	task.Normalize()
 	traceContext, err := marshalStringMap(task.TraceContext)
 	if err != nil {
@@ -142,6 +143,15 @@ func (s *Repository) DeleteStaleRunTask(seen *execution.RunTask) (bool, error) {
 			RunTaskSchema.Deliveries.Eq(seen.Deliveries),
 			RunTaskSchema.FireAt.Eq(seen.FireAt))...).
 		Delete(s.db)
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+// CompleteRunTask 是一条按主键的 DELETE。
+func (s *Repository) CompleteRunTask(key execution.RunTaskKey) (bool, error) {
+	result := gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Delete(s.db)
 	if result.Error != nil {
 		return false, result.Error
 	}

@@ -200,7 +200,7 @@ func CommitRetryRun(tx ExecutionTx, request RetryRunCommit) (bool, error) {
 		return false, err
 	}
 	request.NewRun.inheritPolicy(failedRun)
-	if err := closeRun(tx, failedRun, history.StatusFailed, nil); err != nil {
+	if err := closeRun(tx, failedRun, history.StatusFailed, nil, false); err != nil {
 		return false, err
 	}
 	if err := CommitStartedRun(tx, request.NewRun, request.OldRunID, request.NewRun.ID, request.NewRun.ID, request.StartedEvent); err != nil {

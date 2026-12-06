@@ -359,6 +359,102 @@ func RunTaskContract(t *testing.T, newManager func(t *testing.T) execution.Execu
 		}
 	})
 
+	t.Run("ChildKindsShareTheTableAndTheKeyShape", func(t *testing.T) {
+		manager := newManager(t)
+		// 四种子 Workflow 与关闭后动作的种类与 WFT、Activity 行同表，主键 (run_id, kind, scheduled_event_id)：同一个 Run 的
+		// 不同种类、同种类的不同事件各是一行；parent_close_policy 的 scheduled_event_id 是 0。
+		keys := []execution.RunTaskKey{
+			key("run-a", execution.RunTaskChildCancel, 7),
+			key("run-a", execution.RunTaskChildClose, 7),
+			key("run-a", execution.RunTaskChildStart, 7),
+			key("run-a", execution.RunTaskChildStart, 9),
+			key("run-a", execution.RunTaskParentClosePolicy, 0),
+			key("run-a", execution.RunTaskWorkflowTask, 7),
+		}
+		var rows []*execution.RunTask
+		for _, k := range keys {
+			rows = append(rows, task(k, base))
+		}
+		upsert(t, manager, rows...)
+		due, err := manager.ListDueRunTasks(base, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := runTaskKeys(due); !slices.Equal(got, keys) {
+			t.Fatalf("due rows = %v, want %v (ordered by fire_at, run_id, kind, scheduled_event_id)", got, keys)
+		}
+		for _, k := range keys {
+			if execution.IsChildRunTask(k.Kind) != (k.Kind != execution.RunTaskWorkflowTask) {
+				t.Fatalf("IsChildRunTask(%s) is wrong", k.Kind)
+			}
+		}
+		// 同键再写入改写这一行，其余不动。
+		upsert(t, manager, task(keys[2], base.Add(time.Minute)))
+		if due, err = manager.ListDueRunTasks(base, 100); err != nil || len(due) != len(keys)-1 {
+			t.Fatalf("rows due after pushing one out = (%v, %v)", runTaskKeys(due), err)
+		}
+		// 单行删除只删这一行；Run 终态的整 Run 删除带走全部种类，含本事务写入的。
+		inTx(t, manager, func(tx execution.ExecutionTx) error { return tx.DeleteRunTask(keys[0]) })
+		if got := len(allRunTasks(t, manager)); got != len(keys)-1 {
+			t.Fatalf("rows after deleting one = %d, want %d", got, len(keys)-1)
+		}
+		inTx(t, manager, func(tx execution.ExecutionTx) error {
+			if err := tx.UpsertRunTask(task(key("run-a", execution.RunTaskChildCancel, 11), base)); err != nil {
+				return err
+			}
+			if err := tx.DeleteRunTasks("run-a"); err != nil {
+				return err
+			}
+			// 终态事务在删除之后写关闭后动作的行：留下。
+			return tx.UpsertRunTask(task(key("run-a", execution.RunTaskParentClosePolicy, 0), base))
+		})
+		if got := runTaskKeys(allRunTasks(t, manager)); !slices.Equal(got, []execution.RunTaskKey{key("run-a", execution.RunTaskParentClosePolicy, 0)}) {
+			t.Fatalf("rows after the terminal transaction = %v", got)
+		}
+		// 回滚的事务里写的行不可见。
+		errInjected := errors.New("injected failure")
+		err = manager.RunInTx(func(tx execution.ExecutionTx) error {
+			if err := tx.UpsertRunTask(task(key("run-b", execution.RunTaskChildClose, 3), base)); err != nil {
+				return err
+			}
+			return errInjected
+		})
+		if !errors.Is(err, errInjected) || len(allRunTasks(t, manager)) != 1 {
+			t.Fatalf("rolled back write: err=%v rows=%v", err, runTaskKeys(allRunTasks(t, manager)))
+		}
+	})
+
+	t.Run("CompleteDeletesByKeyOnly", func(t *testing.T) {
+		manager := newManager(t)
+		done, other := key("run-a", execution.RunTaskChildClose, 7), key("run-a", execution.RunTaskChildStart, 7)
+		upsert(t, manager, task(done, base), task(other, base))
+		// 不看 deliveries 与 fire_at：已经记过失败退避的行同样删除。
+		if hit, err := manager.RecordRunTaskDelivery(runTaskOfKey(t, manager, done), base.Add(time.Minute), base); err != nil || !hit {
+			t.Fatalf("record = (%v, %v), want hit", hit, err)
+		}
+		if deleted, err := manager.CompleteRunTask(done); err != nil || !deleted {
+			t.Fatalf("complete = (%v, %v), want deleted", deleted, err)
+		}
+		if deleted, err := manager.CompleteRunTask(done); err != nil || deleted {
+			t.Fatalf("second complete = (%v, %v), want no-op", deleted, err)
+		}
+		if got := runTaskKeys(allRunTasks(t, manager)); !slices.Equal(got, []execution.RunTaskKey{other}) {
+			t.Fatalf("rows after complete = %v, want [%v]", got, other)
+		}
+	})
+
+	t.Run("ZeroFireAtMeansNowPlusFastPathGrace", func(t *testing.T) {
+		manager := newManager(t)
+		// 终态事务里的写入点拿不到时钟：FireAt 零值取存储时钟加快路径宽限，两个后端一致。
+		k := key("run-a", execution.RunTaskParentClosePolicy, 0)
+		inTx(t, manager, func(tx execution.ExecutionTx) error { return tx.UpsertRunTask(&execution.RunTask{RunTaskKey: k}) })
+		got := onlyRunTask(t, manager)
+		if got.FireAt.IsZero() || got.FireAt.Before(time.Now().Add(execution.RunTaskFastPathGrace-time.Minute)) ||
+			got.FireAt.After(time.Now().Add(execution.RunTaskFastPathGrace+time.Minute)) {
+			t.Fatalf("zero fire_at stored as %s, want about now + %s", got.FireAt, execution.RunTaskFastPathGrace)
+		}
+	})
+
 	t.Run("RollbackDiscardsRunTaskWrites", func(t *testing.T) {
 		manager := newManager(t)
 		kept := key("run-a", execution.RunTaskWorkflowTask, 2)
@@ -461,4 +557,15 @@ func runTaskKeys(tasks []*execution.RunTask) []execution.RunTaskKey {
 		keys = append(keys, task.RunTaskKey)
 	}
 	return keys
+}
+
+func runTaskOfKey(t *testing.T, manager execution.ExecutionManager, k execution.RunTaskKey) *execution.RunTask {
+	t.Helper()
+	for _, row := range allRunTasks(t, manager) {
+		if row.RunTaskKey == k {
+			return row
+		}
+	}
+	t.Fatalf("run task %v not found", k)
+	return nil
 }

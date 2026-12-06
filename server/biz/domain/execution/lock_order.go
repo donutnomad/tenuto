@@ -29,6 +29,9 @@ import (
 //
 // 允许的例外：锁另一个 Run 的 child 行时不要求先取那个 Run 的 L1（子 Run 启动时标记父 Run 的 child 行
 // MarkChildStarted、reset 子 Workflow 时改父 Run 的 child 链接 repointChildLink）。方向与关闭传播一致（先子后父）。
+// 两个例外保持（D13 的 N 版）：子 Run 的创建与父 Run 的 Started 标记要在同一个事务里，拆开需要 child_start 行兜底（N+1）。
+// child_start、child_cancel、child_close、parent_close_policy 的行（child_outbox.go）是 L3，由产生事实的事务写入；
+// 它们的 handler 是独立事务，先锁目标 Run，跨 Run 的动作各自一个事务。
 //
 // 两个后端在每个加锁点上报 LockTracker。测试二进制里违例让事务返回 ErrLockOrder；生产只记 WARN，不影响事务。
 // ============================================

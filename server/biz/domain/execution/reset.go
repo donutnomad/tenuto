@@ -241,7 +241,7 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 		return err
 	}
 	for _, replaced := range request.Terminate {
-		if _, err := Terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason); err != nil {
+		if _, err := terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason, false); err != nil {
 			return err
 		}
 	}

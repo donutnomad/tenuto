@@ -87,6 +87,8 @@ type DueScanResult struct {
 	// Delivered 是投出的任务数；Stale 是按 state 判定已陈旧并删除的投递意图数。
 	Delivered int
 	Stale     int
+	// ChildActions 是做完并删行的子 Workflow 与关闭后动作（child_start、child_cancel、child_close、parent_close_policy）数。
+	ChildActions int
 }
 
 // ScanDue 是一轮扫描：先把窗口内到期的事项（含 sticky schedule-to-start 期限）挂到本进程的 timer gate 上
@@ -116,6 +118,16 @@ func (s *Server) scanDeliveries(ctx context.Context, now time.Time) (DueScanResu
 		if err := ctx.Err(); err != nil {
 			errs = append(errs, err)
 			break
+		}
+		if execution.IsChildRunTask(task.Kind) {
+			// 失败的退避由 scanChildRunTask 自己记账，不走下面的固定推后。
+			done, err := s.scanChildRunTask(ctx, task, now)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("scan %s intent of run %s at event %d: %w", task.Kind, task.RunID, task.ScheduledEventID, err))
+			} else if done {
+				result.ChildActions++
+			}
+			continue
 		}
 		delivered, stale, err := s.scanRunTask(ctx, task, now)
 		if err != nil {
@@ -166,6 +178,7 @@ func unclaimedRedelivery(task *execution.RunTask) bool {
 //   - WFT：Run 已不存在或已终态、WFT 已关闭（!WorkflowTaskOpen）、已 started、Run 因 ConfigError 暂停 → 陈旧；
 //   - Activity：state 不存在、不是 Scheduled、attempt 或 stamp 与行不同 → 陈旧；重试退避还没到（副本间时钟偏差）→ 推后到
 //     NextAttemptAt；
+//   - 子 Workflow 与关闭后动作的四种 kind 不经过这里（scanChildRunTask）；
 //   - 不认识的 kind（更新版本的副本写下的种类）→ 记 WARN，推后 unknownRunTaskKindDelay；
 //   - 否则投递，并按快照记一次投递（settleRunTaskDelivery）。
 //
@@ -198,7 +211,8 @@ func (s *Server) scanRunTask(ctx context.Context, task *execution.RunTask, now t
 		s.settleRunTaskDelivery(task, err)
 		return err == nil, false, nil
 	default:
-		// 新种类只在全部副本升级到认识它的版本之后才写入；这里是混跑时的双保险。
+		// 子 Workflow 与关闭后动作的种类由 scanChildRunTask 处理；这里是更新版本写下的、本版本不认识的种类。新种类只在全部副本
+	// 升级到认识它的版本之后才写入，这里是混跑时的双保险。
 		s.logger.Warn("task intent of an unknown kind; deferred (written by a newer server version?)",
 			slog.String("kind", string(task.Kind)), slog.String("run_id", task.RunID), slog.Int64("scheduled_event_id", task.ScheduledEventID))
 		return false, false, s.mgr.DeferRunTask(task.RunTaskKey, now.Add(unknownRunTaskKindDelay), "unknown run task kind")

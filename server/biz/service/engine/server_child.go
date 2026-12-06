@@ -35,9 +35,38 @@ func (s *Server) startChildWorkflowRunWithRef(ctx context.Context, req parentChi
 	}
 	now := s.clock.Now()
 	run := execution.NewChildRun(child, now)
-	return s.createStartedRun(ctx, run, func(tx execution.ExecutionTx) error {
+	if err := s.createStartedRun(ctx, run, func(tx execution.ExecutionTx) error {
 		return execution.MarkChildStarted(tx, child, now)
-	})
+	}); err != nil {
+		return err
+	}
+	if execution.ChildOutboxEnabled() {
+		return s.enforcePolicyForLateChild(ctx, req.parentRunID)
+	}
+	return nil
+}
+
+// enforcePolicyForLateChild 补做子 Run 在父 Run 关闭之后才建好的父关闭策略：父 Run 终态提交时子 Run 还没有，它的
+// parent_close_policy 处理（快路径或扫描器）看不到这个子 Run。子 Run 建好、提交之后读到父 Run 已终态时，先写一行
+// parent_close_policy（同键已有行不改），再执行策略并在成功后删行；失败时行留给扫描器。读到父 Run 仍在运行时，父 Run 之后
+// 的终态提交晚于子 Run，它的策略处理看得到子 Run。
+func (s *Server) enforcePolicyForLateChild(ctx context.Context, parentRunID string) error {
+	parent, err := s.mgr.GetWorkflowExecutionState(parentRunID)
+	if errors.Is(err, execution.ErrRunNotFound) || err == nil && !parent.IsTerminal() {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	key := execution.ParentClosePolicyIntentKey(parentRunID)
+	if _, err := s.mgr.EnsureRunTask(&execution.RunTask{RunTaskKey: key, Namespace: s.runNamespace(parentRunID), FireAt: s.clock.Now().Add(execution.RunTaskFastPathGrace)}); err != nil {
+		return err
+	}
+	if _, err := s.enforceParentClosePolicy(ctx, parentRunID); err != nil {
+		return err
+	}
+	s.completeRunTask(key)
+	return nil
 }
 
 // propagateChildWorkflowClose 把子 Run childRunID 的终态写到父 Run parentRunID 的历史；parentRunID 为空时没有父 Run。
@@ -53,8 +82,9 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 	}
 	now := s.clock.Now()
 	propagated := false
+	var intent execution.RunTaskKey
 	txErr := s.runInTx(ctx, "propagate_child_close", func(tx execution.ExecutionTx) error {
-		propagated = false // 死锁重放时上一次尝试的结果作废。
+		propagated, intent = false, execution.RunTaskKey{} // 死锁重放时上一次尝试的结果作废。
 		if err := tx.LockRuns(execution.ChildThenParent(childRunID, parentRunID)); err != nil {
 			return err
 		}
@@ -62,6 +92,7 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 		if err != nil || child.ParentScheduledEventID == 0 {
 			return err
 		}
+		intent = execution.ChildCloseIntentKey(child)
 		propagated, err = execution.PropagateChildClose(tx, execution.ChildClose{
 			Child: child, ParentTreeID: parentTreeID, ParentBranchID: parentBranchID,
 			Type: typ, Output: output, Reason: reason, Failure: failure, Now: now,
@@ -71,24 +102,28 @@ func (s *Server) propagateChildWorkflowClose(ctx context.Context, childRunID, pa
 		}
 		return s.ensureWorkflowTask(ctx, tx, parentRunID, nil)
 	})
+	if txErr == nil && intent.RunID != "" {
+		s.completeRunTask(intent)
+	}
 	return txErr
 }
 
 // enforceParentClosePolicy 对已关闭的父 Run 仍在运行的子 Workflow 执行各自的父关闭策略。子关联读持久化的
 // ChildWorkflowState；子 Workflow 的当前 Run 按它的 Workflow ID 解析，覆盖子 Workflow 的 continue-as-new、重试与 reset。
 // 子 Run 尚未建好的子关联不处理：父 Run 已关闭，恢复不再补建它；之后才建好的子 Run 由它自己的 reconcileRun 处理。
-func (s *Server) enforceParentClosePolicy(ctx context.Context, parentRunID string) error {
+// hadChildren 报告父 Run 是否有子关联（parent_close_policy 行只在有子 Workflow 时写，动作完成后快路径据此删行）。
+func (s *Server) enforceParentClosePolicy(ctx context.Context, parentRunID string) (hadChildren bool, err error) {
 	states, err := s.mgr.ListChildWorkflowStates(parentRunID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	candidates := execution.ParentCloseCandidates(states)
 	if len(candidates) == 0 {
-		return nil
+		return len(states) > 0, nil
 	}
 	parent, err := s.mgr.GetWorkflowExecutionState(parentRunID)
 	if err != nil {
-		return err
+		return true, err
 	}
 	var errs []error
 	for _, link := range candidates {
@@ -109,7 +144,7 @@ func (s *Server) enforceParentClosePolicy(ctx context.Context, parentRunID strin
 			errs = append(errs, fmt.Errorf("child workflow %s: %w", link.ChildID, err))
 		}
 	}
-	return errors.Join(errs...)
+	return true, errors.Join(errs...)
 }
 
 // applyParentClosePolicy 按 execution.ParentCloseActionFor 处理子 Workflow 的当前 Run child，terminated 报告是否终止了它。
@@ -132,29 +167,32 @@ func (s *Server) applyParentClosePolicy(ctx context.Context, parent *execution.W
 const ChildCancelReason = "by parent workflow"
 
 // requestChildCancellation 向父 Run 上 scheduledEventID 这个子关联的子 Workflow 当前 Run 发出取消请求。
-// 子 Workflow 的当前 Run 按它的 Workflow ID 解析，覆盖 continue-as-new、重试与 reset；子 Run 尚未建好、
-// 已结束或已收到请求时不做任何事。
-func (s *Server) requestChildCancellation(ctx context.Context, parentRunID string, scheduledEventID int64) error {
+// 子 Workflow 的当前 Run 按它的 Workflow ID 解析，覆盖 continue-as-new、重试与 reset；子关联已不存在、已结束，或子 Run
+// 已结束、已收到请求时没有事可做（done）。子 Run 尚未建好时 done 为 false：child_cancel 行留着，子 Run 建好之后再发。
+func (s *Server) requestChildCancellation(ctx context.Context, parentRunID string, scheduledEventID int64) (done bool, err error) {
 	link, found, err := s.mgr.GetChildWorkflowState(parentRunID, scheduledEventID)
-	if err != nil || !found || link.ChildRunID == "" {
-		return err
+	if err != nil || !found {
+		return err == nil, err
+	}
+	if link.ChildRunID == "" {
+		return false, nil
 	}
 	first, err := s.runRefOf(link.ChildRunID)
 	if errors.Is(err, execution.ErrRunNotFound) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	child, err := s.resolveRunRef(first.Namespace, first.WorkflowID, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 	state, err := s.mgr.GetWorkflowExecutionState(child.ID)
 	if err != nil || !execution.ChildCancelPending(link, state) {
-		return err
+		return err == nil, err
 	}
-	return s.cancelRun(child.ID, ChildCancelReason)
+	return true, s.cancelRun(child.ID, ChildCancelReason)
 }
 
 // recoverParentClosePolicy 是父 Run 对子 Workflow 处理的恢复路径。父 Run 已关闭时补做父关闭策略

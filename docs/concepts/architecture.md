@@ -56,7 +56,7 @@ Tenuto 使用双层状态模型：
 - **Mutable State** 保存当前执行状态，恢复复杂度与 pending 工作量相关。
 - **Event History** 保存不可变执行记录，承担重放与审计。
 
-Activity、Timer 和 Child Workflow 的状态更新与对应事件在同一个 `RunInTx` 事务中提交。让一个 Workflow Task 或 Activity attempt 变成待领取的事务同事务写它的投递意图（`tenuto_run_tasks` 一行）：提交后由提交副本立即投递，领取它的事务删除这行；提交副本在投递前退出、入队失败、投递在队列里丢失、Activity 重试退避超出 4 秒的，由持有 `workflow:due-scanner-v2` 租约的 leader 副本每 2 秒扫描到期的行投递。定时同样以数据库为准：Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避都存在 state 表的到期列里（随 state 同事务写入，截到毫秒），sticky schedule-to-start 期限从待领取 Workflow Task 的调度时间列推导；同一个 leader 每 2 秒读出 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer（sticky 期限在定向投递时挂上）；多处同时触发时由 state 行锁下的状态转换判定只生效一次。
+Activity、Timer 和 Child Workflow 的状态更新与对应事件在同一个 `RunInTx` 事务中提交。让一个 Workflow Task 或 Activity attempt 变成待领取的事务同事务写它的投递意图（`tenuto_run_tasks` 一行）：提交后由提交副本立即投递，领取它的事务删除这行；提交副本在投递前退出、入队失败、投递在队列里丢失、Activity 重试退避超出 4 秒的，由持有 `workflow:due-scanner-v2` 租约的 leader 副本每 2 秒扫描到期的行投递。定时同样以数据库为准：Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避都存在 state 表的到期列里（随 state 同事务写入，截到毫秒），sticky schedule-to-start 期限从待领取 Workflow Task 的调度时间列推导；同一个 leader 每 2 秒读出 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer（sticky 期限在定向投递时挂上）；多处同时触发时由 state 行锁下的状态转换判定只生效一次。子 Workflow 的启动与取消请求、子 Run 终态向父 Run 的传播、父关闭策略也是投递意图的种类（`child_start`、`child_cancel`、`child_close`、`parent_close_policy`）：产生事实的事务同事务写行，提交后的快路径做动作并删行，没有做完的由同一个兜底扫描做；动作按目标 Run 的 state 判重，重复执行只生效一次。当前版本的 Server 认识并执行这四种行，生产路径还不写它们（分两版上线，见[升级](/operations/upgrades#子-workflow-与关闭后动作的投递意图)），这些窗口仍由全量补偿兜底。
 
 ## TaskQ Matching
 

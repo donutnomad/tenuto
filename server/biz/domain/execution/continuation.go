@@ -36,7 +36,7 @@ func CommitContinuedRun(tx ExecutionTx, oldRunID string, next *Run, treeID, bran
 	if err := CommitStartedRun(tx, next, oldRunID, treeID, branchID, started); err != nil {
 		return err
 	}
-	return closeRun(tx, old, history.StatusContinuedAsNew, nil)
+	return closeRun(tx, old, history.StatusContinuedAsNew, nil, false)
 }
 
 // inheritPolicy 让派生 Run 采用 old 的有效策略与来源，返回是否有改动。派生 Run 在事务之前按旧 Run 的读取结果构造，

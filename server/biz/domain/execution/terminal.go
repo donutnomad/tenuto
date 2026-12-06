@@ -7,15 +7,19 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
-// closeRun 在 Run 结束的事务里写入终态（completed 时含输出），并关闭它的 pending 项（closePendingStates）。
-func closeRun(tx ExecutionTx, run *Run, status history.Status, output map[string]any) error {
+// closeRun 在 Run 结束的事务里写入终态（completed 时含输出），关闭它的 pending 项（closePendingStates），并写关闭后动作的
+// 投递意图（enqueueRunClosed）。notifyParent 为假的关闭路径（重试接续、continue-as-new、reset 终止）不向父 Run 传播。
+func closeRun(tx ExecutionTx, run *Run, status history.Status, output map[string]any, notifyParent bool) error {
 	if err := run.MarkTerminal(status, output); err != nil {
 		return err
 	}
 	if err := tx.UpdateRun(run); err != nil {
 		return err
 	}
-	return closePendingStates(tx, run.ID)
+	if err := closePendingStates(tx, run.ID); err != nil {
+		return err
+	}
+	return enqueueRunClosed(tx, run, status, notifyParent)
 }
 
 // closePendingStates 在 Run 结束的事务里关闭它仍未触发的 timer 与仍未结束的 Activity（RunClosed，不写事件，
@@ -70,6 +74,11 @@ func ReconcileRunStatus(tx ExecutionTx, run *Run, event history.Event, status hi
 // projection then stays untouched: recovery derives it from the event that
 // actually closed the Run (ReconcileRunStatus).
 func Terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string) (bool, error) {
+	return terminate(tx, run, treeID, branchID, reason, true)
+}
+
+// terminate 是 Terminate；notifyParent 为假时（reset 终止被取代的 Run，父 Run 的子关联已改指新 Run）不写 child_close 行。
+func terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string, notifyParent bool) (bool, error) {
 	if err := closeStartedWorkflowTask(tx, run.ID, treeID, branchID, "workflow terminated: "+reason); err != nil {
 		return false, err
 	}
@@ -77,7 +86,7 @@ func Terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string) (bool,
 	if err != nil || !inserted {
 		return false, err
 	}
-	return true, closeRun(tx, run, history.StatusTerminated, nil)
+	return true, closeRun(tx, run, history.StatusTerminated, nil, notifyParent)
 }
 
 // CheckTerminationStatus preserves the direct API's terminal-state policy
@@ -119,5 +128,5 @@ func AppendWorkflowFailed(tx ExecutionTx, run *Run, treeID, branchID string, fai
 	if err != nil || !inserted || failed.WorkflowFailed.NewExecutionRunID != "" {
 		return inserted, err
 	}
-	return true, closeRun(tx, run, history.StatusFailed, nil)
+	return true, closeRun(tx, run, history.StatusFailed, nil, true)
 }
