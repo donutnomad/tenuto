@@ -487,9 +487,6 @@ func TestDueScannerSkipsConfigErrorRun(t *testing.T) {
 	if got := armDue(t, survivor); got != 0 {
 		t.Fatalf("a paused run still occupies the due index: armed=%d", got)
 	}
-	if ids, err := mgr.ListUnindexedDueRunIDs(10); err != nil || len(ids) != 0 {
-		t.Fatalf("a paused run is listed as missing its due column: %v (err %v)", ids, err)
-	}
 	if _, err := survivor.SetRunPolicy(context.Background(), "default", runID, execution.RunPolicyPinned); err != nil {
 		t.Fatal(err)
 	}
@@ -642,56 +639,4 @@ func TestDueScannerFiresManyOverdueRuns(t *testing.T) {
 		running, err := runsByStatus(mgr, historypkg.StatusRunning)
 		return err == nil && len(running) == 0
 	})
-}
-
-// unindexedManager 模拟上一版本副本写下的行：WFT 的两个到期列为 NULL（ListDueItems 读不到），由
-// ListUnindexedDueRunIDs 选出。
-type unindexedManager struct {
-	execution.ExecutionManager
-	runIDs []string
-}
-
-func (m unindexedManager) ListDueItems(dueBefore time.Time, limit int) ([]execution.DueItem, error) {
-	items, err := m.ExecutionManager.ListDueItems(dueBefore, limit)
-	kept := items[:0]
-	for _, item := range items {
-		if item.Kind != execution.DueWorkflowTaskTimeout && item.Kind != execution.DueWorkflowTaskRetry {
-			kept = append(kept, item)
-		}
-	}
-	return kept, err
-}
-
-func (m unindexedManager) ListUnindexedDueRunIDs(int) ([]string, error) { return m.runIDs, nil }
-
-// 滚动升级：上一版本副本 started 的 WFT 与 blocked 的 Run 没有到期列，扫描者按 state 现算截止时间挂上（ScanUnindexedDue），
-// 到期照常触发。
-func TestScanUnindexedDueCoversRowsWithoutDueColumns(t *testing.T) {
-	inner := memory.NewExecutionManager()
-	clk := clocktest.NewFake(testClockStart)
-	holder := assembleServerWithClock(inner, &ackRecordingQueue{}, newTestTaskQueue(), clk)
-	timeoutRun, lease := startPolledWorkflowTask(t, holder, "wft-unindexed-timeout")
-	holder.wftBackoffBase, holder.wftBackoffCap = time.Minute, time.Minute
-	const blockedRun = "run-unindexed-blocked"
-	seedRunningWorkflowWithActivity(t, holder, inner, blockedRun)
-	if err := holder.HandleWorkflowTaskFailed(holder.WorkflowTaskContext(context.Background(), blockedRun, currentWFTScheduledID(t, holder, blockedRun)), blockedRun, currentWFTScheduledID(t, holder, blockedRun), historypkg.WorkflowTaskFailedCauseNonDeterministic, "boom"); err != nil {
-		t.Fatal(err)
-	}
-	holder.Stop()
-
-	mgr := unindexedManager{ExecutionManager: inner, runIDs: []string{blockedRun, timeoutRun}}
-	scanner := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clk)
-	t.Cleanup(scanner.Stop)
-	scanner.wftBackoffBase, scanner.wftBackoffCap = time.Minute, time.Minute
-	if armed, err := scanner.ScanUnindexedDue(); err != nil || armed != 2 {
-		t.Fatalf("ScanUnindexedDue armed %d (err %v), want 2", armed, err)
-	}
-	clk.Advance(time.Minute)
-	if state, _ := inner.GetWorkflowExecutionState(blockedRun); state.OpenWorkflowTaskEventID == 0 {
-		t.Fatal("the blocked run without a retry column was not rescheduled")
-	}
-	if got := countWorkflowTaskTimeouts(t, inner, timeoutRun); got != 1 {
-		t.Fatalf("WorkflowTaskTimedOut = %d for the started task without a timeout column, want 1", got)
-	}
-	_ = lease
 }

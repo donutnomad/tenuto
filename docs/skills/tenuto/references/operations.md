@@ -29,7 +29,7 @@ Blocked 期间到达的 Signal、Update、Activity 结果、Timer 触发与取�
 
 Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffered_events`），WFT 关闭时写入 History：History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件；Signal 应答 `event_id`、停在 Accepted 阶段的 Update 应答 `accepted_event_id` 此时为 0；Query 在这个 WFT 关闭前看不到它们。升级约束：缓冲版本（N+1）只能与 N 混跑、只能回滚到 N，发布前确认全部副本与独立 Workflow Worker 已是 N（`docs/operations/upgrades.md`「分两版上线的改动」）；之后核对「有缓冲行的 Run 都有 open WFT」、负载停止后缓冲表为空。
 
-持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`，只加列）：本版本（N）写 `tenuto_execution_states` 的 `workflow_task_timeout_at` / `workflow_task_retry_at`，到期扫描换锁名 `workflow:due-scanner-v2`，可以与上一版本混跑、回滚到上一版本；上一版本写下的、到期列为 NULL 的 started WFT 与 blocked Run 由扫描器每 30s 按 state 现算（日志 `due items without due columns armed`），旧的到期时间由加锁读到这一行的事务改写。下一版本（N+1）删除这项现算，发布前用 `operations/upgrades.md` 里的 SQL 确认没有到期列为 NULL 的行。Schedule 启动失败的重试次数与下一次尝试时刻随 Schedule 落库（`start_retry_*`），leader 切换后接着计时。
+持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`，只加列）：本版本（N）写 `tenuto_execution_states` 的 `workflow_task_timeout_at` / `workflow_task_retry_at`，到期扫描换锁名 `workflow:due-scanner-v2`，可以与上一版本混跑、回滚到上一版本；上一版本写下的、到期列为 NULL 的 started WFT 与 blocked Run 由扫描器每 30s 按 state 现算（日志 `due items without due columns armed`），旧的到期时间由加锁读到这一行的事务改写。N+1 已删除这项现算与旧到期时间的改写（只能与 N 混跑、只能回滚到 N），发布 N+1 前用 `operations/upgrades.md` 里的 SQL 确认没有到期列为 NULL 的行、全部副本已是 N。Schedule 启动失败的重试次数与下一次尝试时刻随 Schedule 落库（`start_retry_*`），leader 切换后接着计时。
 
 错误原文与成因：
 

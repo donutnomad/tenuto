@@ -159,10 +159,13 @@ func TestRecoveryReschedulesRunningRunWithoutOpenWFT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.Append(run.ID, run.ID, run.ID, historypkg.NewWorkflowTaskFailedEvent(historypkg.WorkflowTaskFailedEvent{
-		ScheduledEventID: scheduledEventID,
-		Cause:            historypkg.WorkflowTaskFailedCauseNonDeterministic,
-	})); err != nil {
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		_, _, err := execution.RecordWorkflowTaskFailure(tx, run, run.ID, run.ID, historypkg.NewWorkflowTaskFailedEvent(historypkg.WorkflowTaskFailedEvent{
+			ScheduledEventID: scheduledEventID,
+			Cause:            historypkg.WorkflowTaskFailedCauseNonDeterministic,
+		}), server.wftBackoffBase, server.wftBackoffCap)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -170,8 +173,8 @@ func TestRecoveryReschedulesRunningRunWithoutOpenWFT(t *testing.T) {
 	if err := server.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
-	// 失败直接追加、没有重试时刻：扫描器按 state 现算退避（ScanUnindexedDue），到期调度。
-	if _, err := server.ScanUnindexedDue(); err != nil {
+	// 失败写下了重试时刻：到期扫描挂上退避，到期调度。
+	if _, err := server.armDueItems(time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

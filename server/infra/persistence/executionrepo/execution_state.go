@@ -69,20 +69,6 @@ func workflowTaskTimeoutAt(state *execution.WorkflowExecutionState) *time.Time {
 	return nil
 }
 
-// dueColumnsStale 报告行里的到期列与 state 是否不一致。不一致只来自不写到期列的上一版本副本（滚动升级期间，或回滚
-// 之后再升级）：它关闭了本版本 started 的 WFT、清除了 blocked，却留下旧的到期时间；或者它 started 的 WFT 没有到期列。
-// 不改写时，扫描器每轮都会读出这样的行。加锁读到这一行的事务（包括扫描触发的 handler）在提交前把两列改写正确。
-// blocked 的行缺 workflow_task_retry_at 不算不一致：持久化层没有退避参数，那样的行由扫描器按 state 现算
-// （ListUnindexedDueRunIDs）。
-func dueColumnsStale(row *WorkflowExecutionStatePO, state *execution.WorkflowExecutionState) bool {
-	timeoutAt := workflowTaskTimeoutAt(state)
-	if (row.WorkflowTaskTimeoutAt == nil) != (timeoutAt == nil) ||
-		(timeoutAt != nil && !row.WorkflowTaskTimeoutAt.Equal(*timeoutAt)) {
-		return true
-	}
-	return row.WorkflowTaskRetryAt != nil && state.WorkflowTaskRetryAt == nil
-}
-
 func executionStateRowToState(row *WorkflowExecutionStatePO) (*execution.WorkflowExecutionState, error) {
 	state := &execution.WorkflowExecutionState{
 		RunID: row.RunID, NextEventID: row.NextEventID, LastEventID: row.LastEventID,
@@ -122,7 +108,7 @@ func executionStateRowToState(row *WorkflowExecutionStatePO) (*execution.Workflo
 		state.BufferedEventCount = projection.BufferedEventCount
 		state.BufferedSizeBytes = projection.BufferedSizeBytes
 	}
-	// 重试时刻只对 blocked 的 Run 有意义；Run 已不在 blocked 而列里还有值，是上一版本副本留下的（见 dueColumnsStale）。
+	// 重试时刻只对 blocked 的 Run 有意义。
 	if state.Blocked.Blocked {
 		state.WorkflowTaskRetryAt = row.WorkflowTaskRetryAt
 	}
@@ -244,9 +230,8 @@ func createExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 
 // updateExecutionState 把 state 经 setter 改过的字段写回，没有改动时不写库；搜索属性改过时同时改写 tenuto_run_search_attributes。
 // blocked_json 由六个投影字段合成，其中任何一个改过就重写这一列；needs_workflow_task 与 workflow_task_timeout_at 随 WFT
-// 状态与 open WFT 重算，open_workflow_task_scheduled_at 随 WFT 投影重写；staleDue 时（见 dueColumnsStale）两个到期列
-// 都按 state 改写。
-func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, storedAttributes map[string]string, session *txStickySession, staleDue bool) error {
+// 状态与 open WFT 重算，open_workflow_task_scheduled_at 随 WFT 投影重写。
+func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, storedAttributes map[string]string, session *txStickySession) error {
 	row, err := executionStateToRow(state)
 	if err != nil {
 		return err
@@ -269,11 +254,8 @@ func updateExecutionState(db *gorm.DB, state *execution.WorkflowExecutionState, 
 	if changed.WorkflowTask.IsPresent() || changed.OpenWorkflowTaskEventID.IsPresent() {
 		patch["needs_workflow_task"] = row.NeedsWorkflowTask
 	}
-	if changed.WorkflowTask.IsPresent() || changed.OpenWorkflowTaskEventID.IsPresent() || staleDue {
+	if changed.WorkflowTask.IsPresent() || changed.OpenWorkflowTaskEventID.IsPresent() {
 		patch["workflow_task_timeout_at"] = row.WorkflowTaskTimeoutAt
-	}
-	if staleDue {
-		patch["workflow_task_retry_at"] = row.WorkflowTaskRetryAt
 	}
 	if changed.WorkflowTask.IsPresent() {
 		patch["open_workflow_task_scheduled_at"] = row.OpenWorkflowTaskScheduledAt
@@ -329,9 +311,6 @@ func (t *gormExecutionTx) lockedState(runID string) (*execution.WorkflowExecutio
 		return nil, err
 	}
 	t.keepState(state, stickySessionOf(rows[0]))
-	if dueColumnsStale(rows[0], state) {
-		t.staleDueColumns[runID] = true
-	}
 	return state, nil
 }
 
@@ -347,7 +326,6 @@ func (t *gormExecutionTx) keepState(state *execution.WorkflowExecutionState, ses
 		t.states = make(map[string]*execution.WorkflowExecutionState)
 		t.storedAttributes = make(map[string]map[string]string)
 		t.sessions = make(map[string]*txStickySession)
-		t.staleDueColumns = make(map[string]bool)
 	}
 	t.states[state.RunID] = state
 	t.sessions[state.RunID] = &txStickySession{session: session}
@@ -359,10 +337,9 @@ func (t *gormExecutionTx) keepState(state *execution.WorkflowExecutionState, ses
 // 行锁都已持有，写回顺序不影响加锁顺序。
 func (t *gormExecutionTx) flushStates() error {
 	for _, runID := range slices.Sorted(maps.Keys(t.states)) {
-		if err := updateExecutionState(t.db, t.states[runID], t.storedAttributes[runID], t.sessions[runID], t.staleDueColumns[runID]); err != nil {
+		if err := updateExecutionState(t.db, t.states[runID], t.storedAttributes[runID], t.sessions[runID]); err != nil {
 			return err
 		}
-		delete(t.staleDueColumns, runID)
 	}
 	return nil
 }
