@@ -94,9 +94,6 @@ type WorkflowTaskProjection struct {
 	LastFailureTraceContext map[string]string `json:"last_failure_trace_context,omitempty"`
 	// ActivationPending 表示有需要 Workflow 处理、还没有被任何已完成的 WFT 看到的事实。
 	ActivationPending bool `json:"activation_pending,omitempty"`
-	// LastActivationEventID 是最近一个需要 Workflow 处理的事实的事件 ID。WFT 完成时与 Worker 看到的位置
-	// （WorkflowTaskCompleted.SeenThroughEventID）比较，得出进行期间是否到达了 Worker 没有看到的事实。
-	LastActivationEventID int64 `json:"last_activation_event_id,omitempty"`
 	// CloseAttempted 表示最近关闭的 WFT 带着结束 Run 的命令、因 unhandled_events 作废：Run 正在关闭。
 	// 下一个 WFT 关闭时清除。
 	CloseAttempted bool `json:"close_attempted,omitempty"`
@@ -254,11 +251,6 @@ func (s *WorkflowExecutionState) WorkflowTaskStartedEventID(scheduledEventID int
 		return 0
 	}
 	return s.WorkflowTask.StartedEventID
-}
-
-// UnseenFacts 报告 open WFT 的 Worker 看到 seenThroughEventID 为止之后，是否还落库了需要 Workflow 处理的事实。
-func (s *WorkflowExecutionState) UnseenFacts(seenThroughEventID int64) bool {
-	return s.WorkflowTask.LastActivationEventID > seenThroughEventID
 }
 
 // WorkflowClosing 报告 Run 是否正在关闭：上一个 WFT 带着结束 Run 的命令作废，重做的 WFT 已 started、尚未关闭。
@@ -500,11 +492,6 @@ func applyWorkflowTaskEvent(state *WorkflowExecutionState, event history.Event) 
 	switch {
 	case isWorkflowActivationEvent(typ):
 		task.ActivationPending = true
-		task.LastActivationEventID = event.ID
-	case typ == history.EventWorkflowTaskCompleted:
-		// 完成的 WFT 看到 SeenThroughEventID 为止的事实；进行期间到达的事实仍待处理，由下一个 WFT 看到。
-		seen := event.WorkflowTaskCompleted.SeenThroughEventID
-		task.ActivationPending = seen > 0 && task.LastActivationEventID > seen
 	case typ == history.EventWorkflowTaskTimedOut:
 		// 超时的 WFT 没有提交任何决策，Run 仍需要一个 WFT：超时提交之后、下一个 WFT 调度之前的崩溃或写库失败
 		// 由 NeedsWorkflowTask 的恢复补上调度。

@@ -39,6 +39,7 @@ Workflow Task 被 Worker 领取之后、完成之前到达的事实（Signal、U
 | --- | --- | --- |
 | N | 迁移建表；能读缓冲区、在 Workflow Task 关闭与 Run 关闭时写入 History、按去重键查缓冲区，但不把事实写进缓冲区，事实照常直接写 History（N+1 回滚到 N 后，某个 Run 的缓冲区还有事实时，N 在这个 Workflow Task 关闭前继续缓冲，事实顺序不乱）。新增的用户可见变化只有 `WorkflowTaskFailed(force_close)`（见 [Failure 参考](/reference/failures#服务端关闭-run-时的-workflow-task)） | 与上一版本混跑、回滚到上一版本都安全：缓冲表一直为空，上一版本不读它；上一版本能读 `force_close` 事件 |
 | N+1 | 开始把事实写进缓冲区。用户可见变化：WFT 进行期间到达的 Signal 应答 `event_id` 为 0、停在 `Accepted` 阶段的 Update 应答 `accepted_event_id` 为 0；这些 Signal 与 Update 在这个 WFT 关闭之前对 Query 不可见；History 里 `WorkflowTaskStarted` 之后紧跟它的关闭事件（见 [Event History](/concepts/event-history#执行期间到达的事实)） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识缓冲区，在它上面关闭的 Workflow Task 会把缓冲的事实留在表里，Run 结束时它们丢失；N 认识缓冲区，回滚到 N 后缓冲区非空的 Run 在当前 WFT 关闭时照常写入 History |
+| N+2（N+1 发布满一个周期之后） | 删除准入开关：`BuffersFacts` 只看 Run 是否有 started 的 Workflow Task；删除 execution state 的 `LastActivationEventID`（`blocked_json` 的 `workflow_task.last_activation_event_id`）、`UnseenFacts()`、`CommitWorkflowTask` 里 unhandled 判据对 History 里未看到事实的一支与完成事件对 `ActivationPending` 的 seen 重算（完成事件之后 flush 的激活事实置位）；旧布局 History（事实写在 `WorkflowTaskStarted` 与关闭事件之间）的重放代码保留 | 只能与 N+1 混跑、只能回滚到 N+1：N 不准入缓冲（事实写进 History），N 的 Workflow Task 完成时依赖 `LastActivationEventID` 判定未看到的事实，本版本不再写它 |
 
 N 之后的检查：`SELECT COUNT(*) FROM tenuto_buffered_events` 恒为 0。
 
@@ -53,6 +54,18 @@ WHERE s.open_workflow_task_event_id = 0
 ```
 
 需要回滚时只回滚到 N。
+
+发布 N+2 之前确认全部副本与独立 Workflow Worker 都已是 N+1，且 N+1 已运行满一个发布周期（升级前由不缓冲的版本 started 的 Workflow Task 已全部关闭）。一次性检查，结果必须为 0（没有 Run 的 Workflow Task 仍 started、而它期间落进 History 的事实还没被 Worker 看到）：
+
+```sql
+SELECT COUNT(*) FROM tenuto_execution_states s
+WHERE s.open_workflow_task_event_id > 0
+  AND COALESCE(CAST(JSON_EXTRACT(s.blocked_json, '$.workflow_task.started_scheduled_event_id') AS SIGNED), 0) = s.open_workflow_task_event_id
+  AND COALESCE(CAST(JSON_EXTRACT(s.blocked_json, '$.workflow_task.last_activation_event_id') AS SIGNED), 0)
+      > COALESCE(CAST(JSON_EXTRACT(s.blocked_json, '$.workflow_task.started_event_id') AS SIGNED), 0);
+```
+
+N+2 发布之后只能回滚到 N+1；回滚到 N 会让 started 期间到达的事实写进 History 而没有未看到事实的判定。
 
 ### 子 Workflow 与关闭后动作的投递意图
 

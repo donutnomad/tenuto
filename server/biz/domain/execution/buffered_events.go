@@ -29,8 +29,8 @@ import (
 //
 // 缓冲行属锁层级 L2（LockTracker.BufferedEventRows）：只在持有 Run 的 execution state 行锁之后访问。
 //
-// 本版本（N+1）打开准入（bufferAdmissionDefault 为 true）。上一版本（N）具备读取、去重、flush 与 force-close 但不准入，
-// 所以本版本只能与 N 混跑、只能回滚到 N；更早的版本不认识缓冲区，会让缓冲中的事实滞留或丢失。
+// 准入没有开关（N+2 起）：started 的 WFT 期间到达的可缓冲事实一律进缓冲区。本版本只能与 N+1 混跑、只能回滚到 N+1；
+// 更早的版本不认识缓冲区或仍把事实写进 History，见 docs/operations/upgrades.md。
 // ============================================
 
 // BufferedEventID 是缓冲事件的占位 ID：事件进了缓冲区、还没有 History 事件 ID 时，Append、AppendIdempotent 与事务内的
@@ -38,29 +38,14 @@ import (
 // 对外的应答（Signal 的 event_id、Update 的 accepted_event_id）把它写成 0（ExternalEventID）。
 const BufferedEventID int64 = -123
 
-// bufferAdmissionDefault 是生产的准入开关：版本 N 为 false，N+1（本版本）为 true。测试用 SetBufferAdmissionForTest(false)
-// 模拟 N 版副本。
-const bufferAdmissionDefault = true
-
-var bufferAdmission atomic.Bool
-
-func init() { bufferAdmission.Store(bufferAdmissionDefault) }
-
-// SetBufferAdmissionForTest 打开或关闭缓冲准入，返回恢复函数。它改的是进程级开关，调用它的测试不能并行。
-func SetBufferAdmissionForTest(enabled bool) (restore func()) {
-	previous := bufferAdmission.Swap(enabled)
-	return func() { bufferAdmission.Store(previous) }
-}
-
 // HasStartedWorkflowTask 报告 Run 有已 started、尚未关闭的 Workflow Task（对标 Temporal HasStartedWorkflowTask）。
 func (s *WorkflowExecutionState) HasStartedWorkflowTask() bool {
 	return s.OpenWorkflowTaskEventID != 0 && s.WorkflowTask.StartedScheduledEventID == s.OpenWorkflowTaskEventID
 }
 
-// BuffersFacts 报告此刻到达的可缓冲事实是否进缓冲区：Run 有 started 的 WFT，且准入打开或缓冲区已经非空。后一条让
-// 准入关闭的版本（N+1 回滚到 N）在缓冲区非空时继续缓冲：事实之间的顺序不颠倒，去重也只看缓冲区一处。
+// BuffersFacts 报告此刻到达的可缓冲事实是否进缓冲区：Run 有 started 的 WFT。
 func (s *WorkflowExecutionState) BuffersFacts() bool {
-	return s.HasStartedWorkflowTask() && (bufferAdmission.Load() || s.BufferedEventCount > 0)
+	return s.HasStartedWorkflowTask()
 }
 
 // SetBufferedEvents 记下缓冲区的事件数与估算字节数；后端在 flush 时归零。
