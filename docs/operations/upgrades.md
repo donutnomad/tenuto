@@ -74,16 +74,16 @@ N+2 发布之后只能回滚到 N+1；回滚到 N 会让 started 期间到达的
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
 | N | 扫描器与 handler 认识并执行四种行（动作在目标 Run 的锁下按 state 判重，目标已不存在或已终态时删行，失败按 30 秒起翻倍的退避重试）；快路径与全量补偿的动作与上一版本相同，不写这些行 | 与上一版本混跑、回滚到上一版本都安全：没有这些行；上一版本的扫描器遇到不认识的种类只记 WARN 并推后 1 分钟 |
-| N+1 | 开始写四种行；快路径成功后删行，没有做完的崩溃窗口由扫描器补做，延迟上界是快路径宽限 2 秒加扫描间隔 2 秒；全量补偿对子 Run 补建、取消请求补发、终态传播与写回、父关闭策略降为审计 | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识这些行，扫描器只记 WARN 并推后，行不会被执行也不会被删除，直到保留期删除 Run |
+| N+1（本版本） | 开始写四种行；快路径成功后删行，没有做完的崩溃窗口由扫描器补做，延迟上界是快路径宽限 2 秒加扫描间隔 2 秒；启动恢复与全量补偿对子 Run 补建、取消请求补发、终态传播与写回、父关闭策略降为审计：找到仍要做的动作时补做，记 WARN `recovery repaired a child workflow action that had no delivery intent` 并计数 `tenuto.recovery.child_repairs`（`tenuto.repair.kind` 区分四种动作），正常恒为 0；终态事务按主键逐行删除 Run 的投递意图（不再按 `run_id` 范围删，避免 `tenuto_run_tasks` 的间隙锁死锁） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识这些行，扫描器只记 WARN 并推后，行不会被执行也不会被删除，直到保留期删除 Run |
 
-发布 N+1 之前确认全部副本都已是 N（readiness 的版本信息或部署清单）。N 之后的检查：下面的查询恒为 0。
+发布 N+1 之前确认全部副本（含独立 Workflow Worker）都已是 N（readiness 的版本信息或部署清单；N 之前的副本遇到这四种行只记 WARN 并推后，不执行也不删除）。N 之后的检查：下面的查询恒为 0。
 
 ```sql
 SELECT COUNT(*) FROM tenuto_run_tasks
 WHERE kind IN ('child_start', 'child_cancel', 'child_close', 'parent_close_policy');
 ```
 
-N+1 之后的检查：负载稳定时这些行只存在于提交与快路径之间，超过一分钟的行说明动作持续失败（`deliveries` 是失败次数），日志里有 WARN `child workflow task intent failed; deferred`。
+N+1 之后的检查：`tenuto.recovery.child_repairs` 恒为 0（滚动升级期间 N 副本没有写这些行，计数可以非零，升级完成后应停止增长）；负载稳定时这些行只存在于提交与快路径之间，超过一分钟的行说明动作持续失败（`deliveries` 是失败次数），日志里有 WARN `child workflow task intent failed; deferred`。
 
 ### 持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`）
 

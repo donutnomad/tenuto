@@ -236,7 +236,11 @@ func (s *Server) reconcileClosedRun(ctx context.Context, run *execution.Run) err
 	if err != nil {
 		return err
 	}
-	if err := s.recoverClosedChildWorkflow(ctx, run, status); err != nil {
+	acted, err := s.recoverClosedChildWorkflow(ctx, run, status)
+	if acted {
+		s.auditChildRepair(ctx, string(execution.RunTaskChildClose), run.ID, run.ParentScheduledEventID)
+	}
+	if err != nil {
 		return err
 	}
 	if !found {
@@ -302,39 +306,55 @@ func (s *Server) recoverChildWorkflows(ctx context.Context, parentRunIDs ...stri
 	}
 	var errs []error
 	for _, link := range links {
-		if err := s.recoverChildWorkflow(ctx, link, children[link.ChildRunID]); err != nil {
+		repair, err := s.recoverChildWorkflow(ctx, link, children[link.ChildRunID])
+		if repair != "" {
+			s.auditChildRepair(ctx, repair, link.RunID, link.ScheduledEventID)
+		}
+		if err != nil {
 			errs = append(errs, fmt.Errorf("recover child workflow %s of run %s: %w", link.ChildID, link.RunID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// recoverChildWorkflow 恢复一个子关联；child 是子 Run 的 execution state，子 Run 不存在时为 nil。
-func (s *Server) recoverChildWorkflow(ctx context.Context, st *execution.ChildWorkflowState, child *execution.WorkflowExecutionState) error {
+// auditChildRepair 记录恢复路径补做了一个子 Workflow 或关闭后动作（审计，与 recoverWorkflowActivation 同形）：这些动作与
+// 产生事实的事务同事务写投递意图（child_start、child_cancel、child_close、parent_close_policy 行），由快路径与扫描器
+// 完成，恢复路径找到仍要做的动作只来自没有写这些行的版本（滚动升级期间的旧副本、升级前的 Run），或与快路径并发的
+// 窗口（快路径宽限 RunTaskFastPathGrace 之内）。动作幂等，补做之后记 WARN 与计数（tenuto.recovery.child_repairs，正常应恒为 0）。
+func (s *Server) auditChildRepair(ctx context.Context, kind, runID string, scheduledEventID int64) {
+	s.logger.Warn("recovery repaired a child workflow action that had no delivery intent (expected only for runs written by an older version)",
+		"kind", kind, "run_id", runID, "scheduled_event_id", scheduledEventID)
+	s.telemetry.recordChildRepair(ctx, kind)
+}
+
+// recoverChildWorkflow 恢复一个子关联；child 是子 Run 的 execution state，子 Run 不存在时为 nil。repair 是补做的动作种类
+// （execution.RunTaskChildStart 建子 Run、RunTaskChildClose 传播子 Run 的终态），没有事可做时为空。
+func (s *Server) recoverChildWorkflow(ctx context.Context, st *execution.ChildWorkflowState, child *execution.WorkflowExecutionState) (repair string, err error) {
 	var childStatus history.Status
 	if child != nil {
 		childStatus = child.Status
 	}
 	switch execution.ChildRecoveryFor(st, child != nil, childStatus) {
 	case execution.ChildRecoverySkip:
-		return nil
+		return "", nil
 	case execution.ChildRecoveryPropagateClose:
 		// continue-as-new 的子 Run 由接续 Run 的终态传播，不读 Run。
 		if childStatus == history.StatusContinuedAsNew {
-			return nil
+			return "", nil
 		}
 		run, err := s.mgr.Get(st.ChildRunID)
 		if err != nil {
-			return err
+			return "", err
 		}
-		return s.recoverClosedChildWorkflow(ctx, run, childStatus)
+		acted, err := s.recoverClosedChildWorkflow(ctx, run, childStatus)
+		return repairKind(acted, execution.RunTaskChildClose), err
 	}
 	// Run selected restart; engine resolves the pinned definition and starts it.
 	configRef, err := s.workflowConfigRef(s.runNamespace(st.RunID), st.WorkflowType, st.WorkflowConfigVersion)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return s.startChildWorkflowRunWithRef(ctx, parentChildRunRequest{
+	return string(execution.RunTaskChildStart), s.startChildWorkflowRunWithRef(ctx, parentChildRunRequest{
 		parentRunID:      st.RunID,
 		childID:          st.ChildID,
 		childRunID:       st.ChildRunID,
@@ -344,12 +364,21 @@ func (s *Server) recoverChildWorkflow(ctx context.Context, st *execution.ChildWo
 	})
 }
 
-func (s *Server) recoverClosedChildWorkflow(ctx context.Context, run *execution.Run, status history.Status) error {
+// repairKind 是 acted 为真时的动作种类，否则为空。
+func repairKind(acted bool, kind execution.RunTaskKind) string {
+	if !acted {
+		return ""
+	}
+	return string(kind)
+}
+
+// recoverClosedChildWorkflow 把已终态的子 Run 的终态传播到父 Run；acted 报告是否有传播要做（传播本身按子关联状态判重）。
+func (s *Server) recoverClosedChildWorkflow(ctx context.Context, run *execution.Run, status history.Status) (acted bool, err error) {
 	action, needed, err := s.runtime.ChildCloseRecoveryActionFor(run, status)
 	if err != nil || !needed {
-		return err
+		return false, err
 	}
-	return s.propagateChildWorkflowClose(ctx, run.ID, run.ParentRunID, action.EventType, action.Output, action.Reason, action.Failure)
+	return true, s.propagateChildWorkflowClose(ctx, run.ID, run.ParentRunID, action.EventType, action.Output, action.Reason, action.Failure)
 }
 
 // ensureWorkflowTaskIntent 给 open 且未 started 的 WFT 补写缺失的投递意图（INSERT IGNORE 语义，已有行不改），返回补写的
