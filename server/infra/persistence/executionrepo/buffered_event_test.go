@@ -42,7 +42,6 @@ func countBufferedRows(t *testing.T, repo *Repository, runID string) int64 {
 // flush 用加锁读读到这条行并写入 History；普通读会漏掉它，随后按 run_id 的 DELETE 却会把它删掉。
 func TestFlushSeesBufferedRowsCommittedAfterTheSnapshot(t *testing.T) {
 	repo := newTestStore(t)
-	defer execution.SetBufferAdmissionForTest(true)()
 	const runID = "run-snapshot-trap"
 	startBufferedRun(t, repo, runID)
 
@@ -79,7 +78,6 @@ func TestFlushSeesBufferedRowsCommittedAfterTheSnapshot(t *testing.T) {
 // WorkflowTaskStarted 与它的关闭事件相邻。
 func TestConcurrentSignalsWhileCompletingWorkflowTasks(t *testing.T) {
 	repo := newTestStore(t)
-	defer execution.SetBufferAdmissionForTest(true)()
 	const runID = "run-buffer-concurrency"
 	startBufferedRun(t, repo, runID)
 
@@ -191,7 +189,6 @@ func (h deadlockCounter) Handle(ctx context.Context, record slog.Record) error {
 // 间隙，两边的插入不互相等待，没有死锁（按 run_id 的范围加锁读会让两个事务各自扑空后插入意向锁互挡）。
 func TestAdjacentRunsBufferSignalsWithoutDeadlock(t *testing.T) {
 	repo := newTestStore(t)
-	defer execution.SetBufferAdmissionForTest(true)()
 	var deadlocks atomic.Int64
 	previous := slog.Default()
 	// 包一层新的 handler：包 slog 的缺省 handler 会经 log 包绕回自己而卡死。
@@ -256,7 +253,6 @@ func TestAdjacentRunsBufferSignalsWithoutDeadlock(t *testing.T) {
 // 缓冲区里的事实已经旁路写进了 History（N+1 回滚到旧版本期间的数据）：flush 跳过这一行，WFT 照常关闭，不再卡住这个 Run。
 func TestFlushSkipsBufferedEventAlreadyInHistory(t *testing.T) {
 	repo := newTestStore(t)
-	defer execution.SetBufferAdmissionForTest(true)()
 	const runID = "run-flush-dup"
 	startBufferedRun(t, repo, runID)
 	signal := history.NewWorkflowSignaledEvent("tick", nil)

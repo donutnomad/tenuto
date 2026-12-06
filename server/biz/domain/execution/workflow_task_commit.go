@@ -78,7 +78,7 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 	closesWorkflow := slices.ContainsFunc(commit.Commands, func(command history.Command) bool { return command.Type.ClosesWorkflow() })
 	unhandled := false
 	if closesWorkflow && state.WorkflowTaskOpen(scheduledEventID) {
-		if unhandled, err = hasUnhandledActivationFacts(tx, state, commit.CloseEvent.WorkflowTaskCompleted.SeenThroughEventID); err != nil {
+		if unhandled, err = hasUnhandledActivationFacts(tx, state); err != nil {
 			return WorkflowTaskCompletionResult{}, err
 		}
 	}
@@ -220,14 +220,10 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 }
 
 // hasUnhandledActivationFacts 报告结束 Run 的决策是否会丢下 Worker 没有看到、需要 Workflow 处理的事实
-// （isWorkflowActivationEvent）：缓冲区里有激活事实，或旧布局下写在 History 里、Worker 没有看到的激活事实（升级前
-// started 的 WFT，以及不准入缓冲的版本）。只缓冲了不需要 Workflow 处理的事实（可重试 Activity 的 ActivityStarted 与
+// （isWorkflowActivationEvent）：缓冲区里有激活事实。只缓冲了不需要 Workflow 处理的事实（可重试 Activity 的 ActivityStarted 与
 // attempt 失败或超时、ActivityReset、外部 API 的搜索属性）时不作废：Temporal 的重试 attempt 不产生事件，这类事实在
 // Temporal 里不会让结束命令作废；它们在终态事件之前写入 History（存储在追加终态事件前 flush）。缓冲区非空时才读缓冲行。
-func hasUnhandledActivationFacts(tx ExecutionTx, state *WorkflowExecutionState, seenThroughEventID int64) (bool, error) {
-	if state.UnseenFacts(seenThroughEventID) {
-		return true, nil
-	}
+func hasUnhandledActivationFacts(tx ExecutionTx, state *WorkflowExecutionState) (bool, error) {
 	if state.BufferedEventCount == 0 {
 		return false, nil
 	}

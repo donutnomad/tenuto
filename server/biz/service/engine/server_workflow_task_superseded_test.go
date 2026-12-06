@@ -148,17 +148,8 @@ func TestWorkflowTaskCompletion_UpdateAcceptedAfterStartedSupersedesTask(t *test
 }
 
 // Happy Path: 非终态命令照常提交。WFT 进行期间到达的 Signal 重放归入下一批；提交之后 Run 立即得到下一个 WFT 来处理它。
-// 不准入缓冲时它排在 WorkflowTaskCompleted 之前、ID 大于 SeenThroughEventID；准入缓冲时它在命令事件之后 flush，
-// WorkflowTaskStarted 与 WorkflowTaskCompleted 相邻，Signal 的应答事件 ID 为 0。
+// Signal 在命令事件之后 flush，WorkflowTaskStarted 与 WorkflowTaskCompleted 相邻，Signal 的应答事件 ID 为 0。
 func TestWorkflowTaskCompletion_FactAfterStartedLeavesNonTerminalCommit(t *testing.T) {
-	for _, admission := range []bool{false, true} {
-		restore := execution.SetBufferAdmissionForTest(admission)
-		testFactAfterStartedLeavesNonTerminalCommit(t, admission)
-		restore()
-	}
-}
-
-func testFactAfterStartedLeavesNonTerminalCommit(t *testing.T, buffered bool) {
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-unseen-fact", Program: programtest.Noop()})
@@ -168,8 +159,8 @@ func testFactAfterStartedLeavesNonTerminalCommit(t *testing.T, buffered bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if buffered != (signalID == 0) {
-		t.Fatalf("signal event id = %d, want 0 exactly when buffered (%v)", signalID, buffered)
+	if signalID != 0 {
+		t.Fatalf("signal event id = %d, want 0 (buffered)", signalID)
 	}
 
 	commands := []history.Command{{Type: history.CmdScheduleTimer, TimerID: "t", Delay: time.Hour}}
@@ -202,8 +193,8 @@ func testFactAfterStartedLeavesNonTerminalCommit(t *testing.T, buffered bool) {
 	if seen := completed.WorkflowTaskCompleted.SeenThroughEventID; seen != startedID {
 		t.Fatalf("SeenThroughEventID = %d, want the WorkflowTaskStarted %d", seen, startedID)
 	}
-	if adjacent := completed.ID == startedID+1; adjacent != buffered || buffered && signalID < completed.ID {
-		t.Fatalf("buffered %v: WorkflowTaskStarted %d, WorkflowTaskCompleted %d, signal %d", buffered, startedID, completed.ID, signalID)
+	if completed.ID != startedID+1 || signalID < completed.ID {
+		t.Fatalf("WorkflowTaskStarted %d, WorkflowTaskCompleted %d, signal %d", startedID, completed.ID, signalID)
 	}
 	batches := executor.SplitBatches(events)
 	if len(batches) != 2 || !slices.ContainsFunc(batches[1], func(event history.Event) bool { return event.ID == signalID }) {

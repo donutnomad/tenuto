@@ -383,16 +383,8 @@ func TestCommitWorkflowTaskRejectsActivityIDOfOpenActivity(t *testing.T) {
 
 // 带结束 Run 命令的决策因 unhandled_events 作废后，Run 进入正在关闭状态：重做的 WFT 调度后仍接受 Signal，
 // started 之后 Signal 与新 Update 以 ErrWorkflowClosing 拒绝；重做的 WFT 关闭时清除（对标 Temporal 的 workflowCloseAttempted）。
-// 准入缓冲与否行为相同：作废它的事实或在 History 里（旧判据），或在缓冲区里（D5）。
+// 作废它的事实在缓冲区里（D5）。
 func TestSupersededCloseCommandMarksRunClosing(t *testing.T) {
-	for _, admission := range []bool{false, true} {
-		restore := execution.SetBufferAdmissionForTest(admission)
-		testSupersededCloseCommandMarksRunClosing(t)
-		restore()
-	}
-}
-
-func testSupersededCloseCommandMarksRunClosing(t *testing.T) {
 	store := newStoreWithRun(t, "run-1")
 	seedStartedWorkflowTask(t, store, "run-1")
 	run := mustGetRun(t, store, "run-1")

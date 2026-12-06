@@ -9,10 +9,9 @@ import (
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
 
-// BufferedEventsContract 断言 Run 缓冲区（execution 的 buffered events）的存储语义：准入打开时 WFT started 期间的事实进
+// BufferedEventsContract 断言 Run 缓冲区（execution 的 buffered events）的存储语义：WFT started 期间的事实进
 // 缓冲区、不出现在 History；WFT 关闭的同一次追加按到达顺序 flush；去重跨 History 与缓冲区；事务回滚丢弃缓冲写入；
-// 终态之前必须先关闭 started 的 WFT。准入关闭时（版本 N 的生产行为）事实照常直接写入 History。
-// 它改进程级的准入开关，调用它的测试不能并行。
+// 终态之前必须先关闭 started 的 WFT。
 func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) execution.ExecutionManager) {
 	signal := func(requestID string) history.Event {
 		event := history.NewWorkflowSignaledEvent("tick", map[string]any{"n": requestID})
@@ -69,21 +68,7 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	}
 	start := []history.EventType{history.EventWorkflowStarted, history.EventWorkflowTaskScheduled, history.EventWorkflowTaskStarted}
 
-	t.Run("AdmissionOffWritesHistory", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(false)()
-		manager := newManager(t)
-		startedRun(t, manager, "run-buf-off")
-		id, err := manager.Append("run-buf-off", "run-buf-off", "run-buf-off", signal(""))
-		if err != nil || id != 4 {
-			t.Fatalf("signal with admission off = (%d, %v), want event 4", id, err)
-		}
-		if got := bufferedCount(t, manager, "run-buf-off"); got != 0 {
-			t.Fatalf("buffered events with admission off = %d", got)
-		}
-	})
-
 	t.Run("FlushedAfterCommandEventsOnCompletion", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		manager := newManager(t)
 		const runID = "run-buf-complete"
 		startedRun(t, manager, runID)
@@ -131,7 +116,6 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	})
 
 	t.Run("DedupeSpansHistoryAndBuffer", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		manager := newManager(t)
 		const runID = "run-buf-dedupe"
 		startedRun(t, manager, runID)
@@ -163,7 +147,6 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	})
 
 	t.Run("RollbackDiscardsBufferWritesAndFlush", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		manager := newManager(t)
 		const runID = "run-buf-rollback"
 		startedRun(t, manager, runID)
@@ -205,55 +188,42 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	})
 
 	t.Run("RunCloseForceClosesTheStartedWorkflowTask", func(t *testing.T) {
-		for _, admission := range []bool{false, true} {
-			restore := execution.SetBufferAdmissionForTest(admission)
-			manager := newManager(t)
-			runID := "run-buf-terminate"
-			if admission {
-				runID += "-buffered"
+		manager := newManager(t)
+		runID := "run-buf-terminate"
+		startedRun(t, manager, runID)
+		if _, err := manager.Append(runID, runID, runID, signal("")); err != nil {
+			t.Fatal(err)
+		}
+		// 存储拒绝在 started 的 WFT 之后直接写终态。
+		if _, err := manager.Append(runID, runID, runID, history.NewWorkflowTerminatedEvent("raw")); !errors.Is(err, execution.ErrStartedWorkflowTaskOpen) {
+			t.Fatalf("terminal event over a started workflow task: err = %v, want ErrStartedWorkflowTaskOpen", err)
+		}
+		run, err := manager.Get(runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inTx(t, manager, func(tx execution.ExecutionTx) error {
+			_, err := execution.Terminate(tx, run, runID, runID, "operator")
+			return err
+		})
+		events, err := manager.GetEvents(runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := types(t, manager, runID)
+		want := append(append([]history.EventType{}, start...), history.EventWorkflowTaskFailed, history.EventWorkflowSignaled, history.EventWorkflowTerminated)
+		var failed *history.WorkflowTaskFailedEvent
+		for _, event := range events {
+			if event.WorkflowTaskFailed != nil {
+				failed = event.WorkflowTaskFailed
 			}
-			startedRun(t, manager, runID)
-			if _, err := manager.Append(runID, runID, runID, signal("")); err != nil {
-				t.Fatal(err)
-			}
-			// 存储拒绝在 started 的 WFT 之后直接写终态。
-			if _, err := manager.Append(runID, runID, runID, history.NewWorkflowTerminatedEvent("raw")); !errors.Is(err, execution.ErrStartedWorkflowTaskOpen) {
-				t.Fatalf("terminal event over a started workflow task: err = %v, want ErrStartedWorkflowTaskOpen", err)
-			}
-			run, err := manager.Get(runID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			inTx(t, manager, func(tx execution.ExecutionTx) error {
-				_, err := execution.Terminate(tx, run, runID, runID, "operator")
-				return err
-			})
-			events, err := manager.GetEvents(runID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := types(t, manager, runID)
-			var want []history.EventType
-			if admission {
-				want = append(append(want, start...), history.EventWorkflowTaskFailed, history.EventWorkflowSignaled, history.EventWorkflowTerminated)
-			} else {
-				want = append(append(want, start...), history.EventWorkflowSignaled, history.EventWorkflowTaskFailed, history.EventWorkflowTerminated)
-			}
-			var failed *history.WorkflowTaskFailedEvent
-			for _, event := range events {
-				if event.WorkflowTaskFailed != nil {
-					failed = event.WorkflowTaskFailed
-				}
-			}
-			if !equalTypes(got, want...) || failed.Cause != execution.WorkflowTaskFailedCauseForceClose || failed.StartedEventID != 3 {
-				t.Fatalf("admission %v: history = %v (%+v), want %v with force_close", admission, got, events, want)
-			}
-			restore()
+		}
+		if !equalTypes(got, want...) || failed.Cause != execution.WorkflowTaskFailedCauseForceClose || failed.StartedEventID != 3 {
+			t.Fatalf("history = %v (%+v), want %v with force_close", got, events, want)
 		}
 	})
 
 	t.Run("ActivityStartedIsWiredWithinTheBuffer", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		manager := newManager(t)
 		const runID = "run-buf-activity"
 		createContractRun(t, manager, runID)
@@ -287,7 +257,6 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	})
 
 	t.Run("BufferedCancellationRequestMarksCancelRequested", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		manager := newManager(t)
 		const runID = "run-buf-cancel"
 		startedRun(t, manager, runID)
@@ -303,7 +272,6 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	// D5：结束 Run 的决策只在缓冲里有激活事实时作废；缓冲里只有可重试 Activity 的 attempt 失败时照常提交，attempt
 	// 失败在终态事件之前写入 History。
 	t.Run("TerminalDecisionSupersededOnlyByBufferedActivationFacts", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		attemptFailed := history.NewActivityAttemptFailedEvent(history.ActivityAttemptFailedEvent{ScheduledEventID: 9, Attempt: 1, Stamp: 1, Error: "boom", Failure: &protocol.Failure{Message: "boom"}})
 		for _, tc := range []struct {
 			runID          string
@@ -356,7 +324,6 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	// Timer 在 WFT started 期间触发、TimerFired 进缓冲区：这个 WFT 的命令取消了它时 flush 丢弃这条 TimerFired（对标
 	// Temporal），也不为它调度 WFT；WFT 没有取消它（失败关闭）时照常写入。
 	t.Run("BufferedTimerFiredOfCancelledTimerIsDropped", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(true)()
 		for _, cancel := range []bool{true, false} {
 			manager := newManager(t)
 			runID := "run-buf-timer-kept"
@@ -403,20 +370,19 @@ func BufferedEventsContract(t *testing.T, newManager func(t *testing.T) executio
 	})
 
 	t.Run("ListEventsAfterSeesCommittedAndOwnWrites", func(t *testing.T) {
-		defer execution.SetBufferAdmissionForTest(false)()
 		manager := newManager(t)
 		const runID = "run-list-after"
 		startedRun(t, manager, runID)
 		inTx(t, manager, func(tx execution.ExecutionTx) error {
-			if _, err := tx.Append(runID, runID, runID, signal("")); err != nil {
+			if _, err := tx.Append(runID, runID, runID, history.NewTimerScheduledEvent("t", nil, 1000)); err != nil {
 				return err
 			}
 			events, err := tx.ListEventsAfter(runID, runID, 2)
 			if err != nil {
 				return err
 			}
-			if len(events) != 2 || events[0].ID != 3 || events[0].WorkflowTaskStarted == nil || events[1].ID != 4 || events[1].WorkflowSignaled == nil {
-				t.Errorf("events after 2 = %+v, want the committed WorkflowTaskStarted and this tx's signal", events)
+			if len(events) != 2 || events[0].ID != 3 || events[0].WorkflowTaskStarted == nil || events[1].ID != 4 || events[1].TimerScheduled == nil {
+				t.Errorf("events after 2 = %+v, want the committed WorkflowTaskStarted and this tx's timer", events)
 			}
 			if none, err := tx.ListEventsAfter(runID, runID, 4); err != nil || len(none) != 0 {
 				t.Errorf("events after the last = %+v, err = %v", none, err)

@@ -6,14 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
-// 准入矩阵：事件类型 × Run 的 WFT 状态 × 准入开关 → History、缓冲或拒绝。
+// 准入矩阵：事件类型 × Run 的 WFT 状态 → History、缓冲或拒绝。
 func TestAdmitFactMatrix(t *testing.T) {
 	states := map[string]*execution.WorkflowExecutionState{
 		"NoOpenWorkflowTask": {RunID: "r", Status: history.StatusRunning},
@@ -33,32 +32,28 @@ func TestAdmitFactMatrix(t *testing.T) {
 		"WorkflowTask":  history.NewWorkflowTaskCompletedEvent(5, "w"),
 		"TerminalEvent": history.NewWorkflowTerminatedEvent("stop"),
 	}
-	for _, admission := range []bool{false, true} {
-		restore := execution.SetBufferAdmissionForTest(admission)
-		for stateName, state := range states {
-			for eventName, event := range events {
-				got, err := execution.AdmitFact(state, event)
-				switch {
-				case stateName == "Terminal":
-					if !errors.Is(err, execution.ErrRunClosed) {
-						t.Errorf("admission %v, %s, %s: err = %v, want ErrRunClosed", admission, stateName, eventName, err)
-					}
-				case stateName == "Started" && eventName == "TerminalEvent":
-					if !errors.Is(err, execution.ErrStartedWorkflowTaskOpen) {
-						t.Errorf("admission %v, %s, %s: err = %v, want ErrStartedWorkflowTaskOpen", admission, stateName, eventName, err)
-					}
-				default:
-					want := execution.FactToHistory
-					if admission && stateName == "Started" && (eventName == "Signal" || eventName == "TimerFired") {
-						want = execution.FactToBuffer
-					}
-					if err != nil || got != want {
-						t.Errorf("admission %v, %s, %s = (%v, %v), want %v", admission, stateName, eventName, got, err, want)
-					}
+	for stateName, state := range states {
+		for eventName, event := range events {
+			got, err := execution.AdmitFact(state, event)
+			switch {
+			case stateName == "Terminal":
+				if !errors.Is(err, execution.ErrRunClosed) {
+					t.Errorf("%s, %s: err = %v, want ErrRunClosed", stateName, eventName, err)
+				}
+			case stateName == "Started" && eventName == "TerminalEvent":
+				if !errors.Is(err, execution.ErrStartedWorkflowTaskOpen) {
+					t.Errorf("%s, %s: err = %v, want ErrStartedWorkflowTaskOpen", stateName, eventName, err)
+				}
+			default:
+				want := execution.FactToHistory
+				if stateName == "Started" && (eventName == "Signal" || eventName == "TimerFired") {
+					want = execution.FactToBuffer
+				}
+				if err != nil || got != want {
+					t.Errorf("%s, %s = (%v, %v), want %v", stateName, eventName, got, err, want)
 				}
 			}
 		}
-		restore()
 	}
 }
 
@@ -125,7 +120,6 @@ func TestCheckBufferedEventsFlushed(t *testing.T) {
 // bufferedRun 建一个 WFT 已 started 的 Run（WorkflowStarted 1、WorkflowTaskScheduled 2、WorkflowTaskStarted 3），打开准入。
 func bufferedRun(t *testing.T, store *memory.ExecutionManager, runID string) {
 	t.Helper()
-	t.Cleanup(execution.SetBufferAdmissionForTest(true))
 	seedStartedWorkflowTask(t, store, runID)
 }
 
@@ -267,43 +261,39 @@ func TestTerminalDecisionSupersededOnlyByBufferedActivationFacts(t *testing.T) {
 		{"AttemptFailureOnly", []history.Event{attemptFailed}, false},
 		{"Signal", []history.Event{attemptFailed, signal}, true},
 	}
-	for _, admission := range []bool{false, true} {
-		for _, tc := range cases {
-			restore := execution.SetBufferAdmissionForTest(admission)
-			store := newStoreWithRun(t, "run-1")
-			seedStartedWorkflowTask(t, store, "run-1")
-			for _, fact := range tc.facts {
-				if _, _, err := store.AppendIdempotent("run-1", "run-1", "run-1", fact); err != nil {
-					t.Fatal(err)
-				}
-			}
-			closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
-			closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
-			var result execution.WorkflowTaskCompletionResult
-			if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-				var err error
-				result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
-					Run: mustGetRun(t, store, "run-1"), TreeID: "run-1", BranchID: "run-1",
-					CloseEvent:    closeEvent,
-					CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
-					Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
-				})
-				return err
-			}); err != nil {
+	for _, tc := range cases {
+		store := newStoreWithRun(t, "run-1")
+		seedStartedWorkflowTask(t, store, "run-1")
+		for _, fact := range tc.facts {
+			if _, _, err := store.AppendIdempotent("run-1", "run-1", "run-1", fact); err != nil {
 				t.Fatal(err)
 			}
-			if result.Superseded != tc.wantSuperseded {
-				t.Fatalf("admission %v, %s: result = %+v, want superseded %v", admission, tc.name, result, tc.wantSuperseded)
-			}
-			types := historyTypes(t, store, "run-1")
-			last := types[len(types)-1]
-			if tc.wantSuperseded && last == history.EventWorkflowCompleted || !tc.wantSuperseded && last != history.EventWorkflowCompleted {
-				t.Fatalf("admission %v, %s: history = %v", admission, tc.name, types)
-			}
-			if !tc.wantSuperseded && !slices.Contains(types, history.EventActivityAttemptFailed) {
-				t.Fatalf("admission %v, %s: history = %v, want the attempt failure before the terminal event", admission, tc.name, types)
-			}
-			restore()
+		}
+		closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
+		closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
+		var result execution.WorkflowTaskCompletionResult
+		if err := store.RunInTx(func(tx execution.ExecutionTx) error {
+			var err error
+			result, err = execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
+				Run: mustGetRun(t, store, "run-1"), TreeID: "run-1", BranchID: "run-1",
+				CloseEvent:    closeEvent,
+				CommandEvents: []history.Event{history.NewWorkflowCompletedEvent(nil)},
+				Commands:      []history.Command{{Type: history.CmdCompleteWorkflow}},
+			})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if result.Superseded != tc.wantSuperseded {
+			t.Fatalf("%s: result = %+v, want superseded %v", tc.name, result, tc.wantSuperseded)
+		}
+		types := historyTypes(t, store, "run-1")
+		last := types[len(types)-1]
+		if tc.wantSuperseded && last == history.EventWorkflowCompleted || !tc.wantSuperseded && last != history.EventWorkflowCompleted {
+			t.Fatalf("%s: history = %v", tc.name, types)
+		}
+		if !tc.wantSuperseded && !slices.Contains(types, history.EventActivityAttemptFailed) {
+			t.Fatalf("%s: history = %v, want the attempt failure before the terminal event", tc.name, types)
 		}
 	}
 }
@@ -313,7 +303,6 @@ func TestTerminalDecisionSupersededOnlyByBufferedActivationFacts(t *testing.T) {
 // ResetWorkflowError 失败），不会重新派发、执行第二次。
 func TestSingleAttemptActivityStartedWhileBufferedGetsItsRealStartedEventID(t *testing.T) {
 	store := newStoreWithRun(t, "run-1")
-	t.Cleanup(execution.SetBufferAdmissionForTest(true))
 	for _, event := range []history.Event{
 		history.NewWorkflowStartedEvent(nil, "run-1", "", "workflow", "Workflow", 0),
 		history.NewActivityScheduledEvent(history.ActivityScheduledEvent{ActivityID: "charge", ActivityType: "charge"}),
@@ -403,7 +392,6 @@ func TestSingleAttemptActivityStartedWhileBufferedGetsItsRealStartedEventID(t *t
 // 有重试的 Activity 在 WFT started 期间开始仍是 transient：ActivityStarted 在结束时与结果一起回填进缓冲区，flush 时接线。
 func TestRetryableActivityStartedWhileBufferedStaysTransient(t *testing.T) {
 	store := newStoreWithRun(t, "run-1")
-	t.Cleanup(execution.SetBufferAdmissionForTest(true))
 	for _, event := range []history.Event{
 		history.NewWorkflowStartedEvent(nil, "run-1", "", "workflow", "Workflow", 0),
 		history.NewActivityScheduledEvent(history.ActivityScheduledEvent{ActivityID: "charge", ActivityType: "charge"}),
@@ -444,34 +432,6 @@ func TestRetryableActivityStartedWhileBufferedStaysTransient(t *testing.T) {
 	}
 	if len(events) != 7 || events[5].ActivityStarted == nil || events[6].ActivityCompleted == nil || events[6].ActivityCompleted.StartedEventID != events[5].ID {
 		t.Fatalf("history = %+v, want the backfilled ActivityStarted wired to ActivityCompleted", events)
-	}
-}
-
-// 准入关闭的版本（N+1 回滚到 N）遇到非空的缓冲区时继续缓冲：事实顺序不颠倒，去重只看缓冲区一处。
-func TestNonEmptyBufferKeepsBufferingWithAdmissionOff(t *testing.T) {
-	store := newStoreWithRun(t, "run-1")
-	bufferedRun(t, store, "run-1")
-	signalRun(t, store, "run-1")
-	restore := execution.SetBufferAdmissionForTest(false)
-	defer restore()
-	if id := signalRun(t, store, "run-1"); id != execution.BufferedEventID {
-		t.Fatalf("signal with admission off over a non-empty buffer = %d, want BufferedEventID", id)
-	}
-	if _, _, err := store.AppendWorkflowTaskClosed("run-1", "run-1", "run-1", history.NewWorkflowTaskTimedOutEvent(2, "timeout")); err != nil {
-		t.Fatal(err)
-	}
-	if got := historyTypes(t, store, "run-1"); !slices.Equal(got, withPrefix(history.EventWorkflowTaskTimedOut, history.EventWorkflowSignaled, history.EventWorkflowSignaled)) {
-		t.Fatalf("history = %v", got)
-	}
-	// 缓冲区清空之后准入关闭恢复为直接写 History。
-	if _, err := store.Append("run-1", "run-1", "run-1", history.NewWorkflowTaskScheduledEvent(0)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Append("run-1", "run-1", "run-1", history.NewWorkflowTaskStartedEvent(7, "worker-1", "", 0)); err != nil {
-		t.Fatal(err)
-	}
-	if id := signalRun(t, store, "run-1"); id != 9 {
-		t.Fatalf("signal with admission off over an empty buffer = %d, want event 9", id)
 	}
 }
 
@@ -572,119 +532,72 @@ func TestBufferedEventsCountTowardTheHistoryLimit(t *testing.T) {
 	}
 }
 
-// 过渡期混合布局：升级前 started 的 WFT 已有写在 History 里的事实（旧布局），之后的事实进缓冲区。非终态完成后，
-// SplitBatches 把旧事实与 flush 的事实都放进下一批，顺序与 History 一致。
-func TestTransitionalLayoutSplitsBothKindsOfLateFacts(t *testing.T) {
-	store := newStoreWithRun(t, "run-1")
-	seedStartedWorkflowTask(t, store, "run-1")
-	restore := execution.SetBufferAdmissionForTest(false)
-	old := signalRun(t, store, "run-1")
-	restore()
-	t.Cleanup(execution.SetBufferAdmissionForTest(true))
-	signalRun(t, store, "run-1")
-	closeEvent := history.NewWorkflowTaskCompletedEvent(2, "worker-1")
-	closeEvent.WorkflowTaskCompleted.SeenThroughEventID = 3
-	if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-		_, err := execution.CommitWorkflowTask(tx, execution.WorkflowTaskCommit{
-			Run: mustGetRun(t, store, "run-1"), TreeID: "run-1", BranchID: "run-1",
-			CloseEvent:    closeEvent,
-			CommandEvents: []history.Event{history.NewTimerScheduledEvent("t", nil, 1000)},
-			Commands:      []history.Command{{Type: history.CmdScheduleTimer, TimerID: "t", Delay: time.Second}},
-			Now:           time.Now(),
-		})
-		return err
-	}); err != nil {
-		t.Fatal(err)
+// Reset 搬运在事务外读 History 之后才落库的 Signal（design-decoupling 第 7 节第一条）：它在缓冲区里、由终止 base 的
+// WorkflowTaskFailed(force_close) flush，新 Run 恰好收到一次。
+func TestResetReappliesSignalsThatLandAfterTheRead(t *testing.T) {
+	store := newStoreWithRun(t, "run-base")
+	for _, event := range []history.Event{
+		history.NewWorkflowStartedEvent(nil, "run-base", "", "workflow", "Workflow", 0),
+		history.NewWorkflowTaskScheduledEvent(0),
+		history.NewWorkflowTaskStartedEvent(2, "worker-1", "", 0),
+		history.NewWorkflowTaskCompletedEvent(2, "worker-1"),
+		history.NewWorkflowSignaledEvent("early", nil),
+		history.NewWorkflowTaskScheduledEvent(0),
+		history.NewWorkflowTaskStartedEvent(6, "worker-1", "", 0),
+	} {
+		if _, _, err := execution.AppendEvent(store, "run-base", "run-base", "run-base", event); err != nil {
+			t.Fatal(err)
+		}
 	}
-	events, err := store.GetEvents("run-1")
+	base := mustGetRun(t, store, "run-base")
+	events, err := store.GetEvents(base.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := withPrefix(history.EventWorkflowSignaled, history.EventWorkflowTaskCompleted, history.EventTimerScheduled, history.EventWorkflowSignaled)
-	if got := historyTypes(t, store, "run-1"); !slices.Equal(got, want) {
-		t.Fatalf("history = %v, want %v", got, want)
+	point, err := execution.PlanReset(events, execution.ResetWorkflowRequest{ResetType: execution.ResetTypeEnums.FirstWorkflowTask})
+	if err != nil {
+		t.Fatal(err)
 	}
-	batches := executor.SplitBatches(events)
-	if len(batches) != 2 || len(batches[1]) != 2 || batches[1][0].ID != old || batches[1][1].ID != 7 {
-		t.Fatalf("batches = %+v, want the old-layout signal %d then the flushed signal 7 in the next batch", batches, old)
+	// 事务外读取之后到达的 Signal。
+	if _, err := store.Append(base.ID, base.ID, base.ID, history.NewWorkflowSignaledEvent("late", nil)); err != nil {
+		t.Fatal(err)
 	}
-	state, err := store.GetWorkflowExecutionState("run-1")
-	if err != nil || !state.NeedsWorkflowTask() {
-		t.Fatalf("state = %+v, err = %v, want the late facts pending", state, err)
+	forked, err := store.ForkBranch(execution.ForkBranchRequest{SourceRunID: base.ID, ForkNodeID: point.NodeID, NewRunID: "run-new", NewBranchID: "run-new"})
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// Reset 搬运在事务外读 History 之后才落库的 Signal（design-decoupling 第 7 节第一条）：准入关闭时它写在 base History 的
-// 读取位置之后，准入打开时它在缓冲区里、由终止 base 的 WorkflowTaskFailed(force_close) flush。两种情况新 Run 都恰好
-// 收到一次。
-func TestResetReappliesSignalsThatLandAfterTheRead(t *testing.T) {
-	for _, admission := range []bool{false, true} {
-		restore := execution.SetBufferAdmissionForTest(admission)
-		store := newStoreWithRun(t, "run-base")
-		for _, event := range []history.Event{
-			history.NewWorkflowStartedEvent(nil, "run-base", "", "workflow", "Workflow", 0),
-			history.NewWorkflowTaskScheduledEvent(0),
-			history.NewWorkflowTaskStartedEvent(2, "worker-1", "", 0),
-			history.NewWorkflowTaskCompletedEvent(2, "worker-1"),
-			history.NewWorkflowSignaledEvent("early", nil),
-			history.NewWorkflowTaskScheduledEvent(0),
-			history.NewWorkflowTaskStartedEvent(6, "worker-1", "", 0),
-		} {
-			if _, _, err := execution.AppendEvent(store, "run-base", "run-base", "run-base", event); err != nil {
-				t.Fatal(err)
-			}
+	now := time.Now()
+	next := execution.NewResetRun(base, "run-new", base.ID, forked.BranchToken, now)
+	if err := store.RunInTx(func(tx execution.ExecutionTx) error {
+		return execution.CommitResetRun(tx, execution.ResetRunCommit{
+			NewRun: next, BaseRunID: base.ID, TreeID: base.ID, BranchID: "run-new",
+			FailedEvent: history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
+				ScheduledEventID: point.ScheduledEventID, StartedEventID: point.NodeID, Cause: execution.WorkflowTaskFailedCauseResetWorkflow,
+			}),
+			ReapplyEvents: execution.ResetReapplyEvents(events, point.NodeID, nil),
+			Reapply:       execution.ResetReapplyScope{SeenThroughEventID: events[len(events)-1].ID, ResetNodeID: point.NodeID},
+			Terminate:     []execution.ResetTermination{{RunID: base.ID, TreeID: base.ID, BranchID: base.ID}},
+			Now:           now,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resetEvents, err := store.GetEvents("run-new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var signals []string
+	for _, event := range resetEvents {
+		if event.WorkflowSignaled != nil {
+			signals = append(signals, event.WorkflowSignaled.Name)
 		}
-		base := mustGetRun(t, store, "run-base")
-		events, err := store.GetEvents(base.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		point, err := execution.PlanReset(events, execution.ResetWorkflowRequest{ResetType: execution.ResetTypeEnums.FirstWorkflowTask})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// 事务外读取之后到达的 Signal。
-		if _, err := store.Append(base.ID, base.ID, base.ID, history.NewWorkflowSignaledEvent("late", nil)); err != nil {
-			t.Fatal(err)
-		}
-		forked, err := store.ForkBranch(execution.ForkBranchRequest{SourceRunID: base.ID, ForkNodeID: point.NodeID, NewRunID: "run-new", NewBranchID: "run-new"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		now := time.Now()
-		next := execution.NewResetRun(base, "run-new", base.ID, forked.BranchToken, now)
-		if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-			return execution.CommitResetRun(tx, execution.ResetRunCommit{
-				NewRun: next, BaseRunID: base.ID, TreeID: base.ID, BranchID: "run-new",
-				FailedEvent: history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
-					ScheduledEventID: point.ScheduledEventID, StartedEventID: point.NodeID, Cause: execution.WorkflowTaskFailedCauseResetWorkflow,
-				}),
-				ReapplyEvents: execution.ResetReapplyEvents(events, point.NodeID, nil),
-				Reapply:       execution.ResetReapplyScope{SeenThroughEventID: events[len(events)-1].ID, ResetNodeID: point.NodeID},
-				Terminate:     []execution.ResetTermination{{RunID: base.ID, TreeID: base.ID, BranchID: base.ID}},
-				Now:           now,
-			})
-		}); err != nil {
-			t.Fatal(err)
-		}
-		resetEvents, err := store.GetEvents("run-new")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var signals []string
-		for _, event := range resetEvents {
-			if event.WorkflowSignaled != nil {
-				signals = append(signals, event.WorkflowSignaled.Name)
-			}
-		}
-		if !slices.Equal(signals, []string{"early", "late"}) {
-			t.Fatalf("admission %v: reset run signals = %v, want [early late]", admission, signals)
-		}
-		baseTypes := historyTypes(t, store, base.ID)
-		if baseTypes[len(baseTypes)-1] != history.EventWorkflowTerminated || !slices.Contains(baseTypes, history.EventWorkflowTaskFailed) {
-			t.Fatalf("admission %v: base history = %v, want force_close then WorkflowTerminated", admission, baseTypes)
-		}
-		restore()
+	}
+	if !slices.Equal(signals, []string{"early", "late"}) {
+		t.Fatalf("reset run signals = %v, want [early late]", signals)
+	}
+	baseTypes := historyTypes(t, store, base.ID)
+	if baseTypes[len(baseTypes)-1] != history.EventWorkflowTerminated || !slices.Contains(baseTypes, history.EventWorkflowTaskFailed) {
+		t.Fatalf("base history = %v, want force_close then WorkflowTerminated", baseTypes)
 	}
 }
 
