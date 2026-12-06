@@ -346,8 +346,10 @@ func TestStickyFallbackRacesWorkflowTaskCompletionAndSignals(t *testing.T) {
 			t.Errorf("workflow task %d started %d times", scheduledEventID, n)
 		}
 	}
-	if counts[historypkg.EventWorkflowSignaled] != signals || counts[historypkg.EventWorkflowTaskCompleted] != rounds {
-		t.Fatalf("WorkflowSignaled=%d WorkflowTaskCompleted=%d, want %d, %d",
-			counts[historypkg.EventWorkflowSignaled], counts[historypkg.EventWorkflowTaskCompleted], signals, rounds)
+	// 回退先赢的那一轮，这个 WFT 的完成被作废（Task 回到队列重新派发），所以完成数最多少 fallbacks 次；谁赢的次数不断言。
+	completed := counts[historypkg.EventWorkflowTaskCompleted]
+	if counts[historypkg.EventWorkflowSignaled] != signals || completed > rounds || completed < rounds-int(fallbacks.Load()) {
+		t.Fatalf("WorkflowSignaled=%d WorkflowTaskCompleted=%d, want %d signals and %d..%d completions",
+			counts[historypkg.EventWorkflowSignaled], completed, signals, rounds-int(fallbacks.Load()), rounds)
 	}
 }
