@@ -31,6 +31,8 @@ Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffer
 
 持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`，只加列）：本版本（N）写 `tenuto_execution_states` 的 `workflow_task_timeout_at` / `workflow_task_retry_at`，到期扫描换锁名 `workflow:due-scanner-v2`，可以与上一版本混跑、回滚到上一版本；上一版本写下的、到期列为 NULL 的 started WFT 与 blocked Run 由扫描器每 30s 按 state 现算（日志 `due items without due columns armed`），旧的到期时间由加锁读到这一行的事务改写。N+1 已删除这项现算与旧到期时间的改写（只能与 N 混跑、只能回滚到 N），发布 N+1 前用 `operations/upgrades.md` 里的 SQL 确认没有到期列为 NULL 的行、全部副本已是 N。Schedule 启动失败的重试次数与下一次尝试时刻随 Schedule 落库（`start_retry_*`），leader 切换后接着计时。
 
+Sticky 回落进到期队列（N 无迁移，N+1 迁移 `0007_drop_legacy_sticky_dispatch`）：N+1 删除 `tenuto_execution_states.sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与表 `tenuto_task_dispatches`。只能与 N 混跑、只能回滚到 N；执行迁移前全部副本必须已是 N（N 之前的副本写 sticky 会话、整树删除时报 Unknown column / table），检查 SQL 见 `operations/upgrades.md`。
+
 错误原文与成因：
 
 | 原文 | 成因 |

@@ -159,7 +159,7 @@ func stickySessionOf(row *WorkflowExecutionStatePO) sticky.Session {
 	}
 }
 
-// stickySessionColumns 是写会话的列。旧列 sticky_expires_at 不再引用：上一版本副本不读它，下一版迁移删除（见 po.go）。
+// stickySessionColumns 是写会话的列。
 func stickySessionColumns(session sticky.Session) map[string]any {
 	return map[string]any{
 		"sticky_worker_identity":      session.WorkerIdentity,

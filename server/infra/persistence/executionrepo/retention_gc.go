@@ -325,8 +325,7 @@ func (s *Repository) DeleteTree(treeID string) error {
 // deleteRunRows 在事务内删掉一批 run 的投递意图、附属状态与 run 行。
 //
 // 顺序固定：run_tasks（投递意图）最先 —— 它会把已删 run 重新拉回执行路径，中间态里扫描器不能捞到一个状态已被删掉的
-// run；随后是附属状态，最后是 run 行。已退役的 tenuto_task_dispatches 不再引用：上一版本也不写它，残留的只有步 2c
-// 之前的版本写下的行，下一版迁移连表删除。
+// run；随后是附属状态，最后是 run 行。
 // runs 行带 is_current/current_marker，删掉它即释放该 workflowID 的 current 槽位。
 // 附属状态表以 run_id 关联，tenuto_runs 的主键列是 id。
 func (s *Repository) deleteRunRows(tx *gorm.DB, runIDs []string) error {

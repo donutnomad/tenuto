@@ -156,7 +156,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 
 - 每个 Activity 的执行次数分布与重复执行。Activity 是至少一次执行，重复执行允许；工具按时间线推断原因：前一次执行没有结束记录、期间它的 Worker 被 kill，记为 `worker crashed mid-attempt`；前一次执行完了但结果没被记录，归到前一次执行开始到这次执行开始之间注入或仍在生效的最近一次故障（`result not recorded after kill-leader replica-1`；例如 api-blackhole 期间开始的 attempt，结果上报卡在被黑洞的副本上，直到 attempt 超时），没有这样的故障时记为 `result not recorded (no fault in window)`。原因是推断，不是 Server 给出的事实。
 - 收到多于一次 Signal 的 Run（Signal 的响应丢失后工具重试）、走了 Signal 超时分支的 Run、启动与 Signal 的重试次数。
-- 已关闭 Run 仍为 `scheduled` 的 Timer state（Signal 先到时被放弃的超时 Timer）、各状态的派发记录（本版本不再写；滚动升级期间旧版本副本写下的行保留到保留期回收）、租约已过期仍为 `leased` 的派发记录、仍记着 open Workflow Task 的已关闭 Run、TaskQ 里仍待投递的任务。
+- 已关闭 Run 仍为 `scheduled` 的 Timer state（Signal 先到时被放弃的超时 Timer）、仍记着 open Workflow Task 的已关闭 Run、TaskQ 里仍待投递的任务。
 - 执行记录里不完整的行数（Worker 在写入时被 kill）。
 
 终端打印时间线、执行次数分布、重复执行原因、库内残留和全部违规；`summary.json` 有失败 Run 的问题与 Describe 结果（最多 200 个，其余只列在违规里）。退出码：0 通过，1 有违规，2 运行出错。

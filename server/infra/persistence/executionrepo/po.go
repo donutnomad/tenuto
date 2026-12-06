@@ -282,7 +282,6 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   sticky_generation              BIGINT       NOT NULL DEFAULT 1,
   sticky_execution_generation    BIGINT       NOT NULL DEFAULT 0,
   sticky_bound_event_id          BIGINT       NOT NULL DEFAULT 0,
-  sticky_expires_at              DATETIME(3),
   state_version                  BIGINT       NOT NULL DEFAULT 0,
   updated_at                     DATETIME(3)  NOT NULL,
   PRIMARY KEY (run_id),
@@ -291,9 +290,6 @@ CREATE TABLE IF NOT EXISTS tenuto_execution_states (
   INDEX idx_workflow_execution_states_open_wft (open_workflow_task_event_id),
   INDEX idx_workflow_execution_states_needs_wft (needs_workflow_task),
   INDEX idx_workflow_execution_states_is_reset (is_reset),
-  -- 旧的 sticky 期限列 sticky_expires_at 与索引：本版本与上一版本都不读它们，本版本也不再写（PO 没有这一列，登记在
-  -- schema 守卫的 schemaOnlyColumns），下一版迁移删除。
-  INDEX idx_wf_exec_states_sticky_fallback (sticky_worker_identity, sticky_expires_at),
   -- 到期索引的 sticky 回落段（ListDueItems 的 DueStickyFallback）：open_workflow_task_scheduled_at 只在有待领取的 WFT 时
   -- 非空，范围扫描只经过期限已进入窗口的 WFT，sticky_worker_identity 在索引里过滤。
   INDEX idx_wf_exec_states_sticky_open_wft (open_workflow_task_scheduled_at, sticky_worker_identity),

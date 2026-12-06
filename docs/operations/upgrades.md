@@ -95,16 +95,23 @@ ConfigError 暂停的 Run 不计：退避到期时它的重试时刻被清掉，
 
 N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现；N+1 不再有这条日志。
 
-### Sticky 回落进到期队列（无迁移）
+### Sticky 回落进到期队列（N 无迁移，N+1 迁移 `0007_drop_legacy_sticky_dispatch`）
 
-sticky schedule-to-start 期限（Workflow Task 调度后 5 秒）改为到期事项：从待领取 Workflow Task 的调度时间列推导，不新增列；定向投递的副本按期限挂 timer，到期扫描的 leader 兜底，回落在 Run 的 state 行锁下判定。兜底扫描里单独的回落循环删除。旧的 sticky 期限列 `sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与已退役的派发记录表 `tenuto_task_dispatches` 本版本不再引用（不读不写，保留期整树删除不再删派发记录），下一版删除。混跑期间上一版本写下的 `open_workflow_task_scheduled_at` 是纳秒精度，列值（DATETIME(3)）四舍五入后可能比真实调度时间早最多 0.5ms，只靠到期扫描触发时回落最多晚一个扫描间隔（2 秒）。
+sticky schedule-to-start 期限（Workflow Task 调度后 5 秒）改为到期事项：从待领取 Workflow Task 的调度时间列推导，不新增列；定向投递的副本按期限挂 timer，到期扫描的 leader 兜底，回落在 Run 的 state 行锁下判定。兜底扫描里单独的回落循环删除。旧的 sticky 期限列 `sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与已退役的派发记录表 `tenuto_task_dispatches` N 不再引用（不读不写，保留期整树删除不再删派发记录），N+1 的迁移 `0007` 删除。混跑期间上一版本写下的 `open_workflow_task_scheduled_at` 是纳秒精度，列值（DATETIME(3)）四舍五入后可能比真实调度时间早最多 0.5ms，只靠到期扫描触发时回落最多晚一个扫描间隔（2 秒）。
 
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
-| N（本版本） | sticky 回落按到期事项触发；不写 `sticky_expires_at`，不读写 `tenuto_task_dispatches` | 可以与上一版本混跑、回滚到上一版本：上一版本是到期扫描 leader 时按它的回落扫描处理，本版本是 leader 时按到期事项处理，两者都按 sticky 会话判定，同一个 Workflow Task 只回落一次；上一版本不读 `sticky_expires_at`，它在整树删除时删除的派发记录只剩步 2c 之前的版本留下的行 |
-| N+1 | 迁移删除 `sticky_expires_at`、`idx_wf_exec_states_sticky_fallback` 与 `tenuto_task_dispatches` | 只能与 N 混跑、只能回滚到 N：N 之前的版本写 sticky 会话时写 `sticky_expires_at`、整树删除时删 `tenuto_task_dispatches`，表与列删除之后报错 |
+| N | sticky 回落按到期事项触发；不写 `sticky_expires_at`，不读写 `tenuto_task_dispatches` | 可以与上一版本混跑、回滚到上一版本：上一版本是到期扫描 leader 时按它的回落扫描处理，本版本是 leader 时按到期事项处理，两者都按 sticky 会话判定，同一个 Workflow Task 只回落一次；上一版本不读 `sticky_expires_at`，它在整树删除时删除的派发记录只剩步 2c 之前的版本留下的行 |
+| N+1（本版本） | 迁移 `0007` 删除 `sticky_expires_at`、`idx_wf_exec_states_sticky_fallback` 与 `tenuto_task_dispatches`；PO、`schema.sql` 与 schema 守卫的 `schemaOnlyColumns`、`schemaOnlyTables` 同步去掉它们；`tenuto-cluster` 的核对不再读派发记录 | 只能与 N 混跑、只能回滚到 N：N 之前的版本写 sticky 会话时写 `sticky_expires_at`、整树删除时删 `tenuto_task_dispatches`，表与列删除之后报错 |
 
-发布 N+1 之前确认全部副本都已是 N（readiness 的版本信息或部署清单）。
+发布 N+1 之前确认全部副本都已是 N（readiness 的版本信息或部署清单），并且先于任何 N+1 副本执行迁移 `0007`（迁移不可回滚，之后 N 之前的版本不能再运行）。迁移前的检查，记录残留，值本身不影响删除：
+
+```sql
+-- N 与步 5 都不写非 NULL 值；非 0 的行是步 3 之前的版本写下、之后没再写过会话的旧值，没有副本读它，随列一起删除。
+SELECT COUNT(*) FROM tenuto_execution_states WHERE sticky_expires_at IS NOT NULL;
+-- MAX(updated_at) 早于步 2c 上线，说明没有副本还在写。
+SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
+```
 
 ## Capability 握手
 

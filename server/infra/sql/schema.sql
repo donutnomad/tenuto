@@ -112,7 +112,6 @@ CREATE TABLE `tenuto_execution_states` (
   `sticky_generation`              BIGINT       NOT NULL DEFAULT 1,
   `sticky_execution_generation`    BIGINT       NOT NULL DEFAULT 0,
   `sticky_bound_event_id`          BIGINT       NOT NULL DEFAULT 0,
-  `sticky_expires_at`              DATETIME(3),
   `state_version`                  BIGINT       NOT NULL DEFAULT 0,
   `updated_at`                     DATETIME(3)  NOT NULL,
   PRIMARY KEY (`run_id`),
@@ -121,8 +120,6 @@ CREATE TABLE `tenuto_execution_states` (
   INDEX `idx_workflow_execution_states_open_wft` (`open_workflow_task_event_id`),
   INDEX `idx_workflow_execution_states_needs_wft` (`needs_workflow_task`),
   INDEX `idx_workflow_execution_states_is_reset` (`is_reset`),
-  -- 旧的 sticky 期限列 sticky_expires_at 与索引：本版本与上一版本都不读它们，本版本也不再写，下一版迁移删除。
-  INDEX `idx_wf_exec_states_sticky_fallback` (`sticky_worker_identity`, `sticky_expires_at`),
   -- 到期索引的 sticky 回落段（ListDueItems 的 DueStickyFallback）：open_workflow_task_scheduled_at 只在有待领取的 WFT 时
   -- 非空，范围扫描只经过期限已进入窗口的 WFT，sticky_worker_identity 在索引里过滤。
   INDEX `idx_wf_exec_states_sticky_open_wft` (`open_workflow_task_scheduled_at`, `sticky_worker_identity`),
@@ -194,33 +191,6 @@ CREATE TABLE `tenuto_config_active` (
   `version`       VARCHAR(64)  NOT NULL,
   `updated_at`    DATETIME(3)  NOT NULL,
   PRIMARY KEY (`namespace`, `workflow_type`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
-
--- 已退役的任务派发记录：本版本不再引用（没有 PO），下一版迁移删除。
-CREATE TABLE `tenuto_task_dispatches` (
-  `namespace`          VARCHAR(191) NOT NULL DEFAULT 'default',
-  `task_type`          VARCHAR(32)  NOT NULL,
-  `run_id`             VARCHAR(191) NOT NULL,
-  `scheduled_event_id` BIGINT       NOT NULL,
-  `attempt`            INT          NOT NULL,
-  `activity_id`        VARCHAR(191) NOT NULL DEFAULT '',
-  `activity_type`      VARCHAR(191) NOT NULL DEFAULT '',
-  `task_queue`         VARCHAR(191) NOT NULL DEFAULT '',
-  `status`             VARCHAR(32)  NOT NULL,
-  `lease_id`           VARCHAR(191) NOT NULL DEFAULT '',
-  `lease_expires_at`   DATETIME(3)  NULL,
-  `attempts`           INT          NOT NULL DEFAULT 0,
-  `last_error`         LONGTEXT,
-  `last_dispatched_at` DATETIME(3),
-  `created_at`         DATETIME(3)  NOT NULL,
-  `updated_at`         DATETIME(3)  NOT NULL,
-  PRIMARY KEY (`namespace`, `task_type`, `run_id`, `scheduled_event_id`, `attempt`),
-  INDEX `idx_task_dispatches_namespace` (`namespace`),
-  INDEX `idx_task_dispatches_run_id` (`run_id`),
-  INDEX `idx_task_dispatches_task_queue` (`task_queue`),
-  INDEX `idx_task_dispatches_status` (`status`),
-  INDEX `idx_task_dispatches_lease_id` (`lease_id`),
-  INDEX `idx_task_dispatches_lease_expires_at` (`lease_expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE `tenuto_activity_states` (

@@ -478,7 +478,7 @@ func printFailoverSummary(s failoverSummary, out string) {
 	}
 	d := s.Database
 	fmt.Printf("closed runs' activity states: %s   timer states: %s   child states: %s\n", formatCounts(d.ActivityStates), formatCounts(d.TimerStates), formatCounts(d.ChildStates))
-	fmt.Printf("closed runs' dispatch rows: %s   TaskQ tasks: %s\n", formatCounts(d.Dispatches), formatCounts(d.TaskQTasks))
+	fmt.Printf("TaskQ tasks: %s\n", formatCounts(d.TaskQTasks))
 	for _, note := range s.Notes {
 		fmt.Println("NOTE:", note)
 	}
