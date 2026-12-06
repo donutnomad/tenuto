@@ -212,7 +212,7 @@ func (s *Server) scanRunTask(ctx context.Context, task *execution.RunTask, now t
 		return err == nil, false, nil
 	default:
 		// 子 Workflow 与关闭后动作的种类由 scanChildRunTask 处理；这里是更新版本写下的、本版本不认识的种类。新种类只在全部副本
-	// 升级到认识它的版本之后才写入，这里是混跑时的双保险。
+		// 升级到认识它的版本之后才写入，这里是混跑时的双保险。
 		s.logger.Warn("task intent of an unknown kind; deferred (written by a newer server version?)",
 			slog.String("kind", string(task.Kind)), slog.String("run_id", task.RunID), slog.Int64("scheduled_event_id", task.ScheduledEventID))
 		return false, false, s.mgr.DeferRunTask(task.RunTaskKey, now.Add(unknownRunTaskKindDelay), "unknown run task kind")
