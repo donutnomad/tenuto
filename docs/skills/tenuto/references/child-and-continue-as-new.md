@@ -56,7 +56,7 @@ audit := workflow.ExecuteChildWorkflow(ctx, "audit-workflow", input, workflow.Ch
 
 - 任何关闭方式都适用：完成、失败（含超时、失败后重试）、Workflow 返回取消错误的 cancelled、终止、continue-as-new、被 reset 取代。子 Workflow 不随 continue-as-new 转给下一代 Run：要在下一代继续等待的子 Workflow，在切换前 `Get` 它，或用 Abandon 并在下一代按 Workflow ID 交互。
 - 作用在子 Workflow 的当前 Run（子 Workflow 自己 continue-as-new / 重试 / reset 后的接替 Run）；已结束的子 Workflow 不受影响；被终止的子 Workflow 按它自己子关联的策略继续向下处理。
-- 策略写在父 Run 的 `ChildWorkflowStarted.parentClosePolicy` 与子关联状态；崩溃后由子 Workflow 动作的投递意图行（`child_start`、`child_cancel`、`child_close`、`parent_close_policy`，表 `tenuto_run_tasks`）经到期扫描补做，窗口约 4s（快路径宽限 2s 加扫描间隔 2s，升级文档「子 Workflow 与关闭后动作的投递意图」）；启动恢复与全量补偿只做审计，补做时记 WARN 并计数 `tenuto.recovery.child_repairs`。
+- 策略写在父 Run 的 `ChildWorkflowStarted.parentClosePolicy` 与子关联状态；崩溃后由子 Workflow 动作的投递意图行（`child_start`、`child_cancel`、`child_close`、`parent_close_policy`，表 `tenuto_run_tasks`）经到期扫描补做，窗口约 4s（快路径宽限 2s 加扫描间隔 2s，升级文档「子 Workflow 与关闭后动作的投递意图」）；例外：父 Run 已终态后才由进行中的快路径建好子 Run，子 Run 提交之后、写 `parent_close_policy` 行之前崩溃时没有行承载，父关闭策略由子 Run 的审计补做，上界是启动恢复或全量补偿间隔（默认 10 分钟）；启动恢复与全量补偿只做审计，补做时记 WARN 并计数 `tenuto.recovery.child_repairs`。
 
 ### 并发
 
