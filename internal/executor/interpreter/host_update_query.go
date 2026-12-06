@@ -215,13 +215,9 @@ const queryHandlerFailureKey = "__query_error"
 
 // closureOutputMap 把 handler 闭包的单返回值 types.Value 解析回 map[string]any。
 // handler 返回类型为 map<string,any>，其 .Go() 即 map[string]any；null/其他形态兜底为 nil。
-// v2 下 any 槽位里的元素是装箱的 types.Value，经 types.Unbox 还原成 v1 形态；v1 原样读取 .Go()。
-func closureOutputMap(level capability.Level, v types.Value) map[string]any {
-	carrier := v.Go()
-	if level != capability.V1 {
-		carrier = types.Unbox(v)
-	}
-	if m, ok := carrier.(map[string]any); ok {
+// v2 下 any 槽位里的元素是装箱的 types.Value，这里原样返回载体；下游的 RecordToMap 按级别拆箱。
+func closureOutputMap(v types.Value) map[string]any {
+	if m, ok := v.Go().(map[string]any); ok {
 		return m
 	}
 	return nil
