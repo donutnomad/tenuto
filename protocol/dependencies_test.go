@@ -132,6 +132,8 @@ func TestEngineWritePathsReadRunInTransaction(t *testing.T) {
 		"runDeadlineReached": true,
 		// 兜底扫描：按 Run 判定投递意图是否陈旧（暂停），删除与投递都是单语句，不开事务。
 		"workflowTaskIntentCurrent": true,
+		// 兜底扫描：child_close 行只取子 Run 的父关联（创建后不变）与 History 里的终态事件；传播在父 Run 的锁下按子关联状态判重。
+		"childCloseIntent": true,
 	}
 	runReads := func(call *ast.CallExpr) bool {
 		selector, ok := call.Fun.(*ast.SelectorExpr)
