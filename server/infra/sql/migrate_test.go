@@ -10,12 +10,12 @@ import (
 // 新增迁移时在这里追加它的 checksum（测试失败信息里给出），已有的值不改。
 var appliedChecksums = map[string]map[string]string{
 	"tenuto": {
-		"0001_init":                 "8dea9b99d89e83c2d954a5d5381e0873801f5a98425a51efbb537e342bffc943",
-		"0002_run_tasks":            "a5ced85aa32ccc9496415fc1a8146d51a034802e08e7ee46c2a3d13e4b2097df",
-		"0003_sticky_session":       "91e2d166e8ed5fcca7707aeb14139c399f0b5191f348173db6a795b7ab5cf6bd",
-		"0004_buffered_events":      "0262b97085def34879a8b685c5d2f192365483843de68a1b65e9b0b138860faf",
-		"0005_due_columns":          "a23868025d749897bf41650aae1a46bc23940b64b474d75782c1366b43f951d5",
-		"0006_schedule_start_retry": "97334ec5b9885700169ff5607332d0aa0e5a0fe1aa7b9e1b353715a80ad149c6",
+		"0001_init":                        "8dea9b99d89e83c2d954a5d5381e0873801f5a98425a51efbb537e342bffc943",
+		"0002_run_tasks":                   "a5ced85aa32ccc9496415fc1a8146d51a034802e08e7ee46c2a3d13e4b2097df",
+		"0003_sticky_session":              "91e2d166e8ed5fcca7707aeb14139c399f0b5191f348173db6a795b7ab5cf6bd",
+		"0004_buffered_events":             "0262b97085def34879a8b685c5d2f192365483843de68a1b65e9b0b138860faf",
+		"0005_due_columns":                 "a23868025d749897bf41650aae1a46bc23940b64b474d75782c1366b43f951d5",
+		"0006_schedule_start_retry":        "97334ec5b9885700169ff5607332d0aa0e5a0fe1aa7b9e1b353715a80ad149c6",
 		"0007_drop_legacy_sticky_dispatch": "01620d8fac29f13005b89a3ecb59604239ee9df9757ea52d630e005be150215b",
 	},
 	"taskq": {
