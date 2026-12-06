@@ -92,44 +92,6 @@ func (s *Repository) ListDueItems(dueBefore time.Time, limit int) ([]execution.D
 	return items, nil
 }
 
-// ListUnindexedDueRunIDs 实现 execution.DueItemStore：上一版本副本写下的、到期列为 NULL 的行。两条查询：
-//
-//	已 started 的 open WFT 没有 workflow_task_timeout_at   idx_workflow_execution_states_open_wft 的范围，
-//	                                                        open_workflow_task_scheduled_at 为 NULL 即已 started
-//	blocked 的 Run 没有 workflow_task_retry_at              idx_workflow_execution_states_blocked，按主键关联 tenuto_runs
-//	                                                        排除 ConfigError 暂停的 Run（它们的重试时刻被清掉，等恢复）
-//
-// 第一条要回表检查每个 open WFT 的行，扫描器只每 legacy 周期调用一次。下一版本删除。
-func (s *Repository) ListUnindexedDueRunIDs(limit int) ([]string, error) {
-	states, runs := WorkflowExecutionStateSchema, RunSchema
-	running := string(history.StatusRunning)
-	notPaused := gsql.InnerJoin(&runs).On(runs.ID.EqF(states.RunID)).And(runs.ConfigError.Eq(""))
-	queries := []*gsql.QueryBuilderG[string]{
-		gsql.PluckG[string](states.RunID).From(states).Where(states.OpenWorkflowTaskEventID.Gt(0),
-			states.OpenWorkflowTaskScheduledAt.IsNull(), states.WorkflowTaskTimeoutAt.IsNull(), states.Status.Eq(running)),
-		gsql.PluckG[string](states.RunID).From(states).Join(notPaused).Where(states.Blocked.Eq(true),
-			states.WorkflowTaskRetryAt.IsNull(), states.Status.Eq(running)),
-	}
-	candidates := map[string]struct{}{}
-	for _, query := range queries {
-		if limit > 0 {
-			query = query.Limit(limit)
-		}
-		rows, err := infradb.Find(s.db, query)
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			candidates[*row] = struct{}{}
-		}
-	}
-	runIDs := slices.Sorted(maps.Keys(candidates))
-	if len(runIDs) == 0 {
-		return nil, nil
-	}
-	return runIDs, nil
-}
-
 // ListRecoveryRunIDs 实现 execution.Store 的恢复候选查询。每个条件一条走索引的查询，只取仍为 Running 的 Run，结果在
 // Go 里合并去重。Scheduled 的 Activity 只属于运行中的 Run（Run 结束的事务把它转 run_closed），不关联 runs；execution
 // state 按 run_id 关联 runs 过滤状态：

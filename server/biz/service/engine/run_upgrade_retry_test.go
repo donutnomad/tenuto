@@ -50,11 +50,14 @@ func TestRecoverFailedAutoUpgradeAttemptRetriesLatest(t *testing.T) {
 	if _, err := mgr.Append(run.ID, run.ID, run.ID, started); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.Append(run.ID, run.ID, run.ID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
-		ScheduledEventID: scheduledEventID,
-		Cause:            "non_deterministic_error",
-		Reason:           "replay command mismatch",
-	})); err != nil {
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		_, _, err := execution.RecordWorkflowTaskFailure(tx, run, run.ID, run.ID, history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
+			ScheduledEventID: scheduledEventID,
+			Cause:            "non_deterministic_error",
+			Reason:           "replay command mismatch",
+		}), server.wftBackoffBase, server.wftBackoffCap)
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -62,8 +65,8 @@ func TestRecoverFailedAutoUpgradeAttemptRetriesLatest(t *testing.T) {
 	if err := server.RecoverRun(ctx, run.ID); err != nil {
 		t.Fatal(err)
 	}
-	// 失败直接追加、没有重试时刻：扫描器按 state 现算退避（ScanUnindexedDue）。
-	if _, err := server.ScanUnindexedDue(); err != nil {
+	// 失败写下了重试时刻：到期扫描挂上退避，到期调度。
+	if _, err := server.armDueItems(time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	waitForEngineEventCount(t, mgr, run.ID, history.EventWorkflowTaskScheduled, 2, time.Second)

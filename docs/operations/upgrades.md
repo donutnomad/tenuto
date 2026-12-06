@@ -79,7 +79,7 @@ N+1 之后的检查：负载稳定时这些行只存在于提交与快路径之�
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
 | N | 写两个到期列；到期扫描触发全部到期事项；上一版本写下的、到期列为 NULL 的 started Workflow Task 与 blocked Run 每 30 秒按 state 现算一次；上一版本留下的旧到期时间由加锁读到这一行的事务改写正确；删除周期补偿（`WORKFLOW_RECONCILE_INTERVAL` 不再读取）与启动恢复里的定时器挂载 | 可以与上一版本混跑、回滚到上一版本：扫描锁换了名字，上一版本持有旧锁 `workflow:due-scanner` 时本版本的扫描照常运行，两边的兜底扫描并存期间同一行投递意图至多多投一份（领取时丢弃）；上一版本 leader 的到期接管与本版本的扫描同时触发同一个事项时，由 state 行锁判定只生效一次；回滚后上一版本不读新列 |
-| N+1 | 删除到期列为 NULL 的现算（`ListUnindexedDueRunIDs`）与旧到期时间的改写 | 只能与 N 混跑、只能回滚到 N |
+| N+1 | 已删除到期列为 NULL 的现算（`ListUnindexedDueRunIDs`、`ScanUnindexedDue` 与扫描器每 15 轮的调用）与加锁读时旧到期时间的改写；到期列为 NULL 的 started Workflow Task 与 blocked Run 不再有人触发 | 只能与 N 混跑、只能回滚到 N；N 之前的版本（步 5 之前，不写到期列）的副本不能与本版本同时运行 |
 
 发布 N+1 之前确认全部副本都已是 N，并且下面的查询为 0（没有到期列为 NULL 的 started Workflow Task 与 blocked Run；它按 `open_workflow_task_event_id` 与 `blocked` 两个索引取行，再按主键关联 `tenuto_runs`）：
 
@@ -93,7 +93,7 @@ WHERE s.status = 'Running' AND r.config_error = ''
 
 ConfigError 暂停的 Run 不计：退避到期时它的重试时刻被清掉，等 set-policy 恢复或升级重新调度。
 
-N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现。
+N 的副本日志里 `due items without due columns armed` 只在升级窗口内出现；N+1 不再有这条日志。
 
 ### Sticky 回落进到期队列（无迁移）
 

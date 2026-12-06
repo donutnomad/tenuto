@@ -217,33 +217,6 @@ func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execu
 	return items, nil
 }
 
-// ListUnindexedDueRunIDs 返回 blocked 而没有重试时刻（WorkflowTaskRetryAt 为 nil）、没有因 ConfigError 暂停的 Running Run
-// （见 execution.DueItemStore）。内存后端没有上一版本写下的行，WFT 超时由 state 现算；没有重试时刻的 blocked 只来自不经
-// RecordWorkflowTaskFailure 直接追加的 WorkflowTaskFailed，或暂停时被清掉重试时刻（排除）。
-func (m *ExecutionManager) ListUnindexedDueRunIDs(limit int) ([]string, error) {
-	m.WorkflowExecutionStateStore.mu.RLock()
-	var blocked []string
-	for runID, state := range m.WorkflowExecutionStateStore.states {
-		if state.Status == history.StatusRunning && state.Blocked.Blocked && state.WorkflowTaskRetryAt == nil {
-			blocked = append(blocked, runID)
-		}
-	}
-	m.WorkflowExecutionStateStore.mu.RUnlock()
-	m.RunStore.mu.RLock()
-	var runIDs []string
-	for _, runID := range blocked {
-		if run := m.RunStore.runs[runID]; run != nil && run.ConfigError == "" {
-			runIDs = append(runIDs, runID)
-		}
-	}
-	m.RunStore.mu.RUnlock()
-	slices.Sort(runIDs)
-	if limit > 0 && len(runIDs) > limit {
-		runIDs = runIDs[:limit]
-	}
-	return runIDs, nil
-}
-
 func (m *ExecutionManager) Append(runID, treeID, branchID string, event history.Event) (int64, error) {
 	var eventID int64
 	err := m.runInTx(false, func(tx execution.ExecutionTx) error {

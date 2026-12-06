@@ -24,10 +24,6 @@ const (
 	dueItemLimit = 1000
 	// dueFireConcurrency 是扫描器挂上的到期事项同时触发的上限：一批事项同时到期时 handler 事务不超过这么多。
 	dueFireConcurrency = 16
-	// unindexedDueScanEvery 与 unindexedDueLimit：每这么多轮按 state 现算一次缺到期列的行（ListUnindexedDueRunIDs，
-	// 默认间隔下约 30 秒），每次至多这么多个 Run。这一项只为滚动升级期间上一版本副本写下的行存在，下一版本删除。
-	unindexedDueScanEvery = 15
-	unindexedDueLimit     = 500
 	// unknownRunTaskKindDelay 是不认识种类的行每次推后的时长：这样的行每分钟至多记一次 WARN，也不堵在到期列表的队头。
 	unknownRunTaskKindDelay = time.Minute
 )
@@ -43,8 +39,7 @@ type DueScanner struct {
 
 func (DueScanner) Name() string { return "workflow-due-scanner" }
 
-// Start 运行两个独立的循环，ctx 取消且两者都返回后返回：到期事项（armDueItems，含 sticky schedule-to-start 期限；每
-// unindexedDueScanEvery 轮含第一轮另外按 state 现算一次缺到期列的行，ScanUnindexedDue）与到期投递意图的补投
+// Start 运行两个独立的循环，ctx 取消且两者都返回后返回：到期事项（armDueItems，含 sticky schedule-to-start 期限）与到期投递意图的补投
 // （scanDeliveries）。两个循环都立即扫描一轮（进程启动或刚成为 leader 时，已到期的事项不再等一个间隔），之后每隔 Interval 扫描；
 // 一边慢（例如大批投递入队）不推后另一边。
 func (d DueScanner) Start(ctx context.Context) error {
@@ -52,17 +47,10 @@ func (d DueScanner) Start(ctx context.Context) error {
 	if interval <= 0 {
 		interval = DefaultDueScanInterval
 	}
-	round := 0
 	scanItems := func(ctx context.Context) {
 		if _, err := d.Server.armDueItems(d.Server.clock.Now()); err != nil {
 			d.Server.logger.Error("workflow due item scan incomplete", "err", err)
 		}
-		if round%unindexedDueScanEvery == 0 {
-			if _, err := d.Server.ScanUnindexedDue(); err != nil {
-				d.Server.logger.Error("workflow unindexed due scan incomplete", "err", err)
-			}
-		}
-		round++
 	}
 	scanDeliveries := func(ctx context.Context) {
 		if _, err := d.Server.scanDeliveries(ctx, d.Server.clock.Now()); err != nil {
@@ -378,37 +366,4 @@ func (d *dueInFlightSet) len() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return len(d.refs)
-}
-
-// ScanUnindexedDue 按 state 现算缺到期列的行（ListUnindexedDueRunIDs，至多 unindexedDueLimit 个 Run）并挂到 timer gate
-// 上：已 started 的 open WFT 的超时（WorkflowTaskTimeoutDeadline）、blocked 的 Run 的重试时刻（BlockedRetryAt）。这样的行
-// 只来自滚动升级期间不写到期列的上一版本副本；返回挂上的事项数。下一版本删除（见 TODO.md）。
-func (s *Server) ScanUnindexedDue() (int, error) {
-	runIDs, err := s.mgr.ListUnindexedDueRunIDs(unindexedDueLimit)
-	if err != nil || len(runIDs) == 0 {
-		return 0, err
-	}
-	states, err := s.mgr.ListWorkflowExecutionStates(runIDs)
-	if err != nil {
-		return 0, err
-	}
-	armed := 0
-	for _, runID := range runIDs {
-		state := states[runID]
-		if state == nil {
-			continue
-		}
-		if scheduledEventID, deadline, ok := state.WorkflowTaskTimeoutDeadline(); ok {
-			s.armDue(workflowTaskTimeoutRef(runID, scheduledEventID), deadline)
-			armed++
-		}
-		if retryAt, blocked := state.BlockedRetryAt(s.wftBackoffBase, s.wftBackoffCap); blocked {
-			s.armDue(timerRef{Kind: timerWorkflowTaskRetry, RunID: runID}, retryAt)
-			armed++
-		}
-	}
-	if armed > 0 {
-		s.logger.Info("due items without due columns armed (rows written by an older version)", "runs", len(runIDs), "items", armed)
-	}
-	return armed, nil
 }

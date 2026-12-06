@@ -50,11 +50,6 @@ type DueItemStore interface {
 	// 范围扫描的查询；MySQL 上合成一条 UNION ALL。sticky 回落只按会话有 Worker 与调度时间选取，会话是否仍
 	// 有效由触发时的 FallBackStickySession 判定。
 	ListDueItems(dueBefore time.Time, limit int) ([]DueItem, error)
-	// ListUnindexedDueRunIDs 返回到期列为 NULL、按 state 却有到期事项的 Running Run（至多 limit 个，升序）：已 started
-	// 的 open WFT 没有 workflow_task_timeout_at，或 blocked 的 Run 没有 workflow_task_retry_at。这样的行只来自不写
-	// 到期列的上一版本副本（滚动升级期间），扫描器按 state 现算截止时间。下一版本删除（见 TODO.md）。内存后端没有
-	// 上一版本写下的行，只返回不经 RecordWorkflowTaskFailure、直接追加 WorkflowTaskFailed 而没有重试时刻的 blocked Run。
-	ListUnindexedDueRunIDs(limit int) ([]string, error)
 }
 
 // DueTime 把到期时间截到毫秒。到期列是 DATETIME(3)，MySQL 写入时把亚毫秒部分四舍五入；所有到期时间在写入前向下

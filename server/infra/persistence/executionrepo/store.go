@@ -473,8 +473,6 @@ type gormExecutionTx struct {
 	sessions map[string]*txStickySession
 	// storedAttributes 是 states 里每个 Run 在加锁读取（或创建）时已写入库的搜索属性。
 	storedAttributes map[string]map[string]string
-	// staleDueColumns 记下加锁读到的行里到期列与 state 不一致的 Run（见 dueColumnsStale），flushStates 把这两列改写正确。
-	staleDueColumns map[string]bool
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。
 	locks *execution.LockTracker
 	// checkSchedule 为 true 时提交前核对 WFT 调度（只在测试二进制的 RunInTx 里），wroteWorkflowTask 记下本事务写过

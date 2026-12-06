@@ -115,9 +115,7 @@ func TestDueScanTriggersRaceBusinessTransactions(t *testing.T) {
 }
 
 // 已 started 的 WFT 的 start-to-close 超时由两个 Server 的扫描反复触发，同时 Signal 不断到达（进 Run 的缓冲区）：超时
-// 只记一次、同事务调度下一个 WFT，缓冲的 Signal 全部写入 History，没有事务失败。MySQL 上这一行另外带着上一版本副本
-// 留下的旧 workflow_task_retry_at（Run 不在 blocked）：扫描每轮读出它、触发的事务加锁读到这一行时把它改写为 NULL
-// （dueColumnsStale）。
+// 只记一次、同事务调度下一个 WFT，缓冲的 Signal 全部写入 History，没有事务失败。
 func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
 	ctx := context.Background()
 	var stores, secondStores assembly.Stores
@@ -170,12 +168,6 @@ func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if db != nil {
-		if err := db.Exec("UPDATE tenuto_execution_states SET workflow_task_retry_at = ? WHERE run_id = ?", time.Now().Add(-time.Minute), runID).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	const signalers, signalsEach = 4, 10
 	stop := make(chan struct{})
 	var scanners, senders sync.WaitGroup

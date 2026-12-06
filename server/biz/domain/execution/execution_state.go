@@ -75,7 +75,7 @@ type WorkflowExecutionState struct {
 	BufferedSizeBytes  int64 `json:"buffered_size_bytes,omitempty"`
 	// WorkflowTaskRetryAt 是 blocked 的 Run 重试 WFT 的时刻（到期索引 DueWorkflowTaskRetry）：WFT 失败把 Run 带进 blocked
 	// 的事务按当时的退避参数写入（RecordWorkflowTaskFailure，截到毫秒），WFT 生命周期事件与终态清空。为 nil 而 Run blocked
-	// 时（上一版本写下的行、或从 History 重建的 state），BlockedRetryAt 按退避参数现算。
+	// 时（从 History 重建的 state），BlockedRetryAt 按退避参数现算。
 	WorkflowTaskRetryAt *time.Time `json:"workflow_task_retry_at,omitempty"`
 	patch               WorkflowExecutionStatePatch
 }
@@ -327,7 +327,7 @@ func (s *WorkflowExecutionState) SetWorkflowTaskRetryAt(retryAt *time.Time) {
 	s.setWorkflowTaskRetryAt(dueTimePtr(retryAt))
 }
 
-// BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：持久化的 WorkflowTaskRetryAt；没有时（上一版本写下的行）
+// BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：持久化的 WorkflowTaskRetryAt；没有时（从 History 重建的 state）
 // 为最近一次 WorkflowTaskFailed 加当前档位的退避。Run 不在 blocked 时 blocked 为 false。退避到期之前到达的事实只写入
 // History，由这次重试一并处理。扫描器按 workflow_task_retry_at 读出的事项与这里用的是同一个值。
 func (s *WorkflowExecutionState) BlockedRetryAt(base, cap time.Duration) (retryAt time.Time, blocked bool) {
