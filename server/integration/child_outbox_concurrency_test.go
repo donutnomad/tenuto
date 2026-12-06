@@ -210,3 +210,89 @@ func childRows(t *testing.T, mgr execution.ExecutionManager) []*execution.RunTas
 	}
 	return rows
 }
+
+// 多个父子 Run 同时进入终态（子 Run 完成、父 Run 终止）：终态事务各自写 child_close 与 parent_close_policy，同时按键删除自己
+// 的投递意图。MySQL 上两个处理不同 Run 的终态事务不会因 tenuto_run_tasks 的间隙锁互相等待（日志里没有 deadlock victim 的
+// 重放 WARN；测试只断言结果，重放次数由运行日志统计），所有子 Workflow 与子关联落到终态，行全部删除。
+func TestChildOutboxConcurrentTerminalTransactions(t *testing.T) {
+	defer execution.SetChildOutboxForTest(true)()
+	ctx := context.Background()
+	openStores := newReopenableWorkflowStores(t)
+	stores := openStores()
+	newServer := func(stores assembly.Stores) *engine.Server {
+		server := assembly.NewServer(assembly.Options{Stores: stores, WorkflowQueue: memory.NewTaskQueue(256), ActivityRouter: memory.NewActivityQueueRouter(64)})
+		t.Cleanup(server.Stop)
+		return server
+	}
+	servers := []*engine.Server{newServer(stores), newServer(openStores())}
+	parentWF, childWF := &program.WorkflowConfig{Type: "child-outbox-term-parent", Program: programtest.Noop()}, &program.WorkflowConfig{Type: "child-outbox-term-child", Program: programtest.Noop()}
+	for _, server := range servers {
+		for _, wf := range []*program.WorkflowConfig{parentWF, childWF} {
+			if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, wf); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	const pairs = 12
+	type pair struct {
+		parentRunID, childRunID string
+		link                    *execution.ChildWorkflowState
+	}
+	var all []pair
+	for i := range pairs {
+		server := servers[i%2]
+		parentRunID, err := startedRunID(server.StartWorkflow(ctx, "", parentWF.Type, fmt.Sprintf("child-outbox-term-%d", i), "", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := commitQuietly(ctx, server, stores.Executions, parentRunID, historypkg.Command{
+			Type: historypkg.CmdStartChildWorkflow, ChildID: "#c1", WorkflowType: childWF.Type, ParentClosePolicy: protocol.ParentClosePolicyRequestCancel,
+		}); err != nil {
+			t.Fatalf("pair %d: start child: %v", i, err)
+		}
+		link := onlyChildLink(t, stores.Executions, parentRunID)
+		all = append(all, pair{parentRunID: parentRunID, childRunID: link.ChildRunID, link: link})
+	}
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i, p := range all {
+		server, other := servers[i%2], servers[(i+1)%2]
+		wg.Go(func() {
+			<-start
+			_ = commitQuietly(ctx, other, stores.Executions, p.childRunID, historypkg.Command{Type: historypkg.CmdCompleteWorkflow})
+		})
+		wg.Go(func() {
+			<-start
+			if err := server.TerminateWorkflow(ctx, "", "", p.parentRunID, "stop"); err != nil {
+				t.Errorf("pair %d: terminate parent: %v", i, err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		pending := 0
+		for _, p := range all {
+			stored, _, err := stores.Executions.GetChildWorkflowState(p.parentRunID, p.link.ScheduledEventID)
+			if err != nil || !stored.IsTerminal() {
+				pending++
+			}
+		}
+		if pending == 0 && len(childRows(t, stores.Executions)) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d child links not terminal after the concurrent close, rows %+v", pending, childRows(t, stores.Executions))
+		}
+		for _, server := range servers {
+			if _, err := server.ScanDue(ctx); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
