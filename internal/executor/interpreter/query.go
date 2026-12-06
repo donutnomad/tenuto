@@ -52,7 +52,7 @@ func (QueryEvaluator) EvaluateQuery(ctx context.Context, wf *program.WorkflowCon
 		return nil, true, err.Error()
 	}
 	// 结果 map 里的 record（Query 结果里的 struct 值）按类型表编码。
-	result, err := RecordToMap(api.level, api.registry, closureOutputMap(output))
+	result, err := RecordToMap(api.level, api.registry, closureOutputMap(api.level, output))
 	if err != nil {
 		return nil, true, err.Error()
 	}

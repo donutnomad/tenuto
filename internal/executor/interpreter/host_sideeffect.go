@@ -12,6 +12,7 @@ import (
 
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/wlang/capability"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	"github.com/donutnomad/wlang/types"
 	"github.com/google/uuid"
@@ -47,7 +48,7 @@ func (api *runtimeWorkflowAPI) SideEffect(ctx workflowContext, f any) SideEffect
 		e.evalErr = err
 		runtime.Goexit()
 	}
-	e.recordMarker("SideEffect", id, map[string]any{"value": api.markerValue(out.Go())})
+	e.recordMarker("SideEffect", id, map[string]any{"value": api.markerValue(api.closureResult(out))})
 	return SideEffectFuture{executor: e, id: id}
 }
 
@@ -163,7 +164,16 @@ func (api *runtimeWorkflowAPI) invokeMSEClosure(f any, ctx workflowContext) any 
 		api.executor.evalErr = err
 		runtime.Goexit()
 	}
-	return out.Go()
+	return api.closureResult(out)
+}
+
+// closureResult 是闭包返回值交给宿主的 Go 值：v2 下 any 槽位里的装箱元素经 types.Unbox 还原成 v1 形态，
+// json.Marshal 与反射归一都不认识装箱的 types.Value；v1 直接取 .Go()。
+func (api *runtimeWorkflowAPI) closureResult(v types.Value) any {
+	if api.level == capability.V1 {
+		return v.Go()
+	}
+	return types.Unbox(v)
 }
 
 // mseEquals 照 Temporal isEqualValue+ decodeValue：

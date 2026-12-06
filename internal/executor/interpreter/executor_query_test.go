@@ -9,6 +9,7 @@ import (
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/wlang/capability"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	"github.com/donutnomad/wlang/types"
 )
@@ -62,7 +63,7 @@ func queryViaReplay(t *testing.T, src string, events []history.Event, name strin
 		out.errMsg = err.Error()
 		return out
 	}
-	out.result = closureOutputMap(res)
+	out.result = closureOutputMap(capability.V1, res)
 	if failure, ok := out.result[queryHandlerFailureKey].(string); ok && failure != "" {
 		out.rejected = true
 		out.errMsg = failure
