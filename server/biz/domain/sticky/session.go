@@ -5,13 +5,13 @@ package sticky
 import "time"
 
 // ScheduleToStartTimeout 是 sticky 投递等待 sticky Worker 领取的时长，与 Temporal 的缺省值相同：从 WFT 的调度时刻
-// 起算，到期后 WFT 改投普通队列，回落扫描清除会话。
+// 起算，到期后 WFT 改投普通队列：期限是到期索引的一种（execution.DueStickyFallback），到期时 sticky 回落事务清除会话。
 const ScheduleToStartTimeout = 5 * time.Second
 
 // Session 是 Run 的 sticky 会话：完成上一个 WFT 的增量 Worker，以及绑定时 Run 的执行代数与绑定所依据的
 // WorkflowTaskCompleted 事件 ID。它只决定把下一个 WFT 先投给谁，不参与正确性 fence：Workflow Task 的完成由执行代数、
 // 激活 ID 与调度事件 ID 校验。会话由 WFT 完成事务写入（Assign、Cleared），有效性按 WorkflowTaskView 惰性判定：
-// WFT 超时或失败、reset、Run 结束之后它不再 Bound，不需要谁去清除；回落扫描顺手清理选到的失效会话。
+// WFT 超时或失败、reset、Run 结束之后它不再 Bound，不需要谁去清除；sticky 回落事务顺手清理到期索引选到的失效会话。
 //
 // 会话存在 tenuto_execution_states 同一行（execution.StickySessionStore），WorkerIdentity、WorkerBuildID 与
 // Generation 就是原来的 sticky_worker_identity、sticky_worker_build_id、sticky_generation 三列。

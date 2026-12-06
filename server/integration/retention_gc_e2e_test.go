@@ -254,55 +254,13 @@ func TestGCEndToEndReclaimsClosedWorkflowData(t *testing.T) {
 		{"tenuto_activity_states", "run_id = ?", runID},
 		{"tenuto_timer_states", "run_id = ?", runID},
 		{"tenuto_child_workflow_states", "run_id = ?", runID},
-		// 验收 11：task_dispatches 是增速最快、v1 方案漏过的那张表。
-		{"tenuto_task_dispatches", "run_id = ?", runID},
+		{"tenuto_run_tasks", "run_id = ?", runID},
 		{"tenuto_history_tree", "tree_id = ?", treeID},
 		{"tenuto_deletion_tasks", "tree_id = ?", treeID},
 	} {
 		if n := gcCountRows(t, db, c.table, c.where, c.arg); n != 0 {
 			t.Errorf("%s: %d rows remain after collection, want 0", c.table, n)
 		}
-	}
-}
-
-// ============================================================================
-// 验收 11 专项：task_dispatches 被清理
-//
-// 单列一个用例是因为上一条里 dispatch 行可能已被正常执行路径消费掉，那样断言就恒过。
-// 这里在关闭后**确认 dispatch 行确实存在**，再验它被 GC 删掉。
-// ============================================================================
-
-func TestGCEndToEndReclaimsTaskDispatches(t *testing.T) {
-	ctx := context.Background()
-	h := newGCHarness(t, gcTestRetention)
-	h.start(t, ctx)
-
-	runID := h.runToCompletion(t, ctx, "gc-e2e-dispatch")
-	db := h.db(t)
-	treeID := treeIDOf(t, db, runID)
-
-	// 造一条属于该 run 的 dispatch 行：真实链路里 dispatch 可能已被消费删除，
-	// 而本条验收要证明的是「GC 会清理残留的 dispatch」，故显式留一条。
-	if err := db.Exec(
-		"INSERT INTO tenuto_task_dispatches "+
-			"(namespace, task_type, run_id, scheduled_event_id, attempt, status, created_at, updated_at) "+
-			"VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-		protocol.DefaultNamespace, string(protocol.TaskTypeWorkflow), runID, int64(9991), 1, "pending",
-		time.Now(), time.Now()).Error; err != nil {
-		t.Fatalf("seed task dispatch: %v", err)
-	}
-	if n := gcCountRows(t, db, "tenuto_task_dispatches", "run_id = ?", runID); n == 0 {
-		t.Fatal("seeded dispatch row missing — 断言会恒过")
-	}
-
-	expireDeletionTasks(t, db)
-	h.gc.RunOnce(ctx)
-
-	if n := gcCountRows(t, db, "tenuto_task_dispatches", "run_id = ?", runID); n != 0 {
-		t.Fatalf("%d task_dispatches rows survived GC —— 增速最快的那张表没被清理", n)
-	}
-	if n := gcCountRows(t, db, "tenuto_deletion_tasks", "tree_id = ?", treeID); n != 0 {
-		t.Fatalf("deletion task survived a successful collection")
 	}
 }
 

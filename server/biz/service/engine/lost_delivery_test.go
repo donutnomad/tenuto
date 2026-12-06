@@ -61,7 +61,7 @@ func stickyWorkerContext(identity string) context.Context {
 }
 
 // 故障注入里的丢失路径：WFT 投给 sticky Worker，TaskQ 在 sticky 期限前把它交给目标 Worker；Server 准备这份
-// lease 之前，sticky 期限扫描（队列负责回落时只清 sticky、不重投）清除了会话。修复前准备时按代数不匹配 Ack
+// lease 之前，sticky 回落（队列负责回落时只清 sticky、不重投）清除了会话。修复前准备时按代数不匹配 Ack
 // 丢弃，WFT 没有任何投递，Run 永久停住。
 func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
 	srv, mgr, workflowTasks, _ := newLostDeliveryServer(t)
@@ -81,9 +81,7 @@ func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, cleared, err := mgr.ClearStickySession(bound); err != nil || !cleared {
-		t.Fatalf("clear sticky: cleared=%v err=%v", cleared, err)
-	}
+	clearStickyForTest(t, mgr, runID)
 
 	ctx, cancel := context.WithTimeout(stickyWorkerContext("worker-a"), 2*time.Second)
 	defer cancel()
@@ -247,6 +245,20 @@ func bindStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID, work
 	return session
 }
 
+// clearStickyForTest 在一个事务里清除 Run 的 sticky 会话（与全量完成、sticky 回落的清除相同）。
+func clearStickyForTest(t *testing.T, mgr execution.ExecutionManager, runID string) {
+	t.Helper()
+	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		session, err := tx.GetStickySessionForUpdate(runID)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStickySession(session.Cleared())
+	}); err != nil {
+		t.Fatalf("clear sticky: %v", err)
+	}
+}
+
 // afterPrepareReadManager 在 armed 之后第一次读 sticky 会话（准备 lease 时）之后执行 afterRead 一次：lease 按读到的
 // 会话与代数准备，领取事务看到 afterRead 之后的状态。
 type afterPrepareReadManager struct {
@@ -267,8 +279,8 @@ func (m *afterPrepareReadManager) GetStickySession(runID string) (sticky.Session
 // sticky 会话在准备 lease 之后、领取事务之前被清除：sticky 不参与 fence，这份投递照常开始，不需要放回队列重新准备。
 func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
 	mgr := &afterPrepareReadManager{ExecutionManager: memory.NewExecutionManager()}
-	mgr.afterRead = func(runID string, session sticky.Session, _ *execution.WorkflowExecutionState) {
-		_, _, _ = mgr.ExecutionManager.ClearStickySession(session)
+	mgr.afterRead = func(runID string, _ sticky.Session, _ *execution.WorkflowExecutionState) {
+		clearStickyForTest(t, mgr.ExecutionManager, runID)
 	}
 	workflowTasks := memory.NewTaskQueue(16)
 	srv := assembleServer(mgr, workflowTasks, memory.NewTaskQueue(16))

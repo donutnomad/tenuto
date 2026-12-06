@@ -134,8 +134,8 @@ func TestTimerFireAndRunCloseLockInSameOrder(t *testing.T) {
 	})
 }
 
-// 已结束的 Run 不清 sticky 会话（惰性失效）：它们不能占住回落扫描的名额。终态清空 open WFT 的调度时间，回落扫描的索引
-// 范围只经过仍有待领取 WFT 的 Run。扫描按调度时间升序取前 limit 行，已结束的 Run 调度得更早。
+// 已结束的 Run 不清 sticky 会话（惰性失效）：它们不能占住到期索引 sticky 回落段的名额。终态清空 open WFT 的调度时间，
+// 这一段的索引范围只经过仍有待领取 WFT 的 Run。这一段按调度时间升序取前 limit 行，已结束的 Run 调度得更早。
 func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
 	store := requireMySQL(t)
 	const limit = 3
@@ -181,17 +181,19 @@ func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
 	const live = "run-sticky-99-live"
 	prepare(live, time.Now().Add(-sticky.ScheduleToStartTimeout-time.Minute))
 
-	candidates, err := store.Executions.ListStickyFallbackCandidates(time.Now().Add(-sticky.ScheduleToStartTimeout), limit)
+	items, err := store.Executions.ListDueItems(time.Now(), limit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	foundLive := false
-	for _, candidate := range candidates {
-		state := candidate.State
-		if state.IsTerminal() {
-			t.Errorf("回落扫描返回了已结束的 Run %s（status=%s）", state.RunID, state.Status)
+	for _, item := range items {
+		if item.Kind != execution.DueStickyFallback {
+			continue
 		}
-		foundLive = foundLive || state.RunID == live
+		if item.RunID != live {
+			t.Errorf("sticky 回落段返回了已结束的 Run %s", item.RunID)
+		}
+		foundLive = foundLive || item.RunID == live
 	}
 	if !foundLive {
 		t.Errorf("需要回落的运行中 Run %s 不在扫描结果里：limit 被已结束的 Run 占满", live)

@@ -121,11 +121,10 @@ CREATE TABLE `tenuto_execution_states` (
   INDEX `idx_workflow_execution_states_open_wft` (`open_workflow_task_event_id`),
   INDEX `idx_workflow_execution_states_needs_wft` (`needs_workflow_task`),
   INDEX `idx_workflow_execution_states_is_reset` (`is_reset`),
-  -- 上一版本的 sticky 回落扫描用的索引与 sticky_expires_at 列：本版本不读它们，只在写 sticky 会话时把这一列置 NULL，
-  -- 留给滚动升级期间的上一版本副本，下一版迁移删除。
+  -- 旧的 sticky 期限列 sticky_expires_at 与索引：本版本与上一版本都不读它们，本版本也不再写，下一版迁移删除。
   INDEX `idx_wf_exec_states_sticky_fallback` (`sticky_worker_identity`, `sticky_expires_at`),
-  -- sticky 回落扫描（ListStickyFallbackCandidates）的索引：open_workflow_task_scheduled_at 只在有待领取的 WFT 时非空，
-  -- 范围扫描只经过等待领取超过 sticky schedule-to-start 期限的 WFT，sticky_worker_identity 在索引里过滤。
+  -- 到期索引的 sticky 回落段（ListDueItems 的 DueStickyFallback）：open_workflow_task_scheduled_at 只在有待领取的 WFT 时
+  -- 非空，范围扫描只经过期限已进入窗口的 WFT，sticky_worker_identity 在索引里过滤。
   INDEX `idx_wf_exec_states_sticky_open_wft` (`open_workflow_task_scheduled_at`, `sticky_worker_identity`),
   -- 到期扫描（ListDueItems）的单列范围索引。
   INDEX `idx_wf_exec_states_wft_timeout` (`workflow_task_timeout_at`),
@@ -197,6 +196,7 @@ CREATE TABLE `tenuto_config_active` (
   PRIMARY KEY (`namespace`, `workflow_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+-- 已退役的任务派发记录：本版本不再引用（没有 PO），下一版迁移删除。
 CREATE TABLE `tenuto_task_dispatches` (
   `namespace`          VARCHAR(191) NOT NULL DEFAULT 'default',
   `task_type`          VARCHAR(32)  NOT NULL,

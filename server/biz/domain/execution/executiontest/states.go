@@ -608,8 +608,15 @@ func ExecutionStateContract(t *testing.T, newManager func(t *testing.T) executio
 	if err != nil {
 		t.Fatal(err)
 	}
-	if generation, cleared, err := manager.ClearStickySession(session); err != nil || !cleared || generation != session.Generation+1 {
-		t.Fatalf("clear sticky: cleared=%v generation=%d err=%v", cleared, generation, err)
+	inTx(t, manager, func(tx execution.ExecutionTx) error {
+		locked, err := tx.GetStickySessionForUpdate(runID)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStickySession(locked.Cleared())
+	})
+	if cleared, _, err := manager.GetStickySession(runID); err != nil || cleared != session.Cleared() {
+		t.Fatalf("clear sticky: session=%+v err=%v, want %+v", cleared, err, session.Cleared())
 	}
 	if state = requireProjection("sticky cleared"); !state.Blocked.Blocked {
 		t.Errorf("after clearing sticky: blocked=%+v", state.Blocked)

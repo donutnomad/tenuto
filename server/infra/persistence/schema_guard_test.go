@@ -38,22 +38,24 @@ var poModels = []any{
 	&executionrepo.BufferedEventPO{},
 	&definitionrepo.WorkflowConfigPO{},
 	&definitionrepo.WorkflowConfigActivePO{},
-	&dispatchrepo.TaskDispatchPO{},
 	&dispatchrepo.ActivityWorkerVersionPO{},
 	&schedulerepo.SchedulePO{},
 	&batchrepo.BatchOperationPO{},
 }
 
 // schemaOnlyTables 是 schema.sql 里没有 PO 的表：leader 选主的两张表由 dbleader 读写，
-// 它的行类型不导出。
+// 它的行类型不导出；已退役的 tenuto_task_dispatches 本版本不再引用，下一版迁移删除（见 TODO.md）。
 var schemaOnlyTables = []string{
 	"tenuto_leader_lock",
 	"tenuto_leader_lock_members",
+	"tenuto_task_dispatches",
 }
 
-// schemaOnlyColumns 记录允许只出现在 schema.sql、没有 PO 字段的列。目前为空：
-// 任何这类差异都应被视为漂移并显式登记，而不是默默放过。
-var schemaOnlyColumns = map[string][]string{}
+// schemaOnlyColumns 记录允许只出现在 schema.sql、没有 PO 字段的列。任何这类差异都应被视为漂移并显式登记，
+// 而不是默默放过。sticky_expires_at 是旧的 sticky 期限列：本版本不再引用（插入也不带它），下一版迁移删除。
+var schemaOnlyColumns = map[string][]string{
+	"tenuto_execution_states": {"sticky_expires_at"},
+}
 
 // tableNamer 与 mysqlDDL 由每个 PO 实现。
 type tableNamer interface {

@@ -85,8 +85,8 @@ cache budget = worker memory limit
 与 Temporal 相同：
 
 - Worker 增量完成一个 Workflow Task 时，Run 在同一个完成事务里绑定到这个 Worker（sticky 会话，对应 Temporal 的 `SetStickyTaskQueue`）。完成同时调度的下一个 Workflow Task 无论由哪个副本投递，都先投给它。绑定不随时间失效，Activity、Timer 或等待 Signal 持续多久，下一个 Workflow Task 仍投给它。
-- 绑定之后调度的 Workflow Task 投到该 Worker 的 sticky 队列。sticky schedule-to-start（固定 5s）从 Workflow Task 的**调度时刻**起算，投递晚了不推后它。Worker 在期限内领取，Workflow Task 消费缓存里的 session；期限过后仍未领取，Server 清除绑定，把这个 Workflow Task 改投普通队列。
-- Workflow Task 超时或失败（`non_deterministic_error`、`workflow_panic`、`payload_size_limit_exceeded` 等）之后绑定失效，下一次执行走普通队列；reset 与 Run 结束同样让绑定失效。失效按 History 判定，不需要单独清除；回落扫描遇到失效的绑定时顺手清除。
+- 绑定之后调度的 Workflow Task 投到该 Worker 的 sticky 队列。sticky schedule-to-start（固定 5s）从 Workflow Task 的**调度时刻**起算，投递晚了不推后它。Worker 在期限内领取，Workflow Task 消费缓存里的 session；期限过后仍未领取，Server 清除绑定，把这个 Workflow Task 改投普通队列。期限是持久的到期事项（从 Workflow Task 的调度时间推导，不另存）：定向投递的副本按期限挂 timer，副本退出时由到期扫描的 leader 在期限前挂上，回落准时，不依赖投递它的副本存活。回落与 Worker 的迟到领取在 Run 的 state 行锁下只有一方生效：先领取的照常执行，回落之后领到的定向投递按普通投递开始，已开始的不再开始第二次。
+- Workflow Task 超时或失败（`non_deterministic_error`、`workflow_panic`、`payload_size_limit_exceeded` 等）之后绑定失效，下一次执行走普通队列；reset 与 Run 结束同样让绑定失效。失效按 History 判定，不需要单独清除；失效绑定上待领取 Workflow Task 的期限到期时顺手清除。
 - Workflow Task 由完整 History 完成（Worker 没有配置 Execution Cache、任务的 executor ABI 与 Worker 不一致，或这次任务没有走增量）时，完成事务清除绑定，对应 Temporal 完成请求不带 sticky 属性时的 `ClearStickyTaskQueue`：之后的 Workflow Task 走普通队列，不再先投给上一个增量 Worker。Server 因新事实或恢复写入的重做（`unhandled_events`、`run_resumed`）不是 Worker 的失败，绑定保留。
 - sticky 只决定路由，不参与 Workflow Task 完成的校验：完成按 Execution Generation 与激活 ID 校验，与 Temporal 只校验 scheduled / started event ID 相同。
 

@@ -261,6 +261,8 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 		}
 		return protocol.TaskLease{}, false, nil
 	}
+	// 已领取：sticky 回落不再适用，停掉投递时挂的加速 timer，免得它 5 秒后空开一个加锁事务。
+	s.stopStickyFallback(lease.Task.RunID, scheduledEventID)
 	s.armWorkflowTaskTimeout(lease.Task.RunID, scheduledEventID, now.Add(timeout))
 	return lease, true, nil
 }

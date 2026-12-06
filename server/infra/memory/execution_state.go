@@ -2,12 +2,8 @@ package memory
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 	"sync"
-	"time"
 
-	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/sticky"
@@ -39,48 +35,6 @@ func (s *WorkflowExecutionStateStore) GetStickySession(runID string) (sticky.Ses
 		return sticky.Session{}, nil, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 	}
 	return s.sessionLocked(runID), execution.CloneWorkflowExecutionState(state), nil
-}
-
-// clearStickySession 见 ExecutionManager.ClearStickySession。
-func (s *WorkflowExecutionStateStore) clearStickySession(seen sticky.Session) (int64, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	runID := seen.RunID
-	if _, ok := s.states[runID]; !ok {
-		return 0, false, fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
-	}
-	session := s.sessionLocked(runID)
-	if session.Generation != seen.Generation || session.BoundEventID != seen.BoundEventID {
-		return session.Generation, false, nil
-	}
-	session = session.Cleared()
-	s.sessions[runID] = session
-	return session.Generation, true, nil
-}
-
-// ListStickyFallbackCandidates 按调度时间（同一时刻按 runID）升序返回候选，判据同 MySQL 的查询。
-func (s *WorkflowExecutionStateStore) ListStickyFallbackCandidates(scheduledBefore time.Time, limit int) ([]execution.StickyFallbackCandidate, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var candidates []execution.StickyFallbackCandidate
-	for runID, state := range s.states {
-		session := s.sessionLocked(runID)
-		scheduledAt := state.WorkflowTask.OpenScheduledAt
-		if state.Status != history.StatusRunning || session.WorkerIdentity == "" || scheduledAt == nil || scheduledAt.After(scheduledBefore) {
-			continue
-		}
-		candidates = append(candidates, execution.StickyFallbackCandidate{Session: session, State: execution.CloneWorkflowExecutionState(state)})
-	}
-	slices.SortFunc(candidates, func(a, b execution.StickyFallbackCandidate) int {
-		if c := a.State.WorkflowTask.OpenScheduledAt.Compare(*b.State.WorkflowTask.OpenScheduledAt); c != 0 {
-			return c
-		}
-		return strings.Compare(a.State.RunID, b.State.RunID)
-	})
-	if limit > 0 && len(candidates) > limit {
-		candidates = candidates[:limit]
-	}
-	return candidates, nil
 }
 
 // putSession 写入事务提交的 sticky 会话。

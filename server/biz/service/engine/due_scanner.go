@@ -43,9 +43,9 @@ type DueScanner struct {
 
 func (DueScanner) Name() string { return "workflow-due-scanner" }
 
-// Start 运行两个独立的循环，ctx 取消且两者都返回后返回：到期事项（armDueItems，每 unindexedDueScanEvery 轮含第一轮
-// 另外按 state 现算一次缺到期列的行，ScanUnindexedDue）与投递意图的补投（scanDeliveries：sticky 期限回落与到期的投递
-// 意图）。两个循环都立即扫描一轮（进程启动或刚成为 leader 时，已到期的事项不再等一个间隔），之后每隔 Interval 扫描；
+// Start 运行两个独立的循环，ctx 取消且两者都返回后返回：到期事项（armDueItems，含 sticky schedule-to-start 期限；每
+// unindexedDueScanEvery 轮含第一轮另外按 state 现算一次缺到期列的行，ScanUnindexedDue）与到期投递意图的补投
+// （scanDeliveries）。两个循环都立即扫描一轮（进程启动或刚成为 leader 时，已到期的事项不再等一个间隔），之后每隔 Interval 扫描；
 // 一边慢（例如大批投递入队）不推后另一边。
 func (d DueScanner) Start(ctx context.Context) error {
 	interval := d.Interval
@@ -84,16 +84,13 @@ func (d DueScanner) Start(ctx context.Context) error {
 type DueScanResult struct {
 	// DueItems 是挂到本进程 timer gate 上的到期事项数（窗口内到期的与已过期的）。
 	DueItems int
-	// StickyFallbacks 是清除的过期 sticky 会话数。
-	StickyFallbacks int
 	// Delivered 是投出的任务数；Stale 是按 state 判定已陈旧并删除的投递意图数。
 	Delivered int
 	Stale     int
 }
 
-// ScanDue 是一轮扫描：先把窗口内到期的事项挂到本进程的 timer gate 上（armDueItems），再处理 sticky schedule-to-start
-// 期限已过的 Run（fallbackExpiredStickyAssignments），最后读 fire_at 已到的投递意图（至多 dueScanLimit 条），逐行按 state
-// 判定陈旧（scanRunTask）：陈旧的删除，其余投递并记一次投递，下一次补投在 RunTaskRedeliveryWait 之后。单行失败不影响
+// ScanDue 是一轮扫描：先把窗口内到期的事项（含 sticky schedule-to-start 期限）挂到本进程的 timer gate 上
+// （armDueItems），再读 fire_at 已到的投递意图（至多 dueScanLimit 条），逐行按 state 判定陈旧（scanRunTask）：陈旧的删除，其余投递并记一次投递，下一次补投在 RunTaskRedeliveryWait 之后。单行失败不影响
 // 其余行，错误汇总返回。
 //
 // 到期的行来自：提交副本在快路径投递前退出（立即行的 fire_at 是提交时刻加 RunTaskFastPathGrace）、投递失败的推后、
@@ -106,16 +103,13 @@ func (s *Server) ScanDue(ctx context.Context) (DueScanResult, error) {
 	return result, errors.Join(armErr, err)
 }
 
-// scanDeliveries 是一轮扫描里投递意图的部分：sticky 期限回落与到期投递意图的补投（见 ScanDue）。
+// scanDeliveries 是一轮扫描里投递意图的部分：到期投递意图的补投（见 ScanDue）。
 func (s *Server) scanDeliveries(ctx context.Context, now time.Time) (DueScanResult, error) {
 	var result DueScanResult
 	var errs []error
-	fallbacks, err := s.fallbackExpiredStickyAssignments(now)
-	result.StickyFallbacks = fallbacks
-	errs = append(errs, err)
 	tasks, err := s.mgr.ListDueRunTasks(now, dueScanLimit)
 	if err != nil {
-		return result, errors.Join(append(errs, err)...)
+		return result, err
 	}
 	var backlogWorkflow, backlogActivity int
 	for _, task := range tasks {
@@ -160,7 +154,7 @@ func (s *Server) scanDeliveries(ctx context.Context, now time.Time) (DueScanResu
 }
 
 // unclaimedRedelivery 报告扫描投出的 task 是不是「投递过、补投等待到期仍没有被领取」的补投：投递过（Deliveries > 0），
-// 且上一次投递之后没有被推后（LastError 为空）。DeferRunTask 写 LastError（契约拒绝的退避、sticky 期限回落、入队失败、
+// 且上一次投递之后没有被推后（LastError 为空）。DeferRunTask 写 LastError（契约拒绝的退避、入队失败、
 // 扫描出错），RecordRunTaskDelivery 清空它，所以被推后的行到期再投不算投递丢失。只有这种补投记 WARN 与 backlog 计数，
 // 两种 kind 同一口径。
 func unclaimedRedelivery(task *execution.RunTask) bool {
@@ -265,8 +259,8 @@ func (s *Server) armDueItems(now time.Time) (int, error) {
 	return armed, nil
 }
 
-// dueItemTimerRef 把到期事项映射到 timer gate 的键。Run 截止时间、timer 与 WFT 超时与提交副本的加速 timer 同键（同键
-// 替换）；Activity 超时用 timerActivityTimeout（扫描器只知道最早生效的截止时间，到期时按 state 判定是哪一类）。
+// dueItemTimerRef 把到期事项映射到 timer gate 的键。Run 截止时间、timer、WFT 超时与 sticky 回落与提交副本的加速 timer
+// 同键（同键替换）；Activity 超时用 timerActivityTimeout（扫描器只知道最早生效的截止时间，到期时按 state 判定是哪一类）。
 func dueItemTimerRef(item execution.DueItem) (timerRef, bool) {
 	ref := timerRef{RunID: item.RunID, ScheduledEventID: item.ScheduledEventID}
 	switch item.Kind {
@@ -282,6 +276,8 @@ func dueItemTimerRef(item execution.DueItem) (timerRef, bool) {
 		ref.Kind = timerWorkflowTaskTimeout
 	case execution.DueWorkflowTaskRetry:
 		ref = timerRef{Kind: timerWorkflowTaskRetry, RunID: item.RunID}
+	case execution.DueStickyFallback:
+		ref.Kind = timerStickyFallback
 	default:
 		return timerRef{}, false
 	}

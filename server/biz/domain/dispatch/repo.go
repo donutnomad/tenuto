@@ -39,7 +39,7 @@ type TaskQueue interface {
 	EnqueueSticky(ctx context.Context, workerIdentity string, task protocol.Task) error
 	DequeueForWorker(ctx context.Context, workerIdentity string) (protocol.TaskLease, error)
 	// HandlesStickyRoutingDeadline 报告队列是否自行在 sticky schedule-to-start 期限到期后把任务改投普通通道；
-	// 返回 false 时由引擎的 sticky 期限扫描清除会话，并把投递意图推到当下，由扫描器改投普通通道。
+	// 返回 false 时由引擎在期限到期时（到期事项 DueStickyFallback）清除会话，并按普通路由再投一份。
 	HandlesStickyRoutingDeadline() bool
 }
 

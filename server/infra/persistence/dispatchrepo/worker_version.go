@@ -13,6 +13,21 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Repository 是派发聚合的 gorm 仓储：Activity Worker 路由登记（tenuto_activity_worker_versions）。
+//
+// 任务派发记录（tenuto_task_dispatches）已由投递意图（execution.RunTask，tenuto_run_tasks）取代：本版本不读不写它
+// （上一版本只在保留期整树删除时删除步 2c 之前的版本留下的行），表留在 schema 里（schema 守卫的 schemaOnlyTables），
+// 下一版迁移删除。
+type Repository struct {
+	db infradb.DB
+}
+
+var _ dispatch.WorkerVersionRepository = (*Repository)(nil)
+
+func New(database infradb.DB) *Repository {
+	return &Repository{db: database}
+}
+
 type activityWorkerVersionKey struct {
 	Namespace    string
 	ActivityType string

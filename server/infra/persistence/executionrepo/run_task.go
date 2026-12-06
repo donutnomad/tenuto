@@ -96,6 +96,15 @@ func (s *Repository) ListDueRunTasks(dueBefore time.Time, limit int) ([]*executi
 	return tasks, nil
 }
 
+// GetRunTask 按主键读一行，不存在时返回 nil。
+func (s *Repository) GetRunTask(key execution.RunTaskKey) (*execution.RunTask, error) {
+	rows, err := infradb.Find(s.db, gsql.From[RunTaskPO](RunTaskSchema).Where(runTaskKeyIs(key)...).Limit(1))
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return runTaskRowToTask(rows[0])
+}
+
 // RecordRunTaskDelivery 是一条带 deliveries = ? AND fire_at = ? 条件的 UPDATE；行已被领取事务删除、或删除后
 // 以同键重新写入时匹配 0 行。deliveries 每次命中都加一，命中的行一定有列被改写，affected rows 即是否命中。
 func (s *Repository) RecordRunTaskDelivery(seen *execution.RunTask, next, now time.Time) (bool, error) {
