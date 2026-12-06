@@ -61,7 +61,7 @@ func CloseWorkflowTaskAtHistoryLimit(tx ExecutionTx, run *Run, treeID, branchID 
 	if err != nil || !result.ClosedInserted {
 		return result, err
 	}
-	return result, closeRun(tx, run, history.StatusFailed, nil)
+	return result, closeRun(tx, run, history.StatusFailed, nil, true)
 }
 
 func isWorkflowTaskLifecycleEvent(typ history.EventType) bool {

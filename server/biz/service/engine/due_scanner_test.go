@@ -71,7 +71,7 @@ func TestScanDueDeletesStaleIntents(t *testing.T) {
 // 再投递不算投递丢失。
 func TestScanDueDefersUnknownKind(t *testing.T) {
 	srv, mgr, _, _, clk := newFakeClockLostDeliveryServer(t)
-	key := execution.RunTaskKey{RunID: "run-newer", Kind: "child_start", ScheduledEventID: 9}
+	key := execution.RunTaskKey{RunID: "run-newer", Kind: "future_kind", ScheduledEventID: 9}
 	if _, err := mgr.EnsureRunTask(&execution.RunTask{RunTaskKey: key, FireAt: clk.Now()}); err != nil {
 		t.Fatal(err)
 	}

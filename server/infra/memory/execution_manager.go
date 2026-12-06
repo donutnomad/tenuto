@@ -1444,6 +1444,7 @@ func (t *memExecutionTx) commit() error {
 // UpsertRunTask 在提交时写入投递意图（task.Normalize 之后的样子），同键已有行时保留它的 CreatedAt。
 func (t *memExecutionTx) UpsertRunTask(task *execution.RunTask) error {
 	t.locks.Leaf()
+	task.ApplyDefaultFireAt(t.clock.Now())
 	task.Normalize()
 	pending := cloneRunTask(task)
 	t.pendingRunTaskOps = append(t.pendingRunTaskOps, pendingRunTaskOp{task: pending})
@@ -1533,6 +1534,16 @@ func (m *ExecutionManager) DeleteStaleRunTask(seen *execution.RunTask) (bool, er
 		return false, nil
 	}
 	delete(m.runTasks, seen.RunTaskKey)
+	return true, nil
+}
+
+func (m *ExecutionManager) CompleteRunTask(key execution.RunTaskKey) (bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if _, ok := m.runTasks[key]; !ok {
+		return false, nil
+	}
+	delete(m.runTasks, key)
 	return true, nil
 }
 

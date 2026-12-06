@@ -17,7 +17,12 @@ import (
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 )
 
+// TestMain 在 TENUTO_TEST_CHILD_OUTBOX=1 时打开子 Workflow 与关闭后动作的行写入，整个包按 N+1 的写入状态回归一遍
+// （默认状态是 N：不写）。
 func TestMain(m *testing.M) {
+	if os.Getenv("TENUTO_TEST_CHILD_OUTBOX") == "1" {
+		execution.SetChildOutboxForTest(true)
+	}
 	code := m.Run()
 	mysqltest.Terminate()
 	os.Exit(code)

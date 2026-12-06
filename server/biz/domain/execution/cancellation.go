@@ -110,18 +110,22 @@ func cancelTimer(tx ExecutionTx, runID string, scheduledEventID int64, now time.
 	return tx.UpdateTimerState(state)
 }
 
-// requestChildCancellation 处理已提交的 ChildWorkflowCancelRequested：记下请求，子 Run 的取消请求在提交后发出。
-func requestChildCancellation(tx ExecutionTx, runID string, scheduledEventID int64, now time.Time) error {
+// requestChildCancellation 处理已提交的 ChildWorkflowCancelRequested：记下请求并写 child_cancel 行（开关打开时），子 Run 的
+// 取消请求在提交后发出。
+func requestChildCancellation(tx ExecutionTx, run *Run, scheduledEventID int64, now time.Time) error {
 	if scheduledEventID == 0 {
 		return nil
 	}
-	state, ok, err := tx.GetChildWorkflowStateForUpdate(runID, scheduledEventID)
+	state, ok, err := tx.GetChildWorkflowStateForUpdate(run.ID, scheduledEventID)
 	if err != nil || !ok || state.IsTerminal() {
 		return err
 	}
 	state.setCancelRequested(true)
 	state.setUpdatedAt(now)
-	return tx.UpsertChildWorkflowState(state)
+	if err := tx.UpsertChildWorkflowState(state); err != nil {
+		return err
+	}
+	return enqueueChildIntent(tx, ChildCancelIntentKey(run.ID, scheduledEventID), run, now)
 }
 
 // ChildCancelPending 报告父 Workflow 请求取消的子 Workflow 当前 Run 是否还没有收到取消请求：

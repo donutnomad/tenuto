@@ -87,7 +87,7 @@ Console 在真实浏览器里完整走查两遍，一遍开启认证、一遍关
 | 单个 MySQL 主库是扩展与可用性上限 | 没有分片；所有副本共享 Workflow 库与 TaskQ 库（`TASKQ_DB_DSN` 可以指向另一个实例分担负载）。数据库高可用、备份与故障切换由运维方负责，见[备份、恢复与灾难演练](/operations/backup-recovery) |
 | TaskQ 分区易主时投递停顿 | 副本加入或离开时分区 ownership 变化，期间投递停顿 2–3 s；B1 的 p99 尾部即来自这里。这期间入队失败的任务由兜底扫描在 2s 后重试；已入队却在队列里丢失的任务，由兜底扫描在 30s 补投等待（按投递次数翻倍）之后补投 |
 | leader 切换期间定时有延迟 | 定时器、超时、Workflow Task 失败退避与 sticky schedule-to-start 期限以数据库到期列为准，由 leader 的到期扫描（每 2s，窗口 4s）按截止时间触发；提交副本下线不影响准时，leader 下线时最多晚 `workflow:due-scanner-v2` 租约 10s 加一个扫描间隔 2s。大批事项同时到期时由 leader 一个副本触发（同时最多 16 个事务） |
-| 崩溃窗口内的子 Workflow 后续动作有延迟 | 副本在提交之后、完成后续动作之前崩溃时，子 Run 补建、子 Run 取消请求补发、子 Run 终态向父 Run 的传播与终态写回、父关闭策略由启动恢复与全量补偿兜底，最长晚 `WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL`（默认 10min） |
+| 崩溃窗口内的子 Workflow 后续动作有延迟 | 副本在提交之后、完成后续动作之前崩溃时，子 Run 补建、子 Run 取消请求补发、子 Run 终态向父 Run 的传播与终态写回、父关闭策略由启动恢复与全量补偿兜底，最长晚 `WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL`（默认 10min）。当前版本的扫描器已经认识并执行这些动作的投递意图行（`child_start`、`child_cancel`、`child_close`、`parent_close_policy`），但生产路径还不写它们；写入这些行的下一版本把上限缩短到快路径宽限加扫描间隔（约 4s，见[升级](/operations/upgrades#子-workflow-与关闭后动作的投递意图)） |
 | WLang 只限制单个值 | 单个字符串 16 MiB、数组 10 万元素、对象 10 万键，没有每次执行的总内存上限；`Budget.MaxAllocBytes` 接受但不执行。合计内存由副本的内存限制兜底，只登记受信流水线构建的 Program。见[资源上限](/deploy/security#资源上限) |
 | 没有内置多租户授权 | 认证通过的调用方拥有全部 Namespace 的全部权限，Namespace 只是寻址范围；按调用方或 Namespace 分权在网关按路径分组做，见[网关授权](/deploy/security#网关授权) |
 | Activity 至少一次 | 同上文「保证」，Activity 必须幂等 |

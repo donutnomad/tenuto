@@ -387,14 +387,18 @@ func (s *Server) runWorkflowTaskPostCommit(
 			if !eventResult.Inserted {
 				continue
 			}
-			// 子 Run 的取消请求在提交后发出；失败时子 Run 的 reconcileRun 按 ChildWorkflowState.CancelRequested 补发。
+			// 子 Run 的取消请求在提交后发出；失败时由 child_cancel 行（写入开关打开时）经扫描器补发，或由子 Run 的
+			// reconcileRun 按 ChildWorkflowState.CancelRequested 补发。
 			requested := prepared.CommandEvents[action.EventIndex].ChildWorkflowCancelRequested
-			if err := s.requestChildCancellation(postCommitCtx, runID, requested.ScheduledEventID); err != nil {
-				s.logger.Error("post-commit child workflow cancel request failed; reconciler will retry it",
+			done, err := s.requestChildCancellation(postCommitCtx, runID, requested.ScheduledEventID)
+			if err != nil {
+				s.logger.Error("post-commit child workflow cancel request failed; the due scanner or reconciler will retry it",
 					slog.String("run_id", runID),
 					slog.String("child_id", requested.ChildID),
 					slog.Any("err", err),
 				)
+			} else if done {
+				s.completeRunTask(execution.ChildCancelIntentKey(runID, requested.ScheduledEventID))
 			}
 		case history.CmdStartChildWorkflow:
 			if !eventResult.Inserted {
@@ -408,14 +412,16 @@ func (s *Server) runWorkflowTaskPostCommit(
 				input:            cmd.Input,
 				configRef:        definition.WorkflowConfigRef(prepared.ChildRefs[action.Index]),
 			}); err != nil {
-				// post-commit：ChildWorkflowState 已落库，reconcileRun 会按它补建子 run；
-				// 这里继续处理其余命令。
-				s.logger.Error("post-commit child workflow start failed; reconciler will restart it",
+				// post-commit：ChildWorkflowState 已落库，child_start 行（写入开关打开时）经扫描器、或 reconcileRun 会按它补建
+				// 子 run；这里继续处理其余命令。
+				s.logger.Error("post-commit child workflow start failed; the due scanner or reconciler will restart it",
 					slog.String("run_id", runID),
 					slog.Int64("scheduled_event_id", eventResult.EventID),
 					slog.String("child_id", cmd.ChildID),
 					slog.Any("err", err),
 				)
+			} else {
+				s.completeRunTask(execution.ChildStartIntentKey(runID, eventResult.EventID))
 			}
 		case history.CmdContinueAsNew:
 			// 终态事件先到先得；未插入表示终态已由别处写入，由写入方落状态。接续 Run 已随终态事件提交。

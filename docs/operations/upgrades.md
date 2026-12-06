@@ -54,6 +54,24 @@ WHERE s.open_workflow_task_event_id = 0
 
 需要回滚时只回滚到 N。
 
+### 子 Workflow 与关闭后动作的投递意图
+
+子 Workflow 启动（`child_start`）、取消请求（`child_cancel`）、子 Run 终态向父 Run 的传播（`child_close`）与父关闭策略（`parent_close_policy`）做成 `tenuto_run_tasks` 的四个新种类：产生事实的事务同事务写行，提交后的快路径做动作并删行，没有做完的由 leader 的兜底扫描在 `fire_at` 之后做。没有迁移：表结构不变，`kind` 列已经容得下新值。
+
+| 版本 | 行为 | 混跑与回滚 |
+| --- | --- | --- |
+| N | 扫描器与 handler 认识并执行四种行（动作在目标 Run 的锁下按 state 判重，目标已不存在或已终态时删行，失败按 30 秒起翻倍的退避重试）；快路径与全量补偿的动作与上一版本相同，不写这些行 | 与上一版本混跑、回滚到上一版本都安全：没有这些行；上一版本的扫描器遇到不认识的种类只记 WARN 并推后 1 分钟 |
+| N+1 | 开始写四种行；快路径成功后删行，没有做完的崩溃窗口由扫描器补做，延迟上界是快路径宽限 2 秒加扫描间隔 2 秒；全量补偿对子 Run 补建、取消请求补发、终态传播与写回、父关闭策略降为审计 | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识这些行，扫描器只记 WARN 并推后，行不会被执行也不会被删除，直到保留期删除 Run |
+
+发布 N+1 之前确认全部副本都已是 N（readiness 的版本信息或部署清单）。N 之后的检查：下面的查询恒为 0。
+
+```sql
+SELECT COUNT(*) FROM tenuto_run_tasks
+WHERE kind IN ('child_start', 'child_cancel', 'child_close', 'parent_close_policy');
+```
+
+N+1 之后的检查：负载稳定时这些行只存在于提交与快路径之间，超过一分钟的行说明动作持续失败（`deliveries` 是失败次数），日志里有 WARN `child workflow task intent failed; deferred`。
+
 ### 持久定时队列（迁移 `0005_due_columns`、`0006_schedule_start_retry`）
 
 到期事项（Run 截止时间、Timer、Activity 超时、Workflow Task 超时与失败退避）改为以数据库到期列为准：leader 的到期扫描（锁名 `workflow:due-scanner-v2`，每 2 秒）把 4 秒内到期的事项挂到本进程按截止时间触发，提交副本只为 4 秒内到期的事项挂加速 timer。`0005` 给 `tenuto_execution_states` 加 `workflow_task_timeout_at` 与 `workflow_task_retry_at` 两列及索引；`0006` 给 `tenuto_schedules` 加 Schedule 启动重试状态三列。两个迁移都只加列，先执行迁移再滚动发布。

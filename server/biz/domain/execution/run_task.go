@@ -33,6 +33,11 @@ type RunTaskKind string
 const (
 	RunTaskWorkflowTask RunTaskKind = "workflow_task"
 	RunTaskActivityTask RunTaskKind = "activity_task"
+	// 子 Workflow 与 Run 关闭后的动作（D13），键与语义见 child_outbox.go。
+	RunTaskChildStart        RunTaskKind = "child_start"
+	RunTaskChildCancel       RunTaskKind = "child_cancel"
+	RunTaskChildClose        RunTaskKind = "child_close"
+	RunTaskParentClosePolicy RunTaskKind = "parent_close_policy"
 )
 
 // RunTaskKey 是投递意图的主键：一个 Run 的一个调度事件、一种投递。
@@ -99,6 +104,14 @@ func RunTaskError(msg string) string {
 	return msg[:cut]
 }
 
+// ApplyDefaultFireAt 在 FireAt 为零值时把它设为 now + RunTaskFastPathGrace：拿不到时钟的写入点（Run 终态事务里的关闭后动作）
+// 用零值表示「立即行」。两个后端的 UpsertRunTask 都在 Normalize 之前调用它，now 取存储的时钟。
+func (task *RunTask) ApplyDefaultFireAt(now time.Time) {
+	if task.FireAt.IsZero() {
+		task.FireAt = now.Add(RunTaskFastPathGrace)
+	}
+}
+
 // Normalize 把 task 改成 UpsertRunTask 写入的样子：namespace 规范化，FireAt 截到毫秒，补投记账归零。两个后端的
 // UpsertRunTask 都先调用它。
 func (task *RunTask) Normalize() {
@@ -122,6 +135,10 @@ type RunTaskStore interface {
 	// DeferRunTask 把 fire_at 推到 at 并记下错误（投递失败、契约不兼容的退避）；行不存在时什么也不做。
 	// MySQL 上是一条 UPDATE。
 	DeferRunTask(key RunTaskKey, at time.Time, errMsg string) error
+	// CompleteRunTask 按主键删除一行已处理完的投递意图，行不存在时什么也不做，返回是否删除。子 Workflow 与关闭后的动作
+	// （child_start 等）的快路径与扫描器在动作完成后调用：这些行的键只对应一次事实，动作按 state 判重，不需要快照。
+	// MySQL 上是一条 DELETE。
+	CompleteRunTask(key RunTaskKey) (bool, error)
 	// DeleteStaleRunTask 在行的 deliveries 与 fire_at 仍等于快照 seen 的值时删除它，返回是否删除。扫描器按 state 判定
 	// 一行已陈旧后调用：判定之后行被重新写入（fire_at 变了）或被投递记账改写时不删。MySQL 上是一条 DELETE。
 	DeleteStaleRunTask(seen *RunTask) (bool, error)
