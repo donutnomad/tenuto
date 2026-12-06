@@ -276,10 +276,14 @@ func TestChildOutboxConcurrentTerminalTransactions(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		pending := 0
-		for _, p := range all {
+		for i, p := range all {
 			stored, _, err := stores.Executions.GetChildWorkflowState(p.parentRunID, p.link.ScheduledEventID)
 			if err != nil || !stored.IsTerminal() {
 				pending++
+				// 子 Run 的完成提交输给了竞争者（还没有 open WFT）时收尾关闭它。
+				if child, err := stores.Executions.Get(p.childRunID); err == nil && !historypkg.IsTerminalStatus(child.Status) {
+					_ = commitQuietly(ctx, servers[(i+1)%2], stores.Executions, p.childRunID, historypkg.Command{Type: historypkg.CmdCompleteWorkflow})
+				}
 			}
 		}
 		if pending == 0 && len(childRows(t, stores.Executions)) == 0 {
