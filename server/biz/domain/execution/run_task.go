@@ -112,6 +112,8 @@ type RunTaskStore interface {
 	// ListDueRunTasks 按 (fire_at, run_id, kind, scheduled_event_id) 升序返回 fire_at <= dueBefore 的行，至多 limit 条。
 	// fire_at 是毫秒值，后端先把 dueBefore 按 RunTaskTime 截到毫秒再比较，结果与按原值比较相同。
 	ListDueRunTasks(dueBefore time.Time, limit int) ([]*RunTask, error)
+	// GetRunTask 读 key 对应的行，行不存在（已被领取或已删除）时返回 nil。MySQL 上是一条主键 SELECT。
+	GetRunTask(key RunTaskKey) (*RunTask, error)
 	// RecordRunTaskDelivery 在行的 deliveries 与 fire_at 仍等于快照 seen 的值时把 deliveries 加一、写 fire_at=next、
 	// last_delivered_at=now 并清空 last_error（它只记上一次投递之后的推后原因），返回是否命中（CAS）。seen 来自 ListDueRunTasks，或来自写入它的 UpsertRunTask（UpsertRunTask
 	// 用 Normalize 改写传入的 task）。行已被领取事务删除时不命中，也不会复活；删除后又以同键重新写入时 fire_at

@@ -1494,6 +1494,15 @@ func (m *ExecutionManager) ListDueRunTasks(dueBefore time.Time, limit int) ([]*e
 	return due, nil
 }
 
+func (m *ExecutionManager) GetRunTask(key execution.RunTaskKey) (*execution.RunTask, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	if task, ok := m.runTasks[key]; ok {
+		return cloneRunTask(task), nil
+	}
+	return nil, nil
+}
+
 func (m *ExecutionManager) RecordRunTaskDelivery(seen *execution.RunTask, next, now time.Time) (bool, error) {
 	m.txMu.Lock()
 	defer m.txMu.Unlock()

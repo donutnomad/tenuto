@@ -291,6 +291,13 @@ type StickyFallback struct {
 	ScheduledEventID int64
 }
 
+// StickyFallbackPending 判定 sticky 回落事务是否有事可做（不加锁的预判与行锁下的判定共用）：会话有 Worker，Run 在运行，
+// 有 open 且尚未 started 的 WFT，且会话此刻不再 Routable。
+func StickyFallbackPending(session sticky.Session, view sticky.WorkflowTaskView, now time.Time) bool {
+	return session.WorkerIdentity != "" && view.Running && view.OpenScheduledAt != nil &&
+		view.StartedScheduledEventID != view.OpenScheduledEventID && !session.Routable(view, now)
+}
+
 // FallBackStickySession 是 sticky schedule-to-start 到期（DueStickyFallback）的事务（对标 Temporal 的 sticky
 // schedule-to-start timer task：到期时清 sticky、改在普通队列调度）。在 Run 的 execution state 行锁下按会话谓词判定：
 //
@@ -312,7 +319,7 @@ func FallBackStickySession(tx ExecutionTx, runID string, now time.Time) (StickyF
 		return StickyFallback{}, err
 	}
 	view := state.WorkflowTaskView()
-	if !view.Running || view.OpenScheduledAt == nil || view.StartedScheduledEventID == view.OpenScheduledEventID || session.Routable(view, now) {
+	if !StickyFallbackPending(session, view, now) {
 		return StickyFallback{}, nil
 	}
 	result := StickyFallback{Cleared: true, FallbackDue: session.FallbackDue(view, now), ScheduledEventID: view.OpenScheduledEventID}

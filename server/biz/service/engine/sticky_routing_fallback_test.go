@@ -24,7 +24,8 @@ import (
 // - Happy Path: 定向投递挂上加速 timer，期限一到清除会话；队列不自己回落时（内存队列）同时改投普通队列。
 // - Happy Path: 提交副本退出后，共用后端的另一个 Server 由到期扫描挂上同一个期限，按期限回落。
 // - Edge Case: TaskQ 这类自己在 routing deadline 回落的队列只清除会话、不再投。
-// - Edge Case: 期限之前不回落；已被领取的 WFT 不回落。
+// - Edge Case: 期限之前不回落；已被领取的 WFT 不回落，且它的回落 timer 随领取停掉、回落 handler 不开加锁事务。
+// - Edge Case: 会话已失效（执行代数变了）时到期，内存队列也按普通路由改投，改投沿用投递意图的 TraceContext。
 // - Concurrency: 回落与 sticky Worker 的迟到领取只有一方开始 WFT；回落之后原 Worker 领到的定向投递按已改投处理。
 // ============================================
 
@@ -33,11 +34,13 @@ type countingStickyQueue struct {
 	handlesDeadline bool
 	normalEnqueues  atomic.Int32
 	stickyEnqueues  atomic.Int32
+	lastNormal      atomic.Pointer[protocol.Task]
 }
 
 func (q *countingStickyQueue) HandlesStickyRoutingDeadline() bool { return q.handlesDeadline }
 
-func (q *countingStickyQueue) Enqueue(context.Context, protocol.Task) error {
+func (q *countingStickyQueue) Enqueue(_ context.Context, task protocol.Task) error {
+	q.lastNormal.Store(&task)
 	q.normalEnqueues.Add(1)
 	return nil
 }
@@ -335,5 +338,86 @@ func TestWorkflowTaskPollUsesCallerDeadline(t *testing.T) {
 		if len(queue.deadlines) != 1 || !queue.deadlines[0].Equal(callerDeadline) {
 			t.Fatalf("handles=%v: poll deadlines = %v, want the caller's %v", handles, queue.deadlines, callerDeadline)
 		}
+	}
+}
+
+// fallbackTxCountingManager 统计回落 handler 的读取与事务：回落的加锁事务经 RunInTx 开，不加锁的预判走 GetStickySession。
+type fallbackTxCountingManager struct {
+	*memory.ExecutionManager
+	txs         atomic.Int64
+	stickyReads atomic.Int64
+}
+
+func (m *fallbackTxCountingManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
+	m.txs.Add(1)
+	return m.ExecutionManager.RunInTx(fn)
+}
+
+func (m *fallbackTxCountingManager) GetStickySession(runID string) (sticky.Session, *execution.WorkflowExecutionState, error) {
+	m.stickyReads.Add(1)
+	return m.ExecutionManager.GetStickySession(runID)
+}
+
+// sticky WFT 被及时领取后，Run 活过 sticky 期限：回落 timer 随领取停掉，期限过后回落 handler 一次都不跑；直接调用
+// handler（例如另一个副本的 timer）时只花一条不加锁的读，不开加锁事务。
+func TestStickyFallbackClaimedWorkflowTaskOpensNoLockedTx(t *testing.T) {
+	queue := memory.NewTaskQueue(16)
+	f := newStickyFallbackFixture(t, queue)
+	counting := &fallbackTxCountingManager{ExecutionManager: f.mgr}
+	f.srv.mgr = counting
+	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 2*time.Second)
+	defer cancel()
+	if _, err := f.srv.PollWorkflowTask(ctx); err != nil {
+		t.Fatal(err)
+	}
+	txsAfterClaim, readsAfterClaim := counting.txs.Load(), counting.stickyReads.Load()
+
+	f.advanceTo(f.deadline.Add(2 * time.Second))
+	if n := counting.stickyReads.Load() - readsAfterClaim; n != 0 {
+		t.Fatalf("sticky fallback handler ran %d times after the workflow task was claimed, want its timer stopped", n)
+	}
+	f.srv.handleStickyFallbackDue(context.Background(), f.runID)
+	if n := counting.txs.Load() - txsAfterClaim; n != 0 {
+		t.Fatalf("fallback handler opened %d transactions for a claimed workflow task, want 0", n)
+	}
+}
+
+// 会话已失效（执行代数变了，例如 ActivityReset）的 WFT 到期：会话只清除，内存队列也按普通路由改投一份，改投的任务带着
+// 投递意图的 TraceContext。
+func TestStickyFallbackRedispatchesAfterInvalidatedSession(t *testing.T) {
+	queue := &countingStickyQueue{}
+	f := newStickyFallbackFixture(t, queue)
+	key := execution.RunTaskKey{RunID: f.runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: f.scheduledEventID}
+	intent, err := f.mgr.GetRunTask(key)
+	if err != nil || intent == nil {
+		t.Fatalf("workflow task intent = %v err=%v", intent, err)
+	}
+	intent.TraceContext = map[string]string{"traceparent": "00-trace-span-01"}
+	if err := f.mgr.RunInTx(func(tx execution.ExecutionTx) error {
+		session, err := tx.GetStickySessionForUpdate(f.runID)
+		if err != nil {
+			return err
+		}
+		session.ExecutionGeneration += 100
+		if err := tx.UpdateStickySession(session); err != nil {
+			return err
+		}
+		return tx.UpsertRunTask(intent)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	normalBefore := queue.normalEnqueues.Load()
+	f.srv.handleStickyFallbackDue(context.Background(), f.runID)
+	if session := f.session(t); session.WorkerIdentity != "" {
+		t.Fatalf("invalidated session not cleared: %+v", session)
+	}
+	if n := queue.normalEnqueues.Load() - normalBefore; n != 1 {
+		t.Fatalf("normal enqueues after clearing an invalidated session = %d, want 1", n)
+	}
+	if task := queue.lastNormal.Load(); task == nil || task.TraceContext["traceparent"] != "00-trace-span-01" {
+		t.Fatalf("redispatched task = %+v, want the intent's trace context", task)
+	}
+	if task, err := f.mgr.GetRunTask(key); err != nil || task == nil {
+		t.Fatalf("workflow task intent = %v err=%v, want it kept", task, err)
 	}
 }

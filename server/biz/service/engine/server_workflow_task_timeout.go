@@ -21,8 +21,10 @@ func (s *Server) armWorkflowTaskTimeout(runID string, scheduledEventID int64, de
 	s.armNear(workflowTaskTimeoutRef(runID, scheduledEventID), deadline)
 }
 
+// stopWorkflowTaskTimeout 在 WFT 关闭时停掉它的本进程 timer：start-to-close 超时，以及领取之前挂着的 sticky 回落。
 func (s *Server) stopWorkflowTaskTimeout(runID string, scheduledEventID int64) {
 	s.timers.Stop(workflowTaskTimeoutRef(runID, scheduledEventID))
+	s.stopStickyFallback(runID, scheduledEventID)
 }
 
 // handleWorkflowTaskTimeoutFired 是 Server 侧 WFT start-to-close 超时的到期入口：领取它的 Worker 没有在

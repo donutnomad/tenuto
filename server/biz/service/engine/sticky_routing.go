@@ -42,6 +42,10 @@ func (s *Server) stickyAssignment(runID string, now time.Time) (dispatch.StickyA
 	}, true
 }
 
+func (s *Server) stopStickyFallback(runID string, scheduledEventID int64) {
+	s.timers.Stop(stickyFallbackRef(runID, scheduledEventID))
+}
+
 func stickyFallbackRef(runID string, scheduledEventID int64) timerRef {
 	return timerRef{Kind: timerStickyFallback, RunID: runID, ScheduledEventID: scheduledEventID}
 }
@@ -51,12 +55,20 @@ func stickyFallbackRef(runID string, scheduledEventID int64) timerRef {
 // 不动，期限未到的不写，已失效的会话只清除）。
 //
 // 期限已过时 WFT 改投普通队列：队列自己在 routing deadline 把定向投递交给普通 poller 时（TaskQ，
-// HandlesStickyRoutingDeadline）只清除会话；其它队列（内存队列）的定向投递不会自己回落，提交后按普通路由再投一份
+// HandlesStickyRoutingDeadline）只清除会话；其它队列（内存队列）的定向投递不会自己回落，会话清除（期限已过或会话已失效）后按普通路由再投一份
 // （会话已清除，DispatchWorkflow 解析为普通通道）。投递意图不改：没被领取时扫描器按它原来的补投时刻再投。sticky Worker
 // 之后领到定向的那一份时，领取事务按 WFT 是否已 started 只让一方开始。
 func (s *Server) handleStickyFallbackDue(ctx context.Context, runID string) {
+	// 不加锁的预判：WFT 已被领取或完成、会话仍 Routable 时 timer 到期什么也不用做，这里只花一条普通 SELECT，不开加锁事务。
+	session, state, err := s.mgr.GetStickySession(runID)
+	if errors.Is(err, execution.ErrRunNotFound) {
+		return
+	}
+	if err == nil && !execution.StickyFallbackPending(session, state.WorkflowTaskView(), s.clock.Now()) {
+		return
+	}
 	var result execution.StickyFallback
-	err := s.runInTx(ctx, "sticky_fallback", func(tx execution.ExecutionTx) error {
+	err = s.runInTx(ctx, "sticky_fallback", func(tx execution.ExecutionTx) error {
 		var err error
 		result, err = execution.FallBackStickySession(tx, runID, s.clock.Now())
 		return err
@@ -69,10 +81,18 @@ func (s *Server) handleStickyFallbackDue(ctx context.Context, runID string) {
 			slog.String("run_id", runID), slog.Any("err", err))
 		return
 	}
-	if !result.FallbackDue || s.wfQueue.HandlesStickyRoutingDeadline() {
+	if !result.Cleared || s.wfQueue.HandlesStickyRoutingDeadline() {
 		return
 	}
 	task := protocol.Task{Namespace: s.runNamespace(runID), RunID: runID, ScheduledEventID: result.ScheduledEventID}
+	// 投递意图还在时沿用它的 TraceContext，回落改投的任务与原投递在同一条 trace 上。
+	intent, err := s.mgr.GetRunTask(execution.RunTaskKey{RunID: runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: result.ScheduledEventID})
+	if err != nil {
+		s.logger.Warn("read workflow task intent for sticky redispatch failed; redispatching without trace context",
+			slog.String("run_id", runID), slog.Any("err", err))
+	} else if intent != nil {
+		task.TraceContext = cloneStringMap(intent.TraceContext)
+	}
 	if err := s.dispatchWorkflowTask(ctx, task); err != nil {
 		// 会话已清除：投递意图在它原来的补投时刻投进普通通道。
 		s.logger.Warn("redispatch workflow task after sticky schedule-to-start timeout failed; it is redelivered at its next redelivery time",
