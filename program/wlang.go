@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/wlang/capability"
 	wlangregistry "github.com/donutnomad/wlang/registry"
 	wlangtypes "github.com/donutnomad/wlang/types"
 )
@@ -131,7 +132,7 @@ func (p WLangProgram) validateArtifact(allowV2 bool) error {
 		}
 		descriptors[id] = descriptor
 	}
-	if err := wlangregistry.New().BindDescriptors(descriptors); err != nil {
+	if err := wlangregistry.New().BindDescriptorsAt(capability.LevelOf(p.Lang), descriptors); err != nil {
 		return protocol.InvalidRequestf("validate wlang type descriptors: %w", err)
 	}
 	return p.validateEntry()
