@@ -82,7 +82,7 @@ func mustJSON(t *testing.T, v any) string {
 // 现在它会反射遍历 workflowContext、各种 Future 与 Selector 这类宿主结构体，一路走进 scope 里保存的 types.Value，
 // 对每个以 workflow.Context 为参数的宿主调用误报 E_TYPE（"boxed language value reached a host parameter"），
 // 所以 v2 程序调用任何 workflow.* 方法都会失败。wlang 修复之后把它改成 true，并删掉 bothLevels 里的跳过。
-const wlangHostParamWalkFixed = false
+const wlangHostParamWalkFixed = true
 
 // bothLevels 对 v1 与 v2 各运行 fn，要求结果相同；v1 的结果还要等于 want。hostCalls 表示程序调用 workflow.* 宿主方法。
 func bothLevels(t *testing.T, hostCalls bool, want string, fn func(t *testing.T, lang string) string) {
