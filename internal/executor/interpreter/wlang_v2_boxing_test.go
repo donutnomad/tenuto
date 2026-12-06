@@ -78,21 +78,12 @@ func mustJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
-// wlangHostParamWalkFixed 表示 wlang 的宿主参数防漏检查（registry.boxedLeak）已经不再进入宿主结构体的未导出字段。
-// 现在它会反射遍历 workflowContext、各种 Future 与 Selector 这类宿主结构体，一路走进 scope 里保存的 types.Value，
-// 对每个以 workflow.Context 为参数的宿主调用误报 E_TYPE（"boxed language value reached a host parameter"），
-// 所以 v2 程序调用任何 workflow.* 方法都会失败。wlang 修复之后把它改成 true，并删掉 bothLevels 里的跳过。
-const wlangHostParamWalkFixed = true
-
-// bothLevels 对 v1 与 v2 各运行 fn，要求结果相同；v1 的结果还要等于 want。hostCalls 表示程序调用 workflow.* 宿主方法。
-func bothLevels(t *testing.T, hostCalls bool, want string, fn func(t *testing.T, lang string) string) {
+// bothLevels 对 v1 与 v2 各运行 fn，要求结果相同；v1 的结果还要等于 want。
+func bothLevels(t *testing.T, want string, fn func(t *testing.T, lang string) string) {
 	t.Helper()
 	v1 := fn(t, levelV1)
 	if v1 != want {
 		t.Errorf("v1 = %s, want %s", v1, want)
-	}
-	if hostCalls && !wlangHostParamWalkFixed {
-		t.Skip("wlang 的宿主参数防漏检查对宿主结构体误报，v2 程序调用 workflow.* 失败（见 wlangHostParamWalkFixed）；v1 部分已检查")
 	}
 	v2 := fn(t, levelV2)
 	if v2 != v1 {
@@ -122,7 +113,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // workflow return 一个含 []any、map[string]any 的 map：RunProgram 的返回值与 RecordToMap 要拆箱。
 func TestV2BoxingWorkflowReturnMap(t *testing.T) {
-	bothLevels(t, false, `{"echo":"v","list":["a",2,3.5,true,null,{"k":"v"},[1,2]],"m":{"x":[1,2],"y":{"z":1.5}},"nested":[1,{"a":2}]}`,
+	bothLevels(t, `{"echo":"v","list":["a",2,3.5,true,null,{"k":"v"},[1,2]],"m":{"x":[1,2],"y":{"z":1.5}},"nested":[1,{"a":2}]}`,
 		func(t *testing.T, lang string) string {
 			r := newLevelRun(t, boxedReturnSrc, lang)
 			r.add(history.NewWorkflowStartedEvent(map[string]any{"k": "v", "arr": []any{1, map[string]any{"a": 2}}}, "", "", "", "", 0))
@@ -147,7 +138,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // 返回 struct，any 字段与 any 容器里的 record 字段经 registry 编码（EncodeJSONValueAt 展开装箱值）。
 func TestV2BoxingWorkflowReturnRecordWithAnyFields(t *testing.T) {
-	bothLevels(t, false, `{"L":[{"k":2},"s"],"M":{"l":[true]},"V":[1,"a"]}`, func(t *testing.T, lang string) string {
+	bothLevels(t, `{"L":[{"k":2},"s"],"M":{"l":[true]},"V":[1,"a"]}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedRecordSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
 		return mustJSON(t, commandOfType(t, r.task(), history.CmdCompleteWorkflow).Output)
@@ -172,7 +163,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // query handler 返回含 any 容器的 map：closureOutputMap 与 RecordToMap 要拆箱。
 func TestV2BoxingQueryHandlerOutput(t *testing.T) {
-	bothLevels(t, true, `{"in":[1,"s"],"items":["a",1],"m":{"k":[1.5,"z"]}}`, func(t *testing.T, lang string) string {
+	bothLevels(t, `{"in":[1,"s"],"items":["a",1],"m":{"k":[1.5,"z"]}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedQuerySrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
 		r.task()
@@ -201,7 +192,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // update handler 的参数含 any 容器（载荷解码按 descriptor 级别），返回装箱 map（结果经 EncodeUpdatePayloadValueAt 编码）。
 func TestV2BoxingUpdateHandlerArgumentAndResult(t *testing.T) {
-	bothLevels(t, true, `{"list":[[1,2],"x",2],"m":{"k":{"n":[true]}}}`, func(t *testing.T, lang string) string {
+	bothLevels(t, `{"list":[[1,2],"x",2],"m":{"k":{"n":[true]}}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedUpdateSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
 		r.task()
@@ -244,7 +235,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // selector 回调里 Get 出含 any 容器的 Signal 载荷，再放进 []any、map[string]any；Await 的条件闭包返回 bool。
 func TestV2BoxingSelectorCallbackAndAwait(t *testing.T) {
-	bothLevels(t, true, `{"got":{"a":[1,{"q":2}],"b":"s"},"items":[[1,{"q":2}],7,{"k":"s"}]}`, func(t *testing.T, lang string) string {
+	bothLevels(t, `{"got":{"a":[1,{"q":2}],"b":"s"},"items":[[1,{"q":2}],7,{"k":"s"}]}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedSelectorSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
 		r.add(history.NewWorkflowSignaledEvent("go", map[string]any{"a": []any{1, map[string]any{"q": 2}}, "b": "s"}))
@@ -269,7 +260,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // SideEffect 的闭包返回含 any 容器的 map：marker 里持久化的值与 Get 回来的值都要拆箱。
 func TestV2BoxingSideEffectResult(t *testing.T) {
-	bothLevels(t, true, `{"marker":{"value":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}},"out":{"v":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}}}`,
+	bothLevels(t, `{"marker":{"value":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}},"out":{"v":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}}}`,
 		func(t *testing.T, lang string) string {
 			r := newLevelRun(t, boxedSideEffectSrc, lang)
 			r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
@@ -296,7 +287,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // ExecuteActivity 的 any 入参：registry 对宿主参数自动拆箱，mustRecordToMap 收到的是 v1 形态的载体。
 func TestV2BoxingExecuteActivityInput(t *testing.T) {
-	bothLevels(t, true, `{"list":[1,"a",{"k":[true,2.5]}],"m":{"x":{"k":[true,2.5]}}}`, func(t *testing.T, lang string) string {
+	bothLevels(t, `{"list":[1,"a",{"k":[true,2.5]}],"m":{"x":{"k":[true,2.5]}}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedActivitySrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
 		return mustJSON(t, commandOfType(t, r.task(), history.CmdScheduleActivity).Input)
