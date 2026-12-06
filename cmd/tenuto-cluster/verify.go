@@ -242,8 +242,6 @@ type dbReport struct {
 	ActivityStates   map[string]int64 `json:"activity_states_of_closed_runs"`
 	TimerStates      map[string]int64 `json:"timer_states_of_closed_runs"`
 	ChildStates      map[string]int64 `json:"child_states_of_closed_runs"`
-	Dispatches       map[string]int64 `json:"dispatch_rows_of_closed_runs"`
-	ExpiredLeases    int64            `json:"expired_leased_dispatch_rows"`
 	OpenWorkflowTask int64            `json:"closed_runs_with_open_workflow_task"`
 	TaskQTasks       map[string]int64 `json:"taskq_tasks"`
 	Violations       []string         `json:"violations,omitempty"`
@@ -292,15 +290,6 @@ func checkDatabase(ctx context.Context, db *sql.DB, namespace string) (dbReport,
 	}
 	if n := report.TimerStates["scheduled"]; n > 0 {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("%d timer states of closed runs are still scheduled (the signal-timeout timer is abandoned when the signal arrives first)", n))
-	}
-	if report.Dispatches, err = countBy(ctx, db, "SELECT CONCAT(t.task_type, '/', t.status), COUNT(*) FROM tenuto_task_dispatches t "+closedRuns+" GROUP BY t.task_type, t.status", namespace); err != nil {
-		return report, err
-	}
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tenuto_task_dispatches t "+closedRuns+" AND t.status = 'leased' AND t.lease_expires_at < NOW(3)", namespace).Scan(&report.ExpiredLeases); err != nil {
-		return report, err
-	}
-	if report.ExpiredLeases > 0 {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("%d dispatch rows of closed runs are still leased with an expired lease (dispatch rows are kept until retention GC; a leased row means the replica died between taking the lease and enqueueing)", report.ExpiredLeases))
 	}
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tenuto_execution_states t `+closedRuns+` AND t.open_workflow_task_event_id <> 0`, namespace).Scan(&report.OpenWorkflowTask); err != nil {
 		return report, err
