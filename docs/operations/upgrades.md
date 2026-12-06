@@ -79,7 +79,7 @@ N 的副本日志里 `due items without due columns armed` 只在升级窗口内
 
 ### Sticky 回落进到期队列（无迁移）
 
-sticky schedule-to-start 期限（Workflow Task 调度后 5 秒）改为到期事项：从待领取 Workflow Task 的调度时间列推导，不新增列；定向投递的副本按期限挂 timer，到期扫描的 leader 兜底，回落在 Run 的 state 行锁下判定。兜底扫描里单独的回落循环删除。旧的 sticky 期限列 `sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与已退役的派发记录表 `tenuto_task_dispatches` 本版本不再引用（不读不写，保留期整树删除不再删派发记录），下一版删除。
+sticky schedule-to-start 期限（Workflow Task 调度后 5 秒）改为到期事项：从待领取 Workflow Task 的调度时间列推导，不新增列；定向投递的副本按期限挂 timer，到期扫描的 leader 兜底，回落在 Run 的 state 行锁下判定。兜底扫描里单独的回落循环删除。旧的 sticky 期限列 `sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与已退役的派发记录表 `tenuto_task_dispatches` 本版本不再引用（不读不写，保留期整树删除不再删派发记录），下一版删除。混跑期间上一版本写下的 `open_workflow_task_scheduled_at` 是纳秒精度，列值（DATETIME(3)）四舍五入后可能比真实调度时间早最多 0.5ms，只靠到期扫描触发时回落最多晚一个扫描间隔（2 秒）。
 
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
