@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
 	"github.com/donutnomad/tenuto/program"
@@ -82,13 +83,13 @@ func TestAutoUpgradeDoesNotCrossSemanticsLevel(t *testing.T) {
 	}
 }
 
-// 显式 set-policy（策略来源 run_override）之后，Run 才跨语义级别换到 latest。
-func TestExplicitSetPolicyCrossesSemanticsLevel(t *testing.T) {
+// 运行中的 Run 不原地跨语义级别，与策略来源无关：set-policy auto_upgrade 之后仍留在当前内容上完成。
+func TestSetPolicyAutoUpgradeDoesNotCrossSemanticsLevel(t *testing.T) {
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-level-explicit"
 
-	registerGeneratedWorkflowAt(t, server, workflowID, upgradeSourceA, execution.RunPolicyAutoUpgrade, program.WLangLanguageV1)
+	refV1 := registerGeneratedWorkflowAt(t, server, workflowID, upgradeSourceA, execution.RunPolicyAutoUpgrade, program.WLangLanguageV1)
 	runID, err := startedRunID(server.StartWorkflow(ctx, "", workflowID, workflowID, "", nil))
 	if err != nil {
 		t.Fatal(err)
@@ -97,18 +98,83 @@ func TestExplicitSetPolicyCrossesSemanticsLevel(t *testing.T) {
 	completeByType(t, server, activities, "activities.Step2")
 	completeByType(t, server, activities, "activities.Step3")
 
-	refV2 := registerGeneratedWorkflowAt(t, server, workflowID, upgradeSourceB, execution.RunPolicyAutoUpgrade, program.WLangLanguageV2)
-	if _, err := server.SetRunPolicy(ctx, "", runID, execution.RunPolicyAutoUpgrade); err != nil {
+	registerGeneratedWorkflowAt(t, server, workflowID, upgradeSourceB, execution.RunPolicyAutoUpgrade, program.WLangLanguageV2)
+	run, err := server.SetRunPolicy(ctx, "", runID, execution.RunPolicyAutoUpgrade)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if run.PolicySource != execution.PolicySourceRunOverride {
+		t.Fatalf("policy source = %q, want run_override", run.PolicySource)
 	}
 	completeByType(t, server, activities, "activities.Step4")
 	waitForRunStatus(t, server, runID, historypkg.StatusCompleted)
 
-	run, err := mgr.Get(runID)
+	run, err = mgr.Get(runID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.WorkflowConfigVersion != refV2.Version {
-		t.Fatalf("run version = %q, want v2 %q after explicit set-policy", run.WorkflowConfigVersion, refV2.Version)
+	if run.WorkflowConfigVersion != refV1.Version || run.ConfigError != "" {
+		t.Fatalf("run version = %q (want v1 %q), config error %q", run.WorkflowConfigVersion, refV1.Version, run.ConfigError)
 	}
+}
+
+const continueLevelSourceV1 = `package flows
+
+import (
+	"time"
+	workflow "github.com/donutnomad/tenuto/sdk/workflow"
+	"example.com/app/activities"
+)
+
+func Flow(ctx workflow.Context) error {
+	var one map[string]any
+	if err := workflow.ExecuteActivity(ctx, activities.Step1, nil, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &one); err != nil {
+		return err
+	}
+	return workflow.ContinueAsNew(ctx, "upgrade-level-can", nil)
+}
+`
+
+const continueLevelSourceV2 = `package flows
+
+import (
+	"time"
+	workflow "github.com/donutnomad/tenuto/sdk/workflow"
+	"example.com/app/activities"
+)
+
+func Flow(ctx workflow.Context) error {
+	var six map[string]any
+	return workflow.ExecuteActivity(ctx, activities.Step6, nil, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &six)
+}
+`
+
+// continue-as-new 新建的 Run 是全新 History，按 latest 选版，可以是另一个语义级别；旧 Run 在自己的 WFT 边界不跨级别。
+func TestContinueAsNewRunUsesLatestSemanticsLevel(t *testing.T) {
+	server, mgr, activities := newUpgradeReplayServer(t)
+	ctx := context.Background()
+	workflowID := "upgrade-level-can"
+
+	refV1 := registerGeneratedWorkflowAt(t, server, workflowID, continueLevelSourceV1, execution.RunPolicyAutoUpgrade, program.WLangLanguageV1)
+	runID, err := startedRunID(server.StartWorkflow(ctx, "", workflowID, workflowID, "", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refV2 := registerGeneratedWorkflowAt(t, server, workflowID, continueLevelSourceV2, execution.RunPolicyAutoUpgrade, program.WLangLanguageV2)
+	completeByType(t, server, activities, "activities.Step1")
+
+	waitForRunStatus(t, server, runID, historypkg.StatusContinuedAsNew)
+	old, err := mgr.Get(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.WorkflowConfigVersion != refV1.Version {
+		t.Fatalf("old run version = %q, want v1 %q", old.WorkflowConfigVersion, refV1.Version)
+	}
+	next := waitForNewCurrentRunForTest(t, mgr, "default", workflowID, runID, 5*time.Second)
+	if next.WorkflowConfigVersion != refV2.Version {
+		t.Fatalf("continued run version = %q, want v2 %q", next.WorkflowConfigVersion, refV2.Version)
+	}
+	completeByType(t, server, activities, "activities.Step6")
+	waitForRunStatus(t, server, next.ID, historypkg.StatusCompleted)
 }

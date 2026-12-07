@@ -132,7 +132,7 @@ type UpgradeCandidate struct {
 	// TargetCheckErr 表示目标 Worker 冲突无法判定（活跃 Worker 读不到）。
 	TargetCheckErr error
 	// LevelSkipped 非空表示候选内容与 Run 当前内容的语义级别不同：AutoUpgrade 不跨语义级别，按 Pinned 对待，
-	// 本次沿用当前版本；值是原因，供日志与测试。显式 set-policy 才能让 Run 跨级别换版。
+	// 本次沿用当前版本；值是原因，供日志与测试。运行中的 Run 不原地跨级别，与策略来源无关。
 	LevelSkipped string
 	// PayloadConflict 是 History 里已有的载荷在候选内容的类型下读不回原值（见 PayloadConflictError）。
 	PayloadConflict error

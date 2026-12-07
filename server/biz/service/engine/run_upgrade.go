@@ -67,14 +67,17 @@ func (s *Server) upgradeCandidate(current *execution.Run) execution.UpgradeCandi
 	compat, err := s.compareWithCurrent(current, latest.Version, workflow)
 	if err != nil {
 		candidate.PayloadCheckErr = err
-	} else if compat.crossLevel != "" && current.PolicySource != execution.PolicySourceRunOverride {
-		// 语义级别不同：与 Pinned 一样留在当前版本，不再检查载荷与目标 Worker。显式 set-policy（策略来源 run_override）
-		// 之后的 Run 才跨级别换版，载荷与目标 Worker 的检查照常进行。
-		s.logger.Warn("auto_upgrade skipped: candidate version has a different semantics level; call set-policy on the run to cross levels",
-			slog.String("namespace", current.Namespace), slog.String("workflow_type", current.WorkflowType), slog.String("run_id", current.ID),
-			slog.String("current_version", current.WorkflowConfigVersion), slog.String("candidate_version", latest.Version),
-			slog.String("levels", compat.crossLevel))
-		candidate.LevelSkipped = fmt.Sprintf("auto upgrade to %s skipped: semantics level changes (%s); set-policy explicitly to cross levels", latest.Version, compat.crossLevel)
+	} else if compat.crossLevel != "" {
+		// 语义级别不同：运行中的 Run 不原地跨级别（与策略来源无关），与 Pinned 一样留在当前版本，不再检查载荷与目标
+		// Worker。迁到另一个级别的方式是新启动或 continue-as-new（全新 History，按 latest 选版）。
+		// Warn 对同一 Run 与同一 (当前版本, 候选版本) 只记一次。
+		if s.payloadCompat.firstLevelSkip(levelSkipKey{runID: current.ID, current: current.WorkflowConfigVersion, candidate: latest.Version}) {
+			s.logger.Warn("auto_upgrade skipped: candidate version has a different semantics level; running runs never upgrade across levels",
+				slog.String("namespace", current.Namespace), slog.String("workflow_type", current.WorkflowType), slog.String("run_id", current.ID),
+				slog.String("current_version", current.WorkflowConfigVersion), slog.String("candidate_version", latest.Version),
+				slog.String("levels", compat.crossLevel))
+		}
+		candidate.LevelSkipped = fmt.Sprintf("auto upgrade to %s skipped: semantics level changes (%s); running runs stay on their level", latest.Version, compat.crossLevel)
 		return candidate
 	} else {
 		candidate.PayloadConflict, candidate.PayloadCheckErr = s.payloadConflict(current, latest.Version, compat)
@@ -148,6 +151,26 @@ type payloadCompatResult struct {
 type payloadCompatCache struct {
 	mu      sync.Mutex
 	results map[payloadCompatKey]payloadCompatResult
+	// levelSkips 记录已打过跨级别跳过日志的 (Run, 当前版本, 候选版本)，同样超过上限整体清空（清空后最多多打一条）。
+	levelSkips map[levelSkipKey]struct{}
+}
+
+type levelSkipKey struct {
+	runID, current, candidate string
+}
+
+// firstLevelSkip 返回 key 是否第一次出现，并记下它。
+func (c *payloadCompatCache) firstLevelSkip(key levelSkipKey) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, seen := c.levelSkips[key]; seen {
+		return false
+	}
+	if c.levelSkips == nil || len(c.levelSkips) >= payloadCompatCacheSize {
+		c.levelSkips = make(map[levelSkipKey]struct{})
+	}
+	c.levelSkips[key] = struct{}{}
+	return true
 }
 
 const payloadCompatCacheSize = 1024

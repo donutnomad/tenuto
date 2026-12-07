@@ -91,9 +91,6 @@ func Flow(ctx workflow.Context, in Input) (Output, error) {
 
 	// 宿主 int64 方法与无类型常量比较：常量要按 int64 比较，需要完整的类型信息（见 registerV2SampleWithDir）。
 	out.Clock = workflow.Now(ctx).Unix() > 0 && workflow.Now(ctx).UnixMilli() >= 1000
-
-	// 宿主 int64 方法与无类型常量比较（GenerateFromSource 与 packages.Load 的常量类型要一致）。
-	out.Clock = workflow.Now(ctx).Unix() > 0 && workflow.Now(ctx).UnixMilli() >= 1000
 	return out, nil
 }
 `

@@ -74,11 +74,11 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 
 ## 语义级别与换版（D8）
 
-`-lang=v1|v2` 生成的 Program 带语义级别。`auto_upgrade` 的 Run 遇到级别不同的 latest 时不换版，按 `pinned` 对待并记一条 Warn 日志；对该 Run 显式 `SetRunPolicy`（`auto_upgrade` 或 `pinned`）后才允许换到另一个级别。`wflang/v2` Program 要求 Worker 声明 `wflang-semantics:v2`，v1 Program 不增加能力要求（滚动升级期间旧 Worker 仍可领 v1 任务）。
+`-lang=v1|v2` 生成的 Program 带语义级别。运行中的 Run 只在同一语义级别内升级：`auto_upgrade` 遇到级别不同的 latest 时留在当前内容、按 `pinned` 对待，`SetRunPolicy` 也不能让它跨级别；同一 Run 与同一版本对只记一条 Warn 日志。迁到 v2 的方式是 Run 结束后新启动，或 continue-as-new（新 Run 全新 History，按 latest 选版）；Reset 与重试沿用原版本，之后同样不跨级别。`wflang/v2` Program 要求 Worker 声明 `wflang-semantics:v2`，v1 Program 不增加能力要求（滚动升级期间旧 Worker 仍可领 v1 任务）。
 
 ### 滚动升级顺序（v2）
 
-注册任何 `-lang=v2` Program 之前，全部 Server 与全部 Worker 必须已升级到支持 v2 的版本（包含 `coll.nil` 与新的 descriptor ID）。混跑窗口里，新 Server 会把 v2 的 Workflow Task 派给尚不具备 `wflang-semantics:v2` 能力的旧 Worker；旧 Worker 无法执行时该任务被 Nack 退回队列，任务不丢，但会在 Worker 之间反复轮转，直到具备 v2 能力的 Worker 领取。已有的 v1 Program 不受影响（v1 不增加能力要求）。
+注册任何 `-lang=v2` Program 之前，全部 Server 与 Worker 必须已升级到本版本；混跑期间新 Server 把 v2 任务退回给不具备 v2 能力的 Worker，直到具备 v2 能力的 Worker 领取。已有的 v1 Program 不受影响（v1 不增加能力要求）。
 
 ## 定义内容、latest 与 policy
 
