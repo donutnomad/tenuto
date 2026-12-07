@@ -33,6 +33,8 @@ Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffer
 
 Sticky 回落进到期队列（N 无迁移，N+1 迁移 `0007_drop_legacy_sticky_dispatch`）：N+1 删除 `tenuto_execution_states.sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与表 `tenuto_task_dispatches`。只能与 N 混跑、只能回滚到 N；执行迁移前全部副本必须已是 N（N 之前的副本写 sticky 会话、整树删除时报 Unknown column / table），检查 SQL 见 `operations/upgrades.md`。
 
+发布链（`docs/operations/upgrades.md`「发布链」）：从 `b599b4f4` 依次经过 `ba3ceff5`（迁移 0003）→ `6445978e`（缓冲 N，迁移 0004）→ `59678bf7`（缓冲 N+1）→ `15d0502e`（定时队列 N，迁移 0005、0006）→ `39a92ab9`（sticky N）→ `794e6428`（子 Workflow 投递意图 N）→ `b519996a`（定时队列 N+1）→ `628c5504`（sticky N+1，迁移 0007）→ `8f88d2a4`（缓冲 N+2）→ `6b840c0c`（投递意图 N+1）→ 最新版本，不能跳过中间的 N 版本；每对相邻版本的升级与回滚都演练过。`6b840c0c` 之后的合并点（`fc4e053a` 的 wflang v2、`73e674bb`、`47bcd177`）没有迁移与存储格式变化，从 `6b840c0c` 一步升到最新版本；`43df7bec` 不能单独发布，`fc4e053a` 不再单独发布。`6b840c0c` 及更早的版本在注册时拒绝 `wflang/v2`：注册任何 v2 Program 之前全部 Server 与 Worker 要先升到最新版本，注册之后回滚目标只能是带 v2 的版本。
+
 错误原文与成因：
 
 | 原文 | 成因 |
@@ -76,7 +78,7 @@ HTTP `set-policy`：`{"namespace":"orders","run_id":"...","policy":"auto_upgrade
 | 选择 | 前提 | 结果 |
 | --- | --- | --- |
 | `pinned` | 当前内容能继续执行 | 留在当前内容继续执行 |
-| `auto_upgrade` | latest Program 能重放该 Run 已有的 History，且能读回 History 里已有的载荷 | 下一个 Workflow Task 换到 latest |
+| `auto_upgrade` | latest Program 能重放该 Run 已有的 History，且能读回 History 里已有的载荷 | 下一个 Workflow Task 换到 latest（同一语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new） |
 
 准备 Workflow Task 失败（`workflow task cannot be prepared: ...`）暂停的 Run 恢复方式相同：先修复原因（例如重新登记那一版 Program），再 set-policy；原因仍在时 Run 再次暂停。存储读取出错、超时这类暂时性失败不暂停，任务按队列租约重投。
 
@@ -198,7 +200,7 @@ Console（缺省端口 7401）提供同样的信息与操作：Run 列表与 His
 - 保证：Activity 至少一次（必须幂等）；Workflow 状态转换在一个事务里提交（History 与 mutable state 同事务，execution state 行锁跨副本互斥，first-wins 与 generation stamp 拦下旧任务）；确定性重放；`pinned` / `auto_upgrade` 与换版前的载荷检查；只向前的 schema 迁移；保留期 GC。
 - 必需配置：MySQL 8 且每次升级先 `tenuto-server migrate`；Server 强制的 DSN 参数；`副本数 × 2 × WORKFLOW_DB_MAX_OPEN_CONNS + 余量 < max_connections`；Bearer token 与 / 或 mTLS（mTLS 时探针用 `WORKFLOW_HEALTH_ADDR`）；Console 放在 SSO 之后、token 只在服务端；Task Token Secret 与 History Page Token Key 跨副本一致；NAT / Kubernetes 下设 `TASKQ_MATCHING_ADVERTISE_ADDR`；`WORKFLOW_RETENTION`；OTel；`terminationGracePeriodSeconds` 大于 `WORKFLOW_HTTP_SHUTDOWN_TIMEOUT` 加 OTel flush；pprof 关闭；Go ≥ 1.27.4。
 - 载荷上限：单个载荷 `WORKFLOW_PAYLOAD_SIZE_LIMIT_BYTES`（默认 2 MiB，最大 3 MiB），Runtime 请求体 4 MiB（超出 413）；一次 Workflow Task 的命令合计 3.5 MiB；入口超限 400，命令超限时 Workflow Task 以 `payload_size_limit_exceeded` 失败，Activity 结果或心跳超限时 Attempt 以不可重试的 `PayloadSizeLimitExceeded` 失败（`operations/capacity-limits#载荷大小`）。
-- 已知限制：单个 MySQL 主库是扩展与可用性上限（没有分片，数据库 HA 由运维方负责）；TaskQ 分区易主（副本加入或离开）时投递停顿 2–3 s；WLang 只限制单个值，`MaxAllocBytes` 不执行，没有每次执行的总内存上限；没有内置多租户授权，Namespace 不是权限边界；长时间分区没有测量数据。
+- 已知限制：单个 MySQL 主库是扩展与可用性上限（没有分片，数据库 HA 由运维方负责）；TaskQ 分区易主（副本加入或离开）时投递停顿 2–3 s；Timer 与超时在 leader 切换时最多晚 12 s（租约 10 s 加扫描间隔 2 s），全集群下线时延迟约等于下线时长；WLang 只限制单个值，`MaxAllocBytes` 不执行，没有每次执行的总内存上限；没有内置多租户授权，Namespace 不是权限边界；长时间分区没有测量数据。
 - 实测数字（一台笔记本、共享 MySQL、3 副本 + 2 Worker 同机，是下限）与复现命令、通过标准都在该页，引用时以该页为准。
 
 ## 多副本故障注入与压测

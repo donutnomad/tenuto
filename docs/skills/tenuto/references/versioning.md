@@ -91,7 +91,7 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 
 | policy | 行为 | 对新代码的要求 |
 | --- | --- | --- |
-| `auto_upgrade`（缺省） | Run 在下一个 Workflow Task 边界换到 latest，用新 Program 重放已有 History | 新 Program 对所有存量 History 产生相同命令序列（靠 `GetVersion`） |
+| `auto_upgrade`（缺省） | Run 在下一个 Workflow Task 边界换到 latest（同一语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new），用新 Program 重放已有 History | 新 Program 对所有存量 History 产生相同命令序列（靠 `GetVersion`） |
 | `pinned` | Run 固定在启动时的内容 | 新代码可以自由改动；旧 Program 用到的 Activity（type、契约）仍要有 Worker 提供 |
 
 注解只接受 `auto_upgrade` 与 `pinned` 两个值。

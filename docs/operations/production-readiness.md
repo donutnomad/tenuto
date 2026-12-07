@@ -52,14 +52,17 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 
 测试环境：一台笔记本，MySQL 与其他数据库共用同一个实例，3 个 Server 副本与 2 个 Activity Worker 进程和 MySQL 在同一台机器上（`tenuto-cluster` 的缺省拓扑，见[多副本故障注入与压测](/operations/cluster-testing)）。数字是这套环境下的结果，独立的数据库与 Server 机器上应当更好，作为下限看待。
 
+测量版本：升级与回滚演练覆盖整条发布链，终点是 `73e674bb`；故障注入、浸泡与冷启动在 `73e674bb` 上运行。`47bcd177`（Timer 延迟修复，见[已知限制](#已知限制与非目标)）只做了定向场景验证，2 小时浸泡没有在它上面重跑，下表浸泡里的 Timer 延迟是修复之前的数字。F2、F3、S1、B1、B2 沿用此前版本的结果，没有在发布链终点重测。
+
 ### 故障注入与升级
 
 | ID | 场景 | 结果 |
 | --- | --- | --- |
-| F1 | `tenuto-cluster failover`，3 副本、2 Worker，150 个 Workflow（各含 Activity、Timer、Signal、子 Workflow）；`kill -9` leader、kill Worker、`SIGSTOP` 副本 10 s、kill 副本 | 投递修复之后连续 4 轮 150/150 通过；History 不变式、重放与库内残留核对全部干净 |
+| F1 | `tenuto-cluster failover`，3 副本、2 Worker，各含 Activity、Timer、Signal、子 Workflow；`kill -9` leader、kill Worker、`SIGSTOP` 副本 10 s、kill 副本。最终版本（`73e674bb`）跑 300 个 Workflow，另用 v2 语义的 Program 跑 150 个 | 300/300 与 150/150 通过；300 个的一轮 2 400 个 Activity、2 418 次执行（18 次重复，原因是 kill Worker 时正在执行与 kill 副本时结果未落库），无未匹配记录；History 不变式、重放与库内残留核对全部干净。故障窗口内 Timer 延迟最大 10.0 s（300 个的一轮）与 9.5 s（150 个的一轮），都在 kill leader 之后；无故障的基线（300 个 Workflow、600 个 Timer）p50 5 ms、p99 32 ms、最大 119 ms |
 | F2 | 60 个 Workflow，数据库与网络故障：断开全部 48 条数据库连接、leader 的数据库黑洞 8 s、全部副本数据库延迟 +50 ms、副本分区 10 s、副本隔离 10 s、API 黑洞 8 s | 60/60 通过 |
 | F3 | 规模：300 个 Workflow × 50 个顺序 Activity + 3 个子 Workflow + 4 KB 载荷，期间 kill leader、断开数据库连接、kill Worker | 300/300 通过，18 600 次 Activity，1 次重复执行 |
-| F4 | 滚动升级（`tenuto-cluster upgrade`，600 个 Workflow）：migrate 后在流量下逐个替换 3 个副本，耗时 21.5 s | 600/600 通过 |
+| F4 | 滚动升级与回滚（`tenuto-cluster upgrade`）：从生产版本 `b599b4f4` 到 `73e674bb` 的整条[发布链](/operations/upgrades#发布链)，每一对相邻版本各做一次升级、一次回滚，每次 900 个 Workflow，migrate 后在流量下逐个替换 3 个副本 | 12 次升级、12 次回滚全部通过（每次 900/900，核对无违规）；3 个副本的替换耗时 20.9–30.9 s。`6b840c0c` 到 `47bcd177` 没有迁移与存储格式变化，`47bcd177` 与 `73e674bb` 之间没有单独做升级演练 |
+| F5 | 冷启动：3 个副本同时启动（`73e674bb`），重复 3 次 | 3/3 次 3 个副本都就绪，副本日志里 MySQL 1213（affected-rows 探测死锁）出现 0 次 |
 
 ### 压测
 
@@ -73,7 +76,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 | ID | 场景 | 结果 |
 | --- | --- | --- |
 | S1 | Soak #1：2 h，3 副本，每 2 分钟从 10 种故障里随机注入一个，共 56 次故障 | 13 522 个 Workflow，107 688 次 Activity 执行；除数据库延迟 +50 ms（38 s）外，每种故障的最长恢复时间 1 s。它发现的 GC 吞吐与瞬时错误问题已修复 |
-| S2 | Soak #2：修复后重跑 2 h，开启 bearer-token 认证，同样的随机故障共 59 次（kill leader 3、kill 副本 7、kill Worker 9、SIGSTOP 副本 5、断开数据库连接 9、数据库黑洞 4、数据库延迟 6、分区 3、隔离 7、API 黑洞 6），保留期 1 h | 14 400/14 400 个 Workflow 完成并通过核对，0 违规，启动与 Signal 重试 0 次；115 200 个 Activity，其中 237 个因故障执行了不止一次（Worker 崩溃或结果未落库后重试），无未匹配记录。最长恢复时间：kill leader 16 s、SIGSTOP 副本 22 s（等待租约过期后重新分配），其余 8 种 1 s。第二个小时起 GC 与写入持平，`tenuto_runs` 稳定在约 14 800 行；副本 RSS 结束时约 140 MiB、斜率 ≤ 10 MiB/h；MySQL 连接数峰值 79 |
+| S2 | Soak #2：`73e674bb` 上 2 h，开启 bearer-token 认证，3 副本、2 Worker，保留期 1 h，每 2 分钟随机一个故障，共 59 次（api 黑洞 6、数据库黑洞 3、断开数据库连接 11、数据库延迟 9、隔离 5、kill leader 7、kill 副本 5、kill Worker 4、分区 3、SIGSTOP 副本 6） | 14 400/14 400 个 Workflow 完成并通过核对，启动与 Signal 重试 0 次；115 200 个 Activity、115 336 次执行（136 次重复：Worker 崩溃或结果未落库后重试），无未匹配记录。每种故障的最长恢复时间都在 1 s 以内。第二个小时 GC 与写入持平，`tenuto_runs` 稳定在约 14 700–15 000 行；副本 RSS 峰值约 84 MiB（结束时 42–60 MiB），斜率 −5.3 至 +7.5 MiB/h，Worker 峰值约 31 MiB；数据库连接数（工具的计数）峰值 67，MySQL `Threads_connected` 峰值 70。Timer 延迟（14 461 个）p50 6 ms、p90 13 ms、p99 3.4 s、最大 20.0 s；最大延迟超出验证工具的 12 s 上限（租约 10 s 加扫描间隔 2 s），所以这次运行判为未通过，唯一的违规就是它。这次运行早于 `47bcd177` 的 Timer 延迟修复。已定位的机理：副本被分区或隔离时，scanner leader 的触发槽位卡在没有期限的入队上（见已知限制），`47bcd177` 加 2 s 入队期限后，定向复现从 16.3 s 降到 0.2 s 与 1.8 s；2 小时浸泡没有在 `47bcd177` 重跑 |
 
 
 ### Console
@@ -86,7 +89,7 @@ Console 在真实浏览器里完整走查两遍，一遍开启认证、一遍关
 | --- | --- |
 | 单个 MySQL 主库是扩展与可用性上限 | 没有分片；所有副本共享 Workflow 库与 TaskQ 库（`TASKQ_DB_DSN` 可以指向另一个实例分担负载）。数据库高可用、备份与故障切换由运维方负责，见[备份、恢复与灾难演练](/operations/backup-recovery) |
 | TaskQ 分区易主时投递停顿 | 副本加入或离开时分区 ownership 变化，期间投递停顿 2–3 s；B1 的 p99 尾部即来自这里。这期间入队失败的任务由兜底扫描在 2s 后重试；已入队却在队列里丢失的任务，由兜底扫描在 30s 补投等待（按投递次数翻倍）之后补投 |
-| leader 切换期间定时有延迟 | 定时器、超时、Workflow Task 失败退避与 sticky schedule-to-start 期限以数据库到期列为准，由 leader 的到期扫描（每 2s，窗口 4s）按截止时间触发；提交副本下线不影响准时，leader 下线时最多晚 `workflow:due-scanner-v2` 租约 10s 加一个扫描间隔 2s。大批事项同时到期时由 leader 一个副本触发（同时最多 16 个事务）。触发之后的 Workflow Task 与 Activity 入队有 2s 期限（`dispatchTimeout`）：matching owner 失联（网络分区、半开连接）时，入队按失败处理，投递意图推后 2s 由扫描重投（按 round-robin 重新选分区），失联的 owner 不会占住触发槽位、拖住其他到期事项。实测上界：非 leader 的副本被分区或隔离，Timer 延迟与无故障时同量级（秒级以内）；leader 被 kill、隔离或分区，另一个副本在租约到期后接任，最多晚 10s 加 2s；所有副本同时下线时，到期事项在第一个副本恢复后才触发，延迟约等于全集群的下线时长 |
+| leader 切换期间定时有延迟 | 定时器、超时、Workflow Task 失败退避与 sticky schedule-to-start 期限以数据库到期列为准，由 leader 的到期扫描（每 2s，窗口 4s）按截止时间触发；提交副本下线不影响准时，leader 下线时最多晚 `workflow:due-scanner-v2` 租约 10s 加一个扫描间隔 2s。大批事项同时到期时由 leader 一个副本触发（同时最多 16 个事务）。触发之后的 Workflow Task 与 Activity 入队有 2s 期限（`dispatchTimeout`）：matching owner 失联（网络分区、半开连接）时，入队按失败处理，投递意图推后 2s 由扫描重投（按 round-robin 重新选分区），失联的 owner 不会占住触发槽位、拖住其他到期事项。实测：非 leader 的副本被分区时，Timer 最大延迟在修复前是 16 299 ms 与 16 689 ms（两次定向运行，修复前 scanner leader 的 16 个触发槽位卡在没有期限的 TaskQ 入队（AddTask）上，goroutine dump 里全部停在那里），在 `47bcd177` 上是 204 ms 与 1 755 ms；这个修复只做了定向验证，2 小时浸泡没有重跑。leader 被隔离时，Timer 最大延迟 11.5 s：租约接管（约 10 s 加扫描间隔 2 s）叠加同一处卡住的入队；leader 被 kill 的接管延迟同属租约界。两个副本同时 kill 的场景里 Timer 最大延迟约 15 s，这是全集群下线：到期事项在第一个副本恢复后才触发，延迟约等于全集群的下线时长 |
 | 崩溃窗口内的子 Workflow 后续动作有延迟 | 副本在提交之后、完成后续动作之前崩溃时，子 Run 补建、子 Run 取消请求补发、子 Run 终态向父 Run 的传播与终态写回、父关闭策略由投递意图行（`child_start`、`child_cancel`、`child_close`、`parent_close_policy`）经 leader 的到期扫描补做，最长晚快路径宽限 2s 加扫描间隔 2s（见[升级](/operations/upgrades#子-workflow-与关闭后动作的投递意图)）；例外：父 Run 已终态后才由进行中的快路径建好子 Run（`child_start` 行已被父终态事务删掉），子 Run 提交之后、写 `parent_close_policy` 行之前崩溃时没有投递意图承载，父关闭策略由子 Run 的审计补做，上界是启动恢复或全量补偿间隔（默认 10 分钟），计入 `tenuto.recovery.child_repairs`；启动恢复与全量补偿只做审计，补做时记 WARN 并计数 `tenuto.recovery.child_repairs`，正常恒为 0 |
 | WLang 只限制单个值 | 单个字符串 16 MiB、数组 10 万元素、对象 10 万键，没有每次执行的总内存上限；`Budget.MaxAllocBytes` 接受但不执行。合计内存由副本的内存限制兜底，只登记受信流水线构建的 Program。见[资源上限](/deploy/security#资源上限) |
 | 没有内置多租户授权 | 认证通过的调用方拥有全部 Namespace 的全部权限，Namespace 只是寻址范围；按调用方或 Namespace 分权在网关按路径分组做，见[网关授权](/deploy/security#网关授权) |

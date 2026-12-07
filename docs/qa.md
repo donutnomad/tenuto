@@ -124,7 +124,7 @@ func QuoteTaxed(_ context.Context, in QuoteInput) (QuoteOutput, error)
 恢复：
 
 - 把旧 build 的 worker 重新上线，它领取这个任务，Run 自动继续，不需要人工操作。
-- 把该 Run 的策略改成 `auto_upgrade`。set-policy 开启一个新的 Workflow Task，Run 在上面切到最新 Program；领取时的对照读 Run 当前的 Program，新 build 随后领取已在队列里的任务。前提是新 Program 能重放这条 Run 的已有 history，且新 worker 能处理旧 Program 写出的入参（这次调度的入参已经按旧结构写入 History）。
+- 把该 Run 的策略改成 `auto_upgrade`。set-policy 开启一个新的 Workflow Task，Run 在上面切到最新 Program（同一语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new）；领取时的对照读 Run 当前的 Program，新 build 随后领取已在队列里的任务。前提是新 Program 能重放这条 Run 的已有 history，且新 worker 能处理旧 Program 写出的入参（这次调度的入参已经按旧结构写入 History）。
 
 ### 核对范围
 
@@ -243,7 +243,7 @@ Temporal 的部分来自对它的了解，没有对照它的文档或源码核�
 | 做法 | 效果 |
 |---|---|
 | 旧 worker 重新上线 | 它领取任务，Run 自动继续，不需要在网页上操作 |
-| Actions 菜单的 `Use latest (AutoUpgrade)` 把策略改成 `auto_upgrade` | set-policy 立即调度一个新的 Workflow Task，Run 在上面切到最新 Program；之后领取时按新 Program 的声明对照，新 worker 领取等待中的任务 |
+| Actions 菜单的 `Use latest (AutoUpgrade)` 把策略改成 `auto_upgrade` | set-policy 立即调度一个新的 Workflow Task，Run 在上面切到最新 Program（同一语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new）；之后领取时按新 Program 的声明对照，新 worker 领取等待中的任务 |
 
 切到新 Program 的前提：新 Program 能重放这条 Run 的 history（否则出现黄色横幅 `UpgradeError`，Run 按退避重试，内容保持切换前的版本）；新 worker 能处理旧 Program 写出的入参，例如新增字段在旧入参里是零值。
 

@@ -195,7 +195,7 @@ app-a v1 停止（`Worker.Stop` 注销路由）之后，对两个 `pinned` 在 v
 - `return-old-type`（return-flow v1）调度旧 type `fulfillment.quote`。app-a v2 保留了它，契约与 v1 相同，Run 由 app-a-v2 执行并完成，`label_fee = 500`。
 - `order-v1-offline`（order-flow v1）调度 `fulfillment.reserve`。它的入参在 v2 加了可选字段 `warehouse`，指纹不同；领取时 Server 按数据流向比较结构，v1 写出的入参 app-a-v2 都能读，判为兼容。app-a-v2 直接执行，`warehouse = west`（v1 的入参没有这个字段），`ship_fee = 1000`，Run 留在 v1 Program 完成，不需要旧 build，也不需要 set-policy。
 
-改动不兼容时（例如 v2 把入参的 `sku` 改名为 `item`），app-a-v2 的领取被拒绝，Server 日志记 `activity claim refused`，原因写出不兼容的字段路径；任务留在队列里，Run 不暂停，旧 build 重新上线后自动继续，或者 set-policy `auto_upgrade` 让 Run 切到 v2 Program 后由 app-a-v2 领取。这条路径由 `server/biz/service/engine` 的测试覆盖，本示例没有演示。
+改动不兼容时（例如 v2 把入参的 `sku` 改名为 `item`），app-a-v2 的领取被拒绝，Server 日志记 `activity claim refused`，原因写出不兼容的字段路径；任务留在队列里，Run 不暂停，旧 build 重新上线后自动继续，或者 set-policy `auto_upgrade` 让 Run 切到 v2 Program（app 的版本 v2，同一 wflang 语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new）后由 app-a-v2 领取。这条路径由 `server/biz/service/engine` 的测试覆盖，本示例没有演示。
 
 ## Workflow 升级
 
