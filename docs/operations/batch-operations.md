@@ -48,7 +48,7 @@ pending ──► running ──► completed
 | 计数 | cancel | terminate | reset |
 | --- | --- | --- | --- |
 | `succeeded_count` | 已请求取消（Run 何时结束取决于 Workflow 对取消的处理） | 已终止 | 已 Reset，产生了新 Run |
-| `skipped_count` | Run 已结束 | Run 已结束 | Run 在 Batch 创建之后已被 Reset 过 |
+| `skipped_count` | Run 已结束 | Run 已结束 | Run 在 Batch 创建之后已被别的请求 Reset 过 |
 | `failed_count` | 动作返回错误 | 动作返回错误 | 动作返回错误 |
 
 Batch 的状态只描述 Batch 本身：批量取消在全部取消请求发出后就是 `completed`，此时 Run 可能仍在运行。`errors` 保存最多 20 条逐 Run 错误样本（`{run_id, message}`），更多的失败只计数。时间字段是 `created_at`、`started_at`（驱动开始处理）、`finished_at`（结束或取消）与 `updated_at`。
@@ -60,9 +60,9 @@ Batch 的状态只描述 Batch 本身：批量取消在全部取消请求发出�
 - Server 停止、崩溃或换 leader 后，下一任驱动从最后保存的游标继续。保存之前已经执行的那一页会重做一次，重做对每种动作都不会重复生效：
   - terminate：上次已终止的 Run 已结束，这次计入 `skipped_count`；
   - cancel：已请求过取消的 Run 再次请求不写新事件，仍计入 `succeeded_count`；已结束的计入 `skipped_count`；
-  - reset：Run 的最新 Reset 产生的新 Run 晚于 Batch 创建时，视为已 Reset，计入 `skipped_count`。
+  - reset：Run 的最新 Reset 产生的新 Run 晚于 Batch 创建时视为已 Reset。新 Run 上的 Reset 标记带着本 Batch 的 `request_id` 时（上一任驱动崩溃前这一页已经做完）计入 `succeeded_count`；来自别的请求的 Reset 计入 `skipped_count`。
 
-  因此恢复后的计数准确，但上一任驱动在崩溃前完成的那部分动作可能计入 `skipped_count` 而不是 `succeeded_count`。
+  因此恢复后的计数准确。上一任驱动在崩溃前完成的 terminate 与已结束的 cancel 可能计入 `skipped_count` 而不是 `succeeded_count`。
 - 租约切换的瞬间两个副本都可能认为自己是 leader。记录带版本号，保存基于过期读取时被拒绝：落后的驱动丢弃自己那一页的结果并停下，计数不重复。两个驱动同时处理同一页时，terminate 与 cancel 的第二次执行按上面的规则不重复生效；reset 带确定性的 `request_id`（由 Batch ID 与 Run ID 组成，对应 Temporal batcher 的 `deterministicRequestID`），Server 按它去重，第二次执行返回第一次 reset 出的 Run，同一个 Run 不会被 reset 两次。
 
 ## 取消 Batch

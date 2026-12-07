@@ -57,7 +57,6 @@
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
 - [ ] update handler 优先运行（SDKPriorityUpdateHandling）没有按 History 设开关。等到需要兼容已部署的 Run 时再补。
 - [x] Schedule 启动失败的重试状态只保存在内存里，leader 切换后会重新计时（解耦改造步 5 修复，迁移 `0006_schedule_start_retry`）：重试状态随 Schedule 落库。
-- [ ] 批量 Reset 中途崩溃后重做时，已经 Reset 过的 Run 被计为 skipped。
 - [x] 启动恢复失败时，Timer 会晚约 45s 触发（解耦改造步 5 修复）：到期事项以数据库到期列为准，由 leader 的到期扫描触发，启动恢复不再承担定时。
 - [ ] 多属性过滤时，驱动属性按键名选择，而不是按选择性选择。
 - [ ] 待观察：`compiler/sdkgen` 的 `TestGenerateDoesNotDependOnGeneratedFiles` 在高负载下失败过一次（与 MySQL 全量测试并发，耗时 95s，`open testdata/tmp-orders-*/zz_orders_contract_gen.go: no such file or directory`），单独与整包重跑都通过。

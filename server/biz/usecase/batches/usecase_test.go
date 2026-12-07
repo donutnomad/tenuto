@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/batch"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
@@ -65,6 +66,11 @@ func (f *fixture) newUseCase() *batches.UseCase {
 func (f *fixture) createRun(t *testing.T, id string, createdAt time.Time) string {
 	t.Helper()
 	run := execution.NewRun(execution.NewRunOptions{ID: id, Namespace: protocol.DefaultNamespace, WorkflowID: "wf-" + id, WorkflowConfigVersion: "v1", CreatedAt: createdAt})
+	token, err := execution.SerializeBranchToken(&execution.HistoryBranch{TreeID: id, BranchID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.BranchToken = token
 	if err := f.runs.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(run) }); err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +135,13 @@ func (a *fakeActions) ResetWorkflow(ctx context.Context, req execution.ResetWork
 	}
 	newID := fmt.Sprintf("%s-reset-%d", req.RunID, a.calls[req.RunID])
 	a.f.createRun(a.t, newID, a.f.clock.Now())
+	// 真实的 Reset 在新 Run 的 branch 上写带 RequestID 的 reset 标记，批量操作按它认出自己做过的 Reset。
+	marker := history.NewWorkflowTaskFailedEvent(history.WorkflowTaskFailedEvent{
+		Cause: execution.WorkflowTaskFailedCauseResetWorkflow, BaseRunID: req.RunID, ResetRunID: newID, RequestID: req.RequestID,
+	})
+	if _, _, err := a.f.runs.AppendIdempotent(newID, newID, newID, marker); err != nil {
+		return "", err
+	}
 	if err := a.f.runs.SetResetRunID(req.RunID, newID); err != nil {
 		return "", err
 	}
@@ -338,9 +351,9 @@ func TestResetTerminatesAndSkipsRunsItCreated(t *testing.T) {
 	f.newUseCase().ProcessActive(context.Background())
 
 	got := f.get(t, op)
-	resetBeforeCrash := crashAt - 1 - batches.PageSize
-	if got.Status != batch.StatusEnums.Completed || got.TotalCount != n || got.SucceededCount != n-resetBeforeCrash || got.SkippedCount != resetBeforeCrash {
-		t.Fatalf("reset batch = %+v, want %d reset and %d skipped as already reset", got, n-resetBeforeCrash, resetBeforeCrash)
+	// 崩溃前已经 Reset 的 Run 由本批量操作的 RequestID 认出，重做时计为成功而不是跳过。
+	if got.Status != batch.StatusEnums.Completed || got.TotalCount != n || got.SucceededCount != n || got.SkippedCount != 0 {
+		t.Fatalf("reset batch = %+v, want all %d succeeded and none skipped", got, n)
 	}
 	calls := f.actions.callCounts()
 	if len(calls) != n {
@@ -460,5 +473,28 @@ func TestListNewestFirst(t *testing.T) {
 	}
 	if list.Total != 3 || len(list.Items) != 2 || list.Items[0].ID != ids[0] || list.Items[1].ID != ids[1] {
 		t.Fatalf("list = %+v, want newest first", list)
+	}
+}
+
+func TestResetSkipsRunsResetByAnotherRequestAfterTheBatchWasCreated(t *testing.T) {
+	// Reset: 批量操作创建之后被别的请求 Reset 过的 Run 不再 Reset，计为跳过（RequestID 不是本批量操作的）
+	f := newFixture(t, 3)
+	f.actions.t = t
+	op, err := f.useCase.Start(batches.StartRequest{Type: batch.TypeEnums.Reset, ResetType: execution.ResetTypeEnums.LastWorkflowTask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Advance(time.Second)
+	if _, err := f.actions.ResetWorkflow(context.Background(), execution.ResetWorkflowRequest{RunID: f.runIDs[0], RequestID: "someone-else"}); err != nil {
+		t.Fatal(err)
+	}
+	f.useCase.ProcessActive(context.Background())
+
+	got := f.get(t, op)
+	if got.Status != batch.StatusEnums.Completed || got.SucceededCount != 2 || got.SkippedCount != 1 {
+		t.Fatalf("reset batch = %+v, want 2 succeeded and 1 skipped", got)
+	}
+	if calls := f.actions.callCounts(); calls[f.runIDs[0]] != 1 {
+		t.Fatalf("run reset by another request was reset %d times, want 1", calls[f.runIDs[0]])
 	}
 }
