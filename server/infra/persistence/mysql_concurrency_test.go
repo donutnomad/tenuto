@@ -451,3 +451,30 @@ func TestMySQLRunReadIsFreshAfterEarlierRead(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestMySQLConcurrentAffectedRowsProbe 复现多副本同时冷启动：多个进程同时执行启动探测。
+// 探测键共用时，同键 X 锁排队、持有者回滚后多个等待者同时升级，InnoDB 判 1213 死锁，副本退出。
+func TestMySQLConcurrentAffectedRowsProbe(t *testing.T) {
+	store := requireMySQL(t)
+	for round := range 20 {
+		const probes = 8
+		errs := make([]error, probes)
+		var wg sync.WaitGroup
+		for i := range probes {
+			wg.Go(func() { errs[i] = store.Executions.CheckDuplicateKeyAffectedRows(t.Context()) })
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("round %d probe %d: %v (deadlock=%v)", round, i, err, isDeadlockErr(err))
+			}
+		}
+	}
+	var leftover int64
+	if err := store.db.WithContext(t.Context()).Raw("SELECT COUNT(*) FROM tenuto_deletion_tasks WHERE tree_id LIKE 'tenuto:affected-rows-probe%'").Scan(&leftover).Error; err != nil {
+		t.Fatal(err)
+	}
+	if leftover != 0 {
+		t.Fatalf("probe rows left behind: %d", leftover)
+	}
+}
