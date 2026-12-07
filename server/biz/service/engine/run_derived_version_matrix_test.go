@@ -279,12 +279,14 @@ func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
 				t.Fatal("B content version must differ from A")
 			}
 
-			waitForRunStatusWithin(t, server, run1ID, history.StatusFailed, 5*time.Second)
+			// Run 超时 200ms，正常 0.3s 内完成；等待上限只防卡死，与 TestAutoUpgradeReplayFailureRetriesAndCompletes 一样放宽到
+			// 45s，避免全量测试与其他进程同机运行时的调度延迟让用例偶发失败。
+			waitForRunStatusWithin(t, server, run1ID, history.StatusFailed, 45*time.Second)
 			failed, err := mgr.Get(run1ID)
 			if err != nil {
 				t.Fatal(err)
 			}
-			retry := waitForNewCurrentRunForTest(t, mgr, protocol.DefaultNamespace, workflowID, run1ID, 5*time.Second)
+			retry := waitForNewCurrentRunForTest(t, mgr, protocol.DefaultNamespace, workflowID, run1ID, 45*time.Second)
 			// 创建时的引用是失败 Run 的 current（A），不是 latest B。
 			if retry.WorkflowConfigVersion != refA.Version {
 				t.Fatalf("retry created with content %q, want failed run current %q", retry.WorkflowConfigVersion, refA.Version)
