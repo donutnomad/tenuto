@@ -8,7 +8,7 @@ require (
 	github.com/donutnomad/dbleader v0.1.1
 	github.com/donutnomad/gsql v0.3.1
 	github.com/donutnomad/taskq v0.0.0-20261130024103-e7a795a4645a
-	github.com/donutnomad/wlang v0.0.0-20261127005209-c674254fc863
+	github.com/donutnomad/wlang v0.0.0-20261206172634-d4c7532ad126
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/google/uuid v1.6.0
