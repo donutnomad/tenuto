@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
@@ -545,10 +546,19 @@ func activityIntentCurrent(st *execution.ActivityState, seen *execution.RunTask)
 	return st.IsScheduled() && st.Stamp == seen.Stamp && st.Attempt == seen.Attempt
 }
 
+// dispatchTimeout 是一次入队（投进 TaskQ 的 Workflow 或 Activity 队列）的期限。入队是对分区 owner 的一次 RPC，健康时是毫秒级；
+// owner 失联（网络分区、半开连接、owner 的数据库停滞）时 RPC 没有应答也没有错误，没有期限就一直等到连接恢复：持有 Workflow 级
+// 锁与到期触发槽位（dueFireConcurrency）的 handler 停在提交后的快路径里，十几个这样的 handler 就让整个 leader 的到期事项
+// 不再触发。超时按入队失败处理：投递意图推后 RunTaskFastPathGrace，由扫描器重投（重投换到别的分区；超时但其实成功的入队
+// 多出的那份，在领取时按 state 丢弃）。
+const dispatchTimeout = 2 * time.Second
+
 func (s *Server) dispatchWorkflowTask(ctx context.Context, task protocol.Task) (err error) {
 	task.Type = protocol.TaskTypeWorkflow
 	task = dispatch.NormalizeTask(task)
 	startedAt := s.clock.Now()
+	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
+	defer cancel()
 	ctx, span := s.telemetry.start(ctx, "DispatchWorkflowTask", tenutotel.TaskSpanAttributes(task)...)
 	defer func() {
 		s.telemetry.recordDispatch(ctx, task, dispatchOutcome(err), s.clock.Now().Sub(startedAt))
@@ -561,6 +571,8 @@ func (s *Server) dispatchActivityTask(ctx context.Context, task protocol.Task) (
 	task.Type = protocol.TaskTypeActivity
 	task = dispatch.NormalizeTask(task)
 	startedAt := s.clock.Now()
+	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
+	defer cancel()
 	ctx, span := s.telemetry.start(ctx, "DispatchActivityTask", tenutotel.TaskSpanAttributes(task)...)
 	defer func() {
 		s.telemetry.recordDispatch(ctx, task, dispatchOutcome(err), s.clock.Now().Sub(startedAt))
