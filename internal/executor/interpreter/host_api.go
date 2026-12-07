@@ -109,8 +109,7 @@ var hostSymbols = map[string]any{
 
 // executeWLang 在 main 协程上执行 Workflow 的 WLang 程序，记录 body 的返回值。
 func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
-	// P3 之前 v2 程序只经测试与 sdkgen.Options.Lang 到这里；注册路径仍只接受 v1。
-	if err := wf.Program.ValidateArtifactAllowingV2(); err != nil {
+	if err := wf.Program.ValidateArtifact(); err != nil {
 		return err
 	}
 	level := capability.LevelOf(wf.Program.Lang)

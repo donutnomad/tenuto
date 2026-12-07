@@ -30,12 +30,17 @@ type UpdateHandlerTypeResolver interface {
 }
 
 func ClassifyUpdateHandlerSignature(sig wlruntime.FunctionSignature, resolver UpdateHandlerTypeResolver) (UpdateHandlerABI, error) {
+	return ClassifyUpdateHandlerSignatureAt(capability.V1, sig, resolver)
+}
+
+// ClassifyUpdateHandlerSignatureAt 是带语义级别的 ClassifyUpdateHandlerSignature：v2 的 int、uint 是可序列化的标量类型。
+func ClassifyUpdateHandlerSignatureAt(level capability.Level, sig wlruntime.FunctionSignature, resolver UpdateHandlerTypeResolver) (UpdateHandlerABI, error) {
 	if len(sig.Params) == 0 || sig.Params[0] != "workflow.Context" {
 		return UpdateHandlerABI{}, fmt.Errorf("update handler first parameter must be workflow.Context")
 	}
 	businessParams := append([]string(nil), sig.Params[1:]...)
 	for i, typeName := range businessParams {
-		if !isSerializableUpdateType(typeName, resolver) {
+		if !isSerializableUpdateType(level, typeName, resolver) {
 			return UpdateHandlerABI{}, fmt.Errorf("update handler parameter %d has unsupported type %q", i+1, typeName)
 		}
 	}
@@ -43,7 +48,7 @@ func ClassifyUpdateHandlerSignature(sig wlruntime.FunctionSignature, resolver Up
 	case len(sig.Returns) == 1 && sig.Returns[0] == wltypes.TError:
 		return UpdateHandlerABI{Kind: UpdateHandlerABITemporalError, BusinessParamTypes: businessParams}, nil
 	case len(sig.Returns) == 2 && sig.Returns[1] == wltypes.TError:
-		if !isSerializableUpdateType(sig.Returns[0], resolver) {
+		if !isSerializableUpdateType(level, sig.Returns[0], resolver) {
 			return UpdateHandlerABI{}, fmt.Errorf("update handler result has unsupported type %q", sig.Returns[0])
 		}
 		return UpdateHandlerABI{Kind: UpdateHandlerABITemporalResultError, BusinessParamTypes: businessParams, ResultType: sig.Returns[0]}, nil
@@ -52,7 +57,10 @@ func ClassifyUpdateHandlerSignature(sig wlruntime.FunctionSignature, resolver Up
 	}
 }
 
-func isSerializableUpdateType(typeName string, resolver UpdateHandlerTypeResolver) bool {
+func isSerializableUpdateType(level capability.Level, typeName string, resolver UpdateHandlerTypeResolver) bool {
+	if level == capability.V2 && (typeName == wltypes.TInt || typeName == wltypes.TUint) {
+		return true
+	}
 	switch typeName {
 	case wltypes.TString, wltypes.TBoolean,
 		wltypes.TInt8, wltypes.TInt16, wltypes.TInt32, wltypes.TInt64,
@@ -61,10 +69,10 @@ func isSerializableUpdateType(typeName string, resolver UpdateHandlerTypeResolve
 		return true
 	}
 	if elemType, ok := splitGenericType(typeName, "array"); ok {
-		return isSerializableUpdateType(elemType, resolver)
+		return isSerializableUpdateType(level, elemType, resolver)
 	}
 	if keyType, elemType, ok := splitMapType(typeName); ok {
-		return keyType == wltypes.TString && isSerializableUpdateType(elemType, resolver)
+		return keyType == wltypes.TString && isSerializableUpdateType(level, elemType, resolver)
 	}
 	if resolver != nil {
 		_, ok := resolver.Descriptor(typeName)

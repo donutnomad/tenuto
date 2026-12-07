@@ -347,8 +347,12 @@ func formatStatementFirstLine(envelope map[string]any, path string) (string, boo
 	if !ok {
 		return "", false
 	}
+	lang, _ := envelope["lang"].(string)
+	if lang == "" {
+		lang = "wflang/v1"
+	}
 	document := map[string]any{
-		"lang":    "wflang/v1",
+		"lang":    lang,
 		"program": []any{statement},
 	}
 	if imports, exists := envelope["imports"]; exists {
