@@ -34,6 +34,8 @@ type Plan struct {
 	WatchFiles []string
 	// Source 是工作流源码原文。
 	Source []byte
+	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
+	Lang string
 }
 
 // PackageResult 是一次 `tenuto-workflow-gen generate <pkgdir>` 的完整产物。
@@ -157,7 +159,7 @@ func Generate(plan Plan) (PackageResult, error) {
 			}
 		}
 	}
-	probeTypes, ids, err := probeContractDescriptors(rewritten.Used)
+	probeTypes, ids, err := probeContractDescriptors(rewritten.Used, plan.Lang)
 	if err != nil {
 		return PackageResult{}, err
 	}
@@ -167,6 +169,7 @@ func Generate(plan Plan) (PackageResult, error) {
 		FuncName:     plan.Spec.FuncName,
 		Filename:     plan.Spec.File,
 		Dir:          plan.Dir,
+		Lang:         plan.Lang,
 	}, probeTypes)
 	if err != nil {
 		return PackageResult{}, err
@@ -456,7 +459,7 @@ func importPathsOf(src []byte) []string {
 
 // probeContractDescriptors 用一次签名翻译取出每个契约 Input/Output 的描述符 ID，
 // 并返回包含嵌套字段的完整描述符集合。
-func probeContractDescriptors(contracts []Contract) (map[string]programpkg.WLangTypeDescriptor, descriptorIDs, error) {
+func probeContractDescriptors(contracts []Contract, lang string) (map[string]programpkg.WLangTypeDescriptor, descriptorIDs, error) {
 	ids := descriptorIDs{}
 	types := map[string]programpkg.WLangTypeDescriptor{}
 	for _, contract := range contracts {
@@ -469,6 +472,7 @@ func probeContractDescriptors(contracts []Contract) (map[string]programpkg.WLang
 			FuncName: "zzActivityContractProbe",
 			Filename: "zz_activity_contract_probe_gen.go",
 			Dir:      contract.PkgDir,
+			Lang:     lang,
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: 解析 activity 契约类型失败: %w", contract.Pos, err)

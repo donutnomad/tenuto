@@ -186,7 +186,7 @@ func TestCollectionDescriptorsForMapValues(t *testing.T) {
 		map[string]any{"let": map[string]any{"d": map[string]any{"zero": "map<string,array<*flows.Item>>"}}},
 		map[string]any{"let": map[string]any{"e": map[string]any{"zero": "map<string,int64>"}}},
 	}
-	added := collectionDescriptors(program, table)
+	added := collectionDescriptors(program, table, false)
 	want := map[string]programpkg.WLangTypeDescriptor{
 		"map[string][]string":                {LanguageName: "map<string,array<string>>", Kind: wlangtypes.TypeKindMap, Key: "string", Elem: "[]string"},
 		"[]any":                              {LanguageName: "array<any>", Kind: wlangtypes.TypeKindSlice, Elem: "any"},

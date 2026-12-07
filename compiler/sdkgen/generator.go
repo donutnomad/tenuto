@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/donutnomad/wlang/capability"
 	"github.com/donutnomad/wlang/go2wlang"
 	wlangtypes "github.com/donutnomad/wlang/types"
 	"github.com/donutnomad/wlang/wflang"
@@ -27,8 +28,8 @@ type Options struct {
 	FuncName     string
 	Filename     string
 	Dir          string
-	// Lang 是程序的语义级别："wflang/v1"（空串等价）或 "wflang/v2"。v2 目前仅供解释器与测试使用（P3 之前），
-	// 注册路径只接受 v1。
+	// Lang 是程序的语义级别："wflang/v1"（空串等价）或 "wflang/v2"。缺省 v1：输出与引入 v2 之前逐字节相同。
+	// v2 的值语义由解释器实现，生成器不再改写比较、nil 与具名类型（见 lowerTyped、normalizeProgramTypes）。
 	Lang string
 }
 
@@ -95,6 +96,10 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	if opts.FuncName == "" {
 		return Result{}, fmt.Errorf("func name is required")
 	}
+	level, err := capability.ParseLevel(opts.Lang)
+	if err != nil {
+		return Result{}, fmt.Errorf("unsupported language %q: want %q or %q", opts.Lang, programpkg.WLangLanguageV1, programpkg.WLangLanguageV2)
+	}
 	for name, content := range sources.files {
 		canonical, err := canonicalWorkflowImport(content, name)
 		if err != nil {
@@ -103,14 +108,14 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		sources.files[name] = canonical
 	}
 	for _, fn := range sources.funcs {
-		lowered, err := lowerWorkflowSource(sources.files[fn.file], fn.file, fn.key)
+		lowered, err := lowerWorkflowSource(sources.files[fn.file], fn.file, fn.key, level)
 		if err != nil {
 			return Result{}, err
 		}
 		sources.files[fn.file] = lowered
 	}
 	workflowFile := filepath.Clean(opts.Filename)
-	if err := lowerTyped(sources, workflowFile, opts.Dir); err != nil {
+	if err := lowerTyped(sources, workflowFile, opts.Dir, level); err != nil {
 		return Result{}, err
 	}
 	src := sources.files[workflowFile]
@@ -133,7 +138,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	if err != nil {
 		return Result{}, err
 	}
-	extraTypes, err = normalizeProgramTypes(translated, extraTypes)
+	extraTypes, err = normalizeProgramTypes(translated, extraTypes, level == capability.V2)
 	if err != nil {
 		return Result{}, err
 	}
@@ -150,7 +155,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	// 没有导入 sdk/workflow 的源码按默认包名扫描。
 	wfAlias := cmp.Or(workflowImportAlias(file), "workflow")
 
-	envelope, programJSON, err := foldTranslation(translated)
+	envelope, programJSON, err := foldTranslation(translated, level)
 	if err != nil {
 		return Result{}, err
 	}
@@ -199,12 +204,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		}
 		addWorkflowInfoDescriptors(artifact.Types)
 	}
-	if opts.Lang == "" {
-		err = artifact.ValidateArtifact()
-	} else {
-		err = artifact.ValidateArtifactAllowingV2()
-	}
-	if err != nil {
+	if err := artifact.ValidateArtifact(); err != nil {
 		return Result{}, err
 	}
 	// Activity 引用表来自翻译产物：产物里有什么符号，运行期就解析什么符号。
@@ -257,7 +257,7 @@ type translationEnvelope struct {
 
 // foldTranslation 对翻译产物做编译期折叠（见 foldProgram），并返回折叠后的 JSON。
 // 折叠后程序不再引用 time 包，import 表里的 time 一并去掉。
-func foldTranslation(translated *go2wlang.Result) (translationEnvelope, []byte, error) {
+func foldTranslation(translated *go2wlang.Result, level capability.Level) (translationEnvelope, []byte, error) {
 	var raw map[string]any
 	if err := json.Unmarshal(translated.JSON, &raw); err != nil {
 		return translationEnvelope{}, nil, err
@@ -275,7 +275,7 @@ func foldTranslation(translated *go2wlang.Result) (translationEnvelope, []byte, 
 		timeAliases["time"] = true
 	}
 	program, _ := raw["program"].([]any)
-	envelope.Program, _ = foldProgram(program, timeAliases).([]any)
+	envelope.Program, _ = foldProgram(program, timeAliases, level).([]any)
 	raw["program"] = envelope.Program
 	imports, _ := raw["imports"].([]any)
 	kept := make([]any, 0, len(imports))
