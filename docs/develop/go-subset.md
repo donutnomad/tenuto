@@ -10,6 +10,23 @@ status: Stable
 
 Workflow 函数体由翻译器 go2wlang 转成 WLang，再由 Worker 里的解释器执行。因此有两层边界：翻译器接受哪些语法，解释器在运行期能解析哪些符号。本页只约束带 `@Workflow` 注解的函数体；Activity 是原生 Go，不受这些限制。
 
+## 语义级别（`-lang`）
+
+生成器按 `-lang=v1|v2` 选择 Program 的语义级别，缺省 `v1`。两个级别对同一份 Go 源码给出不同的值语义：
+
+| 项 | v1（冻结） | v2 |
+| --- | --- | --- |
+| `any` 容器里的 `int` 与 `int64`、具名类型与底层类型 | 不区分 | 区分，与 Go 一致 |
+| 类型化 slice / map / 指针经 `any` 容器后断言 | 断言不回自己的类型 | 与 Go 一致 |
+| `any` 与 nil 比较、指针比较 | 生成器改写为 `workflow.Equal`/`IsNil`/`SamePointer`/`TypeAssert*` | 直接翻译，由解释器按 Go 语义执行 |
+| 带 init 的 `switch`、具名类型 | 生成器套 `if true`、擦除具名类型 | 不改写，descriptor 保留全部被引用的具名类型 |
+| `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
+| 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、同包函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
+
+v2 下「比较」一节的改写与「与 Go 的差异」表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
+
+`-lang=v2` 生成的 Program 要求执行它的 Worker 声明 `wflang-semantics:v2` 能力（当前版本的 Worker 默认声明）；v1 Program 不增加这条要求，滚动升级期间旧 Worker 继续领取 v1 任务。
+
 ## 运行期可用的符号
 
 解释器绑定以下内容：

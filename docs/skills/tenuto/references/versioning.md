@@ -72,6 +72,10 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 2. 发送方（Signal / Update / 启动方 / Activity 返回值）改写 `orderId`。
 3. 记录过这类载荷的 Run 结束后删除 `order_id`；仍在运行的这类 `auto_upgrade` Run 会被暂停，`SetRunPolicy(..., pinned)` 让它们在旧内容上跑完。Activity 类型改名同时按「发布顺序」处理契约。
 
+## 语义级别与换版（D8）
+
+`-lang=v1|v2` 生成的 Program 带语义级别。`auto_upgrade` 的 Run 遇到级别不同的 latest 时不换版，按 `pinned` 对待并记一条 Warn 日志；对该 Run 显式 `SetRunPolicy`（`auto_upgrade` 或 `pinned`）后才允许换到另一个级别。`wflang/v2` Program 要求 Worker 声明 `wflang-semantics:v2`，v1 Program 不增加能力要求（滚动升级期间旧 Worker 仍可领 v1 任务）。
+
 ## 定义内容、latest 与 policy
 
 - 生成器为每份 `workflow.json` 计算内容 hash；`(Namespace, Workflow Type, hash)` 只保存一份，重复登记幂等。
