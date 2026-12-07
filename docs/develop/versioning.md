@@ -56,6 +56,8 @@ err := c.UpdateWorkflowExecutionOptions(ctx, client.UpdateWorkflowExecutionOptio
 
 **跨语义级别不自动换版。** `auto_upgrade` 的 Run 在选择 latest 时，若 latest 的语义级别（`wflang/v1` 或 `wflang/v2`）与 Run 当前 Program 不同，Run 留在当前内容，按 `pinned` 对待，Server 记一条 Warn 日志（含 Run 与两个级别）。需要跨级别时对该 Run 显式调用 `SetRunPolicy`（`auto_upgrade` 或 `pinned` 均可）：显式设置后该 Run 的策略来源是 Run 级覆盖，允许换到另一个级别的 latest。`wflang/v2` 的 Program 要求 Worker 声明 `wflang-semantics:v2`，没有该能力的 Worker 领不到它的 Workflow Task（任务退回队列）；v1 Program 不增加能力要求。
 
+**滚动升级顺序（v2）。** 注册任何 `-lang=v2` Program 之前，全部 Server 与全部 Worker 必须已升级到支持 v2 的版本（包含 `coll.nil` 与新的 descriptor ID）。混跑窗口里，新 Server 会把 v2 的 Workflow Task 派给尚不具备 `wflang-semantics:v2` 能力的旧 Worker；旧 Worker 无法执行时该任务被 Nack 退回队列，任务不丢，但会在 Worker 之间反复轮转，直到具备 v2 能力的 Worker 领取。已有的 v1 Program 不受影响（v1 不增加能力要求）。
+
 内容选择在开始 Workflow Task 的事务里按该 Run 此刻的策略与暂停状态确定，多个 Server 副本之间也是如此：`SetRunPolicy` 返回之后，任何副本开始的 Workflow Task 都按新策略选择内容。
 
 Run 固定了目标 Worker（`target_worker_identity`）时，`auto_upgrade` 换到 latest 之前先判定目标 Worker 能否承接 latest 的全部 Activity：不能承接时 Run 停在当前内容并以 `ConfigError` 暂停；活跃 Worker 列表读取失败时无法判定，这个 Workflow Task 留在当前内容，下一个 Workflow Task 再判定。

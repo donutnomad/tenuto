@@ -19,6 +19,8 @@
 
 v2 下「比较」一节的改写与「与 Go 的差异」表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
 
+v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m == nil` 按 Go 判定（`[]int{}`、`make([]int, 0)` 不等于 nil）；赋值、变量声明、`return`、实参、复合字面量元素与字段（含按位置的 struct 字面量 `Pair{nil, 2}`）、括号包裹的 `(nil)` 里的 `nil` 得到目标类型的 nil slice / nil map：`len` 为 0、可以 `append`、读 nil map 得到零值。nil 经 `any` 容器保持类型：装着 nil slice 的 `any` 不等于 nil。v1 保持原行为（该写法在 v1 下多数在运行期报 `[E_TYPE]`）。
+
 `-lang=v2` 生成的 Program 要求执行它的 Worker 声明 `wflang-semantics:v2` 能力（当前版本的 Worker 默认声明）；v1 Program 不增加这条要求，滚动升级期间旧 Worker 继续领取 v1 任务。
 
 ## 运行期可用的符号

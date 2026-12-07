@@ -114,7 +114,7 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
 | `<pkgdir>...` | 一个或多个包目录，每个目录至少包含一条 `@Workflow` 或 `@Activity` |
 | `-watch` | 监听入口文件、同包 DTO 和被引用契约包；每次成功生成后按新的依赖更新监听目录；生成进行中的保存在本次结束后再触发一次生成；生成失败时保留上次成功产物 |
 | `-url` | 生成成功后把 `workflow.json` 提交到该 Server（请求体只有 `namespace` 与 `workflow`）；省略时不联网 |
-| `-lang` | Program 的语义级别：`v1`（缺省，冻结）或 `v2`（值语义与 Go 一致，生成器不再改写比较与类型；要求 Worker 声明 `wflang-semantics:v2`）；其他值退出码 2。差异见[Workflow 可用的 Go 语法](/develop/go-subset) |
+| `-lang` | Program 的语义级别：`v1`（缺省，冻结）或 `v2`（值语义与 Go 一致，生成器不再改写比较与类型；要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2。差异见[Workflow 可用的 Go 语法](/develop/go-subset) |
 | `-namespace` | 提交使用的 Namespace，默认 `default` |
 | `-publish` | 配合 `-url`：调用 `POST /runtime/workflow/register`（注册并激活 latest）；省略时调用 `POST /runtime/workflow/artifacts`（只登记） |
 
