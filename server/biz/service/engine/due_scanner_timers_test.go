@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -639,4 +640,60 @@ func TestDueScannerFiresManyOverdueRuns(t *testing.T) {
 		running, err := runsByStatus(mgr, historypkg.StatusRunning)
 		return err == nil && len(running) == 0
 	})
+}
+
+// stalledWorkflowQueue 模拟分区 owner 失联：Workflow 队列的入队没有应答，直到 ctx 结束。
+type stalledWorkflowQueue struct {
+	*testTaskQueue
+	stalled atomic.Int32
+}
+
+func (q *stalledWorkflowQueue) Enqueue(ctx context.Context, _ protocol.Task) error {
+	q.stalled.Add(1)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (q *stalledWorkflowQueue) EnqueueSticky(ctx context.Context, _ string, task protocol.Task) error {
+	return q.Enqueue(ctx, task)
+}
+
+// 提交后的快路径在 TaskQ owner 失联时入队没有应答：触发 handler 持有的槽位（dueFireConcurrency）不能因此被占住，
+// 否则其余到期事项全部等不到槽位，Timer 在 owner 恢复之前都不触发。入队有期限（dispatchTimeout），到期按入队失败处理。
+func TestDueScannerFiresTimersWhileEnqueueStalls(t *testing.T) {
+	srv, mgr, clk := newOverdueServer(t)
+	var runs []string
+	schedIDs := map[string]int64{}
+	for i := range dueFireConcurrency + 4 {
+		runID := fmt.Sprintf("run-stalled-enqueue-%d", i)
+		runs = append(runs, runID)
+		// 每个 Run 有自己的 Workflow ID：触发 handler 按 (namespace, workflowID) 串行，共用一个 ID 会让它们排队等同一把锁。
+		createStartedRunForTest(t, mgr, &execution.Run{ID: runID, WorkflowID: runID, WorkflowType: "wf", Status: historypkg.StatusRunning, CreatedAt: time.Now()})
+		appendOpenWorkflowTaskForTest(t, mgr, runID)
+		wftID := currentWFTScheduledID(t, srv, runID)
+		if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(context.Background(), runID, wftID), runID, wftID, []historypkg.Command{{
+			Type: historypkg.CmdScheduleTimer, TimerID: "sleep-1", Delay: time.Hour,
+		}}, ""); err != nil {
+			t.Fatal(err)
+		}
+		states, _ := mgr.ListTimerStates(runID)
+		schedIDs[runID] = states[0].ScheduledEventID
+	}
+	srv.Stop()
+	advanceTo(clk, timerDeadline(t, mgr, runs[0], schedIDs[runs[0]]).Add(time.Minute))
+
+	stalled := &stalledWorkflowQueue{testTaskQueue: newTestTaskQueue()}
+	scanner := assembleServerWithClock(mgr, stalled, newTestTaskQueue(), clk)
+	t.Cleanup(scanner.Stop)
+	armDue(t, scanner)
+
+	deadline := time.Now().Add(4 * dispatchTimeout)
+	for _, runID := range runs {
+		for countEngineEvents(mustEvents(t, mgr, runID), historypkg.EventTimerFired) != 1 {
+			if time.Now().After(deadline) {
+				t.Fatalf("timer of %s not fired: %d enqueues are stalled and hold the %d trigger slots", runID, stalled.stalled.Load(), dueFireConcurrency)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 }
