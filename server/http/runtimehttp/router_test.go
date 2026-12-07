@@ -257,6 +257,10 @@ func TestRuntimeErrorStatusClassifiesTransientFailures(t *testing.T) {
 		fmt.Errorf("query: %w", &net.OpError{Op: "read", Net: "tcp", Err: os.ErrDeadlineExceeded}),
 		fmt.Errorf("frontend: dequeue owner %q partitions [1]: %w", "127.0.0.1:17601",
 			errors.Join(grpcstatus.Error(codes.Unavailable, "partition 1: queue closed"), grpcstatus.Error(codes.Unavailable, "partition 2: queue closed"))),
+		// 分区在副本间移动（集群启动、扩缩容）：本节点暂时不拥有分区或分区暂不可写。
+		fmt.Errorf("frontend: dequeue owner %q partitions [1]: %w", "127.0.0.1:17601",
+			grpcstatus.Error(codes.FailedPrecondition, "partition not owned by this node")),
+		fmt.Errorf("frontend: enqueue: %w", grpcstatus.Error(codes.FailedPrecondition, "partition not writable")),
 	}
 	for _, err := range transient {
 		if got := runtimeErrorStatus(runtimeapi.WorkflowRuntimeGetRunPath, err, db.IsTransient); got != http.StatusServiceUnavailable {
@@ -282,7 +286,10 @@ func TestRuntimeErrorStatusClassifiesTransientFailures(t *testing.T) {
 	if got := runtimeErrorStatus(runtimeapi.WorkflowRuntimeGetRunPath, transient[0], nil); got != http.StatusInternalServerError {
 		t.Errorf("without classifier = %d, want 500", got)
 	}
-	if got := runtimeErrorStatus(runtimeapi.WorkflowRuntimeGetRunPath, transient[len(transient)-1], nil); got != http.StatusServiceUnavailable {
+	if got := runtimeErrorStatus(runtimeapi.WorkflowTaskRuntimePollPath, transient[len(transient)-2], nil); got != http.StatusServiceUnavailable {
+		t.Errorf("poll: gRPC FailedPrecondition (partition not owned) without classifier = %d, want 503", got)
+	}
+	if got := runtimeErrorStatus(runtimeapi.WorkflowRuntimeGetRunPath, transient[len(transient)-3], nil); got != http.StatusServiceUnavailable {
 		t.Errorf("gRPC Unavailable without classifier = %d, want 503", got)
 	}
 	// 调用方的期限仍是 504，即使它也满足 net.Error。
