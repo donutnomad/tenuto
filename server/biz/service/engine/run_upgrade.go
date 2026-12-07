@@ -70,6 +70,10 @@ func (s *Server) upgradeCandidate(current *execution.Run) execution.UpgradeCandi
 	} else if compat.crossLevel != "" && current.PolicySource != execution.PolicySourceRunOverride {
 		// 语义级别不同：与 Pinned 一样留在当前版本，不再检查载荷与目标 Worker。显式 set-policy（策略来源 run_override）
 		// 之后的 Run 才跨级别换版，载荷与目标 Worker 的检查照常进行。
+		s.logger.Warn("auto_upgrade skipped: candidate version has a different semantics level; call set-policy on the run to cross levels",
+			slog.String("namespace", current.Namespace), slog.String("workflow_type", current.WorkflowType), slog.String("run_id", current.ID),
+			slog.String("current_version", current.WorkflowConfigVersion), slog.String("candidate_version", latest.Version),
+			slog.String("levels", compat.crossLevel))
 		candidate.LevelSkipped = fmt.Sprintf("auto upgrade to %s skipped: semantics level changes (%s); set-policy explicitly to cross levels", latest.Version, compat.crossLevel)
 		return candidate
 	} else {
@@ -91,7 +95,7 @@ func (s *Server) upgradeCandidate(current *execution.Run) execution.UpgradeCandi
 }
 
 // compareWithCurrent 对照 Run 的当前内容与候选内容：载荷类型的不兼容位置（规则见 program.ComparePayloadTypes）与语义级别
-// 是否不同。结果按版本对缓存（内容按版本不可变）；语义级别不同时记一条日志，每个版本对每次缓存填充一条。当前内容读不到时
+// 是否不同。结果按版本对缓存（内容按版本不可变）；当前内容读不到时
 // 返回错误。
 func (s *Server) compareWithCurrent(run *execution.Run, version string, candidate *program.WorkflowConfig) (payloadCompatResult, error) {
 	key := payloadCompatKey{namespace: run.Namespace, workflowType: run.WorkflowType, current: run.WorkflowConfigVersion, candidate: version}
@@ -106,10 +110,6 @@ func (s *Server) compareWithCurrent(run *execution.Run, version string, candidat
 	result.incompatibilities, result.err = program.ComparePayloadTypes(current, candidate)
 	if from, to := capability.LevelOf(current.Program.Lang), capability.LevelOf(candidate.Program.Lang); from != to {
 		result.crossLevel = fmt.Sprintf("%s -> %s", from, to)
-		s.logger.Warn("candidate version has a different semantics level: auto_upgrade runs stay on their current version unless set-policy was called explicitly",
-			slog.String("namespace", run.Namespace), slog.String("workflow_type", run.WorkflowType),
-			slog.String("current_version", run.WorkflowConfigVersion), slog.String("candidate_version", version),
-			slog.String("levels", result.crossLevel))
 	}
 	s.payloadCompat.put(key, result)
 	return result, nil

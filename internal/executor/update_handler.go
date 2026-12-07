@@ -29,10 +29,6 @@ type UpdateHandlerTypeResolver interface {
 	Descriptor(name string) (wltypes.TypeDescriptor, bool)
 }
 
-func ClassifyUpdateHandlerSignature(sig wlruntime.FunctionSignature, resolver UpdateHandlerTypeResolver) (UpdateHandlerABI, error) {
-	return ClassifyUpdateHandlerSignatureAt(capability.V1, sig, resolver)
-}
-
 // ClassifyUpdateHandlerSignatureAt 是带语义级别的 ClassifyUpdateHandlerSignature：v2 的 int、uint 是可序列化的标量类型。
 func ClassifyUpdateHandlerSignatureAt(level capability.Level, sig wlruntime.FunctionSignature, resolver UpdateHandlerTypeResolver) (UpdateHandlerABI, error) {
 	if len(sig.Params) == 0 || sig.Params[0] != "workflow.Context" {

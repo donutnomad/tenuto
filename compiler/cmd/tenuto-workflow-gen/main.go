@@ -45,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	lang := flags.String("lang", programpkg.WLangLanguageV1, "程序的语义级别：wflang/v1 或 wflang/v2")
+	lang := flags.String("lang", programpkg.WLangLanguageV1, "程序的语义级别：v1 或 v2（也接受 wflang/v1、wflang/v2）")
 	watch := flags.Bool("watch", false, "监听依赖源码内容哈希并重新生成")
 	url := flags.String("url", "", "服务端 URL；留空表示不联网")
 	namespace := flags.String("namespace", "default", "提交使用的 namespace")
@@ -66,8 +66,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		stdout:    stdout,
 		lang:      *lang,
 	}
-	if options.lang != programpkg.WLangLanguageV1 && options.lang != programpkg.WLangLanguageV2 {
-		fmt.Fprintf(stderr, "-lang 只接受 %s 或 %s，得到 %q\n", programpkg.WLangLanguageV1, programpkg.WLangLanguageV2, options.lang)
+	// 短写法 v1、v2 规范化成 Program 里的 wflang/v1、wflang/v2。
+	switch options.lang {
+	case "v1", programpkg.WLangLanguageV1:
+		options.lang = programpkg.WLangLanguageV1
+	case "v2", programpkg.WLangLanguageV2:
+		options.lang = programpkg.WLangLanguageV2
+	default:
+		fmt.Fprintf(stderr, "-lang 只接受 v1 或 v2（也接受 %s、%s），得到 %q\n", programpkg.WLangLanguageV1, programpkg.WLangLanguageV2, options.lang)
 		return 2
 	}
 	if options.url != "" && options.namespace == "" {

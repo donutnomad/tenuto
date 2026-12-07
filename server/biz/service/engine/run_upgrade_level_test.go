@@ -102,11 +102,6 @@ func TestExplicitSetPolicyCrossesSemanticsLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	completeByType(t, server, activities, "activities.Step4")
-	defer func() {
-		if r, err := mgr.Get(runID); err == nil {
-			t.Logf("DEBUG run: cfg=%q upgradeErr=%q configErr=%q policy=%q src=%q", r.WorkflowConfigVersion, r.UpgradeError, r.ConfigError, r.Policy, r.PolicySource)
-		}
-	}()
 	waitForRunStatus(t, server, runID, historypkg.StatusCompleted)
 
 	run, err := mgr.Get(runID)

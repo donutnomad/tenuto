@@ -758,7 +758,7 @@ func TestGenerateLangFlag(t *testing.T) {
 	var versions []string
 	var programs []program.WLangProgram
 	// 同一目录依次生成：类型 ID 带包路径，不同目录的内容版本不可比。
-	for _, args := range [][]string{{"generate"}, {"generate", "-lang", "wflang/v1"}, {"generate", "-lang", "wflang/v2"}} {
+	for _, args := range [][]string{{"generate"}, {"generate", "-lang", "wflang/v1"}, {"generate", "-lang", "wflang/v2"}, {"generate", "-lang", "v1"}, {"generate", "-lang", "v2"}} {
 		stdout.Reset()
 		stderr.Reset()
 		if code := run(append(args, dir), &stdout, &stderr); code != 0 {

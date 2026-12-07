@@ -27,7 +27,10 @@ type Options struct {
 	Name         string
 	FuncName     string
 	Filename     string
-	Dir          string
+	// Dir 是包目录（CLI 与注解生成总是带它，Filename 同为绝对路径）。省略时 go2wlang 只检查单个文件，拿不到 sdk/workflow
+	// 的类型：v2 下 workflow.Now(ctx).Unix() > 0 里的常量退成 int，运行期按 int64 与 int 比较报 E_TYPE。
+	// 生成 v2 Program 的调用方（含测试）应带 Dir；GenerateFromSource 无 Dir 的路径只用于不依赖 sdk 类型的源码。
+	Dir string
 	// Lang 是程序的语义级别："wflang/v1"（空串等价）或 "wflang/v2"。缺省 v1：输出与引入 v2 之前逐字节相同。
 	// v2 的值语义由解释器实现，生成器不再改写比较、nil 与具名类型（见 lowerTyped、normalizeProgramTypes）。
 	Lang string
