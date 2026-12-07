@@ -9,7 +9,7 @@
 - [x] `tenuto-cluster r5 -scenario server|worker|upgrade`（2 副本 + 2 Worker）全部 PASS。server 场景首次运行发现 Update 跨 Continue-As-New 重复执行，结论是与 Temporal 相同的 Run 内去重语义：文档已补充，r5acct 负载改为在 Workflow 里去重。
 - [x] 2 副本 MySQL soak 31 分钟（kill-worker 8 次、kill-replica 1 次、pause-replica 5 次）：1800 个 Run 全部结束并核对通过，每次故障 1s 内恢复，26 次 Activity 重复执行全部是 Worker 被 kill 时正在执行的 attempt。数据库连接数 38–45，TaskQ 积压接近 0，overdue 始终为 0。副本 RSS 斜率 9–17 MiB/h。
 - [x] retention GC：2 副本 MySQL soak 101 分钟（retention 1h，故障 49 次）。6000 个 Run 全部核对通过。60 分钟之后各表行数持平（Run 约 8600、`tenuto_task_dispatches` 约 8.8 万、events 约 31.7 万），回收速度等于产生速度。副本 RSS 斜率 −25～+11 MiB/h。
-- [ ] soak 报告 `unmatched records: 100`（核对之后才写完、没被取走的执行记录），没有逐条核对。
+- [x] soak 报告 `unmatched records: 100`（核对之后才写完、没被取走的执行记录）：发布链终点的 2 小时浸泡（`73e674bb`）与定向场景都是 0，不再复现。
 - [x] 删除残留的测试库：`tenuto_e2e_r5_worker2` 与 8 个 `tenuto_test_*`（2026-11-27）。
 
 ## 已知遗留
@@ -45,7 +45,7 @@
 - [ ] 落后的 sticky session 追赶增量时（修复见 51f55316），重放比对失败的错误文案里 `Workflow Task <n>` 是相对增量的序号，与冷路径的序号不同；事件 ID 正确。要改成绝对序号需要 session 记录已完成的 WFT 数。
 - [ ] 可选加固：sticky 缓存命中时比较 `StickyGeneration`，或服务端在 `GetWorkflowActivation` 标记游标落后（增量里含其他 Worker 完成的 WFT），用于观测。Worker 端已能正确追赶，暂不做。
 - [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（60s）或兜底扫描的补投等待（投递后 30s）中先到的一个才重投（解耦改造步 2c 之后）。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
-- [x] D13 的 N 版（子 Workflow 与终态后动作做成 outbox 种类）：`tenuto_run_tasks` 新增四个种类 `child_start`、`child_cancel`、`child_close`、`parent_close_policy`（键与语义见 `execution/child_outbox.go`）；扫描器与 handler（`engine/server_child_outbox.go`）认识并执行它们，快路径（原有的事务外动作）成功后单语句删行（`RunTaskStore.CompleteRunTask`），写入由 `execution.childOutboxDefault`（N 为 false）控制，测试用 `execution.SetChildOutboxForTest` 两种状态都跑；步 2c 的「不认识的种类推后 1 分钟」仍是混跑时的双保险。
+- [x] D13 的 N 版（子 Workflow 与终态后动作做成 outbox 种类）：`tenuto_run_tasks` 新增四个种类 `child_start`、`child_cancel`、`child_close`、`parent_close_policy`（键与语义见 `execution/child_outbox.go`）；扫描器与 handler（`engine/server_child_outbox.go`）认识并执行它们，快路径（原有的事务外动作）成功后单语句删行（`RunTaskStore.CompleteRunTask`），写入由 `execution.childOutboxDefault`（N 为 false，N+1 起为 true）控制，测试用 `execution.SetChildOutboxForTest` 两种状态都跑；步 2c 的「不认识的种类推后 1 分钟」仍是混跑时的双保险。
 - [ ] 解耦改造步 4（buffered events）与 sticky：WFT 完成事务已经写 sticky 会话（`execution.CommitWorkflowTaskStickySession`），刷出缓冲、调度下一个 WFT 的事务就是它，不需要再挪调用位置；`UnseenFacts` 已删除，会话的 `BoundEventID` 仍取完成事件 ID，`Routable` 的「绑定之后调度」判据不变。
 - [x] sticky 第二阶段（解耦改造步 6）：sticky schedule-to-start 回落是到期索引的一种（`execution.DueStickyFallback`，期限 = `open_workflow_task_scheduled_at` + 5s，不新增列，走索引 `idx_wf_exec_states_sticky_open_wft`），定向投递时挂加速 timer、leader 的到期扫描兜底；handler 在 state 行锁下按 `FallbackDue` 判定（`execution.FallBackStickySession`）。删除了 `ListStickyFallbackCandidates`、`ClearStickySession` 与兜底扫描里的回落循环。
 - [ ] 观察 sticky 会话是否要搬到独立表（D15 与设计 C §1.9：只在测得行锁争用时再做）：会话与 execution state 同一行，写会话只发生在 WFT 完成事务（本来就持有这把行锁）与 sticky 回落事务里；回落事务只在 sticky Worker 5 秒内没领取（或会话已失效）时才开：定向投递挂的加速 timer 随领取停掉，回落 handler 先做不加锁的预判，已领取或仍 Routable 的不开事务。判断依据：压测或生产里 `tenuto.persistence.transaction.duration{operation="sticky_fallback"}` 与 `complete_workflow_task`、`start_workflow_task` 的 p99 同步升高，且 MySQL `performance_schema.data_lock_waits` （或 `SHOW ENGINE INNODB STATUS` 的锁等待）里等 `tenuto_execution_states` 行锁的一方是 `sticky_fallback` 事务；`Innodb_row_lock_waits` 上升而 `tenuto.persistence.transactions{operation="sticky_fallback"}` 的计数很少（回落事务只在真正需要回落时出现，计数高说明 sticky Worker 常常领不到，先查 Worker 可用性）时，争用来自别处，不搬。
@@ -64,4 +64,4 @@
   - 失败位置：场景 4，app-a v1 下线后，pinned Run 在 Signal 之后调度 fulfillment.restock，ActivityScheduled 写入后 30s 内没有被领取，driver 等待超时。
   - 疑似原因：投递丢失，要等 30s 补投等待后补投（步 2c 起由兜底扫描负责）；也可能只是负载下的计时问题。
   - 再次出现时，先保存 `.run/upgrade-demo/logs/` 再排查。
-- [ ] D13 的可选后续（锁序登记例外）：把 `MarkChildStarted` 拆到独立事务（`child_start` 行在父 Run 的 Started 标记完成之后才删，已建好子 Run 而子关联仍是 Initiated 时 handler 只补标记），以消除锁序里子 Run 创建与父 Run 的 Started 标记必须同事务的登记例外；把父 Run 加进 reset 的 `LockRuns` 计划（子在前父在后），以消除 `repointChildLink` 的例外。`cmd/tenuto-cluster` 的核对另加「子 Workflow 全部结束后没有这四种行残留」。另一个可选修法：在 `MarkChildStarted` 事务内检测父 Run 已终态，并同事务写 `parent_close_policy` 行，以消除「父 Run 已终态后才建好的子 Run 在写该行之前崩溃，只能等审计补做（上界 10 分钟）」的窗口。
+- [x] D13 的「父 Run 已终态后才建好的子 Run，在写 `parent_close_policy` 行之前崩溃」窗口：已决定不修，保留为已知限制（父关闭策略由子 Run 的审计补做，上界是启动恢复或全量补偿间隔，默认 10 分钟，见 `docs/operations/production-readiness.md`）。把行写进建子 Run 的同一事务的做法（df5cecc2）已回退：每次子 Run 启动都要与父 Run 的 L1 锁串行并多一次 `open_waits_json` 往返，代价高于这个窗口的收益；子 Run 扇出规模的代价估计变化时再评估。`MarkChildStarted` 拆事务（消除锁序里子 Run 创建与父 Run 的 Started 标记同事务的登记例外）、reset 的 `LockRuns` 计划加父 Run（消除 `repointChildLink` 的例外）仍是可选项，不排期；`cmd/tenuto-cluster` 的核对另加「子 Workflow 全部结束后没有这四种行残留」同样不排期。

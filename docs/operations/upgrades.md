@@ -21,6 +21,35 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 7. 发布新 Workflow Program。
 8. 发布匹配版本的 Console 与 replay WASM。
 
+## 发布链
+
+从生产版本 `b599b4f4` 到最新版本经过下面的发布点，每个发布点是 `main` 上的一个合并提交。滚动升级逐个经过链上的版本；相邻两个版本之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+
+| 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
+| --- | --- | --- | --- | --- |
+| 0 | `b599b4f4` | 当前生产版本 | 0001、0002 | |
+| 1 | `ba3ceff5` | sticky 会话移出 reducer | `0003_sticky_session`（只加列与索引） | [Sticky 回落进到期队列](#sticky-回落进到期队列-n-无迁移-n-1-迁移-0007-drop-legacy-sticky-dispatch)。升级后每个有 sticky 绑定的 Run 在下一个 Workflow Task 走普通队列，Worker 冷恢复一次 |
+| 2 | `6445978e` | Buffered events 版本 N | `0004_buffered_events` | [Buffered events](#buffered-events-迁移-0004-buffered-events) |
+| 3 | `59678bf7` | Buffered events 版本 N+1 | 无 | 同上 |
+| 4 | `15d0502e` | 持久定时队列版本 N | `0005_due_columns`、`0006_schedule_start_retry` | [持久定时队列](#持久定时队列-迁移-0005-due-columns-0006-schedule-start-retry) |
+| 5 | `39a92ab9` | Sticky 回落进到期队列版本 N | 无 | Sticky 小节 |
+| 6 | `794e6428` | 子 Workflow 与关闭后动作的投递意图版本 N | 无 | [子 Workflow 与关闭后动作的投递意图](#子-workflow-与关闭后动作的投递意图) |
+| 7 | `b519996a` | 持久定时队列版本 N+1 | 无 | 持久定时队列小节，迁移前的检查 SQL 必须为 0 |
+| 8 | `628c5504` | Sticky 版本 N+1 | `0007_drop_legacy_sticky_dispatch`（不可回滚的删列、删表） | Sticky 小节，先于任何 N+1 副本执行 |
+| 9 | `8f88d2a4` | Buffered events 版本 N+2 | 无 | Buffered events 小节，发布前的一次性检查必须为 0 |
+| 10 | `6b840c0c` | 投递意图版本 N+1 | 无 | 投递意图小节 |
+| 11 | `73e674bb`、`47bcd177`（最新） | wflang v2 语义级别；多副本冷启动、TaskQ 分区未归属映射 503、Reset 与批量 Reset 修复；入队 2 秒期限（Timer 延迟） | 无 | 见下文 |
+
+`43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链的终点直接是最新版本：`6b840c0c` 之后的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到最新版本，滚动期间新旧副本互相兼容。
+
+`6b840c0c` 之后的版本：
+
+| 版本 | 混跑与回滚 |
+| --- | --- |
+| 最新版本（含 `fc4e053a`、`73e674bb`、`47bcd177` 的内容） | 与 `6b840c0c` 混跑、回滚到 `6b840c0c` 都安全，前提是没有注册 `-lang=v2` 的 Program：`6b840c0c` 与更早的版本在注册时拒绝 `wflang/v2`，不能运行 v2 Run。注册任何 v2 Program 之前，全部 Server 与 Worker 必须已是这个版本（见 [Run 版本策略](/develop/versioning#run-版本策略)的滚动升级顺序）。已注册 v2 Program 之后，回滚目标只能是仍然带 v2 的版本 |
+| `73e674bb` 相对 `fc4e053a` | 无迁移；改动在 Server 内部行为（冷启动探测、503 映射、Reset 与批量 Reset 的事务与计数），不改变存储格式 |
+| `47bcd177` 相对 `73e674bb` | 无迁移；Workflow Task 与 Activity 的入队加 2 秒期限，只影响投递时机 |
+
 ## 独立 Workflow Worker 的升级顺序
 
 默认内嵌部署中 Workflow Worker 随 Server 一起升级，不受本节影响。`WORKFLOW_WORKER_ENABLED=false` 的部署先升级全部 Server，再升级独立 Workflow Worker。
