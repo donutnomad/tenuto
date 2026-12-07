@@ -3,6 +3,7 @@ package interpreter
 import (
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/program"
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wltypes "github.com/donutnomad/wlang/types"
 )
@@ -50,7 +51,7 @@ func newPayloadNormalizer(wf *program.WorkflowConfig) *payloadNormalizer {
 	}
 	normalizer.reg = wlregistry.New()
 	types, err := program.PayloadTypes(wf)
-	if err != nil || normalizer.reg.BindDescriptors(wf.Program.Types) != nil {
+	if err != nil || normalizer.reg.BindDescriptorsAt(capability.LevelOf(wf.Program.Lang), wf.Program.Types) != nil {
 		normalizer.unknown[all] = true
 		return normalizer
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/wlang/capability"
 	wlangregistry "github.com/donutnomad/wlang/registry"
 )
 
@@ -270,7 +271,7 @@ func PayloadTypes(wf *WorkflowConfig) (PayloadTypeSet, error) {
 		return PayloadTypeSet{}, nil
 	}
 	reg := wlangregistry.New()
-	if err := reg.BindDescriptors(wf.Program.Types); err != nil {
+	if err := reg.BindDescriptorsAt(capability.LevelOf(wf.Program.Lang), wf.Program.Types); err != nil {
 		return PayloadTypeSet{}, fmt.Errorf("bind type descriptors: %w", err)
 	}
 	scan := payloadScan{

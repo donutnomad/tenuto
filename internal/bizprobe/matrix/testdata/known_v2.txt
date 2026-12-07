@@ -1,0 +1,414 @@
+M_Status_field/conv_string	{"R":"a"}	defect: E_TYPE
+M_Status_field/conv_string_box_own	{"R":true}	defect: E_TYPE
+M_Status_field/conv_string_box_src	{"R":false}	defect: E_TYPE
+M_Status_field/eq_a	{"R":true}	defect: E_TYPE
+M_Status_field/eq_b	{"R":false}	defect: E_TYPE
+M_Status_field/gt_b	{"R":false}	defect: E_TYPE
+M_Status_field/lt_b	{"R":true}	defect: E_TYPE
+M_Status_field/ne_b	{"R":true}	defect: E_TYPE
+M_Status_field/switch	{"R":"a"}	defect: E_TYPE
+M_Status_local/conv_string	{"R":"a"}	defect: E_TYPE
+M_Status_local/conv_string_box_own	{"R":true}	defect: E_TYPE
+M_Status_local/conv_string_box_src	{"R":false}	defect: E_TYPE
+M_Status_local/eq_a	{"R":true}	defect: E_TYPE
+M_Status_local/eq_b	{"R":false}	defect: E_TYPE
+M_Status_local/gt_b	{"R":false}	defect: E_TYPE
+M_Status_local/lt_b	{"R":true}	defect: E_TYPE
+M_Status_local/ne_b	{"R":true}	defect: E_TYPE
+M_Status_local/switch	{"R":"a"}	defect: E_TYPE
+M_Status_map/conv_string	{"R":"a"}	defect: E_TYPE
+M_Status_map/conv_string_box_own	{"R":true}	defect: E_TYPE
+M_Status_map/conv_string_box_src	{"R":false}	defect: E_TYPE
+M_Status_map/eq_a	{"R":true}	defect: E_TYPE
+M_Status_map/eq_b	{"R":false}	defect: E_TYPE
+M_Status_map/gt_b	{"R":false}	defect: E_TYPE
+M_Status_map/lt_b	{"R":true}	defect: E_TYPE
+M_Status_map/ne_b	{"R":true}	defect: E_TYPE
+M_Status_map/switch	{"R":"a"}	defect: E_TYPE
+M_Status_payload/conv_string_box_src	{"R":false}	{"R":true}
+M_Status_payload/eq_a	{"R":true}	defect: E_TYPE
+M_Status_payload/eq_b	{"R":false}	defect: E_TYPE
+M_Status_payload/gt_b	{"R":false}	defect: E_TYPE
+M_Status_payload/lt_b	{"R":true}	defect: E_TYPE
+M_Status_payload/ne_b	{"R":true}	defect: E_TYPE
+M_Status_payload/switch	{"R":"a"}	defect: E_TYPE
+M_Tags_field/eq_nil	{"R":false}	defect: E_TYPE
+M_Tags_field/len	{"R":1}	defect: E_TYPE
+M_Tags_field/ne_nil	{"R":true}	defect: E_TYPE
+M_Tags_local/eq_nil	{"R":false}	defect: E_TYPE
+M_Tags_local/len	{"R":1}	defect: E_TYPE
+M_Tags_local/ne_nil	{"R":true}	defect: E_TYPE
+M_Tags_map/eq_nil	{"R":false}	defect: E_TYPE
+M_Tags_map/len	{"R":1}	defect: E_TYPE
+M_Tags_map/ne_nil	{"R":true}	defect: E_TYPE
+M_any_Prio_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Prio_field/eq_c3	{"R":false}	{"R":true}
+M_any_Prio_field/switch	{"R":"Prio"}	{"R":"c3"}
+M_any_Prio_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Prio_local/eq_c3	{"R":false}	{"R":true}
+M_any_Prio_local/switch	{"R":"Prio"}	{"R":"c3"}
+M_any_Prio_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Prio_map/eq_c3	{"R":false}	{"R":true}
+M_any_Prio_map/switch	{"R":"Prio"}	{"R":"c3"}
+M_any_Prio_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Prio_payload/eq_c3	{"R":false}	{"R":true}
+M_any_Prio_payload/switch	{"R":"Prio"}	{"R":"c3"}
+M_any_Prio_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Prio_slice/eq_c3	{"R":false}	{"R":true}
+M_any_Prio_slice/switch	{"R":"Prio"}	{"R":"c3"}
+M_any_Status_field/assert_own	{"R":true}	defect: E_TYPE
+M_any_Status_field/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_Status	{"R":true}	defect: E_TYPE
+M_any_Status_field/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Status_field/eq_self	{"R":true}	defect: E_TYPE
+M_any_Status_field/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_Status	{"R":true}	defect: E_TYPE
+M_any_Status_field/ok_Tags	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_int	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_string	{"R":false}	defect: E_TYPE
+M_any_Status_field/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Status_field/switch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_field/typeswitch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_local/assert_own	{"R":true}	defect: E_TYPE
+M_any_Status_local/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_Status	{"R":true}	defect: E_TYPE
+M_any_Status_local/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Status_local/eq_self	{"R":true}	defect: E_TYPE
+M_any_Status_local/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_Status	{"R":true}	defect: E_TYPE
+M_any_Status_local/ok_Tags	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_int	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_string	{"R":false}	defect: E_TYPE
+M_any_Status_local/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Status_local/switch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_local/typeswitch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_map/assert_own	{"R":true}	defect: E_TYPE
+M_any_Status_map/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_Status	{"R":true}	defect: E_TYPE
+M_any_Status_map/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Status_map/eq_self	{"R":true}	defect: E_TYPE
+M_any_Status_map/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_Status	{"R":true}	defect: E_TYPE
+M_any_Status_map/ok_Tags	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_int	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_string	{"R":false}	defect: E_TYPE
+M_any_Status_map/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Status_map/switch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_map/typeswitch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_payload/assert_own	{"R":true}	defect: E_TYPE
+M_any_Status_payload/eq_Status	{"R":true}	defect: E_TYPE
+M_any_Status_payload/eq_ca	{"R":false}	{"R":true}
+M_any_Status_payload/ok_string	{"R":false}	{"R":true}
+M_any_Status_payload/switch	{"R":"Status"}	{"R":"ca"}
+M_any_Status_payload/typeswitch	{"R":"Status"}	{"R":"string"}
+M_any_Status_slice/assert_own	{"R":true}	defect: E_TYPE
+M_any_Status_slice/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_Status	{"R":true}	defect: E_TYPE
+M_any_Status_slice/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Status_slice/eq_self	{"R":true}	defect: E_TYPE
+M_any_Status_slice/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_Status	{"R":true}	defect: E_TYPE
+M_any_Status_slice/ok_Tags	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_int	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_string	{"R":false}	defect: E_TYPE
+M_any_Status_slice/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Status_slice/switch	{"R":"Status"}	defect: E_TYPE
+M_any_Status_slice/typeswitch	{"R":"Status"}	defect: E_TYPE
+M_any_Tags_field/assert_own	{"R":1}	defect: E_TYPE
+M_any_Tags_field/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Tags_field/eq_self	panic	defect: E_TYPE
+M_any_Tags_field/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_Tags	{"R":true}	defect: E_TYPE
+M_any_Tags_field/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_int	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_string	{"R":false}	defect: E_TYPE
+M_any_Tags_field/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Tags_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_Tags_field/typeswitch	{"R":"Tags"}	defect: E_TYPE
+M_any_Tags_local/assert_own	{"R":1}	defect: E_TYPE
+M_any_Tags_local/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Tags_local/eq_self	panic	defect: E_TYPE
+M_any_Tags_local/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_Tags	{"R":true}	defect: E_TYPE
+M_any_Tags_local/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_int	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_string	{"R":false}	defect: E_TYPE
+M_any_Tags_local/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Tags_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_Tags_local/typeswitch	{"R":"Tags"}	defect: E_TYPE
+M_any_Tags_map/assert_own	{"R":1}	defect: E_TYPE
+M_any_Tags_map/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Tags_map/eq_self	panic	defect: E_TYPE
+M_any_Tags_map/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_Tags	{"R":true}	defect: E_TYPE
+M_any_Tags_map/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_int	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_string	{"R":false}	defect: E_TYPE
+M_any_Tags_map/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Tags_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_Tags_map/typeswitch	{"R":"Tags"}	defect: E_TYPE
+M_any_Tags_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_payload/ok_strings	{"R":false}	{"R":true}
+M_any_Tags_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_Tags_slice/assert_own	{"R":1}	defect: E_TYPE
+M_any_Tags_slice/eq_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_c3	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_ca	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_nil	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/eq_self	panic	defect: E_TYPE
+M_any_Tags_slice/ok_Prio	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_Status	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_Tags	{"R":true}	defect: E_TYPE
+M_any_Tags_slice/ok_anys	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_bool	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_float64	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_int	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_int64	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_mapAny	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_mapInt	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_ptrInt	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_ptrStruct	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_string	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/ok_strings	{"R":false}	defect: E_TYPE
+M_any_Tags_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_Tags_slice/typeswitch	{"R":"Tags"}	defect: E_TYPE
+M_any_bool_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_bool_field/switch	{"R":"bool"}	defect: E_TYPE
+M_any_bool_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_bool_local/switch	{"R":"bool"}	defect: E_TYPE
+M_any_bool_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_bool_map/switch	{"R":"bool"}	defect: E_TYPE
+M_any_bool_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_bool_payload/switch	{"R":"bool"}	defect: E_TYPE
+M_any_bool_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_bool_slice/switch	{"R":"bool"}	defect: E_TYPE
+M_any_emptySlice_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_emptySlice_field/ok_Tags	{"R":false}	{"R":true}
+M_any_emptySlice_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_emptySlice_field/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_emptySlice_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_emptySlice_local/ok_Tags	{"R":false}	{"R":true}
+M_any_emptySlice_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_emptySlice_local/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_emptySlice_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_emptySlice_map/ok_Tags	{"R":false}	{"R":true}
+M_any_emptySlice_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_emptySlice_map/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_emptySlice_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_emptySlice_payload/ok_Tags	{"R":false}	{"R":true}
+M_any_emptySlice_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_emptySlice_payload/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_emptySlice_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_emptySlice_slice/ok_Tags	{"R":false}	{"R":true}
+M_any_emptySlice_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_emptySlice_slice/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_float64_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_float64_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_float64_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_float64_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_float64_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int64_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int64_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int64_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int64_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int64_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int_field/eq_Prio	{"R":false}	{"R":true}
+M_any_int_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int_local/eq_Prio	{"R":false}	{"R":true}
+M_any_int_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int_map/eq_Prio	{"R":false}	{"R":true}
+M_any_int_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int_payload/eq_Prio	{"R":false}	{"R":true}
+M_any_int_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_int_slice/eq_Prio	{"R":false}	{"R":true}
+M_any_int_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilMap_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilMap_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilMap_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilMap_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilMap_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilSlice_field/ok_Tags	{"R":false}	{"R":true}
+M_any_nilSlice_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_field/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_nilSlice_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilSlice_local/ok_Tags	{"R":false}	{"R":true}
+M_any_nilSlice_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_local/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_nilSlice_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilSlice_map/ok_Tags	{"R":false}	{"R":true}
+M_any_nilSlice_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_map/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_nilSlice_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilSlice_payload/ok_Tags	{"R":false}	{"R":true}
+M_any_nilSlice_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_payload/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_nilSlice_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_nilSlice_slice/ok_Tags	{"R":false}	{"R":true}
+M_any_nilSlice_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_nilSlice_slice/typeswitch	{"R":"strings"}	{"R":"Tags"}
+M_any_ptrInt_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrInt_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrInt_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrInt_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrInt_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrInt_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrInt_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrInt_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrInt_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrInt_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrStruct_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrStruct_field/eq_other	{"R":false}	{"R":true}
+M_any_ptrStruct_field/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrStruct_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrStruct_local/eq_other	{"R":false}	{"R":true}
+M_any_ptrStruct_local/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrStruct_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrStruct_map/eq_other	{"R":false}	{"R":true}
+M_any_ptrStruct_map/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrStruct_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrStruct_payload/eq_other	{"R":false}	{"R":true}
+M_any_ptrStruct_payload/switch	{"R":"default"}	defect: E_TYPE
+M_any_ptrStruct_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_ptrStruct_slice/eq_other	{"R":false}	{"R":true}
+M_any_ptrStruct_slice/switch	{"R":"default"}	defect: E_TYPE
+M_any_string_field/eq_Status	{"R":false}	defect: E_TYPE
+M_any_string_field/ok_Status	{"R":false}	{"R":true}
+M_any_string_local/eq_Status	{"R":false}	defect: E_TYPE
+M_any_string_local/ok_Status	{"R":false}	{"R":true}
+M_any_string_map/eq_Status	{"R":false}	defect: E_TYPE
+M_any_string_map/ok_Status	{"R":false}	{"R":true}
+M_any_string_payload/eq_Status	{"R":false}	defect: E_TYPE
+M_any_string_payload/ok_Status	{"R":false}	{"R":true}
+M_any_string_slice/eq_Status	{"R":false}	defect: E_TYPE
+M_any_string_slice/ok_Status	{"R":false}	{"R":true}
+M_json_payload/eq_Status A="a"	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A=3	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A=3.0	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A=[1]	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A=null	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A=true	{"R":false}	defect: E_TYPE
+M_json_payload/eq_Status A={"k": 1}	{"R":false}	defect: E_TYPE
+M_json_payload/ok_Status A="a"	{"R":false}	{"R":true}
+M_json_payload/switch A=[1]	{"R":"default"}	defect: E_TYPE
+M_json_payload/switch A=null	{"R":"nil"}	defect: E_TYPE
+M_json_payload/switch A=true	{"R":"bool"}	defect: E_TYPE
+M_json_payload/switch A={"k": 1}	{"R":"default"}	defect: E_TYPE
+M_string_field/conv_Status	{"R":"a"}	defect: E_TYPE
+M_string_field/conv_Status_box_own	{"R":true}	defect: E_TYPE
+M_string_field/conv_Status_box_src	{"R":false}	defect: E_TYPE
+M_string_local/conv_Status	{"R":"a"}	defect: E_TYPE
+M_string_local/conv_Status_box_own	{"R":true}	defect: E_TYPE
+M_string_local/conv_Status_box_src	{"R":false}	defect: E_TYPE
+M_string_map/conv_Status	{"R":"a"}	defect: E_TYPE
+M_string_map/conv_Status_box_own	{"R":true}	defect: E_TYPE
+M_string_map/conv_Status_box_src	{"R":false}	defect: E_TYPE
+M_string_payload/conv_Status	{"R":"a"}	defect: E_TYPE
+M_string_payload/conv_Status_box_own	{"R":true}	defect: E_TYPE
+M_string_payload/conv_Status_box_src	{"R":false}	defect: E_TYPE

@@ -27,13 +27,20 @@ type generated struct {
 	err    error
 }
 
-// genCache 按 Workflow 函数名缓存生成结果：同一个函数的多组输入与 golden 共用一份程序。
+// genCache 按 Workflow 函数名（与语义级别）缓存生成结果：同一个函数的多组输入与 golden 共用一份程序。
 var genCache = map[string]generated{}
 
-// generate 生成本包里名为 name 的 Workflow 函数的 Program。
+// generate 生成本包里名为 name 的 Workflow 函数的 Program（wflang/v1）。
 func generate(t *testing.T, name string) (sdkgen.Result, error) {
 	t.Helper()
-	if cached, ok := genCache[name]; ok {
+	return generateLang(t, name, "")
+}
+
+// generateLang 按语义级别 lang 生成（空串等于 wflang/v1）。
+func generateLang(t *testing.T, name, lang string) (sdkgen.Result, error) {
+	t.Helper()
+	cacheKey := name + "@" + lang
+	if cached, ok := genCache[cacheKey]; ok {
 		return cached.result, cached.err
 	}
 	dir, err := filepath.Abs(".")
@@ -53,13 +60,13 @@ func generate(t *testing.T, name string) (sdkgen.Result, error) {
 			continue
 		}
 		base := filepath.Base(file)
-		opts := sdkgen.Options{WorkflowType: name, FuncName: name, Filename: base}
+		opts := sdkgen.Options{WorkflowType: name, FuncName: name, Filename: base, Lang: lang}
 		if !selfContainedSources[base] {
 			// 按包目录生成时文件名与包内其他文件一样用绝对路径，同一个文件不会以两个名字出现；产物里不含路径。
 			opts.Dir, opts.Filename = dir, file
 		}
 		result, err := sdkgen.GenerateFromSource(src, opts)
-		genCache[name] = generated{result: result, err: err}
+		genCache[cacheKey] = generated{result: result, err: err}
 		return result, err
 	}
 	t.Fatalf("no func %s in %s", name, dir)

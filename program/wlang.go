@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/wlang/capability"
 	wlangregistry "github.com/donutnomad/wlang/registry"
 	wlangtypes "github.com/donutnomad/wlang/types"
 )
@@ -11,6 +12,7 @@ import (
 const (
 	WLangProgramSchemaV2              = "wlang/program/v2"
 	WLangLanguageV1                   = "wflang/v1"
+	WLangLanguageV2                   = "wflang/v2"
 	WLangHandlerABISchemaV1           = "workflow/update-handler-abi/v1"
 	WLangProgramV2Capability          = "wlang-program-schema:wlang/program/v2"
 	WLangTypeDescriptorV1Capability   = "wlang-type-descriptor-v1"
@@ -99,14 +101,25 @@ func (p WLangProgram) ValidateCapabilities(supported []string) error {
 	return nil
 }
 
+// ValidateArtifact 是注册与存储路径的校验：只接受 wflang/v1。
 func (p WLangProgram) ValidateArtifact() error {
+	return p.validateArtifact(false)
+}
+
+// ValidateArtifactAllowingV2 与 ValidateArtifact 共用同一份校验，只把语言检查放宽到 wflang/v1 或 wflang/v2。
+// P3 之前仅 interpreter 与测试辅助使用，注册路径仍调 ValidateArtifact。
+func (p WLangProgram) ValidateArtifactAllowingV2() error {
+	return p.validateArtifact(true)
+}
+
+func (p WLangProgram) validateArtifact(allowV2 bool) error {
 	if len(p.Program) == 0 {
 		return protocol.InvalidRequestf("wlang program is empty")
 	}
 	if p.Schema != WLangProgramSchemaV2 {
 		return protocol.InvalidRequestf("unsupported wlang program schema %q", p.Schema)
 	}
-	if p.Lang != WLangLanguageV1 {
+	if p.Lang != WLangLanguageV1 && !(allowV2 && p.Lang == WLangLanguageV2) {
 		return protocol.InvalidRequestf("wlang program %s requires language %q, got %q", p.Schema, WLangLanguageV1, p.Lang)
 	}
 	if p.HandlerABISchema != WLangHandlerABISchemaV1 {
@@ -119,7 +132,7 @@ func (p WLangProgram) ValidateArtifact() error {
 		}
 		descriptors[id] = descriptor
 	}
-	if err := wlangregistry.New().BindDescriptors(descriptors); err != nil {
+	if err := wlangregistry.New().BindDescriptorsAt(capability.LevelOf(p.Lang), descriptors); err != nil {
 		return protocol.InvalidRequestf("validate wlang type descriptors: %w", err)
 	}
 	return p.validateEntry()

@@ -27,6 +27,9 @@ type Options struct {
 	FuncName     string
 	Filename     string
 	Dir          string
+	// Lang 是程序的语义级别："wflang/v1"（空串等价）或 "wflang/v2"。v2 目前仅供解释器与测试使用（P3 之前），
+	// 注册路径只接受 v1。
+	Lang string
 }
 
 // Result 是一次翻译的产物：登记用的 WorkflowConfig 与格式化后的 WLang 程序 JSON。
@@ -125,6 +128,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		Overlay:          overlay,
 		TranslateHelpers: true,
 		HostPackages:     hostPackages,
+		Lang:             opts.Lang,
 	})
 	if err != nil {
 		return Result{}, err
@@ -169,7 +173,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	}
 	artifact := programpkg.WLangProgram{
 		Schema:  programpkg.WLangProgramSchemaV2,
-		Lang:    programpkg.WLangLanguageV1,
+		Lang:    cmp.Or(opts.Lang, programpkg.WLangLanguageV1),
 		Program: envelope.Program,
 		Imports: importMap,
 		Types:   translated.Types,
@@ -195,7 +199,12 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		}
 		addWorkflowInfoDescriptors(artifact.Types)
 	}
-	if err := artifact.ValidateArtifact(); err != nil {
+	if opts.Lang == "" {
+		err = artifact.ValidateArtifact()
+	} else {
+		err = artifact.ValidateArtifactAllowingV2()
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	// Activity 引用表来自翻译产物：产物里有什么符号，运行期就解析什么符号。

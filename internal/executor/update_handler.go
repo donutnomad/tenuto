@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	wltypes "github.com/donutnomad/wlang/types"
@@ -73,6 +74,11 @@ func isSerializableUpdateType(typeName string, resolver UpdateHandlerTypeResolve
 }
 
 func DecodeUpdateHandlerArguments(reg *wlregistry.Registry, paramTypes []string, args *protocol.Payloads) ([]wltypes.Value, error) {
+	return DecodeUpdateHandlerArgumentsAt(capability.V1, reg, paramTypes, args)
+}
+
+// DecodeUpdateHandlerArgumentsAt 是带语义级别的 DecodeUpdateHandlerArguments。
+func DecodeUpdateHandlerArgumentsAt(level capability.Level, reg *wlregistry.Registry, paramTypes []string, args *protocol.Payloads) ([]wltypes.Value, error) {
 	var payloads protocol.Payloads
 	if args != nil {
 		payloads = *args
@@ -82,7 +88,7 @@ func DecodeUpdateHandlerArguments(reg *wlregistry.Registry, paramTypes []string,
 	}
 	values := make([]wltypes.Value, len(paramTypes))
 	for i, typeName := range paramTypes {
-		value, err := DecodeUpdatePayloadValue(reg, payloads[i], typeName)
+		value, err := DecodeUpdatePayloadValueAt(level, reg, payloads[i], typeName)
 		if err != nil {
 			return nil, fmt.Errorf("decode update argument %d as %s: %w", i+1, typeName, err)
 		}
@@ -92,14 +98,24 @@ func DecodeUpdateHandlerArguments(reg *wlregistry.Registry, paramTypes []string,
 }
 
 func DecodeUpdatePayloadValue(reg *wlregistry.Registry, payload protocol.Payload, typeName string) (wltypes.Value, error) {
+	return DecodeUpdatePayloadValueAt(capability.V1, reg, payload, typeName)
+}
+
+// DecodeUpdatePayloadValueAt 是带语义级别的 DecodeUpdatePayloadValue。
+func DecodeUpdatePayloadValueAt(level capability.Level, reg *wlregistry.Registry, payload protocol.Payload, typeName string) (wltypes.Value, error) {
 	if err := payload.Validate(); err != nil {
 		return wltypes.Value{}, err
 	}
-	return DecodeTypedJSON(reg, typeName, json.RawMessage(payload.Data))
+	return DecodeTypedJSONAt(level, reg, typeName, json.RawMessage(payload.Data))
 }
 
 func EncodeUpdatePayloadValue(reg *wlregistry.Registry, value wltypes.Value) (protocol.Payload, error) {
-	raw, err := reg.EncodeJSONValue(value)
+	return EncodeUpdatePayloadValueAt(capability.V1, reg, value)
+}
+
+// EncodeUpdatePayloadValueAt 是带语义级别的 EncodeUpdatePayloadValue；v2 的装箱值要用它编码。
+func EncodeUpdatePayloadValueAt(level capability.Level, reg *wlregistry.Registry, value wltypes.Value) (protocol.Payload, error) {
+	raw, err := reg.EncodeJSONValueAt(level, value)
 	if err != nil {
 		return protocol.Payload{}, err
 	}

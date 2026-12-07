@@ -13,6 +13,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/apperror"
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	"github.com/donutnomad/wlang/types"
@@ -95,7 +96,7 @@ func (e *WorkflowExecutor) updateHandlerCoroutine(rec history.WorkflowUpdateReco
 			return
 		}
 		ctxVal := types.NewValue("workflow.Context", workflowContext{lanePath: "update:" + rec.UpdateID, scope: e.rootScope})
-		businessArgs, err := executor.DecodeUpdateHandlerArguments(handler.Registry, handler.ABI.BusinessParamTypes, rec.Args)
+		businessArgs, err := executor.DecodeUpdateHandlerArgumentsAt(handler.Level, handler.Registry, handler.ABI.BusinessParamTypes, rec.Args)
 		if err != nil {
 			e.emitUpdateHandlerFailure(rec, &protocol.Failure{Message: err.Error(), Type: "DataConversionError"})
 			return
@@ -152,6 +153,7 @@ type registeredUpdateHandler struct {
 	Signature wlruntime.FunctionSignature
 	ABI       executor.UpdateHandlerABI
 	Registry  *wlregistry.Registry
+	Level     capability.Level
 }
 
 func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string, handler *wlruntime.Closure) error {
@@ -170,7 +172,7 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 		api.updateHandlers = make(map[string]registeredUpdateHandler)
 	}
 	api.updateHandlers[name] = registeredUpdateHandler{
-		Closure: handler, Signature: signature, ABI: abi, Registry: api.registry,
+		Closure: handler, Signature: signature, ABI: abi, Registry: api.registry, Level: api.level,
 	}
 	api.executor.startQueuedUpdates(name)
 	return nil
@@ -213,6 +215,7 @@ const queryHandlerFailureKey = "__query_error"
 
 // closureOutputMap 把 handler 闭包的单返回值 types.Value 解析回 map[string]any。
 // handler 返回类型为 map<string,any>，其 .Go() 即 map[string]any；null/其他形态兜底为 nil。
+// v2 下 any 槽位里的元素是装箱的 types.Value，这里原样返回载体；下游的 RecordToMap 按级别拆箱。
 func closureOutputMap(v types.Value) map[string]any {
 	if m, ok := v.Go().(map[string]any); ok {
 		return m
@@ -222,7 +225,7 @@ func closureOutputMap(v types.Value) map[string]any {
 
 func completeUpdateHandlerResult(handler registeredUpdateHandler, result types.Value) (*protocol.UpdateOutcome, *protocol.Failure) {
 	encoder := apperror.Encoder(func(detail any) (protocol.Payload, error) {
-		return encodeUpdatePayloadAny(handler.Registry, detail)
+		return encodeUpdatePayloadAny(handler.Level, handler.Registry, detail)
 	})
 	switch handler.ABI.Kind {
 	case executor.UpdateHandlerABITemporalError:
@@ -244,7 +247,7 @@ func completeUpdateHandlerResult(handler registeredUpdateHandler, result types.V
 			failure := updateFailureFromError(encoder, err)
 			return nil, &failure
 		}
-		payload, err := executor.EncodeUpdatePayloadValue(handler.Registry, values[0])
+		payload, err := executor.EncodeUpdatePayloadValueAt(handler.Level, handler.Registry, values[0])
 		if err != nil {
 			return nil, &protocol.Failure{Message: err.Error(), Type: "DataConversionError"}
 		}
@@ -340,7 +343,7 @@ func (api *runtimeWorkflowAPI) ApplicationErrorDetail(err error, index int, out 
 // registryEncoder 是解释器侧的 detail 编码器：typed record 走注册表，其余走 JSON payload。
 func (api *runtimeWorkflowAPI) registryEncoder() apperror.Encoder {
 	return func(detail any) (protocol.Payload, error) {
-		return encodeUpdatePayloadAny(api.registry, detail)
+		return encodeUpdatePayloadAny(api.level, api.registry, detail)
 	}
 }
 
@@ -361,7 +364,7 @@ func (api *runtimeWorkflowAPI) NewNonRetryableApplicationError(message, errorTyp
 func (api *runtimeWorkflowAPI) newApplicationError(message, errorType string, cause error, nonRetryable bool, details []any) error {
 	payloads := make(protocol.Payloads, len(details))
 	for i, detail := range details {
-		payload, err := encodeUpdatePayloadAny(api.registry, detail)
+		payload, err := encodeUpdatePayloadAny(api.level, api.registry, detail)
 		if err != nil {
 			return apperror.NewEncoded(err.Error(), "DataConversionError", nil, apperror.Options{})
 		}
@@ -377,9 +380,9 @@ func (api *runtimeWorkflowAPI) newApplicationError(message, errorType string, ca
 // （否则裸 json.Marshal 会静默产出 "{}"，见 recordToMap 注释），其余走 NewJSONPayload。
 //
 // 服务于 ApplicationError detail 的编码。
-func encodeUpdatePayloadAny(reg *wlregistry.Registry, detail any) (protocol.Payload, error) {
+func encodeUpdatePayloadAny(level capability.Level, reg *wlregistry.Registry, detail any) (protocol.Payload, error) {
 	if record, ok := detail.(*types.Record); ok {
-		return executor.EncodeUpdatePayloadValue(reg, types.NewValue(record.TypeName(), record))
+		return executor.EncodeUpdatePayloadValueAt(level, reg, types.NewValue(record.TypeName(), record))
 	}
 	return protocol.NewJSONPayload(detail)
 }

@@ -183,3 +183,13 @@ func TestResolveWorkflowConfigRef(t *testing.T) {
 		t.Fatalf("unknown workflow error = %v", err)
 	}
 }
+
+// 注册路径只接受 wflang/v1：v2 程序在 P3 开放之前被 ValidateWorkflowConfig 拒绝。
+func TestValidateWorkflowConfigRejectsWLangV2(t *testing.T) {
+	prog := programtest.Noop()
+	prog.Lang = program.WLangLanguageV2
+	err := definition.ValidateWorkflowConfig("default", &program.WorkflowConfig{Type: "payments", Program: prog})
+	if err == nil || !strings.Contains(err.Error(), "wflang/v2") {
+		t.Fatalf("v2 program accepted or wrong error: %v", err)
+	}
+}
