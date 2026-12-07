@@ -1,0 +1,1 @@
+unsupported *ast.CallExpr: append is only supported as the statement xs = append(xs, v...); assign the result back to the slice it extends

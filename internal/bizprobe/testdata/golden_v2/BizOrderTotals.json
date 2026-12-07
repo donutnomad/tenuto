@@ -1,0 +1,886 @@
+{
+  "type": "BizOrderTotals",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_method_BizOrder_Subtotal": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "sum": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "l",
+                    "do": [
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "sum": {
+                            "+": [
+                              {
+                                "var": "sum"
+                              },
+                              {
+                                "call": {
+                                  "args": [
+                                    {
+                                      "var": "l"
+                                    }
+                                  ],
+                                  "fn": {
+                                    "var": "__wlang_method_BizLine_Total"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "var": "o.Lines"
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "sum"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "o",
+                  "bizprobe.BizOrder"
+                ]
+              ],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_method_BizLine_Total": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "*": [
+                      {
+                        "num.convert": [
+                          {
+                            "var": "l.Qty"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "int64"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "var": "l.Cents"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "bizprobe.BizLine"
+                ]
+              ],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "sub": {
+            "call": {
+              "args": [
+                {
+                  "var": "in.Order"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_method_BizOrder_Subtotal"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "discount": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "c",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "HasPrefix": [
+                    {
+                      "pkg": "strings"
+                    },
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "PCT"
+                      }
+                    }
+                  ]
+                },
+                "else": [
+                  {
+                    "if": {
+                      "cond": {
+                        "HasPrefix": [
+                          {
+                            "pkg": "strings"
+                          },
+                          {
+                            "var": "c"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "OFF"
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "let": [
+                            [
+                              "v",
+                              "err"
+                            ],
+                            {
+                              "ParseInt": [
+                                {
+                                  "pkg": "strconv"
+                                },
+                                {
+                                  "TrimPrefix": [
+                                    {
+                                      "pkg": "strings"
+                                    },
+                                    {
+                                      "var": "c"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "OFF"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "10"
+                                  }
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "64"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "if": {
+                            "cond": {
+                              "!": [
+                                {
+                                  "iface.nil": [
+                                    {
+                                      "var": "err"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            "then": [
+                              {
+                                "return": {
+                                  "tuple": [
+                                    {
+                                      "struct": [
+                                        "bizprobe.BizOut",
+                                        {}
+                                      ]
+                                    },
+                                    {
+                                      "Errorf": [
+                                        {
+                                          "pkg": "fmt"
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "bad coupon %s: %w"
+                                          }
+                                        },
+                                        {
+                                          "var": "c"
+                                        },
+                                        {
+                                          "var": "err"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "set": {
+                            "discount": {
+                              "+": [
+                                {
+                                  "var": "discount"
+                                },
+                                {
+                                  "var": "v"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "then": [
+                  {
+                    "let": [
+                      [
+                        "pct",
+                        "err"
+                      ],
+                      {
+                        "Atoi": [
+                          {
+                            "pkg": "strconv"
+                          },
+                          {
+                            "TrimPrefix": [
+                              {
+                                "pkg": "strings"
+                              },
+                              {
+                                "var": "c"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "PCT"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "!": [
+                          {
+                            "iface.nil": [
+                              {
+                                "var": "err"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "return": {
+                            "tuple": [
+                              {
+                                "struct": [
+                                  "bizprobe.BizOut",
+                                  {}
+                                ]
+                              },
+                              {
+                                "Errorf": [
+                                  {
+                                    "pkg": "fmt"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "bad coupon %s: %w"
+                                    }
+                                  },
+                                  {
+                                    "var": "c"
+                                  },
+                                  {
+                                    "var": "err"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "set": {
+                      "discount": {
+                        "+": [
+                          {
+                            "var": "discount"
+                          },
+                          {
+                            "/": [
+                              {
+                                "*": [
+                                  {
+                                    "var": "sub"
+                                  },
+                                  {
+                                    "num.convert": [
+                                      {
+                                        "var": "pct"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "int64"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "100"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Order.Coupons"
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "-": [
+              {
+                "var": "sub"
+              },
+              {
+                "var": "discount"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "total"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "0"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "total": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "tax": {
+            "/": [
+              {
+                "Round": [
+                  {
+                    "pkg": "math"
+                  },
+                  {
+                    "*": [
+                      {
+                        "*": [
+                          {
+                            "var": "in.F"
+                          },
+                          {
+                            "literal": {
+                              "type": "float64",
+                              "value": "0.0825"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "literal": {
+                          "type": "float64",
+                          "value": "100"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "float64",
+                  "value": "100"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "text": {
+            "Sprintf": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "%s sub=%d disc=%d total=%d.%02d tax=%.2f"
+                }
+              },
+              {
+                "var": "in.Order.ID"
+              },
+              {
+                "var": "sub"
+              },
+              {
+                "var": "discount"
+              },
+              {
+                "/": [
+                  {
+                    "var": "total"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "100"
+                    }
+                  }
+                ]
+              },
+              {
+                "%": [
+                  {
+                    "var": "total"
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "100"
+                    }
+                  }
+                ]
+              },
+              {
+                "var": "tax"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizOut",
+                {
+                  "F": {
+                    "var": "tax"
+                  },
+                  "N64": {
+                    "var": "total"
+                  },
+                  "Text": {
+                    "var": "text"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "math": "math",
+      "strconv": "strconv",
+      "strings": "strings"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "*bizprobe.BizLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "f3bf6f3db280b43e34fa5b1713675e29bb33625cc1b3b7ec079e6ec35b6540c0"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "array\u003cbizprobe.BizLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "ba65d2e414e05d03cca05c31b1fa81be2b841f56bd2ac38038bf2acd3306df88"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+        "language_name": "bizprobe.BizIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Order",
+            "json_name": "Order",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder"
+          },
+          {
+            "go_name": "Raw",
+            "json_name": "Raw",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Nums",
+            "json_name": "Nums",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Kv",
+            "json_name": "Kv",
+            "type_id": "map[string]int"
+          },
+          {
+            "go_name": "U",
+            "json_name": "U",
+            "type_id": "uint32"
+          },
+          {
+            "go_name": "I8",
+            "json_name": "I8",
+            "type_id": "int8"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Dur",
+            "json_name": "Dur",
+            "type_id": "time.Duration"
+          }
+        ],
+        "fingerprint": "34e8fc438e875581ce3569c9f1fbe47a0f57201cd737cb67f7c68caf3822ee08"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "bizprobe.BizLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Price",
+            "json_name": "Price",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Cents",
+            "json_name": "Cents",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Meta",
+            "json_name": "Meta",
+            "type_id": "map[string]string"
+          }
+        ],
+        "fingerprint": "14764e332cac79cdbed0975831fa3e0b55146ceb0468578ab4aa71158a49f263"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOrder",
+        "language_name": "bizprobe.BizOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Customer",
+            "json_name": "Customer",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Coupons",
+            "json_name": "Coupons",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Notes",
+            "json_name": "Notes",
+            "type_id": "map[string][]string"
+          },
+          {
+            "go_name": "Priority",
+            "json_name": "Priority",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          }
+        ],
+        "fingerprint": "731ac2721d3e90de17f994a04bdc60195ab0357484c5c8c890f22cd17f26d630"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizOut",
+        "language_name": "bizprobe.BizOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "N64",
+            "json_name": "N64",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Groups",
+            "json_name": "Groups",
+            "type_id": "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Totals",
+            "json_name": "Totals",
+            "type_id": "map[string]int64"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "20d5ecc60aa8eed069644470e2114f5a38af082fc52d64ba7f25817a5588a96f"
+      },
+      "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "map[string][]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "map\u003cstring,array\u003cbizprobe.BizLine\u003e\u003e",
+        "kind": "map",
+        "elem": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "key": "string",
+        "fingerprint": "edaa401a699e830745d75af556cbbaf452985a11fb88444ffc5bcdb41647706f"
+      },
+      "map[string][]string": {
+        "id": "map[string][]string",
+        "language_name": "map\u003cstring,array\u003cstring\u003e\u003e",
+        "kind": "map",
+        "elem": "[]string",
+        "key": "string",
+        "fingerprint": "e7ea9e5ac038e828337d6c60548a2a996bace40ae33d86a07c5f06fdf2a49a14"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      },
+      "map[string]int64": {
+        "id": "map[string]int64",
+        "language_name": "map\u003cstring,int64\u003e",
+        "kind": "map",
+        "elem": "int64",
+        "key": "string",
+        "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      },
+      "time.Duration": {
+        "id": "time.Duration",
+        "language_name": "time.Duration",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "b6eed74437859cd4419db2e9e9d58383771629405b0e5f443f74db5a8e93ce25"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

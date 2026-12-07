@@ -231,7 +231,12 @@ func equalsArg(v any) types.Value {
 // GetVersion 照 Temporal workflowEnvironmentImpl.GetVersion：同一 changeID 已确定版本 → 校验后返回；
 // replay 首见 → DefaultVersion；非 replay 首见 → maxSupported + marker + 版本搜索属性。
 // 三条路径都校验支持范围，并把结果记入 changeVersions，供同一 Run 的后续调用复用。
-func (api *runtimeWorkflowAPI) GetVersion(ctx workflowContext, changeID string, minSupported, maxSupported any) int64 {
+func (api *runtimeWorkflowAPI) GetVersion(ctx workflowContext, changeID string, minSupported, maxSupported any) int {
+	// SDK 签名是 int：v2 里宿主结果的类型名是 int（v1 里 Go int 映射为 int64），与程序里的 int 字面量同类型。
+	return int(api.getVersion(changeID, minSupported, maxSupported))
+}
+
+func (api *runtimeWorkflowAPI) getVersion(changeID string, minSupported, maxSupported any) int64 {
 	e := api.executor
 	minVersion, maxVersion := int64FromAny(minSupported), int64FromAny(maxSupported)
 	if existing, ok := e.marker(executor.VersionMarkerName, changeID); ok {
@@ -297,7 +302,12 @@ func (api *runtimeWorkflowAPI) RandomUUID(ctx workflowContext) string {
 
 // RandomInt 照 Temporal SideEffect：marker 命中 → 读回；replay 缺 marker → panic
 // 非确定性；非 replay 首见 → 算值 + recordMarker（就地写 markers）+ 同步返回。
-func (api *runtimeWorkflowAPI) RandomInt(ctx workflowContext, max any) int64 {
+func (api *runtimeWorkflowAPI) RandomInt(ctx workflowContext, max any) int {
+	// SDK 签名是 int，同 GetVersion。
+	return int(api.randomInt(ctx, max))
+}
+
+func (api *runtimeWorkflowAPI) randomInt(ctx workflowContext, max any) int64 {
 	id := api.laneKey(ctx, "ri")
 	if existing, ok := api.executor.marker("RandomInt", id); ok {
 		api.executor.shadowMarker("RandomInt", id, existing)

@@ -1,0 +1,140 @@
+{
+  "type": "BizIsoMapPlusEqOutField",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "m"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "x"
+              }
+            },
+            {
+              "+": [
+                {
+                  "map.value": [
+                    {
+                      "var": "m"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "x"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "5"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizCountOut",
+                {
+                  "N": {
+                    "map.value": [
+                      {
+                        "var": "m"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "x"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizCountOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCountOut",
+        "language_name": "bizprobe.BizCountOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int"
+          }
+        ],
+        "fingerprint": "e8d075764c4b11a7f456a0596852c4602f1ef0a9bc519c380fc84efbb1498f98"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+        "language_name": "bizprobe.BizPlainIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "X",
+            "json_name": "X",
+            "type_id": "int"
+          }
+        ],
+        "fingerprint": "1c8d0903d64d4145d4174fc790285528dd521bb387c59c1403eef8a01692743f"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizPlainIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizCountOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

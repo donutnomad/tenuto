@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/donutnomad/tenuto/internal/executor"
+	"github.com/donutnomad/wlang/capability"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 )
 
@@ -22,7 +23,7 @@ func TestClassifyUpdateHandlerSignature(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			abi, err := executor.ClassifyUpdateHandlerSignature(tt.sig, nil)
+			abi, err := executor.ClassifyUpdateHandlerSignatureAt(capability.V1, tt.sig, nil)
 			if tt.wantErr != "" {
 				if err == nil || !containsError(err, tt.wantErr) {
 					t.Fatalf("error = %v, want substring %q", err, tt.wantErr)

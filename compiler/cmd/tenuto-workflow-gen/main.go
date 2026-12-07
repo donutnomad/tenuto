@@ -13,6 +13,7 @@ import (
 
 	"github.com/donutnomad/tenuto/compiler/artifact"
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
+	programpkg "github.com/donutnomad/tenuto/program"
 )
 
 func main() {
@@ -25,6 +26,8 @@ const usage = `usage: tenuto-workflow-gen generate [flags] <pkgdir>...
 并写出契约桥文件 zz_<pkg>_contract_gen.go。
 
 flags:
+  -lang <level>   程序的语义级别：wflang/v1（默认，输出与既有产物逐字节相同）或 wflang/v2
+                  （解释器实现完整的 Go 值语义；v2 Program 只有声明 v2 能力的 Worker 能领取）
   -watch          监听依赖源码的内容哈希，保存后重新生成；失败保留上次成功产物
   -url <base>     生成成功后提交到该服务端（默认不联网）
   -namespace <ns> 提交使用的 namespace（默认 default）
@@ -42,6 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	lang := flags.String("lang", programpkg.WLangLanguageV1, "程序的语义级别：v1 或 v2（也接受 wflang/v1、wflang/v2）")
 	watch := flags.Bool("watch", false, "监听依赖源码内容哈希并重新生成")
 	url := flags.String("url", "", "服务端 URL；留空表示不联网")
 	namespace := flags.String("namespace", "default", "提交使用的 namespace")
@@ -60,6 +64,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 		publish:   *publish,
 		authToken: strings.TrimSpace(os.Getenv("TENUTO_AUTH_TOKEN")),
 		stdout:    stdout,
+		lang:      *lang,
+	}
+	// 短写法 v1、v2 规范化成 Program 里的 wflang/v1、wflang/v2。
+	switch options.lang {
+	case "v1", programpkg.WLangLanguageV1:
+		options.lang = programpkg.WLangLanguageV1
+	case "v2", programpkg.WLangLanguageV2:
+		options.lang = programpkg.WLangLanguageV2
+	default:
+		fmt.Fprintf(stderr, "-lang 只接受 v1 或 v2（也接受 %s、%s），得到 %q\n", programpkg.WLangLanguageV1, programpkg.WLangLanguageV2, options.lang)
+		return 2
 	}
 	if options.url != "" && options.namespace == "" {
 		fmt.Fprintln(stderr, "namespace 不能为空")
@@ -95,6 +110,8 @@ type generateOptions struct {
 	// authToken 来自环境变量 TENUTO_AUTH_TOKEN，不走命令行参数（参数会出现在进程列表里）。
 	authToken string
 	stdout    io.Writer
+	// lang 是程序的语义级别；空串等价 wflang/v1。
+	lang string
 }
 
 // generatePackage 完成一次「扫描 → 写桥 → 翻译 → 写 JSON → 提交」。
@@ -103,6 +120,7 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 	if err != nil {
 		return sdkgen.PackageResult{}, err
 	}
+	plan.Lang = options.lang
 	for _, bridge := range plan.Bridges {
 		if err := writeIfChanged(bridge.Path, bridge.Content, options.stdout); err != nil {
 			return sdkgen.PackageResult{}, err

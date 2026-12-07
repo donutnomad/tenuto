@@ -7,6 +7,8 @@ import (
 	gotypes "go/types"
 	"sort"
 	"strings"
+
+	"github.com/donutnomad/wlang/capability"
 )
 
 // lowerTyped 在 lowerWorkflowSource 之后、翻译之前，按 Go 类型信息改写 WLang 运算结果与 Go 不同的写法：
@@ -21,9 +23,12 @@ import (
 //   - any 与 nil 的 == / !=：改成 workflow.Equal(x, nil)，按动态类型判断（装着 nil 指针的 any 不等于 nil）；
 //   - 类型是 slice 或 map 的 nil（赋值、return、实参、复合字面量的元素与字段）：改成该类型的零值，之后能 append、range。
 //
+// 这些改写是 v1 的值语义补偿，v1 输出冻结（内容版本不变）。v2 的解释器自己实现接口比较、nil、指针身份与
+// 数值转换，v2 下只保留产品规则的检查（Channel 的 Receive 目标、Future 的 Get 目标）。
+//
 // 改写是 Go 到 Go 的等价变换，写在原来的行上，后续诊断的行号不变。一次类型检查算出全部改写；
 // 嵌套的改写（外层改写的操作数里还有改写）在拼外层文本时先应用内层。
-func lowerTyped(sources workflowSources, workflowFile, dir string) error {
+func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) error {
 	fset, files, info, pkgPath, err := loadPackage(sources.files, workflowFile, dir)
 	if err != nil {
 		return err
@@ -36,7 +41,7 @@ func lowerTyped(sources workflowSources, workflowFile, dir string) error {
 			if file == nil {
 				return fmt.Errorf("%s: 类型检查没有包含这个文件", fn.file)
 			}
-			rewriter = &typedRewriter{fset: fset, info: info, file: file, src: sources.files[fn.file], filename: fn.file, pkgPath: pkgPath, imports: importTable(file)}
+			rewriter = &typedRewriter{level: level, fset: fset, info: info, file: file, src: sources.files[fn.file], filename: fn.file, pkgPath: pkgPath, imports: importTable(file)}
 			rewriters[fn.file] = rewriter
 		}
 		decl := findFuncDecl(rewriter.file, fn.key)
@@ -76,6 +81,8 @@ func fileNamed(fset *token.FileSet, files []*ast.File, name string) *ast.File {
 }
 
 type typedRewriter struct {
+	// level 是程序的语义级别：v2 不做值语义补偿。
+	level    capability.Level
 	fset     *token.FileSet
 	info     *gotypes.Info
 	file     *ast.File
@@ -104,7 +111,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 		if node != nil {
 			// 转换检查按先序：外层转换先报（string(rune(x)) 报 string）。
 			if call, ok := node.(*ast.CallExpr); ok {
-				r.checkConversion(call)
+				if r.level != capability.V2 {
+					r.checkConversion(call)
+				}
 				r.checkChannelReceive(call)
 				r.checkFutureGetTarget(call)
 			}
@@ -116,6 +125,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 		var parent ast.Node
 		if len(stack) > 0 {
 			parent = stack[len(stack)-1]
+		}
+		if r.level == capability.V2 {
+			return true
 		}
 		switch x := current.(type) {
 		case *ast.BinaryExpr:

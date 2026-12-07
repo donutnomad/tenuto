@@ -9,6 +9,7 @@ import (
 
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 )
 
@@ -102,15 +103,16 @@ func CheckEntryInput(configs ConfigRepository, ref WorkflowConfigRef, input map[
 	if !ok {
 		return nil
 	}
+	level := capability.LevelOf(workflow.Program.Lang)
 	registry := wlregistry.New()
-	if err := registry.BindDescriptors(descriptors); err != nil {
+	if err := registry.BindDescriptorsAt(level, descriptors); err != nil {
 		return protocol.InvalidRequestf("bind entry descriptors: %w", err)
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
 		return fmt.Errorf("encode entry input: %w", err)
 	}
-	if _, err := registry.DecodeJSONValue(entryID, raw); err != nil {
+	if _, err := registry.DecodeJSONValueAt(level, entryID, raw); err != nil {
 		return protocol.InvalidRequestf("input does not match entry type %q: %w", entryID, err)
 	}
 	return nil

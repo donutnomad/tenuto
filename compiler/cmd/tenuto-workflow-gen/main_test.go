@@ -747,3 +747,40 @@ func TestWatchAllDirsContinuesAfterOneDirectoryFails(t *testing.T) {
 	}
 	t.Fatalf("second directory was not regenerated after the first failed:\n%s", watchOutput.String())
 }
+
+// -lang 选语义级别：缺省 v1，wflang/v2 写出 v2 Program，其他值退出码 2。
+func TestGenerateLangFlag(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"generate", "-lang", "wflang/v3", fixtureDir(t)}, &stdout, &stderr); code != 2 {
+		t.Fatalf("未知 -lang 退出码 = %d\n%s", code, stderr.String())
+	}
+	dir := copyFixture(t)
+	var versions []string
+	var programs []program.WLangProgram
+	// 同一目录依次生成：类型 ID 带包路径，不同目录的内容版本不可比。
+	for _, args := range [][]string{{"generate"}, {"generate", "-lang", "wflang/v1"}, {"generate", "-lang", "wflang/v2"}, {"generate", "-lang", "v1"}, {"generate", "-lang", "v2"}} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := run(append(args, dir), &stdout, &stderr); code != 0 {
+			t.Fatalf("%v 退出码 = %d\n%s%s", args, code, stdout.String(), stderr.String())
+		}
+		loaded, err := artifact.LoadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		versions = append(versions, loaded.ContentVersion)
+		programs = append(programs, loaded.Workflow.Program)
+	}
+	if programs[0].Lang != program.WLangLanguageV1 || programs[1].Lang != program.WLangLanguageV1 {
+		t.Fatalf("v1 lang = %q / %q", programs[0].Lang, programs[1].Lang)
+	}
+	if versions[0] != versions[1] {
+		t.Fatalf("显式 v1 与缺省的内容版本不同: %s vs %s", versions[0], versions[1])
+	}
+	if programs[2].Lang != program.WLangLanguageV2 || versions[2] == versions[0] {
+		t.Fatalf("v2 lang = %q，内容版本 %s（v1 %s）", programs[2].Lang, versions[2], versions[0])
+	}
+	if err := programs[2].ValidateCapabilities(program.CurrentWLangCapabilities()); err != nil {
+		t.Fatal(err)
+	}
+}

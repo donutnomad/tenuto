@@ -1,0 +1,481 @@
+{
+  "type": "SemNamedConversions",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "text": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "line",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "text": {
+                  "+": [
+                    {
+                      "var": "text"
+                    },
+                    {
+                      "+": [
+                        {
+                          "+": [
+                            {
+                              "+": [
+                                {
+                                  "type.retag": [
+                                    {
+                                      "var": "line.Status"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "string"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": ":"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "ToUpper": [
+                                {
+                                  "pkg": "strings"
+                                },
+                                {
+                                  "type.retag": [
+                                    {
+                                      "var": "line.Status"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "string"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": ","
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "==": [
+                    {
+                      "var": "line.Status"
+                    },
+                    {
+                      "type.retag": [
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "paid"
+                          }
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "bizprobe.SemStatus"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "set": {
+                      "text": {
+                        "+": [
+                          {
+                            "var": "text"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "!"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Lines"
+          }
+        }
+      },
+      {
+        "let": {
+          "byStatus": {
+            "map": {
+              "entries": [],
+              "type": [
+                "bizprobe.SemStatus",
+                "array\u003cstring\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "line",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep2": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "list": {
+                  "map.value": [
+                    {
+                      "var": "byStatus"
+                    },
+                    {
+                      "var": "line.Status"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "list"
+                  },
+                  {
+                    "var": "line.SKU"
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "byStatus"
+                  },
+                  {
+                    "var": "line.Status"
+                  },
+                  {
+                    "var": "list"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "in.Lines"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "+": [
+                      {
+                        "*": [
+                          {
+                            "arr.len": [
+                              {
+                                "map.value": [
+                                  {
+                                    "var": "byStatus"
+                                  },
+                                  {
+                                    "type.retag": [
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "paid"
+                                        }
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "string",
+                                          "value": "bizprobe.SemStatus"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "10"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "arr.len": [
+                          {
+                            "map.value": [
+                              {
+                                "var": "byStatus"
+                              },
+                              {
+                                "type.retag": [
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "none"
+                                    }
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "bizprobe.SemStatus"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "var": "text"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strings": "strings"
+    },
+    "types": {
+      "[]bizprobe.SemLine": {
+        "id": "[]bizprobe.SemLine",
+        "language_name": "array\u003cbizprobe.SemLine\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.SemLine",
+        "fingerprint": "91dae2bfb0eaee36f8e285630b1bc5378b78a7f72a45daaf6126b6d3d27cb018"
+      },
+      "[]bizprobe.SemStatus": {
+        "id": "[]bizprobe.SemStatus",
+        "language_name": "array\u003cbizprobe.SemStatus\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.SemStatus",
+        "fingerprint": "48e5dc8f926e204a261d1c82298486509549daceeac16bc76bd0c2b5a0f0d0cc"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.SemLine": {
+        "id": "bizprobe.SemLine",
+        "language_name": "bizprobe.SemLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "bizprobe.SemStatus"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "bizprobe.SemPrio"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          }
+        ],
+        "fingerprint": "1a0ae11f2beea04fcc7a0e2cd148bad9c18744a173be2d67135bfacc7849de19"
+      },
+      "bizprobe.SemOrderInput": {
+        "id": "bizprobe.SemOrderInput",
+        "language_name": "bizprobe.SemOrderInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]bizprobe.SemLine"
+          },
+          {
+            "go_name": "Statuses",
+            "json_name": "Statuses",
+            "type_id": "[]bizprobe.SemStatus"
+          },
+          {
+            "go_name": "Limits",
+            "json_name": "Limits",
+            "type_id": "map[bizprobe.SemStatus]bizprobe.SemPrio"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "bizprobe.SemPrio"
+          }
+        ],
+        "fingerprint": "3c7793104faabd0ec4211fb7860c6ffd66c4cda1669bcc88a393f96ac013c910"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "742fc30d191115d57f189c1ad579ad510a6489a6dfadd5e475a4cd737cb87f3d"
+      },
+      "bizprobe.SemPrio": {
+        "id": "bizprobe.SemPrio",
+        "language_name": "bizprobe.SemPrio",
+        "kind": "alias",
+        "underlying": "int",
+        "fingerprint": "9a811da256ac86c2c2e564b4abf47ad761ca875806903dd8872348cbf54917df"
+      },
+      "bizprobe.SemStatus": {
+        "id": "bizprobe.SemStatus",
+        "language_name": "bizprobe.SemStatus",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "a7cc153e14105986bd0f7ce5270486a03e7ef59274b7a29366f8740e0dede53f"
+      },
+      "map[bizprobe.SemStatus][]string": {
+        "id": "map[bizprobe.SemStatus][]string",
+        "language_name": "map\u003cbizprobe.SemStatus,array\u003cstring\u003e\u003e",
+        "kind": "map",
+        "elem": "[]string",
+        "key": "bizprobe.SemStatus",
+        "fingerprint": "019dc6ca6ad269ac019d7e0478778e892f69bd74d54297d9d49432ebbe23bf28"
+      },
+      "map[bizprobe.SemStatus]bizprobe.SemPrio": {
+        "id": "map[bizprobe.SemStatus]bizprobe.SemPrio",
+        "language_name": "map\u003cbizprobe.SemStatus,bizprobe.SemPrio\u003e",
+        "kind": "map",
+        "elem": "bizprobe.SemPrio",
+        "key": "bizprobe.SemStatus",
+        "fingerprint": "6fadb696d8ee8fe4af7e839447751b71467bc70e70ffe1274ddbd36d34fbeb97"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemOrderInput",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

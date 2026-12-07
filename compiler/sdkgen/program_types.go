@@ -12,16 +12,20 @@ import (
 
 // normalizeProgramTypes 在翻译之后整理程序与类型表，返回同样整理过的 extraTypes：
 //
-//   - 底层是基础类型、slice 或 map 的具名类型统一成底层类型（见 namedTypes）；
+//   - v1：底层是基础类型、slice 或 map 的具名类型统一成底层类型（见 namedTypes）；v2 保留具名类型，类型表
+//     与程序里的类型名原样输出，解释器按 descriptor 保留具名类型身份；
 //   - 程序里出现的 map<string,V>，V 是 slice 或 map 时补齐 V（及其内部集合）与这个 map 的描述符（见
 //     collectionDescriptors）。
-func normalizeProgramTypes(translated *go2wlang.Result, extraTypes map[string]programpkg.WLangTypeDescriptor) (map[string]programpkg.WLangTypeDescriptor, error) {
+func normalizeProgramTypes(translated *go2wlang.Result, extraTypes map[string]programpkg.WLangTypeDescriptor, v2 bool) (map[string]programpkg.WLangTypeDescriptor, error) {
 	var raw map[string]any
 	if err := json.Unmarshal(translated.JSON, &raw); err != nil {
 		return nil, err
 	}
 	program := raw["program"]
-	named := newNamedTypes(translated.Types, extraTypes)
+	named := namedTypes{}
+	if !v2 {
+		named = newNamedTypes(translated.Types, extraTypes)
+	}
 	if len(named.ids) > 0 {
 		translated.Types = named.descriptors(translated.Types)
 		translated.Entry.Input = rename(translated.Entry.Input, named.ids)
@@ -29,7 +33,7 @@ func normalizeProgramTypes(translated *go2wlang.Result, extraTypes map[string]pr
 		extraTypes = named.descriptors(extraTypes)
 		program = mapTypeNames(program, func(name string) string { return rename(name, named.names) })
 	}
-	added := collectionDescriptors(program, translated.Types)
+	added := collectionDescriptors(program, translated.Types, v2)
 	if len(named.ids) == 0 && len(added) == 0 {
 		return extraTypes, nil
 	}
@@ -89,7 +93,7 @@ func newNamedTypes(tables ...map[string]programpkg.WLangTypeDescriptor) namedTyp
 			}
 			underlying = next.Underlying
 		}
-		if basicScalarType(underlying) {
+		if basicScalarType(underlying, false) {
 			named.ids[id] = underlying
 			underlyingName[descriptor.LanguageName] = underlying
 			continue
@@ -120,7 +124,12 @@ func newNamedTypes(tables ...map[string]programpkg.WLangTypeDescriptor) namedTyp
 	return named
 }
 
-func basicScalarType(id string) bool {
+// basicScalarType 报告 id 是否是标量类型。v2 的 int、uint 是独立类型；v1 把它们表示为 int64、uint64，
+// 类型表里不会出现这两个名字。
+func basicScalarType(id string, v2 bool) bool {
+	if v2 && (id == wlangtypes.TInt || id == wlangtypes.TUint) {
+		return true
+	}
 	switch id {
 	case wlangtypes.TString, wlangtypes.TBoolean,
 		wlangtypes.TInt8, wlangtypes.TInt16, wlangtypes.TInt32, wlangtypes.TInt64,
@@ -198,7 +207,7 @@ func rename(s string, names map[string]string) string {
 // 程序具名类型的形状生成。`map[string][]string{}`（按 key 分组）、`map[string][]any{}`、
 // `map[string]map[string]int{}` 因此在运行期报 E_TYPE。这里按类型名补上 slice 与 map 的描述符；
 // 元素里有类型表之外的类型（指针、channel、宿主类型）时不补。
-func collectionDescriptors(program any, table map[string]programpkg.WLangTypeDescriptor) map[string]programpkg.WLangTypeDescriptor {
+func collectionDescriptors(program any, table map[string]programpkg.WLangTypeDescriptor, v2 bool) map[string]programpkg.WLangTypeDescriptor {
 	byName := map[string]string{}
 	for id, descriptor := range table {
 		byName[id] = id
@@ -207,7 +216,7 @@ func collectionDescriptors(program any, table map[string]programpkg.WLangTypeDes
 	added := map[string]programpkg.WLangTypeDescriptor{}
 	var ensure func(name string) string
 	ensure = func(name string) string {
-		if basicScalarType(name) || name == wlangtypes.TAny {
+		if basicScalarType(name, v2) || name == wlangtypes.TAny {
 			return name
 		}
 		if id, ok := byName[name]; ok {

@@ -164,7 +164,7 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 		return fmt.Errorf("workflow.SetUpdateHandler handler is nil")
 	}
 	signature := handler.Signature()
-	abi, err := executor.ClassifyUpdateHandlerSignature(signature, api.registry)
+	abi, err := executor.ClassifyUpdateHandlerSignatureAt(api.level, signature, api.registry)
 	if err != nil {
 		return fmt.Errorf("workflow.SetUpdateHandler %q: %w", name, err)
 	}

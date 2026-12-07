@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/donutnomad/wlang/capability"
 )
 
 // lowerWorkflowSource 在翻译之前处理 workflow 函数（或它调用的同包函数，funcName 按 funcKey 写）的源码：
@@ -17,7 +19,7 @@ import (
 //
 // 改写都是 Go 到 Go 的等价变换，产物仍能通过类型检查；每轮只应用互不重叠的改写，
 // 重新解析后继续，直到没有可改写的位置。
-func lowerWorkflowSource(src []byte, filename, funcName string) ([]byte, error) {
+func lowerWorkflowSource(src []byte, filename, funcName string, level capability.Level) ([]byte, error) {
 	for round := 0; round < 32; round++ {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
@@ -28,7 +30,7 @@ func lowerWorkflowSource(src []byte, filename, funcName string) ([]byte, error) 
 		if fn == nil || fn.Body == nil {
 			return src, nil
 		}
-		pass := &lowerPass{src: src, fset: fset, file: file, filename: filename, imports: importTable(file), names: collectNames(fn)}
+		pass := &lowerPass{level: level, src: src, fset: fset, file: file, filename: filename, imports: importTable(file), names: collectNames(fn)}
 		if round == 0 {
 			// 诊断只在原始源码上做：行号与作者看到的一致。
 			pass.reject(fn)
@@ -80,6 +82,8 @@ func applyEdits(src []byte, edits []sourceEdit) []byte {
 }
 
 type lowerPass struct {
+	// level 是程序的语义级别：v1 的拒绝名单冻结，v2 的语言能力拒绝查 wlang 的能力表。
+	level    capability.Level
 	src      []byte
 	fset     *token.FileSet
 	file     *ast.File
@@ -218,7 +222,7 @@ func (p *lowerPass) reject(fn *ast.FuncDecl) {
 				p.fail(x, "workflow 里不能用 <-ch；用 workflow.Channel 的 Receive(ctx, &v)")
 			}
 			if x.Op == token.AND && !callArgs[x] && isOutOperand(x.X) {
-				p.fail(x, "workflow 里 %s 只能直接作为调用实参（输出参数，如 Get(ctx, &out)）：Workflow 程序没有指针别名，`p := &a` 之后经 p 的读写不会作用到 a；直接使用值 a", p.source(x))
+				p.rejectAddressOf(x)
 			}
 		case *ast.SelectorExpr:
 			p.rejectPackageUse(x)
@@ -229,6 +233,15 @@ func (p *lowerPass) reject(fn *ast.FuncDecl) {
 		}
 		return true
 	})
+}
+
+// rejectAddressOf 拒绝调用实参之外的取址。v1 的名单冻结，总是拒绝；v2 查 wlang 能力表的 syntax.address-of，
+// 表里不再拒绝时由 go2wlang 翻译。
+func (p *lowerPass) rejectAddressOf(x *ast.UnaryExpr) {
+	if p.level == capability.V2 && capability.Effective(p.level, "syntax.address-of") != capability.Rejected {
+		return
+	}
+	p.fail(x, "workflow 里 %s 只能直接作为调用实参（输出参数，如 Get(ctx, &out)）：Workflow 程序没有指针别名，`p := &a` 之后经 p 的读写不会作用到 a；直接使用值 a", p.source(x))
 }
 
 // isOutOperand 报告 &x 的 x 是否为 go2wlang 当作输出参数翻译的形态（标识符或字段选择）；
@@ -538,19 +551,20 @@ func (p *lowerPass) lowerMake(call *ast.CallExpr) {
 //   - `time.Second` 等常量换成 int64 / string 字面量；
 //   - `time.Duration(x)` 与 `int(x)` 换成 x（Duration、int、int64 在 WLang 里都是 int64）；
 //   - 类型名 time.Duration 换成 int64；
-//   - 目标是 []any、map[string]any 的类型断言换成宿主函数调用（见 anyContainerAssertion）。
+//   - 目标是 []any、map[string]any 的类型断言换成宿主函数调用（见 anyContainerAssertion；仅 v1，v2 的解释器
+//     按动态类型名判断）。
 //
 // timeAliases 是产物 import 表里指向 time 包的别名。
-func foldProgram(node any, timeAliases map[string]bool) any {
+func foldProgram(node any, timeAliases map[string]bool, level capability.Level) any {
 	switch value := node.(type) {
 	case []any:
 		for index, item := range value {
-			value[index] = foldProgram(item, timeAliases)
+			value[index] = foldProgram(item, timeAliases, level)
 		}
 		return value
 	case map[string]any:
-		if call, ok := anyContainerAssertion(value); ok {
-			return foldProgram(call, timeAliases)
+		if call, ok := anyContainerAssertion(value); ok && level != capability.V2 {
+			return foldProgram(call, timeAliases, level)
 		}
 		if symbol, ok := value["symbol"].(string); ok && len(value) == 1 {
 			if alias, name, found := strings.Cut(symbol, "."); found && timeAliases[alias] {
@@ -573,14 +587,14 @@ func foldProgram(node any, timeAliases map[string]bool) any {
 				if !isPkg || len(pkg) != 1 || (conversion == "Duration" && !timeAliases[alias]) {
 					continue
 				}
-				return foldProgram(args[1], timeAliases)
+				return foldProgram(args[1], timeAliases, level)
 			}
 		}
 		if _, isLiteral := value["literal"]; isLiteral && len(value) == 1 {
 			return value
 		}
 		for key, item := range value {
-			value[key] = foldProgram(item, timeAliases)
+			value[key] = foldProgram(item, timeAliases, level)
 		}
 		return value
 	case string:

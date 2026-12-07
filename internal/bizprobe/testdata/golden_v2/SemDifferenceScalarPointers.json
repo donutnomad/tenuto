@@ -1,0 +1,424 @@
+{
+  "type": "SemDifferenceScalarPointers",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "c": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.A"
+              },
+              {
+                "var": "in.B"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "var": "in.A"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "a"
+              },
+              {
+                "var": "in.A"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.S"
+              },
+              {
+                "var": "in.T"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "100"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.L"
+              },
+              {
+                "var": "in.M"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "map.value": [
+                  {
+                    "var": "in.P"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  }
+                ]
+              },
+              {
+                "map.value": [
+                  {
+                    "var": "in.P"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "y"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "10000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "in.N"
+              },
+              {
+                "var": "in.O"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "c": {
+                  "+": [
+                    {
+                      "var": "c"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "100000"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "c"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*[]int": {
+        "id": "*[]int",
+        "language_name": "*array\u003cint\u003e",
+        "kind": "pointer",
+        "elem": "[]int",
+        "fingerprint": "f61bb63e51f7770ad231172b96e7964e480d1493c9c04acede1573eaa7e0d220"
+      },
+      "*bizprobe.SemStatus": {
+        "id": "*bizprobe.SemStatus",
+        "language_name": "*bizprobe.SemStatus",
+        "kind": "pointer",
+        "elem": "bizprobe.SemStatus",
+        "fingerprint": "b05381bb5d018d21d030cf2bf1152ec8139ea14ab87f9fcb838ccfa9f16f8570"
+      },
+      "*int": {
+        "id": "*int",
+        "language_name": "*int",
+        "kind": "pointer",
+        "elem": "int",
+        "fingerprint": "72a2f8cf5bd4fe2f889dc1c5e1c47d862c02f4c28f7551bcfd140c8ec00e00da"
+      },
+      "*map[string]int": {
+        "id": "*map[string]int",
+        "language_name": "*map\u003cstring,int\u003e",
+        "kind": "pointer",
+        "elem": "map[string]int",
+        "fingerprint": "c21283c7c108b652b8a4d301147e03255f880ee7c0773c6b3e3b4c8b36ec2441"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "742fc30d191115d57f189c1ad579ad510a6489a6dfadd5e475a4cd737cb87f3d"
+      },
+      "bizprobe.SemScalarPointers": {
+        "id": "bizprobe.SemScalarPointers",
+        "language_name": "bizprobe.SemScalarPointers",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "A",
+            "json_name": "A",
+            "type_id": "*int"
+          },
+          {
+            "go_name": "B",
+            "json_name": "B",
+            "type_id": "*int"
+          },
+          {
+            "go_name": "S",
+            "json_name": "S",
+            "type_id": "*bizprobe.SemStatus"
+          },
+          {
+            "go_name": "T",
+            "json_name": "T",
+            "type_id": "*bizprobe.SemStatus"
+          },
+          {
+            "go_name": "L",
+            "json_name": "L",
+            "type_id": "*[]int"
+          },
+          {
+            "go_name": "M",
+            "json_name": "M",
+            "type_id": "*[]int"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "*map[string]int"
+          },
+          {
+            "go_name": "O",
+            "json_name": "O",
+            "type_id": "*map[string]int"
+          },
+          {
+            "go_name": "P",
+            "json_name": "P",
+            "type_id": "map[string]*int"
+          }
+        ],
+        "fingerprint": "4c81723dedd95b8e0f739eec362cf9fb6233d6f608dab43ecbcd326e1e91a840"
+      },
+      "bizprobe.SemStatus": {
+        "id": "bizprobe.SemStatus",
+        "language_name": "bizprobe.SemStatus",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "a7cc153e14105986bd0f7ce5270486a03e7ef59274b7a29366f8740e0dede53f"
+      },
+      "map[string]*int": {
+        "id": "map[string]*int",
+        "language_name": "map\u003cstring,*int\u003e",
+        "kind": "map",
+        "elem": "*int",
+        "key": "string",
+        "fingerprint": "bef3f5de3b3ce612ed2f8c527e742a86fd7507fdef7acd60545ee1a471c11b32"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemScalarPointers",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

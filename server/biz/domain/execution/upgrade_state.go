@@ -131,6 +131,9 @@ type UpgradeCandidate struct {
 	TargetConflict error
 	// TargetCheckErr 表示目标 Worker 冲突无法判定（活跃 Worker 读不到）。
 	TargetCheckErr error
+	// LevelSkipped 非空表示候选内容与 Run 当前内容的语义级别不同：AutoUpgrade 不跨语义级别，按 Pinned 对待，
+	// 本次沿用当前版本；值是原因，供日志与测试。运行中的 Run 不原地跨级别，与策略来源无关。
+	LevelSkipped string
 	// PayloadConflict 是 History 里已有的载荷在候选内容的类型下读不回原值（见 PayloadConflictError）。
 	PayloadConflict error
 	// PayloadCheckErr 表示载荷兼容无法判定（当前内容或 History 读不到）。
@@ -146,7 +149,8 @@ type ProgramVersionChoice struct {
 
 // ChooseProgramVersion 是 AutoUpgrade 的选版规则，在每个 Workflow Task 边界执行。
 //
-// 候选版本不是 IsUpgradeCandidate 时沿用当前版本。候选内容读不到、与 Run 固定的目标 Worker 冲突，或读不回 History 里
+// 候选版本不是 IsUpgradeCandidate 时沿用当前版本。候选内容与当前内容的语义级别不同（LevelSkipped）时同样沿用当前版本，
+// 不暂停：AutoUpgrade 不跨语义级别，按 Pinned 对待。候选内容读不到、与 Run 固定的目标 Worker 冲突，或读不回 History 里
 // 已有的载荷，是确定性配置错误：沿用当前版本，并以 ConfigError 暂停 Run，等待人工处理，不自动修改 target。目标 Worker
 // 冲突或载荷兼容无法判定时本次沿用当前版本，不暂停，下一个 Workflow Task 再判定。其余情况采用候选版本；选中的版本只写入本次 Workflow Task，Workflow Task
 // 提交成功时才提升为 Run 的当前版本。
@@ -157,6 +161,9 @@ func (r *Run) ChooseProgramVersion(candidate UpgradeCandidate) ProgramVersionCho
 	}
 	if candidate.ContentErr != nil {
 		current.ConfigError = fmt.Sprintf("candidate workflow content %s is unavailable: %v", candidate.Version, candidate.ContentErr)
+		return current
+	}
+	if candidate.LevelSkipped != "" {
 		return current
 	}
 	if candidate.TargetConflict != nil {

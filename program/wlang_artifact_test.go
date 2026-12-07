@@ -130,3 +130,40 @@ func programVersion(p WLangProgram) (string, error) {
 	}
 	return WorkflowConfigVersion(&WorkflowConfig{Program: p})
 }
+
+// 语义级别能力：只有 v2 Program 要求 wflang-semantics:v2；v1 不新增要求，滚动升级期间没有声明它的 Worker
+// 继续领取 v1 任务。
+func TestWLangSemanticsCapabilityOnlyForV2(t *testing.T) {
+	legacyWorker := []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
+	base := func(lang string) WLangProgram {
+		return WLangProgram{
+			Schema:           WLangProgramSchemaV2,
+			Lang:             lang,
+			Program:          []any{map[string]any{"return": map[string]any{"literal": map[string]any{"type": "null", "value": nil}}}},
+			HandlerABISchema: WLangHandlerABISchemaV1,
+		}
+	}
+	v1, v2 := base(WLangLanguageV1), base(WLangLanguageV2)
+	for _, required := range v1.RequiredCapabilities() {
+		if required == WLangSemanticsV2Capability {
+			t.Fatalf("v1 Program requires %s: %v", required, v1.RequiredCapabilities())
+		}
+	}
+	if err := v1.ValidateCapabilities(legacyWorker); err != nil {
+		t.Fatalf("没有声明 v2 的旧 Worker 必须能领取 v1 Program: %v", err)
+	}
+	var unsupported *UnsupportedWLangCapabilityError
+	if err := v2.ValidateCapabilities(legacyWorker); !errors.As(err, &unsupported) || unsupported.Capability != WLangSemanticsV2Capability {
+		t.Fatalf("旧 Worker 不能领取 v2 Program: %v", err)
+	}
+	if err := v2.ValidateCapabilities(CurrentWLangCapabilities()); err != nil {
+		t.Fatalf("当前 Worker 声明 v2: %v", err)
+	}
+	if err := v2.ValidateArtifact(); err != nil {
+		t.Fatalf("v2 Program 校验: %v", err)
+	}
+	v2.Lang = "wflang/v3"
+	if err := v2.ValidateArtifact(); err == nil {
+		t.Fatal("未知语言级别被接受")
+	}
+}

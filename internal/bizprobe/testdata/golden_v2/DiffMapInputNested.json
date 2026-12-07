@@ -1,0 +1,864 @@
+{
+  "type": "DiffMapInputNested",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_summarizeNested": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "text": {
+                      "literal": {
+                        "type": "string",
+                        "value": ""
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "count": {
+                      "literal": {
+                        "type": "int",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "items",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "items"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "array\u003cany\u003e"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "count": {
+                            "+": [
+                              {
+                                "var": "count"
+                              },
+                              {
+                                "arr.len": [
+                                  {
+                                    "var": "items"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "foreach": {
+                          "as": "item",
+                          "do": [
+                            {
+                              "let": {
+                                "zzLoopStep1": {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "0"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "if": {
+                                "cond": {
+                                  "type.is": [
+                                    {
+                                      "var": "item"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "map\u003cstring,any\u003e"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "else": [
+                                  {
+                                    "if": {
+                                      "cond": {
+                                        "type.is": [
+                                          {
+                                            "var": "item"
+                                          },
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "array\u003cany\u003e"
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "else": [
+                                        {
+                                          "if": {
+                                            "cond": {
+                                              "type.is": [
+                                                {
+                                                  "var": "item"
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "string"
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            "else": [
+                                              {
+                                                "if": {
+                                                  "cond": {
+                                                    "type.is": [
+                                                      {
+                                                        "var": "item"
+                                                      },
+                                                      {
+                                                        "literal": {
+                                                          "type": "string",
+                                                          "value": "float64"
+                                                        }
+                                                      }
+                                                    ]
+                                                  },
+                                                  "else": [
+                                                    {
+                                                      "if": {
+                                                        "cond": {
+                                                          "type.is": [
+                                                            {
+                                                              "var": "item"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "null"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        "else": [
+                                                          {
+                                                            "let": {
+                                                              "v": {
+                                                                "var": "item"
+                                                              }
+                                                            }
+                                                          },
+                                                          {
+                                                            "set": {
+                                                              "text": {
+                                                                "+": [
+                                                                  {
+                                                                    "var": "text"
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "string",
+                                                                      "value": "other "
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          }
+                                                        ],
+                                                        "then": [
+                                                          {
+                                                            "let": {
+                                                              "v": {
+                                                                "type.assert": [
+                                                                  {
+                                                                    "var": "item"
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "string",
+                                                                      "value": "null"
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          },
+                                                          {
+                                                            "set": {
+                                                              "text": {
+                                                                "+": [
+                                                                  {
+                                                                    "var": "text"
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "string",
+                                                                      "value": "nil "
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ],
+                                                  "then": [
+                                                    {
+                                                      "let": {
+                                                        "v": {
+                                                          "type.assert": [
+                                                            {
+                                                              "var": "item"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "float64"
+                                                              }
+                                                            }
+                                                          ]
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "if": {
+                                                        "cond": {
+                                                          "\u003e": [
+                                                            {
+                                                              "var": "v"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "float64",
+                                                                "value": "1.5"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        "then": [
+                                                          {
+                                                            "set": {
+                                                              "count": {
+                                                                "+": [
+                                                                  {
+                                                                    "var": "count"
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "int",
+                                                                      "value": "100"
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ],
+                                            "then": [
+                                              {
+                                                "let": {
+                                                  "v": {
+                                                    "type.assert": [
+                                                      {
+                                                        "var": "item"
+                                                      },
+                                                      {
+                                                        "literal": {
+                                                          "type": "string",
+                                                          "value": "string"
+                                                        }
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "set": {
+                                                  "text": {
+                                                    "+": [
+                                                      {
+                                                        "var": "text"
+                                                      },
+                                                      {
+                                                        "+": [
+                                                          {
+                                                            "+": [
+                                                              {
+                                                                "literal": {
+                                                                  "type": "string",
+                                                                  "value": "str:"
+                                                                }
+                                                              },
+                                                              {
+                                                                "var": "v"
+                                                              }
+                                                            ]
+                                                          },
+                                                          {
+                                                            "literal": {
+                                                              "type": "string",
+                                                              "value": " "
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ],
+                                      "then": [
+                                        {
+                                          "let": {
+                                            "v": {
+                                              "type.assert": [
+                                                {
+                                                  "var": "item"
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "array\u003cany\u003e"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "set": {
+                                            "count": {
+                                              "+": [
+                                                {
+                                                  "var": "count"
+                                                },
+                                                {
+                                                  "*": [
+                                                    {
+                                                      "literal": {
+                                                        "type": "int",
+                                                        "value": "10"
+                                                      }
+                                                    },
+                                                    {
+                                                      "arr.len": [
+                                                        {
+                                                          "var": "v"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "then": [
+                                  {
+                                    "let": {
+                                      "v": {
+                                        "type.assert": [
+                                          {
+                                            "var": "item"
+                                          },
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "map\u003cstring,any\u003e"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "if": {
+                                      "cond": {
+                                        "literal": {
+                                          "type": "boolean",
+                                          "value": "true"
+                                        }
+                                      },
+                                      "then": [
+                                        {
+                                          "let": [
+                                            [
+                                              "name",
+                                              "ok"
+                                            ],
+                                            {
+                                              "type.assert.ok": [
+                                                {
+                                                  "map.value": [
+                                                    {
+                                                      "var": "v"
+                                                    },
+                                                    {
+                                                      "literal": {
+                                                        "type": "string",
+                                                        "value": "name"
+                                                      }
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "string"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "if": {
+                                            "cond": {
+                                              "var": "ok"
+                                            },
+                                            "then": [
+                                              {
+                                                "set": {
+                                                  "text": {
+                                                    "+": [
+                                                      {
+                                                        "var": "text"
+                                                      },
+                                                      {
+                                                        "+": [
+                                                          {
+                                                            "+": [
+                                                              {
+                                                                "literal": {
+                                                                  "type": "string",
+                                                                  "value": "obj:"
+                                                                }
+                                                              },
+                                                              {
+                                                                "var": "name"
+                                                              }
+                                                            ]
+                                                          },
+                                                          {
+                                                            "literal": {
+                                                              "type": "string",
+                                                              "value": " "
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "target": {
+                            "var": "items"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "meta",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "meta"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "map\u003cstring,any\u003e"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "count": {
+                            "+": [
+                              {
+                                "var": "count"
+                              },
+                              {
+                                "*": [
+                                  {
+                                    "literal": {
+                                      "type": "int",
+                                      "value": "1000"
+                                    }
+                                  },
+                                  {
+                                    "map.len": [
+                                      {
+                                        "var": "meta"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "iface.eq": [
+                              {
+                                "map.value": [
+                                  {
+                                    "var": "meta"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "n"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": {
+                                  "type": "float64",
+                                  "value": "3"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "set": {
+                                "text": {
+                                  "+": [
+                                    {
+                                      "var": "text"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "n=3 "
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "items"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "map\u003cstring,any\u003e"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "text": {
+                            "+": [
+                              {
+                                "var": "text"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "items-is-map "
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "wrong",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "meta"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "array\u003cany\u003e"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "or": [
+                        {
+                          "var": "ok"
+                        },
+                        {
+                          "!": [
+                            {
+                              "coll.nil": [
+                                {
+                                  "var": "wrong"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "text": {
+                            "+": [
+                              {
+                                "var": "text"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "meta-is-list "
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {
+                        "Count": {
+                          "var": "count"
+                        },
+                        "Text": {
+                          "var": "text"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "d",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "bizprobe.DiffOut"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "input"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_summarizeNested"
+                }
+              }
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "d47255d86ccc9a324cc280f0f90624709a095d314b895ab13686e42fcd394ab5"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

@@ -17,6 +17,9 @@ const (
 	WLangProgramV2Capability          = "wlang-program-schema:wlang/program/v2"
 	WLangTypeDescriptorV1Capability   = "wlang-type-descriptor-v1"
 	WLangUpdateHandlerABIV1Capability = "wlang-update-handler-abi-v1"
+	// WLangSemanticsV2Capability 声明 Worker 的解释器实现 wflang/v2 的值语义。只有 v2 Program 要求它；
+	// v1 Program 不新增任何要求，滚动升级期间尚未升级的 Worker 继续领取 v1 任务。
+	WLangSemanticsV2Capability = "wflang-semantics:v2"
 )
 
 type WLangTypeDescriptor = wlangtypes.TypeDescriptor
@@ -68,11 +71,16 @@ func (p WLangProgram) RequiredCapabilities() []string {
 	if p.Schema != WLangProgramSchemaV2 {
 		return []string{"wlang-program-schema:" + p.Schema}
 	}
-	return []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
+	required := []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
+	if p.Lang == WLangLanguageV2 {
+		required = append(required, WLangSemanticsV2Capability)
+	}
+	return required
 }
 
+// CurrentWLangCapabilities 是当前构建的 Worker 支持的 wlang 能力：含 wflang/v2 的语义级别。
 func CurrentWLangCapabilities() []string {
-	return []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
+	return []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability, WLangSemanticsV2Capability}
 }
 
 type UnsupportedWLangCapabilityError struct {
@@ -101,26 +109,16 @@ func (p WLangProgram) ValidateCapabilities(supported []string) error {
 	return nil
 }
 
-// ValidateArtifact 是注册与存储路径的校验：只接受 wflang/v1。
+// ValidateArtifact 是注册与存储路径的校验：接受 wflang/v1 与 wflang/v2，descriptor 按程序的语义级别绑定。
 func (p WLangProgram) ValidateArtifact() error {
-	return p.validateArtifact(false)
-}
-
-// ValidateArtifactAllowingV2 与 ValidateArtifact 共用同一份校验，只把语言检查放宽到 wflang/v1 或 wflang/v2。
-// P3 之前仅 interpreter 与测试辅助使用，注册路径仍调 ValidateArtifact。
-func (p WLangProgram) ValidateArtifactAllowingV2() error {
-	return p.validateArtifact(true)
-}
-
-func (p WLangProgram) validateArtifact(allowV2 bool) error {
 	if len(p.Program) == 0 {
 		return protocol.InvalidRequestf("wlang program is empty")
 	}
 	if p.Schema != WLangProgramSchemaV2 {
 		return protocol.InvalidRequestf("unsupported wlang program schema %q", p.Schema)
 	}
-	if p.Lang != WLangLanguageV1 && !(allowV2 && p.Lang == WLangLanguageV2) {
-		return protocol.InvalidRequestf("wlang program %s requires language %q, got %q", p.Schema, WLangLanguageV1, p.Lang)
+	if p.Lang != WLangLanguageV1 && p.Lang != WLangLanguageV2 {
+		return protocol.InvalidRequestf("wlang program %s requires language %q or %q, got %q", p.Schema, WLangLanguageV1, WLangLanguageV2, p.Lang)
 	}
 	if p.HandlerABISchema != WLangHandlerABISchemaV1 {
 		return protocol.InvalidRequestf("wlang program %s requires handler ABI schema %q, got %q", p.Schema, WLangHandlerABISchemaV1, p.HandlerABISchema)

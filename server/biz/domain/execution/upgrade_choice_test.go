@@ -27,6 +27,12 @@ func TestChooseProgramVersion(t *testing.T) {
 			want:      execution.ProgramVersionChoice{Version: "v2"},
 		},
 		{
+			name:      "Edge Case: a candidate with a different semantics level is treated like pinned, without pausing",
+			run:       autoUpgrade(),
+			candidate: execution.UpgradeCandidate{Version: "v2", LevelSkipped: "auto upgrade to v2 skipped: semantics level changes"},
+			want:      execution.ProgramVersionChoice{Version: "v1"},
+		},
+		{
 			name:      "Edge Case: a pinned run keeps its version",
 			run:       &execution.Run{Status: history.StatusRunning, Policy: execution.RunPolicyPinned, WorkflowConfigVersion: "v1"},
 			candidate: execution.UpgradeCandidate{Version: "v2"},

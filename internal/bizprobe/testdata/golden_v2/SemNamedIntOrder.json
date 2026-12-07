@@ -1,0 +1,173 @@
+{
+  "type": "SemNamedIntOrder",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "\u003e": [
+              {
+                "var": "in.Prio"
+              },
+              {
+                "type.retag": [
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "1"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "bizprobe.SemPrio"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "count"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "742fc30d191115d57f189c1ad579ad510a6489a6dfadd5e475a4cd737cb87f3d"
+      },
+      "bizprobe.SemPrio": {
+        "id": "bizprobe.SemPrio",
+        "language_name": "bizprobe.SemPrio",
+        "kind": "alias",
+        "underlying": "int",
+        "fingerprint": "9a811da256ac86c2c2e564b4abf47ad761ca875806903dd8872348cbf54917df"
+      },
+      "bizprobe.SemStatus": {
+        "id": "bizprobe.SemStatus",
+        "language_name": "bizprobe.SemStatus",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "a7cc153e14105986bd0f7ce5270486a03e7ef59274b7a29366f8740e0dede53f"
+      },
+      "bizprobe.SemTask": {
+        "id": "bizprobe.SemTask",
+        "language_name": "bizprobe.SemTask",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "bizprobe.SemStatus"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "bizprobe.SemPrio"
+          }
+        ],
+        "fingerprint": "e6cc2857c9477bb39d70c6cd0612df0e88f914d6d3c88ba67adc5184c0e9d06e"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemTask",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

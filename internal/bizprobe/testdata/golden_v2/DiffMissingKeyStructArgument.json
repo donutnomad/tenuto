@@ -1,0 +1,177 @@
+{
+  "type": "DiffMissingKeyStructArgument",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "bizprobe.DiffItem"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "items": {
+            "array": {
+              "elem": "bizprobe.DiffItem",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "items"
+            },
+            {
+              "map.value": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "x"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "first": {
+            "arr.get": [
+              {
+                "var": "items"
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.DiffOut",
+                {
+                  "Count": {
+                    "arr.len": [
+                      {
+                        "var": "items"
+                      }
+                    ]
+                  },
+                  "Sum": {
+                    "var": "first.Qty"
+                  },
+                  "Text": {
+                    "var": "first.Name"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]bizprobe.DiffItem": {
+        "id": "[]bizprobe.DiffItem",
+        "language_name": "array\u003cbizprobe.DiffItem\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.DiffItem",
+        "fingerprint": "8e6802d049f297619435c7a2ea91c97119d02cb84e44ca9d3ebe1197c7954cbe"
+      },
+      "bizprobe.DiffItem": {
+        "id": "bizprobe.DiffItem",
+        "language_name": "bizprobe.DiffItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          }
+        ],
+        "fingerprint": "ff876db6480d7ac15d34a56d8007954a57a665fa195c312adf87a608146e0c56"
+      },
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "d47255d86ccc9a324cc280f0f90624709a095d314b895ab13686e42fcd394ab5"
+      },
+      "map[string]bizprobe.DiffItem": {
+        "id": "map[string]bizprobe.DiffItem",
+        "language_name": "map\u003cstring,bizprobe.DiffItem\u003e",
+        "kind": "map",
+        "elem": "bizprobe.DiffItem",
+        "key": "string",
+        "fingerprint": "3f1c2e853e8e125440031aff29edab5883dd1fec5031db4f02b92c7ae3d61bb8"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
