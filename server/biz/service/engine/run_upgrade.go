@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/wlang/capability"
 )
 
 // proposeWorkflowTaskProgram 为一个 Workflow Task 准备 Program 版本：按事务外读到的 run 读取升级候选，按
@@ -62,7 +64,17 @@ func (s *Server) upgradeCandidate(current *execution.Run) execution.UpgradeCandi
 		candidate.ContentErr = err
 		return candidate
 	}
-	candidate.PayloadConflict, candidate.PayloadCheckErr = s.payloadConflict(current, latest.Version, workflow)
+	compat, err := s.compareWithCurrent(current, latest.Version, workflow)
+	if err != nil {
+		candidate.PayloadCheckErr = err
+	} else if compat.crossLevel != "" && current.PolicySource != execution.PolicySourceRunOverride {
+		// 语义级别不同：与 Pinned 一样留在当前版本，不再检查载荷与目标 Worker。显式 set-policy（策略来源 run_override）
+		// 之后的 Run 才跨级别换版，载荷与目标 Worker 的检查照常进行。
+		candidate.LevelSkipped = fmt.Sprintf("auto upgrade to %s skipped: semantics level changes (%s); set-policy explicitly to cross levels", latest.Version, compat.crossLevel)
+		return candidate
+	} else {
+		candidate.PayloadConflict, candidate.PayloadCheckErr = s.payloadConflict(current, latest.Version, compat)
+	}
 	if current.TargetWorkerIdentity == "" {
 		return candidate
 	}
@@ -78,31 +90,45 @@ func (s *Server) upgradeCandidate(current *execution.Run) execution.UpgradeCandi
 	return candidate
 }
 
-// payloadConflict 判定 Run 换到 candidate 内容后，History 里已有的载荷能否被新 Program 读回原值（规则见
-// program.ComparePayloadTypes）。两份内容之间的不兼容位置按版本对缓存；有不兼容位置时才读 History，只有 History
-// 里出现过的位置算冲突。当前内容或 History 读不到时返回 checkErr。
-func (s *Server) payloadConflict(run *execution.Run, version string, candidate *program.WorkflowConfig) (conflict, checkErr error) {
+// compareWithCurrent 对照 Run 的当前内容与候选内容：载荷类型的不兼容位置（规则见 program.ComparePayloadTypes）与语义级别
+// 是否不同。结果按版本对缓存（内容按版本不可变）；语义级别不同时记一条日志，每个版本对每次缓存填充一条。当前内容读不到时
+// 返回错误。
+func (s *Server) compareWithCurrent(run *execution.Run, version string, candidate *program.WorkflowConfig) (payloadCompatResult, error) {
 	key := payloadCompatKey{namespace: run.Namespace, workflowType: run.WorkflowType, current: run.WorkflowConfigVersion, candidate: version}
 	result, ok := s.payloadCompat.get(key)
-	if !ok {
-		current, err := s.workflowConfigs.GetWorkflowConfig(runConfigRef(run, ""))
-		if err != nil {
-			return nil, err
-		}
-		result.incompatibilities, result.err = program.ComparePayloadTypes(current, candidate)
-		s.payloadCompat.put(key, result)
+	if ok {
+		return result, nil
 	}
-	if result.err != nil {
-		return fmt.Errorf("auto upgrade to %s refused: cannot check payload compatibility: %w", version, result.err), nil
+	current, err := s.workflowConfigs.GetWorkflowConfig(runConfigRef(run, ""))
+	if err != nil {
+		return payloadCompatResult{}, err
 	}
-	if len(result.incompatibilities) == 0 {
+	result.incompatibilities, result.err = program.ComparePayloadTypes(current, candidate)
+	if from, to := capability.LevelOf(current.Program.Lang), capability.LevelOf(candidate.Program.Lang); from != to {
+		result.crossLevel = fmt.Sprintf("%s -> %s", from, to)
+		s.logger.Warn("candidate version has a different semantics level: auto_upgrade runs stay on their current version unless set-policy was called explicitly",
+			slog.String("namespace", run.Namespace), slog.String("workflow_type", run.WorkflowType),
+			slog.String("current_version", run.WorkflowConfigVersion), slog.String("candidate_version", version),
+			slog.String("levels", result.crossLevel))
+	}
+	s.payloadCompat.put(key, result)
+	return result, nil
+}
+
+// payloadConflict 判定 Run 换到 candidate 内容后，History 里已有的载荷能否被新 Program 读回原值：compat 里有不兼容位置
+// 时才读 History，只有 History 里出现过的位置算冲突。History 读不到时返回 checkErr。
+func (s *Server) payloadConflict(run *execution.Run, version string, compat payloadCompatResult) (conflict, checkErr error) {
+	if compat.err != nil {
+		return fmt.Errorf("auto upgrade to %s refused: cannot check payload compatibility: %w", version, compat.err), nil
+	}
+	if len(compat.incompatibilities) == 0 {
 		return nil, nil
 	}
 	events, err := s.mgr.GetEvents(run.ID)
 	if err != nil {
 		return nil, err
 	}
-	return execution.PayloadConflictError(version, result.incompatibilities, events), nil
+	return execution.PayloadConflictError(version, compat.incompatibilities, events), nil
 }
 
 // payloadCompatKey 是一对内容版本；内容按版本不可变，结果可以一直复用。
@@ -113,6 +139,8 @@ type payloadCompatKey struct {
 type payloadCompatResult struct {
 	incompatibilities []program.PayloadIncompatibility
 	err               error
+	// crossLevel 非空表示两份内容的语义级别不同，形如 "wflang/v1 -> wflang/v2"。
+	crossLevel string
 }
 
 // payloadCompatCache 缓存 payloadCompatKey 的对照结果，超过 payloadCompatCacheSize 时整体清空：一次发布只产生
