@@ -71,7 +71,7 @@ func TestWorkflowPublishedBeforeActivityWorker(t *testing.T) {
 				cancel()
 				worker.Stop()
 			})
-			readyCtx, readyCancel := context.WithTimeout(ctx, time.Second)
+			readyCtx, readyCancel := context.WithTimeout(ctx, 10*time.Second)
 			defer readyCancel()
 			if err := worker.WaitReady(readyCtx); err != nil {
 				t.Fatal(err)
@@ -103,7 +103,10 @@ func TestWorkflowPublishedBeforeActivityWorker(t *testing.T) {
 			}
 
 			registerRouteWorker(t, server, "late", "activity.late")
-			task := dequeueActivityTask(t, activities)
+			// Worker 上线之后，Run 要等当前的 Workflow Task 失败退避到期才重试：退避 1s、2s、4s 逐次翻倍，2.5s 时的下一次重试
+			// 最晚在约 7s 处；机器负载高时再加调度延迟。等待上限要盖过退避，不能取 10s 这种贴着 7s 的值（全量运行里出现过
+			// 首个子用例 8.7s 才拿到任务）。
+			task := dequeueActivityTaskWithin(t, activities, "activity.late", 45*time.Second)
 			if task.RunID != runID || task.ActivityID != "#a1" {
 				t.Fatalf("activity task = %+v", task)
 			}

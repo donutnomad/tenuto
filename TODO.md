@@ -44,7 +44,6 @@
 
 - [ ] 落后的 sticky session 追赶增量时（修复见 51f55316），重放比对失败的错误文案里 `Workflow Task <n>` 是相对增量的序号，与冷路径的序号不同；事件 ID 正确。要改成绝对序号需要 session 记录已完成的 WFT 数。
 - [ ] 可选加固：sticky 缓存命中时比较 `StickyGeneration`，或服务端在 `GetWorkflowActivation` 标记游标落后（增量里含其他 Worker 完成的 WFT），用于观测。Worker 端已能正确追赶，暂不做。
-- [ ] TaskQ 分区在副本间移动时（例如集群启动），poll 收到 `FailedPrecondition: partition not owned by this node`，runtime HTTP 把它映射成 500 而不是可重试的 503；Worker 退避后恢复（实测约 30s）。应归类为暂时性错误。
 - [ ] Worker 停止时的 `shutdown-worker` 只结束接到请求的副本上的长轮询。多副本部署时，落在其他副本上的长轮询仍由 Worker 直接断开，那一刻出队的任务要等可见性超时（60s）或兜底扫描的补投等待（投递后 30s）中先到的一个才重投（解耦改造步 2c 之后）。彻底解决需要跨副本广播 session 关闭（例如经 DB 或 TaskQ 通知）。
 - [x] D13 的 N 版（子 Workflow 与终态后动作做成 outbox 种类）：`tenuto_run_tasks` 新增四个种类 `child_start`、`child_cancel`、`child_close`、`parent_close_policy`（键与语义见 `execution/child_outbox.go`）；扫描器与 handler（`engine/server_child_outbox.go`）认识并执行它们，快路径（原有的事务外动作）成功后单语句删行（`RunTaskStore.CompleteRunTask`），写入由 `execution.childOutboxDefault`（N 为 false）控制，测试用 `execution.SetChildOutboxForTest` 两种状态都跑；步 2c 的「不认识的种类推后 1 分钟」仍是混跑时的双保险。
 - [ ] 解耦改造步 4（buffered events）与 sticky：WFT 完成事务已经写 sticky 会话（`execution.CommitWorkflowTaskStickySession`），刷出缓冲、调度下一个 WFT 的事务就是它，不需要再挪调用位置；`UnseenFacts` 已删除，会话的 `BoundEventID` 仍取完成事件 ID，`Routable` 的「绑定之后调度」判据不变。
@@ -56,10 +55,8 @@
 - [x] Reset 漏搬 Signal（解耦改造步 4 修复）：事务外读 History 之后、Reset 事务之前落库的 Signal / Update 不会搬到新 Run。现在提交事务在原 Run 的行锁下按读取位置补读（`ExecutionTx.ListEventsAfter`，原 Run 期间自己结束了也补读），终止原 Run 时 flush 出的缓冲事件一并搬运。
 - [x] sticky 第一阶段（解耦改造步 3）：sticky 会话移出 reducer（`sticky.Session`，有效性按 `OpenScheduledAt`、`LastAbandonedEventID` 等折叠事实惰性判定），绑定写进 WFT 完成事务，fence 只看执行代数与激活 ID。
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
-- [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。
 - [ ] update handler 优先运行（SDKPriorityUpdateHandling）没有按 History 设开关。等到需要兼容已部署的 Run 时再补。
 - [x] Schedule 启动失败的重试状态只保存在内存里，leader 切换后会重新计时（解耦改造步 5 修复，迁移 `0006_schedule_start_retry`）：重试状态随 Schedule 落库。
-- [ ] 批量 Reset 中途崩溃后重做时，已经 Reset 过的 Run 被计为 skipped。
 - [x] 启动恢复失败时，Timer 会晚约 45s 触发（解耦改造步 5 修复）：到期事项以数据库到期列为准，由 leader 的到期扫描触发，启动恢复不再承担定时。
 - [ ] 多属性过滤时，驱动属性按键名选择，而不是按选择性选择。
 - [ ] 待观察：`compiler/sdkgen` 的 `TestGenerateDoesNotDependOnGeneratedFiles` 在高负载下失败过一次（与 MySQL 全量测试并发，耗时 95s，`open testdata/tmp-orders-*/zz_orders_contract_gen.go: no such file or directory`），单独与整包重跑都通过。

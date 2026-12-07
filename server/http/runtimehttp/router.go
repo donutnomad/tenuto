@@ -185,7 +185,7 @@ const retryAfterSeconds = "1"
 // runtimeErrorStatus 是错误到 HTTP 状态码的唯一映射：
 // 目标不存在为 404，与已有记录或并发写入冲突为 409，请求本身的问题为 400，等待超时为 504，Server 没有余量处理
 // （protocol.ErrResourceExhausted）为 503；
-// 数据库或任务队列暂时不可用（transient 命中、gRPC Unavailable）在幂等端点上为 503，在重发会再执行一次的端点
+// 数据库或任务队列暂时不可用（transient 命中、gRPC Unavailable 或 FailedPrecondition）在幂等端点上为 503，在重发会再执行一次的端点
 // （runtimeapi.IsIdempotent 为 false）上为 502：这类失败不说明请求有没有部分生效，503 会让客户端重发；
 // 其余错误属于服务端故障，为 500。transient 可为 nil。
 func runtimeErrorStatus(path string, err error, transient func(error) bool) int {
@@ -205,7 +205,7 @@ func runtimeErrorStatus(path string, err error, transient func(error) bool) int 
 	case errors.Is(err, protocol.ErrResourceExhausted):
 		// 请求没有生效，任何端点上都可以重发。
 		return http.StatusServiceUnavailable
-	case (transient != nil && transient(err)) || grpcUnavailable(err):
+	case (transient != nil && transient(err)) || grpcRetryable(err):
 		if runtimeapi.IsIdempotent(path) {
 			return http.StatusServiceUnavailable
 		}
@@ -214,10 +214,16 @@ func runtimeErrorStatus(path string, err error, transient func(error) bool) int 
 	return http.StatusInternalServerError
 }
 
-// grpcUnavailable 报告错误链上有 gRPC Unavailable：任务队列的 matching 分区正在换主或连接不上。
-func grpcUnavailable(err error) bool {
+// grpcRetryable 报告错误链上有任务队列的暂时性 gRPC 状态：Unavailable（matching 分区正在换主或连接不上），
+// 或 FailedPrecondition（分区正在副本间移动，本节点不拥有它或它暂不可写）。后者在拒绝时没有出队也没有入队，
+// 与 Unavailable 同样表示请求没有在队列上生效，稍后重试即可。
+func grpcRetryable(err error) bool {
 	var grpcErr interface{ GRPCStatus() *status.Status }
-	return errors.As(err, &grpcErr) && grpcErr.GRPCStatus().Code() == codes.Unavailable
+	if !errors.As(err, &grpcErr) {
+		return false
+	}
+	code := grpcErr.GRPCStatus().Code()
+	return code == codes.Unavailable || code == codes.FailedPrecondition
 }
 
 func isAny(err error, targets ...error) bool {

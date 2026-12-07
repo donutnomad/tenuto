@@ -9,6 +9,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -131,9 +132,10 @@ var errAffectedRowsProbeRollback = errors.New("affected rows probe rollback")
 // CheckDuplicateKeyAffectedRows 确认连接对「撞键、不改列」的 upsert 报告 affected rows = 0。仓储用这个值区分
 // 新写入与去重命中（事件 dedupe、state 的 insertOrPatch），连接带 CLIENT_FOUND_ROWS（DSN 的 clientFoundRows=true）
 // 时 MySQL 报告 1，这些判定全部失效。探测在一个回滚的事务里对 tenuto_deletion_tasks 插入同一行两次。
+// 探测键带随机后缀、每次调用独占：多个副本同时冷启动时共用一个键，会在同键 X 锁的排队与释放上互相死锁（1213）。
 func (s *Repository) CheckDuplicateKeyAffectedRows(ctx context.Context) error {
 	now := s.clock.Now()
-	row := &DeletionTaskPO{TreeID: "tenuto:affected-rows-probe", Namespace: protocol.DefaultNamespace, FireAt: now, CreatedAt: now, UpdatedAt: now}
+	row := &DeletionTaskPO{TreeID: "tenuto:affected-rows-probe:" + uuid.NewString(), Namespace: protocol.DefaultNamespace, FireAt: now, CreatedAt: now, UpdatedAt: now}
 	var affected int64
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for range 2 {

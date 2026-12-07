@@ -23,6 +23,7 @@ const cancelAttempts = 3
 // Runs 是选择与核对 Run 用到的读取。消费方是 UseCase，execution.ExecutionManager 满足它。
 type Runs interface {
 	Get(runID string) (*execution.Run, error)
+	GetEventIDByDedupeKey(runID, branchID, dedupeKey string) (eventID int64, found bool, err error)
 	List(filter execution.StoreListFilter) (execution.StoreListResult, error)
 }
 
@@ -240,13 +241,21 @@ func (u *UseCase) applyPage(ctx context.Context, op *batch.Operation, page execu
 // apply 对一个 Run 执行动作。重做一页时每种动作都不会重复生效：
 //   - cancel：已结束的 Run 跳过；已请求过取消的 Run 再次请求不追加事件，计为成功（取消已请求）。
 //   - terminate：已结束的 Run（包括上一次已终止的）跳过。
-//   - reset：Run 的 ResetRunID 指向批量操作创建之后产生的 Run 时视为已 Reset，跳过；读到之后才被 Reset 的
-//     （两个重叠的驱动处理同一页）由 Reset 的 RequestID（batch ID 与 Run ID）在 Server 上去重，返回第一次的结果。
+//   - reset：Run 的 ResetRunID 指向批量操作创建之后产生的 Run 时视为已 Reset：那次 Reset 的 RequestID 是本批量操作的
+//     （崩溃前这一页已经做完的动作）计为成功，别的来源的 Reset 跳过；读到之后才被 Reset 的（两个重叠的驱动处理同一页）
+//     由 Reset 的 RequestID（batch ID 与 Run ID）在 Server 上去重，返回第一次的结果。
 //
 // 动作失败而 Run 已经结束（与其他关闭路径竞争）时，cancel 与 terminate 计为跳过。
 func (u *UseCase) apply(ctx context.Context, op *batch.Operation, run *execution.Run) (outcome, error) {
 	if op.Type == batch.TypeEnums.Reset {
-		if u.resetSinceCreated(op, run) {
+		if resetRun := u.resetSinceCreated(op, run); resetRun != nil {
+			byThisBatch, err := u.resetRequestedBy(op, run, resetRun)
+			switch {
+			case err != nil:
+				return failed, err
+			case byThisBatch:
+				return succeeded, nil
+			}
 			return skipped, nil
 		}
 		_, err := u.actions.ResetWorkflow(ctx, execution.ResetWorkflowRequest{
@@ -280,11 +289,25 @@ func (u *UseCase) apply(ctx context.Context, op *batch.Operation, run *execution
 	return failed, err
 }
 
-// resetSinceCreated 报告 run 是否已在批量操作创建之后被 Reset 过。
-func (u *UseCase) resetSinceCreated(op *batch.Operation, run *execution.Run) bool {
+// resetSinceCreated 返回 run 在批量操作创建之后 Reset 出的 Run；没有时返回 nil。
+func (u *UseCase) resetSinceCreated(op *batch.Operation, run *execution.Run) *execution.Run {
 	if run.ResetRunID == "" {
-		return false
+		return nil
 	}
 	resetRun, err := u.runs.Get(run.ResetRunID)
-	return err == nil && !resetRun.CreatedAt.Before(op.CreatedAt)
+	if err != nil || resetRun.CreatedAt.Before(op.CreatedAt) {
+		return nil
+	}
+	return resetRun
+}
+
+// resetRequestedBy 报告 resetRun 是不是本批量操作对 run 发起的 Reset：Reset 标记事件带着 RequestID，按它的去重键
+// 在 resetRun 自己的 branch 上查找（与 Server 的 Reset 去重同一个键）。
+func (u *UseCase) resetRequestedBy(op *batch.Operation, run, resetRun *execution.Run) (bool, error) {
+	branch, err := execution.DeserializeBranchToken(resetRun.BranchToken)
+	if err != nil {
+		return false, err
+	}
+	_, found, err := u.runs.GetEventIDByDedupeKey(resetRun.ID, branch.BranchID, execution.ResetRequestDedupeKey(op.ResetRequestID(run.ID)))
+	return found, err
 }

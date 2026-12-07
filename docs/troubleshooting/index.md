@@ -29,7 +29,7 @@ Server 日志会在 readiness 开放前输出具体启动阶段错误。
 
 ## 请求返回 500、502 或 503
 
-Runtime API 对 Server 自身的故障返回 500，响应体固定为 `internal server error`。MySQL 或任务队列暂时不可用（连接数打满 `Error 1040`、锁等待超时、死锁、连接中断、matching 分区换主）时返回 503 `service temporarily unavailable`（带 `Retry-After`），Go SDK 自动重试；同样的失败发生在 Reset、Schedule 的 Create 与 Trigger、批量操作的启动上时返回 502，请求可能已经生效，先读状态确认再重发。具体原因在 Server 日志里，按 `runtime http request failed` 搜索，每条记录带请求方法、路径和原始错误（500 是 ERROR，502、503 是 WARN）。503 持续出现时按 [数据库连接数](/deploy/production#数据库连接数) 核对连接池上限与 MySQL 的 `max_connections`。状态码的完整含义见 [Runtime HTTP API](/reference/http-api#失败应答)。
+Runtime API 对 Server 自身的故障返回 500，响应体固定为 `internal server error`。MySQL 或任务队列暂时不可用（连接数打满 `Error 1040`、锁等待超时、死锁、连接中断、matching 分区换主或在副本间移动，如集群刚启动时的 `partition not owned by this node`）时返回 503 `service temporarily unavailable`（带 `Retry-After`），Go SDK 自动重试；同样的失败发生在 Reset、Schedule 的 Create 与 Trigger、批量操作的启动上时返回 502，请求可能已经生效，先读状态确认再重发。具体原因在 Server 日志里，按 `runtime http request failed` 搜索，每条记录带请求方法、路径和原始错误（500 是 ERROR，502、503 是 WARN）。503 持续出现时按 [数据库连接数](/deploy/production#数据库连接数) 核对连接池上限与 MySQL 的 `max_connections`。状态码的完整含义见 [Runtime HTTP API](/reference/http-api#失败应答)。
 
 Server 日志的 WARN `task queue ack failed` 是 Worker 确认租约时任务队列没有收到（TaskQ 分区换主期间 `max retries exceeded`、旧 ownership epoch 的 `stale ack token`）。确认发生在结局落库之后，`ack` 照常应答 200；任务在可见性超时后重新投递，Server 按落库的状态丢弃它，Activity 不会再执行一次。只在分区换主时零星出现是正常的；持续出现时检查 matching 副本是否反复失去分区租约。
 

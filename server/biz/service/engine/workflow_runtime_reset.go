@@ -62,6 +62,14 @@ func (s *Server) resetOnce(ctx context.Context, req execution.ResetWorkflowReque
 		}
 		return s.ensureWorkflowTask(ctx, tx, commit.NewRun.ID, nil)
 	}); txErr != nil {
+		// current 的 CAS 冲突（或 base 已被另一个请求 reset）时事务确定回滚，prepareReset 里 fork 出的分支没有事件、
+		// 也没有 Run 引用它，立即删掉。其他失败（连接中断等）可能已经提交，不碰分支，残留的空分支随整树回收
+		// （forkCommitGrace 之后）。
+		if errors.Is(txErr, execution.ErrCurrentRunConflict) {
+			if err := s.mgr.DeleteBranch(commit.TreeID, commit.BranchID); err != nil {
+				s.logger.Warn("delete the branch forked by a reset that lost the current-run race", "run_id", commit.NewRun.ID, "err", err)
+			}
+		}
 		return "", txErr
 	}
 	// 被取代的 run 已终止：停掉它们在本进程的 timer。
