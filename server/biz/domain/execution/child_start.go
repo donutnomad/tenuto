@@ -1,6 +1,11 @@
 package execution
 
-import "time"
+import (
+	"errors"
+	"time"
+
+	"github.com/donutnomad/tenuto/protocol/history"
+)
 
 type ChildStart struct {
 	ParentRunID      string
@@ -49,8 +54,12 @@ func (s *ChildWorkflowState) MarkStarted(childRunID string, now time.Time) bool 
 
 // MarkChildStarted advances the parent's child state inside the transaction
 // that creates the child Run, so the child Run and the parent's Started state
-// commit together.
+// commit together. 父 Run 已终态时（子 Run 由慢的快路径或扫描器在父 Run 关闭之后才建好，父 Run 的策略处理看不到它）
+// 同一事务写父 Run 的 parent_close_policy 行，崩溃窗口由这行承载，不再等审计。
 func MarkChildStarted(tx ExecutionTx, request ChildStart, now time.Time) error {
+	if err := enqueueLateChildPolicy(tx, request.ParentRunID, now); err != nil {
+		return err
+	}
 	state, found, err := tx.GetChildWorkflowStateForUpdate(request.ParentRunID, request.ScheduledEventID)
 	if err != nil {
 		return err
@@ -67,4 +76,25 @@ func MarkChildStarted(tx ExecutionTx, request ChildStart, now time.Time) error {
 		return nil
 	}
 	return tx.UpsertChildWorkflowState(state)
+}
+
+// enqueueLateChildPolicy 在父 Run 已终态时写它的 parent_close_policy 行（同键已有行时改写 fire_at）。先取父 Run 的 L1
+// 再读 state：与父 Run 的终态事务互斥，读到未终态时父 Run 的终态事务晚于本事务提交，它的策略处理看得到这个子 Run；
+// 读到已终态时父 Run 的处理可能早于本事务提交而看不到它，由这行兜底。L1 先于子关联行（L2）与投递意图行（L3），
+// 与关闭传播的先子后父一致，不是锁序例外。父 Run 已被保留期清理（不存在）时没有策略要做。
+func enqueueLateChildPolicy(tx ExecutionTx, parentRunID string, now time.Time) error {
+	if !childOutbox.Load() {
+		return nil
+	}
+	parent, err := tx.GetRunForUpdate(parentRunID)
+	if errors.Is(err, ErrRunNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !history.IsTerminalStatus(parent.Status) {
+		return nil
+	}
+	return tx.UpsertRunTask(&RunTask{RunTaskKey: ParentClosePolicyIntentKey(parentRunID), Namespace: parent.Namespace, FireAt: now.Add(RunTaskFastPathGrace)})
 }

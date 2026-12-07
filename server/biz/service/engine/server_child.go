@@ -46,10 +46,10 @@ func (s *Server) startChildWorkflowRunWithRef(ctx context.Context, req parentChi
 	return nil
 }
 
-// enforcePolicyForLateChild 补做子 Run 在父 Run 关闭之后才建好的父关闭策略：父 Run 终态提交时子 Run 还没有，它的
-// parent_close_policy 处理（快路径或扫描器）看不到这个子 Run。子 Run 建好、提交之后读到父 Run 已终态时，先写一行
-// parent_close_policy（同键已有行不改），再执行策略并在成功后删行；失败时行留给扫描器。读到父 Run 仍在运行时，父 Run 之后
-// 的终态提交晚于子 Run，它的策略处理看得到子 Run。
+// enforcePolicyForLateChild 是子 Run 在父 Run 关闭之后才建好时的快路径：父 Run 终态提交时子 Run 还没有，它的
+// parent_close_policy 处理看不到这个子 Run，所以 MarkChildStarted 在子 Run 的同一事务里已写 parent_close_policy 行
+// （崩溃时由扫描器按行执行）。这里在提交之后读到父 Run 已终态时立即执行策略，成功后删行；失败时行留给扫描器。
+// 读到父 Run 仍在运行时，父 Run 之后的终态提交晚于子 Run，它的策略处理看得到子 Run。
 func (s *Server) enforcePolicyForLateChild(ctx context.Context, parentRunID string) error {
 	parent, err := s.mgr.GetWorkflowExecutionState(parentRunID)
 	if errors.Is(err, execution.ErrRunNotFound) || err == nil && !parent.IsTerminal() {
@@ -58,14 +58,10 @@ func (s *Server) enforcePolicyForLateChild(ctx context.Context, parentRunID stri
 	if err != nil {
 		return err
 	}
-	key := execution.ParentClosePolicyIntentKey(parentRunID)
-	if _, err := s.mgr.EnsureRunTask(&execution.RunTask{RunTaskKey: key, Namespace: s.runNamespace(parentRunID), FireAt: s.clock.Now().Add(execution.RunTaskFastPathGrace)}); err != nil {
-		return err
-	}
 	if _, err := s.enforceParentClosePolicy(ctx, parentRunID); err != nil {
 		return err
 	}
-	s.completeRunTask(key)
+	s.completeRunTask(execution.ParentClosePolicyIntentKey(parentRunID))
 	return nil
 }
 

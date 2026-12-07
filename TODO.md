@@ -66,4 +66,4 @@
   - 失败位置：场景 4，app-a v1 下线后，pinned Run 在 Signal 之后调度 fulfillment.restock，ActivityScheduled 写入后 30s 内没有被领取，driver 等待超时。
   - 疑似原因：投递丢失，要等 30s 补投等待后补投（步 2c 起由兜底扫描负责）；也可能只是负载下的计时问题。
   - 再次出现时，先保存 `.run/upgrade-demo/logs/` 再排查。
-- [ ] D13 的可选后续（锁序登记例外）：把 `MarkChildStarted` 拆到独立事务（`child_start` 行在父 Run 的 Started 标记完成之后才删，已建好子 Run 而子关联仍是 Initiated 时 handler 只补标记），以消除锁序里子 Run 创建与父 Run 的 Started 标记必须同事务的登记例外；把父 Run 加进 reset 的 `LockRuns` 计划（子在前父在后），以消除 `repointChildLink` 的例外。`cmd/tenuto-cluster` 的核对另加「子 Workflow 全部结束后没有这四种行残留」。另一个可选修法：在 `MarkChildStarted` 事务内检测父 Run 已终态，并同事务写 `parent_close_policy` 行，以消除「父 Run 已终态后才建好的子 Run 在写该行之前崩溃，只能等审计补做（上界 10 分钟）」的窗口。
+- [ ] D13 的可选后续（锁序登记例外）：把 `MarkChildStarted` 拆到独立事务（`child_start` 行在父 Run 的 Started 标记完成之后才删，已建好子 Run 而子关联仍是 Initiated 时 handler 只补标记），以消除锁序里子 Run 创建与父 Run 的 Started 标记必须同事务的登记例外；把父 Run 加进 reset 的 `LockRuns` 计划（子在前父在后），以消除 `repointChildLink` 的例外。`cmd/tenuto-cluster` 的核对另加「子 Workflow 全部结束后没有这四种行残留」。

@@ -478,3 +478,63 @@ func TestMySQLConcurrentAffectedRowsProbe(t *testing.T) {
 		t.Fatalf("probe rows left behind: %d", leftover)
 	}
 }
+
+// TestMySQLConcurrentLateChildStartPolicyRow 覆盖 MarkChildStarted 的父 Run 终态检查：父 Run 已终态时，多个子 Run 的创建事务
+// 并发提交，每个都先取父 Run 的 L1、再写它的子关联行（L2）与 parent_close_policy 行（L3），同时父 Run 上还有按
+// L1 → L2 → L3 取锁的写入方。不能死锁，父 Run 必须留下一行 parent_close_policy，每个子关联都是 Started。
+func TestMySQLConcurrentLateChildStartPolicyRow(t *testing.T) {
+	store := requireMySQL(t)
+	const children = 8
+	for round := range 5 {
+		parentID := fmt.Sprintf("late-parent-%d", round)
+		if err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+			return tx.CreateRun(rootBranch(t, &execution.Run{ID: parentID, WorkflowID: parentID, Status: history.StatusCompleted, CreatedAt: time.Now()}))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		errs := make([]error, children+1)
+		var wg sync.WaitGroup
+		for i := range children {
+			wg.Go(func() {
+				childID := fmt.Sprintf("%s-child-%d", parentID, i)
+				request := execution.ChildStart{
+					ParentRunID: parentID, ChildID: fmt.Sprintf("c%d", i), ChildRunID: childID,
+					ScheduledEventID: int64(i + 1), WorkflowType: "child-flow", ConfigVersion: "v1",
+				}
+				errs[i] = store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+					if err := tx.CreateRun(rootBranch(t, execution.NewChildRun(request, time.Now()))); err != nil {
+						return err
+					}
+					return execution.MarkChildStarted(tx, request, time.Now())
+				})
+			})
+		}
+		// 父 Run 上的另一个写入方：L1 之后取子关联行（L2），再写投递意图行（L3）。
+		wg.Go(func() {
+			errs[children] = store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
+				if _, err := tx.GetRunForUpdate(parentID); err != nil {
+					return err
+				}
+				if _, _, err := tx.GetChildWorkflowStateForUpdate(parentID, 1); err != nil {
+					return err
+				}
+				return tx.UpsertRunTask(&execution.RunTask{RunTaskKey: execution.ParentClosePolicyIntentKey(parentID), FireAt: time.Now()})
+			})
+		})
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("round %d tx %d: %v (deadlock=%v)", round, i, err, isDeadlockErr(err))
+			}
+		}
+		if row, err := store.Executions.GetRunTask(execution.ParentClosePolicyIntentKey(parentID)); err != nil || row == nil {
+			t.Errorf("round %d: parent_close_policy row = %v err=%v, want one", round, row, err)
+		}
+		for i := range children {
+			state, ok, err := store.Executions.GetChildWorkflowState(parentID, int64(i+1))
+			if err != nil || !ok || state.Status != execution.ChildWorkflowStatusEnums.Started {
+				t.Errorf("round %d child %d: state = %+v ok=%v err=%v, want Started", round, i, state, ok, err)
+			}
+		}
+	}
+}
