@@ -1,0 +1,237 @@
+{
+  "type": "DiffInitNilMap",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "attrs": {
+            "var": "in.Attrs"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "coll.nil": [
+              {
+                "var": "attrs"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "attrs": {
+                  "map": {
+                    "entries": [],
+                    "type": [
+                      "string",
+                      "string"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "attrs"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "k"
+              }
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "v"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.DiffOut",
+                {
+                  "Count": {
+                    "map.len": [
+                      {
+                        "var": "attrs"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*bizprobe.DiffItem": {
+        "id": "*bizprobe.DiffItem",
+        "language_name": "*bizprobe.DiffItem",
+        "kind": "pointer",
+        "elem": "bizprobe.DiffItem",
+        "fingerprint": "d77416e77a1d9e6f402cc3bfd1eeb94a13a0d75c86b4fcd5e1a57eafa85b6927"
+      },
+      "[]bizprobe.DiffInput": {
+        "id": "[]bizprobe.DiffInput",
+        "language_name": "array\u003cbizprobe.DiffInput\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.DiffInput",
+        "fingerprint": "2108b7159c45a8b09fb2f834f915bf6fc64a17e9eb2af1db871015f94ce5a0ba"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.DiffInput": {
+        "id": "bizprobe.DiffInput",
+        "language_name": "bizprobe.DiffInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "V",
+            "json_name": "V",
+            "type_id": "any"
+          },
+          {
+            "go_name": "M",
+            "json_name": "M",
+            "type_id": "map[string]any"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Attrs",
+            "json_name": "Attrs",
+            "type_id": "map[string]string"
+          },
+          {
+            "go_name": "Children",
+            "json_name": "Children",
+            "type_id": "[]bizprobe.DiffInput"
+          },
+          {
+            "go_name": "Lookup",
+            "json_name": "Lookup",
+            "type_id": "map[string]*bizprobe.DiffItem"
+          }
+        ],
+        "fingerprint": "845dfe3487e5af82dc2e7cffa88d90dee3d51a11a8badbad64e2272770f918b4"
+      },
+      "bizprobe.DiffItem": {
+        "id": "bizprobe.DiffItem",
+        "language_name": "bizprobe.DiffItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          }
+        ],
+        "fingerprint": "ff876db6480d7ac15d34a56d8007954a57a665fa195c312adf87a608146e0c56"
+      },
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "d47255d86ccc9a324cc280f0f90624709a095d314b895ab13686e42fcd394ab5"
+      },
+      "map[string]*bizprobe.DiffItem": {
+        "id": "map[string]*bizprobe.DiffItem",
+        "language_name": "map\u003cstring,*bizprobe.DiffItem\u003e",
+        "kind": "map",
+        "elem": "*bizprobe.DiffItem",
+        "key": "string",
+        "fingerprint": "7438a3380b232426a61cda7988e6964f75ba0ee28db59c3e7fe3038b030d8d6a"
+      },
+      "map[string]any": {
+        "id": "map[string]any",
+        "language_name": "map\u003cstring,any\u003e",
+        "kind": "map",
+        "elem": "any",
+        "key": "string",
+        "fingerprint": "5a83e879e1a72592d3851889969f0a1be9d5e2c18d8385c2771cc3f3ada3292e"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.DiffInput",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

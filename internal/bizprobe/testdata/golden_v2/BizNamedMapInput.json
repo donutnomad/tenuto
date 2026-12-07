@@ -1,0 +1,551 @@
+{
+  "type": "BizNamedMapInput",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_method_BizStock_Reserve": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "\u003c": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "s"
+                            },
+                            {
+                              "var": "sku"
+                            }
+                          ]
+                        },
+                        {
+                          "var": "n"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "boolean",
+                            "value": "false"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "expr": {
+                    "map.set": [
+                      {
+                        "var": "s"
+                      },
+                      {
+                        "var": "sku"
+                      },
+                      {
+                        "-": [
+                          {
+                            "map.value": [
+                              {
+                                "var": "s"
+                              },
+                              {
+                                "var": "sku"
+                              }
+                            ]
+                          },
+                          {
+                            "var": "n"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "true"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "bizprobe.BizStock"
+                ],
+                [
+                  "sku",
+                  "string"
+                ],
+                [
+                  "n",
+                  "int"
+                ]
+              ],
+              "returns": [
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_method_BizStock_Total": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "n": {
+                      "literal": {
+                        "type": "int",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "__wlang_tmp_1": {
+                      "var": "s"
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "__wlang_tmp_2",
+                    "do": [
+                      {
+                        "if": {
+                          "cond": {
+                            "!": [
+                              {
+                                "map.has": [
+                                  {
+                                    "var": "__wlang_tmp_1"
+                                  },
+                                  {
+                                    "var": "__wlang_tmp_2"
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "continue": true
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "let": {
+                          "v": {
+                            "map.value": [
+                              {
+                                "var": "__wlang_tmp_1"
+                              },
+                              {
+                                "var": "__wlang_tmp_2"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "n": {
+                            "+": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "var": "v"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "map.keys": [
+                        {
+                          "var": "__wlang_tmp_1"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "n"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "bizprobe.BizStock"
+                ]
+              ],
+              "returns": [
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "s": {
+            "var": "in.Stock"
+          }
+        }
+      },
+      {
+        "let": {
+          "ok": {
+            "call": {
+              "args": [
+                {
+                  "var": "s"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "2"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "__wlang_method_BizStock_Reserve"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "call": {
+              "args": [
+                {
+                  "var": "s"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_method_BizStock_Total"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "local": {
+            "type.retag": [
+              {
+                "map": {
+                  "entries": [
+                    [
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "x"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "int",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  ],
+                  "type": [
+                    "string",
+                    "int"
+                  ]
+                }
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "bizprobe.BizStock"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "local"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "y"
+              }
+            },
+            {
+              "literal": {
+                "type": "int",
+                "value": "2"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizNamedOut",
+                {
+                  "N": {
+                    "+": [
+                      {
+                        "*": [
+                          {
+                            "var": "total"
+                          },
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "100"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "call": {
+                          "args": [
+                            {
+                              "var": "local"
+                            }
+                          ],
+                          "fn": {
+                            "var": "__wlang_method_BizStock_Total"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "Sprint": [
+                      {
+                        "pkg": "fmt"
+                      },
+                      {
+                        "var": "ok"
+                      },
+                      {
+                        "map.value": [
+                          {
+                            "var": "s"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "a"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "map.len": [
+                          {
+                            "var": "s"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizCents": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCents",
+        "language_name": "bizprobe.BizCents",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "7c268c1303a71d8a91b7556531900c14e9d236d59fdae639ad4aa3dfec423138"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel",
+        "language_name": "bizprobe.BizLevel",
+        "kind": "alias",
+        "underlying": "uint8",
+        "fingerprint": "05276d81bcfbec8a7f05f50a29097a9c058893257e599db7f738b93b9d377498"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut",
+        "language_name": "bizprobe.BizNamedOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCents"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          }
+        ],
+        "fingerprint": "41f6641248cc2ee681c10dfaf1df96e8612029ad0ec96c633d50d42fb8ef19a5"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio",
+        "language_name": "bizprobe.BizPrio",
+        "kind": "alias",
+        "underlying": "int",
+        "fingerprint": "1e4a8937cc9a7ff087981bb0f584f55194da0f67492338d6763fc42e9aa84c53"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizSt": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "language_name": "bizprobe.BizSt",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "d7e9a263fb94c3159a22d3918113dc29bf41ae64459b85af1ff8e924505b310d"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizStock": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizStock",
+        "language_name": "bizprobe.BizStock",
+        "kind": "alias",
+        "underlying": "map[string]int",
+        "fingerprint": "a339e632434a088d3c498e983447611da474d5a6a1fc764b76042dd30765cb37"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+        "language_name": "bizprobe.BizStockIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Stock",
+            "json_name": "Stock",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizStock"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags"
+          }
+        ],
+        "fingerprint": "a96115074b44d8e377654374a4f40322f539cb7501c224b156a39994d85bcbff"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizTags": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags",
+        "language_name": "bizprobe.BizTags",
+        "kind": "alias",
+        "underlying": "[]string",
+        "fingerprint": "828c1a9a3de43575ccf06bed150b11a3ecfbcd907576c90df3214e68adf953d3"
+      },
+      "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int": {
+        "id": "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int",
+        "language_name": "map\u003cbizprobe.BizSt,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "fingerprint": "20bee80488a9fe7d6a4ccd4955e16db1dfeeaf96df1e855053e06d39b06297ec"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizStockIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

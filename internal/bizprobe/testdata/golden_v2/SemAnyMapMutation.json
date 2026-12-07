@@ -1,0 +1,363 @@
+{
+  "type": "SemAnyMapMutation",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "state": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "count"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "0"
+                    }
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "tags"
+                    }
+                  },
+                  {
+                    "array": {
+                      "elem": "any",
+                      "items": []
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "any"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": [
+                [
+                  "n",
+                  "_"
+                ],
+                {
+                  "type.assert.ok": [
+                    {
+                      "map.value": [
+                        {
+                          "var": "state"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "count"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "int"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "expr": {
+                "map.set": [
+                  {
+                    "var": "state"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "count"
+                    }
+                  },
+                  {
+                    "+": [
+                      {
+                        "var": "n"
+                      },
+                      {
+                        "literal": {
+                          "type": "int",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "let": [
+          [
+            "tags",
+            "_"
+          ],
+          {
+            "type.assert.ok": [
+              {
+                "map.value": [
+                  {
+                    "var": "state"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "tags"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "array\u003cany\u003e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "tags"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "a"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "state"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "tags"
+              }
+            },
+            {
+              "var": "tags"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "iface.eq": [
+              {
+                "map.value": [
+                  {
+                    "var": "state"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "count"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "count": {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Count": {
+                    "var": "count"
+                  },
+                  "Sum": {
+                    "arr.len": [
+                      {
+                        "var": "tags"
+                      }
+                    ]
+                  },
+                  "Value": {
+                    "var": "state"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "742fc30d191115d57f189c1ad579ad510a6489a6dfadd5e475a4cd737cb87f3d"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

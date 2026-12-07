@@ -1,0 +1,511 @@
+{
+  "type": "BizSagaSingle",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "res": {
+            "zero": "bizprobe.BizRes"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "reserve"
+                    }
+                  },
+                  {
+                    "var": "in"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "res"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!": [
+              {
+                "iface.nil": [
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.BizFlowOut",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "undo": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "Get": [
+                      {
+                        "ExecuteActivity": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "release"
+                            }
+                          },
+                          {
+                            "var": "res.ID"
+                          },
+                          {
+                            "struct": [
+                              "workflow.ActivityOptions",
+                              {
+                                "StartToCloseTimeout": {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "60000000000"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "literal": {
+                          "type": "null",
+                          "value": null
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "ctx",
+                  "workflow.Context"
+                ]
+              ],
+              "returns": [
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "charge": {
+            "zero": "bizprobe.BizRes"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "charge"
+                    }
+                  },
+                  {
+                    "var": "in"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "charge"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!": [
+              {
+                "iface.nil": [
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "let": {
+                "uerr": {
+                  "call": {
+                    "args": [
+                      {
+                        "var": "ctx"
+                      }
+                    ],
+                    "fn": {
+                      "var": "undo"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "iface.nil": [
+                        {
+                          "var": "uerr"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "return": {
+                      "tuple": [
+                        {
+                          "struct": [
+                            "bizprobe.BizFlowOut",
+                            {}
+                          ]
+                        },
+                        {
+                          "Errorf": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "undo failed: %w (original: %v)"
+                              }
+                            },
+                            {
+                              "var": "uerr"
+                            },
+                            {
+                              "var": "err"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "bizprobe.BizFlowOut",
+                      {
+                        "Text": {
+                          "+": [
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "undone: "
+                              }
+                            },
+                            {
+                              "Error": [
+                                {
+                                  "var": "err"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizFlowOut",
+                {
+                  "Amount": {
+                    "var": "charge.Amount"
+                  },
+                  "Text": {
+                    "literal": {
+                      "type": "string",
+                      "value": "ok"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "*bizprobe.BizRes",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "language_name": "bizprobe.BizFlowIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Regions",
+            "json_name": "Regions",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Need",
+            "json_name": "Need",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "f212cee6f6f6dfe1deb1a8eb12177f43459c2098f7b71347e0de7a38817ce14a"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+        "language_name": "bizprobe.BizFlowOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int"
+          }
+        ],
+        "fingerprint": "1ed08b707f51da6d7d41706b7560dc5dcbe6ccee408c063a98e6b862e07c799d"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "bizprobe.BizRes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int"
+          },
+          {
+            "go_name": "Done",
+            "json_name": "Done",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2"
+          }
+        ],
+        "fingerprint": "9cb81e3cae6b26f385bb77e55c3c408b775018f1d558317254936bc0f57eaf86"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizSt": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "language_name": "bizprobe.BizSt",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "d7e9a263fb94c3159a22d3918113dc29bf41ae64459b85af1ff8e924505b310d"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2",
+        "language_name": "bizprobe.BizTags2",
+        "kind": "alias",
+        "underlying": "[]string",
+        "fingerprint": "cbac392003ea778547ba797922c431d4597da3a76198f2e91310027be953b3ea"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

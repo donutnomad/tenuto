@@ -1,0 +1,319 @@
+{
+  "type": "SemSmallIntIndexNegative",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "xs": {
+            "array": {
+              "elem": "int",
+              "items": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "2"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "i": {
+            "literal": {
+              "type": "int8",
+              "value": "-1"
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemOut",
+                {
+                  "Sum": {
+                    "arr.get": [
+                      {
+                        "var": "xs"
+                      },
+                      {
+                        "var": "i"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*bizprobe.SemItem": {
+        "id": "*bizprobe.SemItem",
+        "language_name": "*bizprobe.SemItem",
+        "kind": "pointer",
+        "elem": "bizprobe.SemItem",
+        "fingerprint": "b4c9034d9f53f507e2d469e52135e986f705a8ab6fb09440207ccc8d2a7bdc36"
+      },
+      "*bizprobe.SemPlain": {
+        "id": "*bizprobe.SemPlain",
+        "language_name": "*bizprobe.SemPlain",
+        "kind": "pointer",
+        "elem": "bizprobe.SemPlain",
+        "fingerprint": "403cc7744dbffb4c0ac598e610acbbf39c6a26eda2a97cf123dca5e7d2a5c037"
+      },
+      "[]bizprobe.SemItem": {
+        "id": "[]bizprobe.SemItem",
+        "language_name": "array\u003cbizprobe.SemItem\u003e",
+        "kind": "slice",
+        "elem": "bizprobe.SemItem",
+        "fingerprint": "d5864362001a7579a7c10a303709f1ace1ceae474131791e7d22e9877c4cfeca"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "bizprobe.SemInput": {
+        "id": "bizprobe.SemInput",
+        "language_name": "bizprobe.SemInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Order",
+            "json_name": "Order",
+            "type_id": "bizprobe.SemOrder"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]bizprobe.SemItem"
+          },
+          {
+            "go_name": "ByName",
+            "json_name": "ByName",
+            "type_id": "map[string]bizprobe.SemItem"
+          },
+          {
+            "go_name": "Ptrs",
+            "json_name": "Ptrs",
+            "type_id": "map[string]*bizprobe.SemItem"
+          },
+          {
+            "go_name": "Plain",
+            "json_name": "Plain",
+            "type_id": "map[string]*bizprobe.SemPlain"
+          },
+          {
+            "go_name": "V",
+            "json_name": "V",
+            "type_id": "any"
+          },
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "bizprobe.SemStatus"
+          }
+        ],
+        "fingerprint": "50b359c99e1e6aa507ad57df69eccd48f858190339272e2ab918e873b33c08bc"
+      },
+      "bizprobe.SemItem": {
+        "id": "bizprobe.SemItem",
+        "language_name": "bizprobe.SemItem",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "531042f9e65bb41c5706da1173740dd7ff29d487d387eb8e48dd6e0441728db7"
+      },
+      "bizprobe.SemOrder": {
+        "id": "bizprobe.SemOrder",
+        "language_name": "bizprobe.SemOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Main",
+            "json_name": "Main",
+            "type_id": "bizprobe.SemItem"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]bizprobe.SemItem"
+          },
+          {
+            "go_name": "Attrs",
+            "json_name": "Attrs",
+            "type_id": "map[string]string"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*bizprobe.SemItem"
+          }
+        ],
+        "fingerprint": "24b5cb5f3d5cae1ea8e95c9b853f1c3a9c7e141b2cf2ce3d55e102774e9a9713"
+      },
+      "bizprobe.SemOut": {
+        "id": "bizprobe.SemOut",
+        "language_name": "bizprobe.SemOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "742fc30d191115d57f189c1ad579ad510a6489a6dfadd5e475a4cd737cb87f3d"
+      },
+      "bizprobe.SemPlain": {
+        "id": "bizprobe.SemPlain",
+        "language_name": "bizprobe.SemPlain",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          },
+          {
+            "go_name": "OK",
+            "json_name": "OK",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "ded8bcb850b0ff2c08051270ca7cf5e3cbebf157fe45379ef726b4f6638f1662"
+      },
+      "bizprobe.SemStatus": {
+        "id": "bizprobe.SemStatus",
+        "language_name": "bizprobe.SemStatus",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "a7cc153e14105986bd0f7ce5270486a03e7ef59274b7a29366f8740e0dede53f"
+      },
+      "map[string]*bizprobe.SemItem": {
+        "id": "map[string]*bizprobe.SemItem",
+        "language_name": "map\u003cstring,*bizprobe.SemItem\u003e",
+        "kind": "map",
+        "elem": "*bizprobe.SemItem",
+        "key": "string",
+        "fingerprint": "ed041f7a1364deaed444624db21e757756ae24160b5382146dd94afdf3ad36f6"
+      },
+      "map[string]*bizprobe.SemPlain": {
+        "id": "map[string]*bizprobe.SemPlain",
+        "language_name": "map\u003cstring,*bizprobe.SemPlain\u003e",
+        "kind": "map",
+        "elem": "*bizprobe.SemPlain",
+        "key": "string",
+        "fingerprint": "d4c4225b13a58b36c178ff6b48910804dbee56a2189223c0666cfc8d8d5df68c"
+      },
+      "map[string]bizprobe.SemItem": {
+        "id": "map[string]bizprobe.SemItem",
+        "language_name": "map\u003cstring,bizprobe.SemItem\u003e",
+        "kind": "map",
+        "elem": "bizprobe.SemItem",
+        "key": "string",
+        "fingerprint": "205ba973734a692d491f53bac5e643ac2bf4de686f2e4715a51272344e7325ec"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemInput",
+      "output": "bizprobe.SemOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

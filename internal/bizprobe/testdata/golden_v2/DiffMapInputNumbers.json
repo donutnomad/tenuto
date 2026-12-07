@@ -1,0 +1,524 @@
+{
+  "type": "DiffMapInputNumbers",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_summarizeMapNumbers": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "flags": {
+                      "literal": {
+                        "type": "int",
+                        "value": "0"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "iface.eq": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "amount"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "iface.eq": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "amount"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "float64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "2"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": {
+                    "text": {
+                      "literal": {
+                        "type": "string",
+                        "value": "not-float"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "f",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "amount"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "float64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "text": {
+                            "literal": {
+                              "type": "string",
+                              "value": "float"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "\u003e": [
+                              {
+                                "*": [
+                                  {
+                                    "var": "f"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "float64",
+                                      "value": "3"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "literal": {
+                                  "type": "float64",
+                                  "value": "2.5"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "set": {
+                                "flags": {
+                                  "+": [
+                                    {
+                                      "var": "flags"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int",
+                                        "value": "4"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "amount"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "int64"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "8"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "_",
+                      "ok"
+                    ],
+                    {
+                      "type.assert.ok": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "amount"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "int"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "ok"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "16"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": {
+                    "__wlang_tmp_1": {
+                      "map.value": [
+                        {
+                          "var": "d"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "amount"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "iface.eq": [
+                        {
+                          "var": "__wlang_tmp_1"
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "if": {
+                          "cond": {
+                            "iface.eq": [
+                              {
+                                "var": "__wlang_tmp_1"
+                              },
+                              {
+                                "literal": {
+                                  "type": "float64",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "set": {
+                                "flags": {
+                                  "+": [
+                                    {
+                                      "var": "flags"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int",
+                                        "value": "256"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "set": {
+                          "flags": {
+                            "+": [
+                              {
+                                "var": "flags"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "128"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.DiffOut",
+                      {
+                        "Sum": {
+                          "var": "flags"
+                        },
+                        "Text": {
+                          "var": "text"
+                        },
+                        "Value": {
+                          "var": "d"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "d",
+                  "map\u003cstring,any\u003e"
+                ]
+              ],
+              "returns": [
+                "bizprobe.DiffOut"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "input"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_summarizeMapNumbers"
+                }
+              }
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "bizprobe.DiffOut": {
+        "id": "bizprobe.DiffOut",
+        "language_name": "bizprobe.DiffOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Sum",
+            "json_name": "Sum",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Count",
+            "json_name": "Count",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "Value",
+            "type_id": "any"
+          }
+        ],
+        "fingerprint": "d47255d86ccc9a324cc280f0f90624709a095d314b895ab13686e42fcd394ab5"
+      }
+    },
+    "entry": {
+      "input_var": "input",
+      "output": "bizprobe.DiffOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

@@ -1,0 +1,976 @@
+{
+  "type": "BizNilRewrites",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_bizPick": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "!": [
+                        {
+                          "var": "ok"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "tuple": [
+                            {
+                              "zero": "array\u003cstring\u003e"
+                            },
+                            {
+                              "Errorf": [
+                                {
+                                  "pkg": "fmt"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "none"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "tuple": [
+                      {
+                        "array": {
+                          "elem": "string",
+                          "items": [
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "a"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "null",
+                          "value": null
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "ok",
+                  "boolean"
+                ]
+              ],
+              "returns": [
+                "array\u003cstring\u003e",
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_bizCountAll": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "n": {
+                      "+": [
+                        {
+                          "arr.len": [
+                            {
+                              "var": "xs"
+                            }
+                          ]
+                        },
+                        {
+                          "map.len": [
+                            {
+                              "var": "m"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "foreach": {
+                    "as": "_",
+                    "do": [
+                      {
+                        "let": {
+                          "zzLoopStep1": {
+                            "literal": {
+                              "type": "int",
+                              "value": "0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "set": {
+                          "n": {
+                            "+": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "target": {
+                      "var": "xs"
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "n"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "xs",
+                  "array\u003cstring\u003e"
+                ],
+                [
+                  "m",
+                  "map\u003cstring,int\u003e"
+                ]
+              ],
+              "returns": [
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "out": {
+            "array": {
+              "elem": "string",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "xs",
+            "err"
+          ],
+          {
+            "call": {
+              "args": [
+                {
+                  "\u003e": [
+                    {
+                      "arr.len": [
+                        {
+                          "var": "in.Nums"
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "0"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_bizPick"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "coll.nil": [
+                    {
+                      "var": "xs"
+                    }
+                  ]
+                },
+                {
+                  "!": [
+                    {
+                      "iface.nil": [
+                        {
+                          "var": "err"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "arr.len": [
+                    {
+                      "var": "xs"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "xs"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "z"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "res": {
+            "struct": [
+              "bizprobe.BizRes",
+              {
+                "Counts": {
+                  "zero": "map\u003cstring,int\u003e"
+                },
+                "Items": {
+                  "zero": "array\u003cstring\u003e"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "and": [
+              {
+                "coll.nil": [
+                  {
+                    "var": "res.Items"
+                  }
+                ]
+              },
+              {
+                "coll.nil": [
+                  {
+                    "var": "res.Counts"
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "out"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "nil-fields"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "items": {
+            "var": "res.Items"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "items"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "i"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "set": {
+          "res.Items": {
+            "var": "items"
+          }
+        }
+      },
+      {
+        "set": {
+          "res.Items": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "_",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "out"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "never"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "res.Items"
+          }
+        }
+      },
+      {
+        "let": {
+          "n": {
+            "+": [
+              {
+                "call": {
+                  "args": [
+                    {
+                      "zero": "array\u003cstring\u003e"
+                    },
+                    {
+                      "zero": "map\u003cstring,int\u003e"
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_bizCountAll"
+                  }
+                }
+              },
+              {
+                "call": {
+                  "args": [
+                    {
+                      "var": "xs"
+                    },
+                    {
+                      "map": {
+                        "entries": [
+                          [
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "k"
+                              }
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        ],
+                        "type": [
+                          "string",
+                          "int"
+                        ]
+                      }
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_bizCountAll"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "zero": "map\u003cstring,int\u003e"
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "v",
+            "ok"
+          ],
+          {
+            "map.get": [
+              {
+                "var": "m"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "x"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "out"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "var": "n"
+                },
+                {
+                  "var": "v"
+                },
+                {
+                  "var": "ok"
+                },
+                {
+                  "map.len": [
+                    {
+                      "var": "m"
+                    }
+                  ]
+                },
+                {
+                  "coll.nil": [
+                    {
+                      "var": "m"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "lines": {
+            "var": "in.Lines"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "coll.nil": [
+              {
+                "var": "lines"
+              }
+            ]
+          },
+          "then": [
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "out"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "nil-lines"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "set": {
+          "lines": {
+            "zero": "array\u003cbizprobe.BizLine\u003e"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "lines"
+            },
+            {
+              "struct": [
+                "bizprobe.BizLine",
+                {
+                  "SKU": {
+                    "literal": {
+                      "type": "string",
+                      "value": "n"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.BizNamedOut",
+                {
+                  "List": {
+                    "var": "xs"
+                  },
+                  "N": {
+                    "arr.len": [
+                      {
+                        "var": "lines"
+                      }
+                    ]
+                  },
+                  "Text": {
+                    "Join": [
+                      {
+                        "pkg": "strings"
+                      },
+                      {
+                        "var": "out"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "|"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "strings": "strings"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "*bizprobe.BizLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "f3bf6f3db280b43e34fa5b1713675e29bb33625cc1b3b7ec079e6ec35b6540c0"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "array\u003cbizprobe.BizLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "fingerprint": "ba65d2e414e05d03cca05c31b1fa81be2b841f56bd2ac38038bf2acd3306df88"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.BizSt": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "language_name": "array\u003cbizprobe.BizSt\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "fingerprint": "ddc32b264882d3a04ea85eed2dae0fb27c71d6592e13b35d67d5759de659a763"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizCents": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCents",
+        "language_name": "bizprobe.BizCents",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "7c268c1303a71d8a91b7556531900c14e9d236d59fdae639ad4aa3dfec423138"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizCode": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCode",
+        "language_name": "bizprobe.BizCode",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "849f8de953ebd82720f689d806ceb3b8079b980204df878ea4566edc0bd4cdc6"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizFlag": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlag",
+        "language_name": "bizprobe.BizFlag",
+        "kind": "alias",
+        "underlying": "boolean",
+        "fingerprint": "4fbc6e433ed8fa3efcd27422e5acc567e3be3f2364cc3cf0478f117cb620fef1"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel",
+        "language_name": "bizprobe.BizLevel",
+        "kind": "alias",
+        "underlying": "uint8",
+        "fingerprint": "05276d81bcfbec8a7f05f50a29097a9c058893257e599db7f738b93b9d377498"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "bizprobe.BizLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "SKU",
+            "json_name": "SKU",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Qty",
+            "json_name": "Qty",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Price",
+            "json_name": "Price",
+            "type_id": "float64"
+          },
+          {
+            "go_name": "Cents",
+            "json_name": "Cents",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Meta",
+            "json_name": "Meta",
+            "type_id": "map[string]string"
+          }
+        ],
+        "fingerprint": "14764e332cac79cdbed0975831fa3e0b55146ceb0468578ab4aa71158a49f263"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn",
+        "language_name": "bizprobe.BizNamedIn",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt"
+          },
+          {
+            "go_name": "Statuses",
+            "json_name": "Statuses",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizSt"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCents"
+          },
+          {
+            "go_name": "Rate",
+            "json_name": "Rate",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRate"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel"
+          },
+          {
+            "go_name": "Flag",
+            "json_name": "Flag",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlag"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio"
+          },
+          {
+            "go_name": "Code",
+            "json_name": "Code",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCode"
+          },
+          {
+            "go_name": "Ptr",
+            "json_name": "Ptr",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Ptrs",
+            "json_name": "Ptrs",
+            "type_id": "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Lines",
+            "json_name": "Lines",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.BizLine"
+          },
+          {
+            "go_name": "Nums",
+            "json_name": "Nums",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "9a1a7a875b450c28cc8e6c45df092507c1ec5bb3803d5b47e52c5f4559af6cc2"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut",
+        "language_name": "bizprobe.BizNamedOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "string"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "ByStatus",
+            "json_name": "ByStatus",
+            "type_id": "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizCents"
+          },
+          {
+            "go_name": "Level",
+            "json_name": "Level",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizLevel"
+          },
+          {
+            "go_name": "Prio",
+            "json_name": "Prio",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio"
+          },
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "F",
+            "json_name": "F",
+            "type_id": "float64"
+          }
+        ],
+        "fingerprint": "41f6641248cc2ee681c10dfaf1df96e8612029ad0ec96c633d50d42fb8ef19a5"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizPrio",
+        "language_name": "bizprobe.BizPrio",
+        "kind": "alias",
+        "underlying": "int",
+        "fingerprint": "1e4a8937cc9a7ff087981bb0f584f55194da0f67492338d6763fc42e9aa84c53"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizRate": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRate",
+        "language_name": "bizprobe.BizRate",
+        "kind": "alias",
+        "underlying": "float64",
+        "fingerprint": "043d12c86eab366f232e34ecfc2ec362116ae1a8261b1bb5d873d41affe97423"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+        "language_name": "bizprobe.BizRes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "ID",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "Amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Items",
+            "json_name": "Items",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Counts",
+            "json_name": "Counts",
+            "type_id": "map[string]int"
+          },
+          {
+            "go_name": "Done",
+            "json_name": "Done",
+            "type_id": "boolean"
+          },
+          {
+            "go_name": "Status",
+            "json_name": "Status",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2"
+          }
+        ],
+        "fingerprint": "9cb81e3cae6b26f385bb77e55c3c408b775018f1d558317254936bc0f57eaf86"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizSt": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "language_name": "bizprobe.BizSt",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "d7e9a263fb94c3159a22d3918113dc29bf41ae64459b85af1ff8e924505b310d"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizTags2",
+        "language_name": "bizprobe.BizTags2",
+        "kind": "alias",
+        "underlying": "[]string",
+        "fingerprint": "cbac392003ea778547ba797922c431d4597da3a76198f2e91310027be953b3ea"
+      },
+      "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int": {
+        "id": "map[github.com/donutnomad/tenuto/internal/bizprobe.BizSt]int",
+        "language_name": "map\u003cbizprobe.BizSt,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "github.com/donutnomad/tenuto/internal/bizprobe.BizSt",
+        "fingerprint": "20bee80488a9fe7d6a4ccd4955e16db1dfeeaf96df1e855053e06d39b06297ec"
+      },
+      "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine": {
+        "id": "map[string]*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "language_name": "map\u003cstring,*bizprobe.BizLine\u003e",
+        "kind": "map",
+        "elem": "*github.com/donutnomad/tenuto/internal/bizprobe.BizLine",
+        "key": "string",
+        "fingerprint": "fafaedd6f6ac05f325fef442d740ccb2783f848259577278b7dd183990410208"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      },
+      "map[string]string": {
+        "id": "map[string]string",
+        "language_name": "map\u003cstring,string\u003e",
+        "kind": "map",
+        "elem": "string",
+        "key": "string",
+        "fingerprint": "06dca13509d2fc088f74c23a09c9350e98503862981be6d09139e3877cd3b13a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedIn",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizNamedOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
