@@ -27,10 +27,9 @@ import (
 // 先子后父（ChildThenParent），同一 Workflow 的多个 Run 按 Run ID 升序（SameWorkflow）。本事务 CreateRun 的
 // Run 只有本事务可见，不参与排序。
 //
-// 允许的例外：锁另一个 Run 的 child 行时不要求先取那个 Run 的 L1（reset 子 Workflow 时改父 Run 的 child 链接
-// repointChildLink）。方向与关闭传播一致（先子后父）。子 Run 启动时标记父 Run 的 child 行（MarkChildStarted）先取父 Run 的
-// L1（本事务新建的子 Run 不参与排序，先子后父），再取 child 行与 parent_close_policy 行，不是例外；N 版（开关关闭）不取 L1。
-// 子 Run 的创建与父 Run 的 Started 标记要在同一个事务里，拆开需要 child_start 行兜底（N+1）。
+// 允许的例外：锁另一个 Run 的 child 行时不要求先取那个 Run 的 L1（子 Run 启动时标记父 Run 的 child 行
+// MarkChildStarted、reset 子 Workflow 时改父 Run 的 child 链接 repointChildLink）。方向与关闭传播一致（先子后父）。
+// 两个例外保持（D13 的 N 版）：子 Run 的创建与父 Run 的 Started 标记要在同一个事务里，拆开需要 child_start 行兜底（N+1）。
 // child_start、child_cancel、child_close、parent_close_policy 的行（child_outbox.go）是 L3，由产生事实的事务写入；
 // 写行的事务只持有自己 Run 的 L1。handler（engine/server_child_outbox.go）自己不开事务：读 state 后调用原有的幂等函数
 // （recoverChildWorkflow、requestChildCancellation、recoverClosedChildWorkflow、enforceParentClosePolicy），它们各自开事务、

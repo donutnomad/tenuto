@@ -74,7 +74,7 @@ N+2 发布之后只能回滚到 N+1；回滚到 N 会让 started 期间到达的
 | 版本 | 行为 | 混跑与回滚 |
 | --- | --- | --- |
 | N | 扫描器与 handler 认识并执行四种行（动作在目标 Run 的锁下按 state 判重，目标已不存在或已终态时删行，失败按 30 秒起翻倍的退避重试）；快路径与全量补偿的动作与上一版本相同，不写这些行 | 与上一版本混跑、回滚到上一版本都安全：没有这些行；上一版本的扫描器遇到不认识的种类只记 WARN 并推后 1 分钟 |
-| N+1（本版本） | 开始写四种行；快路径成功后删行，没有做完的崩溃窗口由扫描器补做，延迟上界是快路径宽限 2 秒加扫描间隔 2 秒（父 Run 已终态后才建好的子 Run 也一样：建子 Run 的事务在父 Run 已终态时同事务写 `parent_close_policy` 行）；启动恢复与全量补偿对子 Run 补建、取消请求补发、终态传播与写回、父关闭策略降为审计：找到仍要做的动作时补做，记 WARN `recovery repaired a child workflow action that had no delivery intent` 并计数 `tenuto.recovery.child_repairs`（`tenuto.repair.kind` 区分四种动作），正常恒为 0；终态事务按主键逐行删除 Run 的投递意图（不再按 `run_id` 范围删，避免 `tenuto_run_tasks` 的间隙锁死锁） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识这些行，扫描器只记 WARN 并推后，行不会被执行也不会被删除，直到保留期删除 Run |
+| N+1（本版本） | 开始写四种行；快路径成功后删行，没有做完的崩溃窗口由扫描器补做，延迟上界是快路径宽限 2 秒加扫描间隔 2 秒（例外：父 Run 已终态后才由进行中的快路径建好子 Run，子 Run 提交之后、写 `parent_close_policy` 行之前崩溃时没有投递意图承载，父关闭策略由子 Run 的审计补做，上界是启动恢复或全量补偿间隔，默认 10 分钟，计入 `tenuto.recovery.child_repairs`）；启动恢复与全量补偿对子 Run 补建、取消请求补发、终态传播与写回、父关闭策略降为审计：找到仍要做的动作时补做，记 WARN `recovery repaired a child workflow action that had no delivery intent` 并计数 `tenuto.recovery.child_repairs`（`tenuto.repair.kind` 区分四种动作），正常恒为 0；终态事务按主键逐行删除 Run 的投递意图（不再按 `run_id` 范围删，避免 `tenuto_run_tasks` 的间隙锁死锁） | 只能与 N 混跑、只能回滚到 N。N 之前的版本不认识这些行，扫描器只记 WARN 并推后，行不会被执行也不会被删除，直到保留期删除 Run |
 
 发布 N+1 之前确认全部副本（含独立 Workflow Worker）都已是 N（readiness 的版本信息或部署清单；N 之前的副本遇到这四种行只记 WARN 并推后，不执行也不删除）。N 之后的检查：下面的查询恒为 0。
 
