@@ -383,6 +383,14 @@ func (m *ExecutionManager) ForkBranch(req execution.ForkBranchRequest) (*executi
 	return &execution.ForkBranchResponse{BranchToken: token}, nil
 }
 
+// DeleteBranch 删除 ForkBranch 派生出的 branch 的事件；没有 fork 记录的 branch（Run 自己的整段历史）不删，幂等。
+func (m *ExecutionManager) DeleteBranch(treeID, branchID string) error {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	m.EventStore.deleteForkedEvents(branchID)
+	return nil
+}
+
 // RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；存储自带的单写入便捷方法
 // （Append、AppendIdempotent 等）不核对，它们只供测试与工具直接构造 History。
 func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {

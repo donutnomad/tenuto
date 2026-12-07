@@ -55,7 +55,6 @@
 - [x] Reset 漏搬 Signal（解耦改造步 4 修复）：事务外读 History 之后、Reset 事务之前落库的 Signal / Update 不会搬到新 Run。现在提交事务在原 Run 的行锁下按读取位置补读（`ExecutionTx.ListEventsAfter`，原 Run 期间自己结束了也补读），终止原 Run 时 flush 出的缓冲事件一并搬运。
 - [x] sticky 第一阶段（解耦改造步 3）：sticky 会话移出 reducer（`sticky.Session`，有效性按 `OpenScheduledAt`、`LastAbandonedEventID` 等折叠事实惰性判定），绑定写进 WFT 完成事务，fence 只看执行代数与激活 ID。
 - [x] 派发记录退役（解耦改造步 2c）：投递去重与补投由投递意图（`tenuto_run_tasks`）与 leader 的兜底扫描负责，每个 Run 不再在 `tenuto_task_dispatches` 留下约 10 行；`dispatch.Repository`、`Deliver` 与 reconciler 的补投已删除。
-- [ ] Reset 在 CAS 冲突时会留下孤儿 History 分支。
 - [ ] update handler 优先运行（SDKPriorityUpdateHandling）没有按 History 设开关。等到需要兼容已部署的 Run 时再补。
 - [x] Schedule 启动失败的重试状态只保存在内存里，leader 切换后会重新计时（解耦改造步 5 修复，迁移 `0006_schedule_start_retry`）：重试状态随 Schedule 落库。
 - [ ] 批量 Reset 中途崩溃后重做时，已经 Reset 过的 Run 被计为 skipped。

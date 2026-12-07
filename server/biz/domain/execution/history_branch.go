@@ -99,9 +99,12 @@ type ForkBranchResponse struct {
 }
 
 // HistoryBranchStore 从已有 Run 的 History 前缀派生新 Run 的 History，供 reset 使用。
-// History 的回收属于 retention 仓储，不经这个接口。
+// 整棵 History 树的回收属于 retention 仓储，不经这个接口。
 type HistoryBranchStore interface {
 	ForkBranch(req ForkBranchRequest) (*ForkBranchResponse, error)
+	// DeleteBranch 删除一个 branch 及其独占的历史区间（仍被其它 branch 引用的区间保留），幂等。reset 的提交事务确定
+	// 回滚（例如 current 的 CAS 冲突）时，用它撤销这次 ForkBranch 留下的、还没有事件的分支。
+	DeleteBranch(treeID, branchID string) error
 }
 
 type ResetType string

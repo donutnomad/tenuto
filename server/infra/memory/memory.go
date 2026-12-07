@@ -184,6 +184,18 @@ func (s *EventStore) forkEventsTo(sourceRunID, newRunID string, forkNodeID int64
 	s.branchBegin[newRunID] = forkNodeID + 1
 }
 
+// deleteForkedEvents 删除 forkEventsTo 派生出的 run 的事件；不是派生出来的 run 不动。
+func (s *EventStore) deleteForkedEvents(runID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, forked := s.branchBegin[runID]; !forked {
+		return
+	}
+	delete(s.events, runID)
+	delete(s.nextID, runID)
+	delete(s.branchBegin, runID)
+}
+
 // RunStore 保存 Run 行；workflow 配置与定义版本由内嵌的 DefinitionRepository 保存。
 type RunStore struct {
 	*DefinitionRepository

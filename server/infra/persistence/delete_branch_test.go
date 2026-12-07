@@ -195,3 +195,39 @@ func TestDeleteBranchIsIdempotent(t *testing.T) {
 		t.Fatalf("NOT IDEMPOTENT: deleting an absent branch failed: %v", err)
 	}
 }
+
+// reset 的事务回滚（current 的 CAS 冲突）后，引擎对 ForkBranch 派生的、还没有事件的分支调用 DeleteBranch：
+// 分支表里不留这一行，源 Run 的历史完整。
+func TestDeleteBranchRemovesAnEmptyForkedBranchRow(t *testing.T) {
+	store := newTestStore(t)
+	newBranchTestRun(t, store, "run-e0", "tree-e", "root", 10)
+	resp, err := store.Executions.ForkBranch(execution.ForkBranchRequest{
+		SourceRunID: "run-e0", ForkNodeID: 5, NewRunID: "run-e1", NewBranchID: "branch-e1", Info: "reset",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forked, err := execution.DeserializeBranchToken(resp.BranchToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	countRows := func(branchID string) int64 {
+		var n int64
+		if err := store.db.WithContext(t.Context()).Raw("SELECT COUNT(*) FROM tenuto_history_tree WHERE tree_id = ? AND branch_id = ?", forked.TreeID, branchID).Scan(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := countRows(forked.BranchID); got != 1 {
+		t.Fatalf("setup: forked branch rows = %d, want 1", got)
+	}
+	if err := store.Executions.DeleteBranch(forked.TreeID, forked.BranchID); err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(forked.BranchID); got != 0 {
+		t.Fatalf("forked branch rows after DeleteBranch = %d, want 0", got)
+	}
+	if events, err := store.Executions.GetEvents("run-e0"); err != nil || len(events) != 10 {
+		t.Fatalf("source run events = %d (err=%v), want 10", len(events), err)
+	}
+}
