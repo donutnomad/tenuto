@@ -78,7 +78,7 @@ HTTP `set-policy`：`{"namespace":"orders","run_id":"...","policy":"auto_upgrade
 | 选择 | 前提 | 结果 |
 | --- | --- | --- |
 | `pinned` | 当前内容能继续执行 | 留在当前内容继续执行 |
-| `auto_upgrade` | latest Program 能重放该 Run 已有的 History，且能读回 History 里已有的载荷 | 下一个 Workflow Task 换到 latest |
+| `auto_upgrade` | latest Program 能重放该 Run 已有的 History，且能读回 History 里已有的载荷 | 下一个 Workflow Task 换到 latest（同一语义级别内；运行中的 Run 不跨 wflang 级别，跨级别靠新启动或 continue-as-new） |
 
 准备 Workflow Task 失败（`workflow task cannot be prepared: ...`）暂停的 Run 恢复方式相同：先修复原因（例如重新登记那一版 Program），再 set-policy；原因仍在时 Run 再次暂停。存储读取出错、超时这类暂时性失败不暂停，任务按队列租约重投。
 
