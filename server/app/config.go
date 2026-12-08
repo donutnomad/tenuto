@@ -62,7 +62,9 @@ const (
 	defaultMaxInFlightPerConn      = 4
 	defaultDatabaseMaxIdleConns    = 10
 	defaultDatabaseConnMaxLifetime = 30 * time.Minute
-	defaultDatabaseConnMaxIdleTime = 5 * time.Minute
+	// 空闲上限同时决定会话 wait_timeout（+1 分钟），即网络静默丢包时被挂起事务持有行锁的时长上界；
+	// 1 分钟只让低流量时的空闲连接多重建一次（一次 TCP 加认证）。
+	defaultDatabaseConnMaxIdleTime = time.Minute
 	// memory 后端未设 WORKFLOW_TASK_TOKEN_SECRET 时使用的开发密钥。
 	defaultDevelopmentTokenSecret = "workflow-task-token-development-secret"
 	defaultOTELServiceName        = "tenuto-server"

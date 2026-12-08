@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -847,10 +849,42 @@ func mysqlConfig(dsn string, pool DatabaseConfig) (*mysqldriver.Config, error) {
 	if parsed.WriteTimeout == 0 {
 		parsed.WriteTimeout = pool.WriteTimeout
 	}
+	if err := applyWaitTimeout(parsed, pool.ConnMaxIdleTime); err != nil {
+		return nil, err
+	}
 	if err := db.ConfigureMySQL(parsed); err != nil {
 		return nil, err
 	}
 	return parsed, nil
+}
+
+// waitTimeoutMargin 是会话 wait_timeout 超出连接池空闲上限的余量，保证池先关闭空闲连接，MySQL 后掐断。
+const waitTimeoutMargin = time.Minute
+
+// applyWaitTimeout 为每条新连接设置会话 wait_timeout（驱动在建立连接时执行 SET）。
+// 副本与 MySQL 之间静默丢包时，已开始的事务停在 MySQL 里持有行锁，MySQL 只在 wait_timeout 后回滚它；
+// 缺省的服务端值是 8 小时，这里取 ConnMaxIdleTime + 1 分钟。
+// DSN 已显式给出 wait_timeout 时保留用户值，但必须大于 ConnMaxIdleTime，否则 MySQL 会先掐断池里的空闲连接，
+// 启动报配置错误。idle 为 0（迁移）时不设置。
+func applyWaitTimeout(cfg *mysqldriver.Config, idle time.Duration) error {
+	if idle <= 0 {
+		return nil
+	}
+	if raw, ok := cfg.Params["wait_timeout"]; ok {
+		seconds, err := strconv.Atoi(strings.Trim(raw, "'\""))
+		if err != nil || seconds <= 0 {
+			return fmt.Errorf("DSN wait_timeout=%q must be a positive number of seconds", raw)
+		}
+		if time.Duration(seconds)*time.Second <= idle {
+			return fmt.Errorf("DSN wait_timeout=%ds must be greater than WORKFLOW_DB_CONN_MAX_IDLE_TIME (%s)", seconds, idle)
+		}
+		return nil
+	}
+	if cfg.Params == nil {
+		cfg.Params = map[string]string{}
+	}
+	cfg.Params["wait_timeout"] = strconv.Itoa(int((idle + waitTimeoutMargin + time.Second - 1) / time.Second))
+	return nil
 }
 
 func openMySQL(ctx context.Context, dsn string, pool DatabaseConfig) (*gorm.DB, *sql.DB, error) {
