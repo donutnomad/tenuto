@@ -20,6 +20,16 @@ import (
 
 // 本文件是不需要数据库的核对逻辑：History 不变式、重放、Activity 执行记录分析。
 
+// wftAdjacency 是「WorkflowTaskStarted 之后紧跟它的关闭事件」核对的适用窗口（解耦改造步 4 N+1：Workflow Task started
+// 期间到达的事实进缓冲区）：只核对时间戳落在 [from, to) 里的 WorkflowTaskStarted（to 为零表示不设上限）。按每个
+// WorkflowTaskStarted 的时间判断，而不是按 Run 的启动时间：滚动升级期间同一个 Run 的前几个 WFT 可能由不缓冲的版本
+// 处理。缺省从本进程启动起核对（集群全部副本都缓冲）；-wft-adjacency=false 关闭，upgrade 的 -buffering 收窄窗口。
+// 场景结束、核对开始之前设置，核对期间只读。
+var wftAdjacency = struct {
+	on       bool
+	from, to time.Time
+}{on: true, from: time.Now()}
+
 // checkHistory 返回 events 违反的 History 不变式，events 是一个 Run 的完整 History。
 func checkHistory(events []history.Event) []string {
 	var problems []string
@@ -40,6 +50,8 @@ func checkHistory(events []history.Event) []string {
 	activityStarted := map[string]int{}
 	openActivityIDs := map[string]int64{}
 	timerClosed := map[int64]int{}
+	timerCancelledFirst := map[int64]bool{}
+	firedTimers := map[string]bool{}
 	childClosed := map[int64]int{}
 	wftClosed := map[int64]int{}
 	wftStarted := map[int64]int{}
@@ -74,12 +86,23 @@ func checkHistory(events []history.Event) []string {
 			if i != len(events)-1 {
 				add("closing event %s at event %d is not the last event", event.EventType(), event.ID)
 			}
+			// 服务端关闭 Run 先以 WorkflowTaskFailed(force_close) 关闭 started 的 WFT（解耦改造步 4 / D3）。
+			if i > 0 && events[i-1].WorkflowTaskStarted != nil {
+				add("closing event %s at event %d directly follows WorkflowTaskStarted %d without its close event", event.EventType(), event.ID, events[i-1].ID)
+			}
 		case event.WorkflowTaskStarted != nil:
 			id := event.WorkflowTaskStarted.ScheduledEventID
 			if ref("WorkflowTaskScheduled", id, func(e history.Event) bool { return e.WorkflowTaskScheduled != nil }) {
 				wftStarted[id]++
 				if wftStarted[id] > 1 {
 					add("workflow task scheduled at event %d started %d times", id, wftStarted[id])
+				}
+			}
+			// 缓冲开启后 WFT started 期间到达的事实进缓冲区，关闭时才写入 History：started 之后紧跟同一个 WFT 的关闭事件
+			// （Run 仍在运行时 started 可以是最后一个事件）。
+			if adjacencyApplies(event.Timestamp) && i+1 < len(events) {
+				if next := events[i+1]; workflowTaskScheduledID(next) != id {
+					add("WorkflowTaskStarted %d (scheduled %d) is followed by %s %d, want its close event", event.ID, id, next.EventType(), next.ID)
 				}
 			}
 		case event.WorkflowTaskCompleted != nil, event.WorkflowTaskFailed != nil, event.WorkflowTaskTimedOut != nil:
@@ -124,7 +147,29 @@ func checkHistory(events []history.Event) []string {
 			ref("ActivityScheduled", event.ActivityAttemptFailed.ScheduledEventID, isActivity)
 		case event.TimerFired != nil, event.TimerCancelled != nil:
 			id := timerScheduledID(event)
+			if event.TimerFired != nil {
+				firedTimers[event.TimerFired.TimerID] = true
+			}
+			if event.TimerCancelled != nil && id == 0 {
+				// 取消时 timer 已触发（TimerFired 落在 Workflow Task 开始之后、排在 WorkflowTaskCompleted 之前）：
+				// Server 只记录请求（resolveCancelTargets）。没有先前的 TimerFired 时是真的丢了取消目标。
+				if !firedTimers[event.TimerCancelled.TimerID] {
+					add("event %d (TimerCancelled %s) has no scheduled event and the timer has not fired", event.ID, event.TimerCancelled.TimerID)
+				}
+				break
+			}
 			if ref("TimerScheduled", id, func(e history.Event) bool { return e.TimerScheduled != nil }) {
+				// Timer 在 WFT started 期间触发、TimerFired 进缓冲区，这个 WFT 的 CancelTimer 写下带调度事件 ID 的
+				// TimerCancelled：N+1 在 flush 时丢弃这条 TimerFired（对标 Temporal），只有不丢弃的 N 版副本（N+1 回滚到 N
+				// 时缓冲区非空的 Run）会把它排在 TimerCancelled 之后。只在相邻核对窗口之外（混跑期间）把这一对算一次关闭，
+				// 纯 N+1 的场景里出现它就是回归。
+				if event.TimerFired != nil && timerCancelledFirst[id] && !adjacencyApplies(event.Timestamp) {
+					timerCancelledFirst[id] = false
+					break
+				}
+				if event.TimerCancelled != nil && timerClosed[id] == 0 {
+					timerCancelledFirst[id] = true
+				}
 				timerClosed[id]++
 				if timerClosed[id] > 1 {
 					add("timer scheduled at event %d fired or cancelled %d times", id, timerClosed[id])
@@ -145,6 +190,12 @@ func checkHistory(events []history.Event) []string {
 		add("history has %d closing events, want 1", closing)
 	}
 	return problems
+}
+
+// adjacencyApplies 报告时间戳为 at 的 WorkflowTaskStarted 是否在 wftAdjacency 的窗口里。
+func adjacencyApplies(at time.Time) bool {
+	w := wftAdjacency
+	return w.on && !at.Before(w.from) && (w.to.IsZero() || at.Before(w.to))
 }
 
 func isClosingEvent(event history.Event) bool {
@@ -402,6 +453,10 @@ type faultEvent struct {
 	At     time.Time `json:"at"`
 	Action string    `json:"action"`
 	Target string    `json:"target"`
+	// Leader 为 true 表示注入时刻按 leader 受影响处理（timer 延迟判定据此放宽上限）：目标副本持有到期扫描锁、
+	// 目标含全部副本，或查不到 leader（LeaderUnknown）。
+	Leader        bool `json:"leader,omitempty"`
+	LeaderUnknown bool `json:"leader_unknown,omitempty"`
 }
 
 // executionReport 是执行记录与 History 对照的结果。

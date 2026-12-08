@@ -126,6 +126,10 @@ export TENUTO_CLUSTER_DSN='user:password@tcp(db-host:3306)/'
 # S1：2 小时浸泡，每秒 2 个 Workflow，每 2 分钟一个随机故障，保留期 1h 让 GC 在后一小时运行
 ./bin/tenuto-cluster soak -db tenuto_e2e_soak -duration 2h -keep
 
+# 定向场景：r5 是独立 Workflow Worker（worker|server|upgrade），r4 是 hb|sig|sched|reset|sa（sched 让 Schedule 跨越全部副本停机）
+./bin/tenuto-cluster r5 -scenario worker -db tenuto_e2e_r5_w -replicas 2 -workers 2
+./bin/tenuto-cluster r4 -scenario sched -db tenuto_e2e_r4_sched -replicas 2 -workers 2
+
 # B1：闭环压测
 ./bin/tenuto-cluster bench -db tenuto_bench_1 -concurrency 10 -steps 3 -timer 100ms -duration 60s
 
@@ -140,7 +144,8 @@ TENUTO_TEST_MYSQL=1 TENUTO_TEST_MYSQL_DSN="$TENUTO_CLUSTER_DSN" \
 
 | 模式 | 通过 |
 | --- | --- |
-| `failover`、`upgrade` | 退出码 0，`summary.json` 没有违规：全部 Run `completed` 且输出符合期望，History 不变式、重放、Activity 执行记录与库内状态核对通过。重复执行与库内残留只报告，不算违规 |
+| `failover`、`upgrade`、`r4`、`r5` | 退出码 0，报告没有违规：全部 Run `completed` 且输出符合期望，History 不变式、重放、Activity 执行记录与库内状态核对通过。重复执行与库内残留只报告，不算违规 |
+| Timer 延迟（所有模式的库内核对） | 无故障与其他故障时 Timer 的触发延迟不超过 3s；注入时刻的到期扫描 leader 被 kill、isolate、partition、pause、`db-blackhole`（心跳卡住，租约丢失）时，截止时间在注入前 3s 到注入后 12s 内的 Timer 最晚在注入时刻 + 12s（租约 10s 加扫描间隔 2s）触发；全部副本同时下线时，下线窗口内的 Timer 最晚在恢复时刻 + 12s 触发；查不到 leader 时副本故障按 leader 处理并给出警告；任何提前触发都违规。判定细节见[多副本故障注入与压测](/operations/cluster-testing#核对) |
 | `soak` | 退出码 0，`soak-summary.json` 没有违规与 RSS 警告；每次故障在 `-recover-timeout` 内恢复；运行超过保留期 + 30 分钟时 `tenuto_runs` 确有回收 |
 | `bench` | 没有结果错误；副本日志里没有 `task dispatched but not claimed; redelivering`；吞吐与延迟和本页、你自己的上一次结果对比，比较时保持硬件与 MySQL 配置相同 |
 | 两个测试 | `go test` 通过：GC 一轮删完且每分钟至少 1000 棵；每个 Workflow 的语句数在预算内 |

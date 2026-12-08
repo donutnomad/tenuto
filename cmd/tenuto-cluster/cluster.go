@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -116,6 +117,11 @@ func (d *database) dsn() string { return dsnWithDB(d.base, d.name) }
 
 // drop 删除工具创建的库并关闭连接。
 func (d *database) drop() {
+	if os.Getenv("TENUTO_CLUSTER_KEEP_DB") == "1" {
+		fmt.Printf("TENUTO_CLUSTER_KEEP_DB=1: keeping database %s\n", d.name)
+		d.close()
+		return
+	}
 	if d.db != nil {
 		_ = d.db.Close()
 	}
@@ -130,15 +136,18 @@ func (d *database) drop() {
 }
 
 func (d *database) close() {
-	_ = d.db.Close()
+	if d.db != nil {
+		_ = d.db.Close()
+	}
 	_ = d.admin.Close()
 }
 
-// reconcilerLeader 返回当前持有 workflow:reconciler 锁的副本 NodeID（锁未过期时）。
+// reconcilerLeader 返回当前持有到期扫描锁（workflow:due-scanner-v2）的副本 NodeID（锁未过期时）。到期事项与任务补投
+// 都由这个 leader 触发，kill-leader 故障选它；全量补偿的 workflow:reconciler 锁不承担定时。
 func (d *database) reconcilerLeader(ctx context.Context) (string, error) {
 	var leader string
 	err := d.db.QueryRowContext(ctx,
-		"SELECT leader_ip FROM tenuto_leader_lock WHERE lock_name = 'workflow:reconciler' AND expire_time >= NOW(3)").Scan(&leader)
+		"SELECT leader_ip FROM tenuto_leader_lock WHERE lock_name = 'workflow:due-scanner-v2' AND expire_time >= NOW(3)").Scan(&leader)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -388,6 +397,17 @@ type replicaAddrs struct {
 // 选主都用它）、HTTP 端口、matching 地址与广播地址（membership 表按 IP:port 区分副本）。重启沿用同一组值。
 // dbMaxOpenConns 大于 0 时设置两个连接池的上限（空闲连接数不超过它）。extra 排在最后，同名变量以它为准。
 func replicaEnv(addrs replicaAddrs, secrets clusterSecrets, i, dbMaxOpenConns int, extra []string) []string {
+	if addrs.DSN == "" {
+		// -memory：单副本 memory 后端。
+		env := []string{"WORKFLOW_BACKEND=memory", "WORKFLOW_HTTP_ADDR=" + addrs.HTTP, "WORKFLOW_NODE_ID=" + replicaNodeID(i)}
+		if addrs.Pprof != "" {
+			env = append(env, "WORKFLOW_PPROF_ADDR="+addrs.Pprof)
+		}
+		if secrets.AuthToken != "" {
+			env = append(env, "WORKFLOW_HTTP_AUTH_TOKEN="+secrets.AuthToken)
+		}
+		return append(env, extra...)
+	}
 	env := []string{
 		"WORKFLOW_BACKEND=mysql-taskq",
 		"WORKFLOW_HTTP_ADDR=" + addrs.HTTP,
@@ -610,8 +630,10 @@ func startCluster(ctx context.Context, cfg commonConfig, db *database, serverBin
 	if err := os.MkdirAll(filepath.Join(cfg.Out, "logs"), 0o755); err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, serverBin, db.dsn()); err != nil {
-		return nil, err
+	if db != nil {
+		if err := migrate(ctx, serverBin, db.dsn()); err != nil {
+			return nil, err
+		}
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -628,8 +650,10 @@ func startCluster(ctx context.Context, cfg commonConfig, db *database, serverBin
 		addrs := replicaAddrs{
 			HTTP:     "127.0.0.1:" + strconv.Itoa(replicaHTTPPort(cfg.BasePort, i)),
 			Matching: "127.0.0.1:" + strconv.Itoa(replicaMatchingPort(cfg.BasePort, i)),
-			DSN:      db.dsn(),
 			Pprof:    "127.0.0.1:" + strconv.Itoa(replicaPprofPort(cfg.BasePort, i)),
+		}
+		if db != nil {
+			addrs.DSN = db.dsn()
 		}
 		if cfg.Proxies {
 			if err := c.startProxies(i, addrs.Matching); err != nil {
@@ -642,7 +666,7 @@ func startCluster(ctx context.Context, cfg commonConfig, db *database, serverBin
 		backends[i] = addrs.HTTP
 		c.replicas = append(c.replicas, &process{
 			name: replicaName(i), path: serverBin,
-			env:     replicaEnv(addrs, secrets, i, cfg.DBMaxOpenConns, cfg.ServerEnv),
+			env:     replicaEnv(addrs, secrets, i, cfg.DBMaxOpenConns, append(workflowWorkerEnv(cfg), cfg.ServerEnv...)),
 			logPath: filepath.Join(cfg.Out, "logs", replicaName(i)+".log"),
 		})
 	}
@@ -658,8 +682,9 @@ func startCluster(ctx context.Context, cfg commonConfig, db *database, serverBin
 		}
 		c.workers = append(c.workers, &process{
 			name: name, path: self, env: workerEnv,
-			args: []string{"worker", "-url", c.lb.url(), "-namespace", cfg.Namespace, "-name", name,
-				"-out", cfg.Out, "-concurrency", strconv.Itoa(cfg.WorkerConcurrency)},
+			args: append([]string{"worker", "-url", c.lb.url(), "-namespace", cfg.Namespace, "-name", name,
+				"-out", cfg.Out, "-concurrency", strconv.Itoa(cfg.WorkerConcurrency),
+				"-pprof", "127.0.0.1:" + strconv.Itoa(cfg.BasePort+501+i)}, workerRoleArgs(cfg)...),
 			logPath: filepath.Join(cfg.Out, "logs", name+".log"),
 		})
 	}
@@ -683,6 +708,23 @@ func startCluster(ctx context.Context, cfg commonConfig, db *database, serverBin
 		}
 	}
 	return c, nil
+}
+
+// workerRoleArgs 是 -workflow-workers 与 -worker-arg 给 Worker 子进程追加的参数。
+func workerRoleArgs(cfg commonConfig) []string {
+	var args []string
+	if cfg.WorkflowWorkers {
+		args = append(args, "-role", "both")
+	}
+	return append(args, cfg.WorkerArgs...)
+}
+
+// workflowWorkerEnv 在 -workflow-workers 时关闭副本内嵌的 Workflow Worker。
+func workflowWorkerEnv(cfg commonConfig) []string {
+	if cfg.WorkflowWorkers {
+		return []string{"WORKFLOW_WORKER_ENABLED=false"}
+	}
+	return nil
 }
 
 // startProxies 启动副本 i 的数据库代理与 matching 代理。
@@ -759,11 +801,32 @@ func (c *cluster) startWorker(ctx context.Context, i int) error {
 
 // recordFault 把一次故障或恢复记入时间线（供执行记录分析推断重复执行的原因），返回记录的时刻。
 func (c *cluster) recordFault(action, target string) time.Time {
+	// 副本故障记下注入时刻的到期扫描 leader（查库在锁外进行）；目标含全部副本时 leader 必然受影响；
+	// 查不到 leader（读锁失败或锁空窗）时按 leader 处理并标记。
+	leader, unknown := false, false
+	if c.db != nil && isInjectedFault(action) {
+		switch {
+		case strings.HasPrefix(target, "replica-"):
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			nodeID, err := c.db.reconcilerLeader(ctx)
+			cancel()
+			unknown = err != nil || nodeID == ""
+			leader = unknown || nodeID == "tenuto-cluster-"+target
+		case strings.HasPrefix(target, "all"):
+			leader = true
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	c.faults = append(c.faults, faultEvent{At: now, Action: action, Target: target})
-	fmt.Printf("%s fault: %s %s\n", now.Format("15:04:05.000"), action, target)
+	c.faults = append(c.faults, faultEvent{At: now, Action: action, Target: target, Leader: leader, LeaderUnknown: unknown})
+	suffix := ""
+	if unknown {
+		suffix = " (due-scanner leader unknown)"
+	} else if leader {
+		suffix = " (due-scanner leader)"
+	}
+	fmt.Printf("%s fault: %s %s%s\n", now.Format("15:04:05.000"), action, target, suffix)
 	return now
 }
 

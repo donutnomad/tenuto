@@ -8,7 +8,7 @@ status: Stable
 
 <FeatureStatus status="Stable" />
 
-`cmd/tenuto-cluster` 在一台机器上按[生产环境拓扑](../deploy/production.md)启动 N 个 `tenuto-server` 副本（共享一个 MySQL 库）、M 个独立的 Activity Worker 进程和它们前面的负载均衡器，有四种模式：
+`cmd/tenuto-cluster` 在一台机器上按[生产环境拓扑](../deploy/production.md)启动 N 个 `tenuto-server` 副本（共享一个 MySQL 库）、M 个独立的 Activity Worker 进程和它们前面的负载均衡器，有六种模式：
 
 | 模式 | 做什么 | 结果 |
 | --- | --- | --- |
@@ -16,6 +16,8 @@ status: Stable
 | `soak` | 按固定速率持续数小时启动 Workflow，每隔一段时间随机注入一个故障，后台逐个核对已结束的 Run，每分钟采样资源、表行数与 TaskQ 积压；发现违规立即结束 | `soak.jsonl`、`soak-summary.json`，有违规时退出码 1 |
 | `upgrade` | 在二进制 A 上启动集群并持续启动 Workflow，用二进制 B 执行迁移后逐个副本滚动换成 B，最后按 `failover` 的核对项核对 | `summary.json`，有违规时退出码 1 |
 | `bench` | 无故障，按目标速率（开环）或在途数（闭环）持续启动轻量 Workflow，测量延迟、吞吐、MySQL 与进程资源 | `bench.json` |
+| `r4` | 定向场景，每个场景一个新库：`hb` 心跳超时与 Worker 暂停、`sig` Signal 风暴（固定 request ID 重试）期间 kill 与暂停副本、`sched` Schedule 跨越全部副本停机、`reset` 批量 Reset 期间 kill leader、`sa` 带 Search Attribute 的大量启动期间 kill 副本 | 报告 JSON，有违规时退出码 1 |
+| `r5` | 独立进程 Workflow Worker（RoleBoth + execution cache，副本关闭内嵌 Worker）的定向场景：`worker`（暂停、kill Worker）、`server`（副本故障）、`upgrade`（换 build），负载含 Update、Signal、子 Workflow、Timer、ContinueAsNew 与取消 | 报告 JSON，有违规时退出码 1 |
 
 已在一台机器上测得的结果与复现参数见 [生产就绪与验证结果](/operations/production-readiness#验证结果)。
 
@@ -43,6 +45,10 @@ export TENUTO_CLUSTER_DSN='user:password@tcp(127.0.0.1:3306)/'   # 不带库名�
 
 # 滚动升级演练（A、B 的构建见下文「upgrade」）
 ./bin/tenuto-cluster upgrade -db tenuto_e2e_up -server-bin-a ./bin/server-a -server-bin-b ./bin/server-b -workflows 900
+
+# 定向场景：独立 Workflow Worker 的故障、Signal 风暴（-scenario hb|sig|sched|reset|sa 与 worker|server|upgrade）
+./bin/tenuto-cluster r5 -scenario worker -db tenuto_e2e_r5_w -replicas 2 -workers 2
+./bin/tenuto-cluster r4 -scenario sig -db tenuto_e2e_r4_sig -replicas 2 -workers 2
 
 # 压测：开环 20 次启动/秒，持续 60 秒
 ./bin/tenuto-cluster bench -db tenuto_bench_1 -replicas 3 -workers 2 -rate 20 -duration 60s
@@ -117,7 +123,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 
 | action | 故障 | 恢复 |
 | --- | --- | --- |
-| `kill-leader` | `kill -9` 持有 `workflow:reconciler` 锁的副本（`tenuto_leader_lock` 里未过期的 `leader_ip`，它就是该副本的 `WORKFLOW_NODE_ID`）；查不到时退回随机副本，时间线里注明 | `down` 后以同一配置重启 |
+| `kill-leader` | `kill -9` 持有 `workflow:due-scanner-v2` 锁的副本（`tenuto_leader_lock` 里未过期的 `leader_ip`，它就是该副本的 `WORKFLOW_NODE_ID`）；查不到时退回随机副本，时间线里注明 | `down` 后以同一配置重启 |
 | `kill-replica` | `kill -9` 随机副本 | 同上 |
 | `pause-replica` | `SIGSTOP` 随机副本，模拟卡顿：它持有的租约与锁不释放 | `down` 后 `SIGCONT` |
 | `kill-worker` | `kill -9` 随机 Worker | `down` 后重启 |
@@ -150,12 +156,14 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 | 子 Workflow | 父 Run 的 `ChildWorkflowCompleted` 记下的结果与子 Run 的 `WorkflowCompleted` 不同 |
 | 重放 | 用 Worker 的解释器从头重放 History（与 Workflow Task 执行同一路径）报非确定性错误，或最后一个 Workflow Task 重放出的关闭命令与输出不同 |
 | Activity 执行记录 | History 里完成的 attempt 没有对应的执行记录；同一 Activity 的同一 attempt 被执行两次（Server 只让一次 Start 成功） |
-| 库内状态（只读） | Run 行与 execution state 的状态不同；已关闭 Run 的 Activity state 或子 Workflow state 不是终态（负载等待了每一个） |
+| 库内状态（只读） | Run 行与 execution state 的状态不同；已关闭 Run 的 Activity state 或子 Workflow state 不是终态（负载等待了每一个）；Run 都关闭后 `tenuto_buffered_events` 仍有残留，或缓冲行属于没有 started Workflow Task 的 Run（升级链里早于该表的版本没有这张表，跳过） |
+| Timer 延迟 | 已触发的用户 Timer 的 `TimerFired` 时间减持久化的截止时间，超过上限，或有任何一个提前触发。上限按故障时间线逐个 Timer 判定：无故障与其他故障（`db-latency`、`db-drop`、`api-blackhole`、非 leader 副本的故障）3s；注入时刻目标是到期扫描 leader（`workflow:due-scanner-v2` 锁的持有者）的 kill、isolate、partition、pause、`db-blackhole`（含 `kill-replica` 恰好选中 leader、滚动升级停掉 leader、目标为全部副本的 `db-blackhole`）：截止时间落在「注入前 3s 到注入后 12s」内的 Timer 最晚在注入时刻 + 12s（租约 10s 加扫描间隔 2s）触发，即上限为 max(3s, 注入时刻 + 12s − 截止时间)；全部副本同时下线时，截止时间落在下线窗口内的 Timer 最晚在恢复时刻 + 12s 触发。时间线里每条故障的 `leader` 为 true 表示按 leader 受影响处理；注入时刻查不到 leader（读锁失败或锁空窗）时副本故障同样按 leader 处理，`leader_unknown` 为 true，并写入 Warnings。报告里的 p50/p90/p99/max 是全部 Timer 的分布，`late_samples` 列出超限的 Timer 及所属窗口，`early` 是提前触发的个数 |
 
 另外报告、不算违规的：
 
 - 每个 Activity 的执行次数分布与重复执行。Activity 是至少一次执行，重复执行允许；工具按时间线推断原因：前一次执行没有结束记录、期间它的 Worker 被 kill，记为 `worker crashed mid-attempt`；前一次执行完了但结果没被记录，归到前一次执行开始到这次执行开始之间注入或仍在生效的最近一次故障（`result not recorded after kill-leader replica-1`；例如 api-blackhole 期间开始的 attempt，结果上报卡在被黑洞的副本上，直到 attempt 超时），没有这样的故障时记为 `result not recorded (no fault in window)`。原因是推断，不是 Server 给出的事实。
 - 收到多于一次 Signal 的 Run（Signal 的响应丢失后工具重试）、走了 Signal 超时分支的 Run、启动与 Signal 的重试次数。
+- 超过 3s 但落在故障窗口内、没有超限的 Timer（`slow_samples`）。
 - 已关闭 Run 仍为 `scheduled` 的 Timer state（Signal 先到时被放弃的超时 Timer）、仍记着 open Workflow Task 的已关闭 Run、TaskQ 里仍待投递的任务。
 - 执行记录里不完整的行数（Worker 在写入时被 kill）。
 

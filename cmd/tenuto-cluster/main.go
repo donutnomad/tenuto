@@ -40,6 +40,10 @@ func main() {
 		err = runUpgrade(ctx, os.Args[2:])
 	case "bench":
 		err = runBench(ctx, os.Args[2:])
+	case "r4":
+		err = runR4(ctx, os.Args[2:])
+	case "r5":
+		err = runR5(ctx, os.Args[2:])
 	case "worker":
 		err = runWorker(ctx, os.Args[2:])
 	default:
@@ -86,6 +90,23 @@ type commonConfig struct {
 	// DBMaxOpenConns 是每个副本 Workflow 与 TaskQ 两个连接池各自的上限（WORKFLOW_DB_MAX_OPEN_CONNS）；0 不设置，
 	// 用 Server 的缺省值。
 	DBMaxOpenConns int
+	// WorkflowWorkers 让 Worker 子进程作为独立 Workflow Worker（RoleBoth + execution cache），副本关闭内嵌的
+	// Workflow Worker（r5）。
+	WorkflowWorkers bool
+	// WorkerArgs 是追加给每个 Worker 子进程的参数（r5）。
+	WorkerArgs envFree
+	// Memory 用 memory 后端起单副本（MySQL 不可用时跑 Worker 侧场景）；跳过数据库核对。
+	Memory bool
+}
+
+// envFree 是可重复的任意字符串参数。
+type envFree []string
+
+func (e *envFree) String() string { return strings.Join(*e, " ") }
+
+func (e *envFree) Set(value string) error {
+	*e = append(*e, value)
+	return nil
 }
 
 // register 登记通用参数；proxies 是 -proxies 的缺省值（故障模式开、bench 关：代理多一跳，会计入延迟）。
@@ -101,13 +122,27 @@ func (c *commonConfig) register(fs *flag.FlagSet, defaultDB string, proxies bool
 	fs.StringVar(&c.Out, "out", "", "output directory for logs, execution records and reports (default .run/tenuto-cluster/<db>)")
 	fs.StringVar(&c.Namespace, "namespace", "cluster", "namespace of the workload")
 	fs.DurationVar(&c.ReadyTimeout, "ready-timeout", 90*time.Second, "how long a replica or worker may take to become ready")
-	fs.Var(&c.ServerEnv, "server-env", "extra KEY=VALUE for every replica (repeatable), e.g. -server-env WORKFLOW_RECONCILE_INTERVAL=10s")
+	fs.Var(&c.ServerEnv, "server-env", "extra KEY=VALUE for every replica (repeatable), e.g. -server-env WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL=1m")
 	fs.BoolVar(&c.Auth, "auth", false, "enable Bearer authentication: replicas get a random WORKFLOW_HTTP_AUTH_TOKEN, workers and the tool's clients send it (every -server-bin must support it)")
 	fs.IntVar(&c.DBMaxOpenConns, "db-max-open-conns", defaultClusterDBMaxOpenConns, "WORKFLOW_DB_MAX_OPEN_CONNS for every replica: the cap of each of its two pools (Workflow and TaskQ), so the cluster opens at most replicas x 2 x this many MySQL connections; 0 keeps the server default (50)")
+	fs.BoolVar(&c.WorkflowWorkers, "workflow-workers", false, "run Workflow Tasks on the worker processes (RoleBoth with an execution cache); replicas get WORKFLOW_WORKER_ENABLED=false")
+	fs.Var(&c.WorkerArgs, "worker-arg", "extra argument for every worker process (repeatable)")
+	fs.BoolVar(&c.Memory, "memory", false, "run one replica on the memory backend (no MySQL, no database checks)")
 	fs.BoolVar(&c.Proxies, "proxies", proxies, "route each replica's MySQL connections and the replicas' matching traffic through in-process proxies (required by db-*, partition and isolate faults)")
+	fs.BoolVar(&wftAdjacency.on, "wft-adjacency", true, "check that every WorkflowTaskStarted is directly followed by its close event (servers that buffer facts, step 4 N+1); false for servers that do not")
 }
 
 func (c *commonConfig) validate() error {
+	if c.Memory {
+		if c.Replicas != 1 {
+			return errors.New("-memory needs -replicas 1")
+		}
+		c.Proxies = false
+		if c.Out == "" {
+			c.Out = ".run/tenuto-cluster/" + c.DB
+		}
+		return nil
+	}
 	if c.DSN == "" {
 		return errors.New("-dsn (or TENUTO_CLUSTER_DSN) is required")
 	}

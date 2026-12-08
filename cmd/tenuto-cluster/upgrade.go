@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/donutnomad/tenuto/protocol"
 )
 
 // upgradeConfig 是 upgrade 模式的参数：负载与 failover 相同，场景是滚动升级。
@@ -20,6 +22,9 @@ type upgradeConfig struct {
 	UpgradeAt   time.Duration
 	Gap         time.Duration
 	StopTimeout time.Duration
+	// Buffering 是哪一侧的二进制缓冲 Workflow Task started 期间到达的事实（both、a、b、none），决定 History 相邻核对
+	// （wftAdjacency）的窗口。
+	Buffering string
 }
 
 func parseUpgradeFlags(args []string) (upgradeConfig, error) {
@@ -31,11 +36,18 @@ func parseUpgradeFlags(args []string) (upgradeConfig, error) {
 	fs.DurationVar(&cfg.UpgradeAt, "upgrade-at", 15*time.Second, "start the upgrade this long after the first workflow start")
 	fs.DurationVar(&cfg.Gap, "upgrade-gap", 10*time.Second, "wait after a replica is ready on B before stopping the next one")
 	fs.DurationVar(&cfg.StopTimeout, "stop-timeout", 30*time.Second, "SIGTERM grace period of a replica before SIGKILL")
+	fs.StringVar(&cfg.Buffering, "buffering", "both", "which servers buffer facts during a started workflow task (both, a, b, none): "+
+		"b checks WorkflowTaskStarted adjacency only after every replica runs B (N -> N+1), a only before the upgrade began (N+1 -> N)")
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
 	}
 	if err := cfg.validate(); err != nil {
 		return cfg, err
+	}
+	switch cfg.Buffering {
+	case "both", "a", "b", "none":
+	default:
+		return cfg, fmt.Errorf("-buffering must be both, a, b or none, got %q", cfg.Buffering)
 	}
 	if cfg.UpgradeAt < 0 || cfg.Gap < 0 || cfg.StopTimeout <= 0 {
 		return cfg, errors.New("-upgrade-at and -upgrade-gap must not be negative, -stop-timeout must be positive")
@@ -79,6 +91,16 @@ func rollingUpgrade(ctx context.Context, cl *cluster, cfg upgradeConfig, binA, b
 		return notes, nil
 	}
 	began := time.Now()
+	switch cfg.Buffering {
+	case "a":
+		// A 上 started 的 WFT 最晚在一个 start-to-close 超时之后关闭；之后 started 的可能跨到不缓冲的 B 上。
+		wftAdjacency.to = began.Add(-protocol.DefaultWorkflowTaskTimeout)
+	case "b":
+		// 全部副本换成 B 之后 started 的 WFT 才保证由缓冲的版本处理，见循环之后。
+		wftAdjacency.from = time.Now().Add(24 * time.Hour)
+	case "none":
+		wftAdjacency.on = false
+	}
 	cl.recordFault("migrate", "server B")
 	if err := migrate(ctx, binB, cl.db.dsn()); err != nil {
 		return notes, append(violations, fmt.Sprintf("migrate with server B failed: %v", err))
@@ -102,8 +124,22 @@ func rollingUpgrade(ctx context.Context, cl *cluster, cfg upgradeConfig, binA, b
 			return notes, violations
 		}
 	}
+	if cfg.Buffering == "b" {
+		wftAdjacency.from = time.Now()
+	}
 	notes = append(notes, fmt.Sprintf("rolling upgrade of %d replicas took %s", len(cl.replicas), time.Since(began).Round(time.Millisecond)))
+	if wftAdjacency.on {
+		notes = append(notes, fmt.Sprintf("WorkflowTaskStarted adjacency checked for tasks started in [%s, %s)",
+			wftAdjacency.from.Format(time.RFC3339), formatOptionalTime(wftAdjacency.to)))
+	}
 	return notes, violations
+}
+
+func formatOptionalTime(t time.Time) string {
+	if t.IsZero() {
+		return "end"
+	}
+	return t.Format(time.RFC3339)
 }
 
 // describeBinary 是二进制的路径与 SHA-256 前 12 位（区分 A 与 B 是否同一个构建）。
