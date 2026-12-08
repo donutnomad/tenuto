@@ -1,0 +1,444 @@
+{
+  "type": "r4-sig",
+  "name": "R4 Signals",
+  "policy": "auto_upgrade",
+  "version": "v1",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "count": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "sum": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "var": "in.Expect"
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "p": {
+                  "zero": "r4sig.SigPayload"
+                }
+              }
+            },
+            {
+              "let": {
+                "err": {
+                  "Get": [
+                    {
+                      "WaitSignal": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "add"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "out": "p"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!=": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "return": {
+                      "tuple": [
+                        {
+                          "struct": [
+                            "r4sig.SigOutput",
+                            {}
+                          ]
+                        },
+                        {
+                          "var": "err"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "set": {
+                "count": {
+                  "+": [
+                    {
+                      "var": "count"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "set": {
+                "sum": {
+                  "+": [
+                    {
+                      "var": "sum"
+                    },
+                    {
+                      "var": "p.Seq"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "let": {
+          "out": {
+            "zero": "r4sig.DoneOutput"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "symbol": "r4sig.Done"
+                  },
+                  {
+                    "struct": [
+                      "r4sig.DoneInput",
+                      {
+                        "Key": {
+                          "var": "in.Key"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "RetryPolicy": {
+                          "struct": [
+                            "workflow.RetryPolicy",
+                            {
+                              "BackoffCoefficient": {
+                                "literal": {
+                                  "type": "float64",
+                                  "value": "2"
+                                }
+                              },
+                              "InitialInterval": {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1000000000"
+                                }
+                              },
+                              "MaxInterval": {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "5000000000"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "10000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "out"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "r4sig.SigOutput",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "r4sig.SigOutput",
+                {
+                  "Count": {
+                    "var": "count"
+                  },
+                  "Sum": {
+                    "var": "sum"
+                  },
+                  "Value": {
+                    "var": "out.Value"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneOutput": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneOutput",
+        "language_name": "*r4sig.DoneOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneOutput",
+        "fingerprint": "0443e68f3e04e7042532b2d4a633d3f3d31e01fd1babc78909bb58ed44c4b817"
+      },
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigPayload": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigPayload",
+        "language_name": "*r4sig.SigPayload",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigPayload",
+        "fingerprint": "4e005802110e3af184d56a9f85d7270b0520f62e5e24ec66948ef82bb2d09d0a"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneInput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneInput",
+        "language_name": "r4sig.DoneInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "25300bb5d47d8eaba8c7c38d1e0569216438b5ed5bcd4cd5dc5cc469f24305bd"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneOutput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.DoneOutput",
+        "language_name": "r4sig.DoneOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Value",
+            "json_name": "value",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "d290136e07fe97a028823ca5b2c5dc8bf6bc46abdbc126a8c1dd1af8c4d4b7d5"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigInput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigInput",
+        "language_name": "r4sig.SigInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Expect",
+            "json_name": "expect",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "dece333995494a0f869122937529a61191c2650ad4ae10deae422799c5abb72d"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigOutput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigOutput",
+        "language_name": "r4sig.SigOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Count",
+            "json_name": "count",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Sum",
+            "json_name": "sum",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Value",
+            "json_name": "value",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "173f23aa370c933bfe755d57a85048b80a4a5bb546c6ada8fd8b86c0c52b616c"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigPayload": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigPayload",
+        "language_name": "r4sig.SigPayload",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Seq",
+            "json_name": "seq",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "dbff32563aa03af34764b860a59cb98ec07a584531470a74f5b883380012adea"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigInput",
+      "output": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4sig.SigOutput"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  },
+  "activities": {
+    "r4sig.Done": {
+      "symbol": "r4sig.Done",
+      "type": "r4.sigdone",
+      "task_queue": "cluster",
+      "input": "wire:0cb472750bfab80f40c7c14b6f9d7f43",
+      "output": "wire:d862ffe26f87d16103f657067e2880fa"
+    }
+  }
+}

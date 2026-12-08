@@ -302,7 +302,7 @@ func runOrders(ctx context.Context, mode string, cfg orderRun, serverBin string,
 	if n := summary.SignalOutcome["timeout"]; n > 0 {
 		summary.Warnings = append(summary.Warnings, fmt.Sprintf("%d runs took the signal-timeout branch", n))
 	}
-	if summary.Database, err = checkDatabase(ctx, db.db, cfg.Namespace); err != nil {
+	if summary.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog(), cfg.Replicas); err != nil {
 		summary.Violations = append(summary.Violations, fmt.Sprintf("database checks failed: %v", err))
 	}
 	summary.Violations = append(summary.Violations, summary.Database.Violations...)
@@ -321,6 +321,9 @@ func runOrders(ctx context.Context, mode string, cfg orderRun, serverBin string,
 
 // finishDatabase 在运行结束时删除库，-keep 时只关闭连接。
 func finishDatabase(db *database, keep bool) {
+	if db == nil {
+		return
+	}
 	if keep {
 		fmt.Printf("keeping database %s\n", db.name)
 		db.close()

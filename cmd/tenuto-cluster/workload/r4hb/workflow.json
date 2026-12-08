@@ -1,0 +1,200 @@
+{
+  "type": "r4-hb",
+  "name": "R4 Heartbeat",
+  "policy": "auto_upgrade",
+  "version": "v1",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "out": {
+            "zero": "r4hb.BeatOutput"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteActivity": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "symbol": "r4hb.Beat"
+                  },
+                  {
+                    "var": "in"
+                  },
+                  {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "HeartbeatTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "3000000000"
+                          }
+                        },
+                        "RetryPolicy": {
+                          "struct": [
+                            "workflow.RetryPolicy",
+                            {
+                              "BackoffCoefficient": {
+                                "literal": {
+                                  "type": "float64",
+                                  "value": "2"
+                                }
+                              },
+                              "InitialInterval": {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1000000000"
+                                }
+                              },
+                              "MaxInterval": {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "5000000000"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "120000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "out"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "r4hb.BeatOutput",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "var": "out"
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput",
+        "language_name": "*r4hb.BeatOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput",
+        "fingerprint": "d60dd9ff6f6b184c2b68d000674add0f7da6b8fa3a57bf5e7cdfdc4f70146b97"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatInput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatInput",
+        "language_name": "r4hb.BeatInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          },
+          {
+            "go_name": "WorkMs",
+            "json_name": "work_ms",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "d02be64db7690c0e28ee45ac39515e0af3a30a4adf8a3916d50bc132564deb81"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput",
+        "language_name": "r4hb.BeatOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Value",
+            "json_name": "value",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "b400bd8edddb784779bd577b3b9d59649f060f44e4512acb9b1ff9c8aca191f3"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatInput",
+      "output": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r4hb.BeatOutput"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  },
+  "activities": {
+    "r4hb.Beat": {
+      "symbol": "r4hb.Beat",
+      "type": "r4.beat",
+      "task_queue": "cluster",
+      "input": "wire:44416cfb8d83fa51da35644b4ec8421b",
+      "output": "wire:d862ffe26f87d16103f657067e2880fa"
+    }
+  }
+}

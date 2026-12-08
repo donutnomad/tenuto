@@ -42,6 +42,11 @@ type soakConfig struct {
 	Retention      time.Duration
 	Drain          time.Duration
 	Settle         time.Duration
+	// r5：混合 r5-acct 负载（Update、Signal、子 Workflow、Timer、ContinueAsNew、取消）。
+	AcctEvery  time.Duration
+	AcctK      int
+	AcctPerGen int
+	AcctGap    time.Duration
 }
 
 func parseSoakFlags(args []string) (soakConfig, []faultStep, error) {
@@ -63,6 +68,10 @@ func parseSoakFlags(args []string) (soakConfig, []faultStep, error) {
 	fs.DurationVar(&cfg.Retention, "retention", time.Hour, "WORKFLOW_RETENTION of the replicas (0 = GC off; the server accepts at least 1h); also sets a 1m jitter and scan interval")
 	fs.DurationVar(&cfg.Drain, "drain", 10*time.Minute, "after -duration, wait at most this long for running workflows to close")
 	fs.DurationVar(&cfg.Settle, "settle", 45*time.Second, "wait after every workflow closed before the database checks")
+	fs.DurationVar(&cfg.AcctEvery, "acct-every", 0, "start an r5-acct chain this often (0 = none)")
+	fs.IntVar(&cfg.AcctK, "acct-k", 20, "operations per r5-acct chain")
+	fs.IntVar(&cfg.AcctPerGen, "acct-per-gen", 5, "operations per r5-acct run before ContinueAsNew")
+	fs.DurationVar(&cfg.AcctGap, "acct-gap", 3*time.Second, "pause between two operations of one r5-acct chain")
 	if err := fs.Parse(args); err != nil {
 		return cfg, nil, err
 	}
@@ -331,6 +340,10 @@ type soakSample struct {
 	Rows             map[string]int64  `json:"rows"`
 	TaskQBacklog     map[string]int64  `json:"taskq_backlog"`
 	ThreadsConnected int64             `json:"mysql_threads_connected"`
+	DBConnections    int64             `json:"db_connections"`
+	HistoryBytes     int64             `json:"history_bytes"`
+	MaxRunEvents     int64             `json:"max_events_per_run"`
+	Acct             acctSample        `json:"acct"`
 	Redeliveries     int64             `json:"redeliveries"`
 	ReExecutions     int               `json:"re_executions"`
 	ActivityRetries  int               `json:"activity_retries"`
@@ -347,6 +360,8 @@ type processSample struct {
 	Running bool    `json:"running"`
 	RSSMiB  float64 `json:"rss_mib"`
 	CPUPct  float64 `json:"cpu_pct"`
+	// Goroutines 来自进程的 pprof 端点（r5）；-1 表示读不到。
+	Goroutines int `json:"goroutines"`
 }
 
 // toolUsage 是工具自身的内存与 goroutine：验证工具的内存不随 Run 总数增长。
@@ -597,6 +612,7 @@ type soak struct {
 	summary    soakSummary
 	executions executionTotals
 	samples    []soakSample
+	acct       *acctDriver
 }
 
 func runSoak(ctx context.Context, args []string) error {
@@ -615,11 +631,13 @@ func runSoak(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	db, err := createDatabase(ctx, cfg.DSN, cfg.DB)
-	if err != nil {
-		return err
+	var db *database
+	if !cfg.Memory {
+		if db, err = createDatabase(ctx, cfg.DSN, cfg.DB); err != nil {
+			return err
+		}
+		defer finishDatabase(db, cfg.Keep)
 	}
-	defer finishDatabase(db, cfg.Keep)
 	cl, err := startCluster(ctx, cfg.commonConfig, db, serverBin)
 	if err != nil {
 		return err
@@ -649,6 +667,10 @@ func runSoak(ctx context.Context, args []string) error {
 		executions: executionTotals{Distribution: map[string]int{}, Causes: map[string]int{}},
 	}
 	s.inj.ended = s.recoveries.ended
+	if cfg.AcctEvery > 0 {
+		s.acct = newAcctDriver(c, cl, cfg.Namespace, &r4Report{Runs: map[string]int{}, completed: map[activityKey]int{}, Extra: map[string]any{}})
+		s.acct.violateFn = s.violate
+	}
 	if cfg.Retention > 0 {
 		s.summary.Retention = fmt.Sprintf("WORKFLOW_RETENTION=%s, jitter 1m, scan interval 1m: closed runs become reclaimable %s after they close", cfg.Retention, cfg.Retention)
 	} else {
@@ -700,6 +722,10 @@ func (s *soak) run(ctx context.Context, steps []faultStep) error {
 	go func() { s.faultLoop(runCtx, start, end, steps); close(faultsDone) }()
 
 	var waiters, signals sync.WaitGroup
+	if s.acct != nil {
+		waiters.Add(1)
+		go func() { defer waiters.Done(); s.acctLoop(runCtx, start, end, &waiters) }()
+	}
 	s.startLoop(runCtx, start, end, verifyQueue, &waiters, &signals)
 	<-faultsDone
 	fmt.Printf("%s soak window over; draining %d running workflows (at most %s)\n", time.Now().Format("15:04:05.000"), s.inFlightCount(), s.cfg.Drain)
@@ -936,8 +962,30 @@ func (s *soak) sample(ctx context.Context, start time.Time) {
 	overdue, _ := s.overdue(now)
 	sample.Overdue = overdue
 	sample.Faults = s.inj.busyNames()
-	for _, p := range append(slices.Clone(s.cl.replicas), s.cl.workers...) {
-		sample.Processes = append(sample.Processes, s.cpu.sample(ctx, p))
+	for i, p := range s.cl.replicas {
+		ps := s.cpu.sample(ctx, p)
+		ps.Goroutines = goroutineCount(ctx, replicaPprofPort(s.cfg.BasePort, i))
+		sample.Processes = append(sample.Processes, ps)
+	}
+	for i, p := range s.cl.workers {
+		ps := s.cpu.sample(ctx, p)
+		ps.Goroutines = goroutineCount(ctx, s.cfg.BasePort+501+i)
+		sample.Processes = append(sample.Processes, ps)
+	}
+	s.sampleDB(ctx, &sample)
+	if s.acct != nil {
+		sample.Acct = s.acct.window()
+	}
+	logs := make([]string, len(s.cl.replicas))
+	for i, replica := range s.cl.replicas {
+		logs[i] = replica.logPath
+	}
+	s.sampleRest(&sample, logs, now)
+}
+
+func (s *soak) sampleDB(ctx context.Context, sample *soakSample) {
+	if s.db == nil {
+		return
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -952,10 +1000,19 @@ func (s *soak) sample(ctx context.Context, start time.Time) {
 	if err := s.db.admin.QueryRowContext(queryCtx, "SHOW GLOBAL STATUS LIKE 'Threads_connected'").Scan(&name, &sample.ThreadsConnected); err != nil {
 		sample.Errors["threads"] = err.Error()
 	}
-	logs := make([]string, len(s.cl.replicas))
-	for i, replica := range s.cl.replicas {
-		logs[i] = replica.logPath
+	if err := s.db.admin.QueryRowContext(queryCtx, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB = ?", s.db.name).Scan(&sample.DBConnections); err != nil {
+		sample.Errors["processlist"] = err.Error()
 	}
+	if err := s.db.db.QueryRowContext(queryCtx, "SELECT COALESCE(SUM(event_size_bytes),0) FROM tenuto_events").Scan(&sample.HistoryBytes); err != nil {
+		sample.Errors["history"] = err.Error()
+	}
+	if err := s.db.db.QueryRowContext(queryCtx, "SELECT COALESCE(MAX(c),0) FROM (SELECT COUNT(*) c FROM tenuto_events GROUP BY run_id) t").Scan(&sample.MaxRunEvents); err != nil {
+		sample.Errors["history_max"] = err.Error()
+	}
+}
+
+func (s *soak) sampleRest(sampleP *soakSample, logs []string, now time.Time) {
+	sample := *sampleP
 	sample.Redeliveries = s.redeliveries.scan(logs)
 	sample.PendingRecords, _, _ = s.tailer.stats()
 	var mem runtime.MemStats
@@ -973,8 +1030,12 @@ func (s *soak) sample(ctx context.Context, start time.Time) {
 	s.mu.Unlock()
 	line, _ := json.Marshal(sample)
 	_, _ = s.samplesFile.Write(append(line, '\n'))
-	fmt.Printf("%s sample: started %d closed %d verified %d in flight %d overdue %d redeliveries %d backlog %v\n",
-		now.Format("15:04:05.000"), sample.Started, sample.Closed, sample.Verified, sample.InFlight, sample.Overdue, sample.Redeliveries, sample.TaskQBacklog)
+	fmt.Printf("%s sample: started %d closed %d verified %d in flight %d overdue %d redeliveries %d backlog %v conns %d history %dKiB acct %s\n",
+		now.Format("15:04:05.000"), sample.Started, sample.Closed, sample.Verified, sample.InFlight, sample.Overdue, sample.Redeliveries, sample.TaskQBacklog,
+		sample.DBConnections, sample.HistoryBytes/1024, compactJSON(sample.Acct))
+	for _, ps := range sample.Processes {
+		fmt.Printf("    %s pid %d rss %.0fMiB cpu %.0f%% goroutines %d\n", ps.Name, ps.PID, ps.RSSMiB, ps.CPUPct, ps.Goroutines)
+	}
 }
 
 // finish 写 soak-summary.json。正常结束（没有违规、没有中断）时先等 -settle 再只读核对库。
@@ -985,7 +1046,9 @@ func (s *soak) finish(ctx context.Context, runErr error) error {
 			return err
 		}
 		s.sample(ctx, s.summary.StartedAt)
-		database, err := checkDatabase(ctx, s.db.db, s.cfg.Namespace)
+	}
+	if runErr == nil && s.db != nil {
+		database, err := checkDatabase(ctx, s.db.db, s.cfg.Namespace, s.cl.faultLog(), s.cfg.Replicas)
 		s.mu.Lock()
 		if err != nil {
 			s.summary.Violations = append(s.summary.Violations, fmt.Sprintf("database checks failed: %v", err))

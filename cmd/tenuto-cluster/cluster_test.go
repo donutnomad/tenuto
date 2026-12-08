@@ -52,14 +52,14 @@ func TestReplicaEnv(t *testing.T) {
 			Pprof:     "127.0.0.1:" + strconv.Itoa(replicaPprofPort(17400, i)),
 		}
 		out := map[string]string{}
-		for _, item := range replicaEnv(addrs, secrets, i, 20, []string{"WORKFLOW_RECONCILE_INTERVAL=10s"}) {
+		for _, item := range replicaEnv(addrs, secrets, i, 20, []string{"WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL=1m"}) {
 			key, value, _ := strings.Cut(item, "=")
 			out[key] = value
 		}
 		return out
 	}
 	a, b := env(0), env(1)
-	for _, key := range []string{"WORKFLOW_TASK_TOKEN_SECRET", "WORKFLOW_HISTORY_PAGE_TOKEN_KEY_BASE64", "WORKFLOW_BACKEND", "WORKFLOW_RECONCILE_INTERVAL", "WORKFLOW_DB_MAX_OPEN_CONNS", "WORKFLOW_DB_MAX_IDLE_CONNS"} {
+	for _, key := range []string{"WORKFLOW_TASK_TOKEN_SECRET", "WORKFLOW_HISTORY_PAGE_TOKEN_KEY_BASE64", "WORKFLOW_BACKEND", "WORKFLOW_RECONCILE_FULL_SCAN_INTERVAL", "WORKFLOW_DB_MAX_OPEN_CONNS", "WORKFLOW_DB_MAX_IDLE_CONNS"} {
 		if a[key] == "" || a[key] != b[key] {
 			t.Errorf("%s must be set and shared: %q vs %q", key, a[key], b[key])
 		}

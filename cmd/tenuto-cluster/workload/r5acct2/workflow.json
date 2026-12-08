@@ -1,0 +1,2080 @@
+{
+  "type": "r5-acct",
+  "name": "R5 Account",
+  "policy": "auto_upgrade",
+  "version": "v2",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "balance": {
+            "var": "in.Balance"
+          }
+        }
+      },
+      {
+        "let": {
+          "updates": {
+            "var": "in.Updates"
+          }
+        }
+      },
+      {
+        "let": {
+          "signals": {
+            "var": "in.Signals"
+          }
+        }
+      },
+      {
+        "let": {
+          "inGen": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "pending": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "applied": {
+            "var": "in.Applied"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "IsNil": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "applied"
+              }
+            ]
+          },
+          "then": [
+            {
+              "set": {
+                "applied": {
+                  "map": {
+                    "entries": [],
+                    "type": [
+                      "string",
+                      "r5acct2.DepositResult"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "setErr": {
+            "SetUpdateHandler": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "deposit"
+                }
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "let": [
+                        [
+                          "prev",
+                          "ok"
+                        ],
+                        {
+                          "map.get": [
+                            {
+                              "var": "applied"
+                            },
+                            {
+                              "var": "id"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "var": "ok"
+                        },
+                        "then": [
+                          {
+                            "return": {
+                              "tuple": [
+                                {
+                                  "var": "prev"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "set": {
+                        "pending": {
+                          "+": [
+                            {
+                              "var": "pending"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "booked": {
+                          "zero": "r5acct2.BookOutput"
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "err": {
+                          "Get": [
+                            {
+                              "ExecuteActivity": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "var": "ctx"
+                                },
+                                {
+                                  "symbol": "r5acct2.Book"
+                                },
+                                {
+                                  "struct": [
+                                    "r5acct2.BookInput",
+                                    {
+                                      "Amount": {
+                                        "var": "amount"
+                                      },
+                                      "Key": {
+                                        "var": "in.Key"
+                                      },
+                                      "SleepMs": {
+                                        "var": "in.BookMs"
+                                      },
+                                      "Step": {
+                                        "+": [
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "dep-"
+                                            }
+                                          },
+                                          {
+                                            "var": "id"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "struct": [
+                                    "workflow.ActivityOptions",
+                                    {
+                                      "RetryPolicy": {
+                                        "struct": [
+                                          "workflow.RetryPolicy",
+                                          {
+                                            "BackoffCoefficient": {
+                                              "literal": {
+                                                "type": "float64",
+                                                "value": "2"
+                                              }
+                                            },
+                                            "InitialInterval": {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "1000000000"
+                                              }
+                                            },
+                                            "MaxInterval": {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "5000000000"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "StartToCloseTimeout": {
+                                        "literal": {
+                                          "type": "int64",
+                                          "value": "10000000000"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "var": "ctx"
+                            },
+                            {
+                              "out": "booked"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "and": [
+                            {
+                              "==": [
+                                {
+                                  "var": "err"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "GetVersion": [
+                                    {
+                                      "pkg": "workflow"
+                                    },
+                                    {
+                                      "var": "ctx"
+                                    },
+                                    {
+                                      "+": [
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "audit-"
+                                          }
+                                        },
+                                        {
+                                          "var": "id"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "-1"
+                                      }
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "1"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "let": {
+                              "audited": {
+                                "zero": "r5acct2.BookOutput"
+                              }
+                            }
+                          },
+                          {
+                            "let": {
+                              "auditErr": {
+                                "Get": [
+                                  {
+                                    "ExecuteActivity": [
+                                      {
+                                        "pkg": "workflow"
+                                      },
+                                      {
+                                        "var": "ctx"
+                                      },
+                                      {
+                                        "symbol": "r5acct2.Audit"
+                                      },
+                                      {
+                                        "struct": [
+                                          "r5acct2.BookInput",
+                                          {
+                                            "Amount": {
+                                              "var": "amount"
+                                            },
+                                            "Key": {
+                                              "var": "in.Key"
+                                            },
+                                            "SleepMs": {
+                                              "var": "in.BookMs"
+                                            },
+                                            "Step": {
+                                              "+": [
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "audit-"
+                                                  }
+                                                },
+                                                {
+                                                  "var": "id"
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "struct": [
+                                          "workflow.ActivityOptions",
+                                          {
+                                            "RetryPolicy": {
+                                              "struct": [
+                                                "workflow.RetryPolicy",
+                                                {
+                                                  "BackoffCoefficient": {
+                                                    "literal": {
+                                                      "type": "float64",
+                                                      "value": "2"
+                                                    }
+                                                  },
+                                                  "InitialInterval": {
+                                                    "literal": {
+                                                      "type": "int64",
+                                                      "value": "1000000000"
+                                                    }
+                                                  },
+                                                  "MaxInterval": {
+                                                    "literal": {
+                                                      "type": "int64",
+                                                      "value": "5000000000"
+                                                    }
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            "StartToCloseTimeout": {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "10000000000"
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "var": "ctx"
+                                  },
+                                  {
+                                    "out": "audited"
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "set": {
+                              "err": {
+                                "var": "auditErr"
+                              }
+                            }
+                          },
+                          {
+                            "set": {
+                              "amount": {
+                                "+": [
+                                  {
+                                    "var": "amount"
+                                  },
+                                  {
+                                    "*": [
+                                      {
+                                        "literal": {
+                                          "type": "int64",
+                                          "value": "0"
+                                        }
+                                      },
+                                      {
+                                        "var": "audited.Value"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "set": {
+                        "pending": {
+                          "-": [
+                            {
+                              "var": "pending"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "!=": [
+                            {
+                              "var": "err"
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "return": {
+                              "tuple": [
+                                {
+                                  "struct": [
+                                    "r5acct2.DepositResult",
+                                    {}
+                                  ]
+                                },
+                                {
+                                  "var": "err"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "set": {
+                        "balance": {
+                          "+": [
+                            {
+                              "var": "balance"
+                            },
+                            {
+                              "+": [
+                                {
+                                  "var": "amount"
+                                },
+                                {
+                                  "*": [
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "0"
+                                      }
+                                    },
+                                    {
+                                      "var": "booked.Value"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "set": {
+                        "updates": {
+                          "+": [
+                            {
+                              "var": "updates"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "set": {
+                        "inGen": {
+                          "+": [
+                            {
+                              "var": "inGen"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "result": {
+                          "struct": [
+                            "r5acct2.DepositResult",
+                            {
+                              "Balance": {
+                                "var": "balance"
+                              },
+                              "Gen": {
+                                "var": "in.Gen"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "expr": {
+                        "map.set": [
+                          {
+                            "var": "applied"
+                          },
+                          {
+                            "var": "id"
+                          },
+                          {
+                            "var": "result"
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "var": "result"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [
+                    [
+                      "ctx",
+                      "workflow.Context"
+                    ],
+                    [
+                      "amount",
+                      "int64"
+                    ],
+                    [
+                      "id",
+                      "string"
+                    ]
+                  ],
+                  "returns": [
+                    "r5acct2.DepositResult",
+                    "error"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "setErr"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "r5acct2.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "setErr"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "Go": [
+            {
+              "pkg": "workflow"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "fori": {
+                      "cond": {
+                        "\u003c": [
+                          {
+                            "var": "i"
+                          },
+                          {
+                            "var": "in.Total"
+                          }
+                        ]
+                      },
+                      "do": [
+                        {
+                          "let": {
+                            "zzLoopStep1": {
+                              "literal": {
+                                "type": "int64",
+                                "value": "0"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "p": {
+                              "zero": "r5acct2.AddPayload"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "err": {
+                              "Get": [
+                                {
+                                  "WaitSignal": [
+                                    {
+                                      "pkg": "workflow"
+                                    },
+                                    {
+                                      "var": "ctx"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "add"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "var": "ctx"
+                                },
+                                {
+                                  "out": "p"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "if": {
+                            "cond": {
+                              "!=": [
+                                {
+                                  "var": "err"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            },
+                            "then": [
+                              {
+                                "return": {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "set": {
+                            "balance": {
+                              "+": [
+                                {
+                                  "var": "balance"
+                                },
+                                {
+                                  "var": "p.Amount"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "set": {
+                            "signals": {
+                              "+": [
+                                {
+                                  "var": "signals"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "set": {
+                            "inGen": {
+                              "+": [
+                                {
+                                  "var": "inGen"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "from": {
+                        "literal": {
+                          "type": "int64",
+                          "value": "0"
+                        }
+                      },
+                      "post": [
+                        {
+                          "set": {
+                            "i": {
+                              "+": [
+                                {
+                                  "var": "i"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "var": "i"
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ctx",
+                    "workflow.Context"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Await": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "return": {
+                        "and": [
+                          {
+                            "==": [
+                              {
+                                "var": "pending"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "0"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "or": [
+                              {
+                                "\u003e=": [
+                                  {
+                                    "+": [
+                                      {
+                                        "var": "updates"
+                                      },
+                                      {
+                                        "var": "signals"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "var": "in.Total"
+                                  }
+                                ]
+                              },
+                              {
+                                "\u003e=": [
+                                  {
+                                    "var": "inGen"
+                                  },
+                                  {
+                                    "var": "in.PerGen"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [],
+                  "returns": [
+                    "boolean"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "and": [
+              {
+                "==": [
+                  {
+                    "var": "err"
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              },
+              {
+                "\u003c": [
+                  {
+                    "+": [
+                      {
+                        "var": "updates"
+                      },
+                      {
+                        "var": "signals"
+                      }
+                    ]
+                  },
+                  {
+                    "var": "in.Total"
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "let": {
+                "child": {
+                  "zero": "r5acct2.ChildOutput"
+                }
+              }
+            },
+            {
+              "set": {
+                "err": {
+                  "Get": [
+                    {
+                      "ExecuteChildWorkflow": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "cluster-steps"
+                          }
+                        },
+                        {
+                          "struct": [
+                            "r5acct2.ChildInput",
+                            {
+                              "ActivityMs": {
+                                "var": "in.BookMs"
+                              },
+                              "Key": {
+                                "Sprintf": [
+                                  {
+                                    "pkg": "fmt"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "%s/g%d"
+                                    }
+                                  },
+                                  {
+                                    "var": "in.Key"
+                                  },
+                                  {
+                                    "var": "in.Gen"
+                                  }
+                                ]
+                              },
+                              "Steps": {
+                                "var": "in.ChildSteps"
+                              },
+                              "TimerMs": {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "0"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "out": "child"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "==": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "set": {
+                      "err": {
+                        "Sleep": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "*": [
+                              {
+                                "var": "in.TimerMs"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1000000"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "==": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "set": {
+                      "err": {
+                        "Await": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "fn": {
+                              "do": [
+                                {
+                                  "return": {
+                                    "==": [
+                                      {
+                                        "var": "pending"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "int64",
+                                          "value": "0"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "params": [],
+                              "returns": [
+                                "boolean"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "==": [
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "let": {
+                      "drained": {
+                        "literal": {
+                          "type": "boolean",
+                          "value": "false"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "fori": {
+                      "cond": {
+                        "and": [
+                          {
+                            "\u003c": [
+                              {
+                                "var": "i"
+                              },
+                              {
+                                "var": "in.Total"
+                              }
+                            ]
+                          },
+                          {
+                            "!": [
+                              {
+                                "var": "drained"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "do": [
+                        {
+                          "let": {
+                            "zzLoopStep2": {
+                              "literal": {
+                                "type": "int64",
+                                "value": "0"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "sel": {
+                              "NewSelector": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "var": "ctx"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "expr": {
+                            "AddSignalFuture": [
+                              {
+                                "var": "sel"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "WaitSignal": [
+                                  {
+                                    "pkg": "workflow"
+                                  },
+                                  {
+                                    "var": "ctx"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "add"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "fn": {
+                                  "do": [
+                                    {
+                                      "let": {
+                                        "p": {
+                                          "zero": "r5acct2.AddPayload"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "let": {
+                                        "getErr": {
+                                          "Get": [
+                                            {
+                                              "var": "f"
+                                            },
+                                            {
+                                              "var": "ctx"
+                                            },
+                                            {
+                                              "out": "p"
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "if": {
+                                        "cond": {
+                                          "==": [
+                                            {
+                                              "var": "getErr"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "null",
+                                                "value": null
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "then": [
+                                          {
+                                            "set": {
+                                              "balance": {
+                                                "+": [
+                                                  {
+                                                    "var": "balance"
+                                                  },
+                                                  {
+                                                    "var": "p.Amount"
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "set": {
+                                              "signals": {
+                                                "+": [
+                                                  {
+                                                    "var": "signals"
+                                                  },
+                                                  {
+                                                    "literal": {
+                                                      "type": "int64",
+                                                      "value": "1"
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "set": {
+                                              "inGen": {
+                                                "+": [
+                                                  {
+                                                    "var": "inGen"
+                                                  },
+                                                  {
+                                                    "literal": {
+                                                      "type": "int64",
+                                                      "value": "1"
+                                                    }
+                                                  }
+                                                ]
+                                              }
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ],
+                                  "params": [
+                                    [
+                                      "f",
+                                      "workflow.SignalFuture"
+                                    ]
+                                  ],
+                                  "returns": []
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "expr": {
+                            "AddDefault": [
+                              {
+                                "var": "sel"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "fn": {
+                                  "do": [
+                                    {
+                                      "set": {
+                                        "drained": {
+                                          "literal": {
+                                            "type": "boolean",
+                                            "value": "true"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "params": [],
+                                  "returns": []
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "expr": {
+                            "Select": [
+                              {
+                                "var": "sel"
+                              },
+                              {
+                                "var": "ctx"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "from": {
+                        "literal": {
+                          "type": "int64",
+                          "value": "0"
+                        }
+                      },
+                      "post": [
+                        {
+                          "set": {
+                            "i": {
+                              "+": [
+                                {
+                                  "var": "i"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "var": "i"
+                    }
+                  },
+                  {
+                    "set": {
+                      "err": {
+                        "Err": [
+                          {
+                            "var": "ctx"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "==": [
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "return": {
+                            "tuple": [
+                              {
+                                "struct": [
+                                  "r5acct2.Output",
+                                  {}
+                                ]
+                              },
+                              {
+                                "ContinueAsNew": [
+                                  {
+                                    "pkg": "workflow"
+                                  },
+                                  {
+                                    "var": "ctx"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "r5-acct"
+                                    }
+                                  },
+                                  {
+                                    "struct": [
+                                      "r5acct2.Input",
+                                      {
+                                        "Applied": {
+                                          "var": "applied"
+                                        },
+                                        "Balance": {
+                                          "var": "balance"
+                                        },
+                                        "BookMs": {
+                                          "var": "in.BookMs"
+                                        },
+                                        "ChildSteps": {
+                                          "var": "in.ChildSteps"
+                                        },
+                                        "Gen": {
+                                          "+": [
+                                            {
+                                              "var": "in.Gen"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "int64",
+                                                "value": "1"
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        "Key": {
+                                          "var": "in.Key"
+                                        },
+                                        "PerGen": {
+                                          "var": "in.PerGen"
+                                        },
+                                        "Signals": {
+                                          "var": "signals"
+                                        },
+                                        "TimerMs": {
+                                          "var": "in.TimerMs"
+                                        },
+                                        "Total": {
+                                          "var": "in.Total"
+                                        },
+                                        "Updates": {
+                                          "var": "updates"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "if": {
+                "cond": {
+                  "IsCanceledError": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "let": [
+                      [
+                        "cleanupCtx",
+                        "_"
+                      ],
+                      {
+                        "NewDisconnectedContext": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "let": {
+                      "cleaned": {
+                        "zero": "r5acct2.BookOutput"
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "cleanupErr": {
+                        "Get": [
+                          {
+                            "ExecuteActivity": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "cleanupCtx"
+                              },
+                              {
+                                "symbol": "r5acct2.Book"
+                              },
+                              {
+                                "struct": [
+                                  "r5acct2.BookInput",
+                                  {
+                                    "Amount": {
+                                      "var": "balance"
+                                    },
+                                    "Key": {
+                                      "var": "in.Key"
+                                    },
+                                    "SleepMs": {
+                                      "var": "in.BookMs"
+                                    },
+                                    "Step": {
+                                      "Sprintf": [
+                                        {
+                                          "pkg": "fmt"
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "cleanup-g%d"
+                                          }
+                                        },
+                                        {
+                                          "var": "in.Gen"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "struct": [
+                                  "workflow.ActivityOptions",
+                                  {
+                                    "RetryPolicy": {
+                                      "struct": [
+                                        "workflow.RetryPolicy",
+                                        {
+                                          "BackoffCoefficient": {
+                                            "literal": {
+                                              "type": "float64",
+                                              "value": "2"
+                                            }
+                                          },
+                                          "InitialInterval": {
+                                            "literal": {
+                                              "type": "int64",
+                                              "value": "1000000000"
+                                            }
+                                          },
+                                          "MaxInterval": {
+                                            "literal": {
+                                              "type": "int64",
+                                              "value": "5000000000"
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    "StartToCloseTimeout": {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "10000000000"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "var": "cleanupCtx"
+                          },
+                          {
+                            "out": "cleaned"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "or": [
+                          {
+                            "!=": [
+                              {
+                                "var": "cleanupErr"
+                              },
+                              {
+                                "literal": {
+                                  "type": "null",
+                                  "value": null
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "\u003c": [
+                              {
+                                "var": "cleaned.Value"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "0"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "return": {
+                            "tuple": [
+                              {
+                                "struct": [
+                                  "r5acct2.Output",
+                                  {}
+                                ]
+                              },
+                              {
+                                "var": "cleanupErr"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "r5acct2.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "r5acct2.Output",
+                {
+                  "Balance": {
+                    "var": "balance"
+                  },
+                  "Gen": {
+                    "var": "in.Gen"
+                  },
+                  "Signals": {
+                    "var": "signals"
+                  },
+                  "Updates": {
+                    "var": "updates"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.AddPayload": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.AddPayload",
+        "language_name": "*r5acct2.AddPayload",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.AddPayload",
+        "fingerprint": "4661de70dd5017fe8d12da6f358f94b87d3e90e7d668a4177a3566ff81e17737"
+      },
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookOutput": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookOutput",
+        "language_name": "*r5acct2.BookOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookOutput",
+        "fingerprint": "ebd07c78435e67b96e78d1c833f7f58b8f9d4ac928dbcc579a6aa6a16899ac2b"
+      },
+      "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildOutput": {
+        "id": "*github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildOutput",
+        "language_name": "*r5acct2.ChildOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildOutput",
+        "fingerprint": "85db4e8e0ac4c23808329f3bf70274884ba835041210db6949d66a3e0457beed"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.AddPayload": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.AddPayload",
+        "language_name": "r5acct2.AddPayload",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Amount",
+            "json_name": "amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "88f511bc30b0c96c4b868651456926e2fbe1113ecfd35b1f4733af496061c90c"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookInput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookInput",
+        "language_name": "r5acct2.BookInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Step",
+            "json_name": "step",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "amount",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "SleepMs",
+            "json_name": "sleep_ms",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "f4be1aff142816cce7c04acc315973931f00ed42248738a2fb9b9c69d1eab77e"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookOutput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.BookOutput",
+        "language_name": "r5acct2.BookOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Value",
+            "json_name": "value",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "1791ccf1b4e80d834b88a5f05e79d92a51eb498b43dd9f233be42596a6c1a368"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildInput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildInput",
+        "language_name": "r5acct2.ChildInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Steps",
+            "json_name": "steps",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "TimerMs",
+            "json_name": "timer_ms",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "ActivityMs",
+            "json_name": "activity_ms",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "725904cfe888836d57af758fedd4ad00dceaa6be1fc1e56d50e43352653effb9"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildOutput": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.ChildOutput",
+        "language_name": "r5acct2.ChildOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Total",
+            "json_name": "total",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Steps",
+            "json_name": "steps",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "3a6ac51bc14552dbb11b879ddcd37aeb3a5c69bea9b6b17b109efc52c4db8ce7"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult",
+        "language_name": "r5acct2.DepositResult",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Balance",
+            "json_name": "balance",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Gen",
+            "json_name": "gen",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "f3043321e21bef8b26d1fd6ff8739d718dab2b1af86bd794d66f21cfe4787447"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Input": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Input",
+        "language_name": "r5acct2.Input",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Key",
+            "json_name": "key",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Gen",
+            "json_name": "gen",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "PerGen",
+            "json_name": "per_gen",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Total",
+            "json_name": "total",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Balance",
+            "json_name": "balance",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Updates",
+            "json_name": "updates",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Signals",
+            "json_name": "signals",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "TimerMs",
+            "json_name": "timer_ms",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "ChildSteps",
+            "json_name": "child_steps",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "BookMs",
+            "json_name": "book_ms",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Applied",
+            "json_name": "applied",
+            "type_id": "map[string]github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult"
+          }
+        ],
+        "fingerprint": "a321405dcf4f71f86df0d58ed10b768f031cef88074d201c156ea85ece0b187c"
+      },
+      "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Output": {
+        "id": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Output",
+        "language_name": "r5acct2.Output",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Balance",
+            "json_name": "balance",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Gen",
+            "json_name": "gen",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Updates",
+            "json_name": "updates",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Signals",
+            "json_name": "signals",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "3955b9159e56c9f35c75195da4e6522fe0aab52378042b5f489cfd6ef3db6beb"
+      },
+      "map[string]github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult": {
+        "id": "map[string]github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult",
+        "language_name": "map\u003cstring,r5acct2.DepositResult\u003e",
+        "kind": "map",
+        "elem": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.DepositResult",
+        "key": "string",
+        "fingerprint": "4521878824935f1e9eef0c8069d15bfefba609a1dd1fbc01afaddb41f22eed6f"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Input",
+      "output": "github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload/r5acct2.Output"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  },
+  "activities": {
+    "r5acct2.Audit": {
+      "symbol": "r5acct2.Audit",
+      "type": "r5.audit",
+      "task_queue": "cluster",
+      "input": "wire:b3649aff4b77bdd286dcf5bd2a1e1369",
+      "output": "wire:d862ffe26f87d16103f657067e2880fa"
+    },
+    "r5acct2.Book": {
+      "symbol": "r5acct2.Book",
+      "type": "r5.book",
+      "task_queue": "cluster",
+      "input": "wire:b3649aff4b77bdd286dcf5bd2a1e1369",
+      "output": "wire:d862ffe26f87d16103f657067e2880fa"
+    }
+  }
+}

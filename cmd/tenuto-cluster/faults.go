@@ -431,7 +431,7 @@ func targetLabel(targets []int, replicas int) string {
 	return strings.Join(names, ",")
 }
 
-// pickReplica 选一个可以注入故障的副本。leader 为 true 时选 workflow:reconciler 锁的持有者，
+// pickReplica 选一个可以注入故障的副本。leader 为 true 时选到期扫描锁（workflow:due-scanner-v2）的持有者，
 // 查不到（锁刚过期、持有者正在故障中）时退回随机副本，note 说明这一点。
 func (in *injector) pickReplica(ctx context.Context, leader bool) (int, string, error) {
 	c := in.cluster
