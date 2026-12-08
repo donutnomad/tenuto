@@ -54,6 +54,8 @@ Tenuto Console → Gateway → Tenuto Server
 
 长轮询不占数据库连接：Workflow Task 与 Activity 的 poll、`wait-closed`、Update 等待都在内存里等通知，有任务或结果时才执行短查询。稳态连接数随请求并发与事务时长变化，三副本 soak（每秒 2 个 Workflow）实测 MySQL 上合计 40–90 条；`tenuto.persistence.pool.connections`（按池区分 `in_use` / `idle`）与 `tenuto.persistence.pool.wait.count` 的增长说明池已是瓶颈，见 [可观测性](/operations/observability#指标)。
 
+副本与 MySQL 之间静默丢包（网络黑洞、半开连接）时，已开始的事务会停在 MySQL 里持有行锁。Server 在每条数据库连接上设置会话 `wait_timeout` = `WORKFLOW_DB_CONN_MAX_IDLE_TIME + 60s`（缺省 120 s），事务停滞、MySQL 不再收到该连接的语句时，MySQL 最迟在这个时长后回滚该事务；服务端缺省的 8 小时不再适用。DSN 里显式写 `wait_timeout=<秒>` 时保留该值，但必须大于 `WORKFLOW_DB_CONN_MAX_IDLE_TIME`，否则启动失败。前提是事务停滞、MySQL 不再收到该连接的语句（服务端正在执行的语句不受 `wait_timeout` 管）。`app.WithDatabase` 注入的 DB 句柄不适用（连接由调用方创建，Server 不设置）；滚动升级期间旧副本的连接仍是服务端缺省值。仍建议配置较短的 TCP keepalive（见[已知限制](/operations/production-readiness)）。
+
 ## Task Queue 规划
 
 Workflow physical queue 与每个 Activity physical queue使用独立名称。逻辑路由键支持两种形式：

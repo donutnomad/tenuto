@@ -52,12 +52,12 @@ status: Stable
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `WORKFLOW_DB_DSN` | 生产后端必填 | MySQL DSN；`tenuto-server migrate` 在这个库上执行 Tenuto 的迁移。`parseTime=true`、`loc=UTC`、`interpolateParams=true` 由 Server 设置；字符集用 `utf8mb4`，GBK、Big5、SJIS 等不能与客户端插值同用的字符集启动失败（见[部署 Tenuto Server](../deploy/server.md#必需配置)）。DSN 没有给出 `readTimeout` / `writeTimeout` 时，Server 设为 `60s` / `30s`：数据库失联或主从切换时，挂在连接上的读写在这个期限内以连接错误返回（应答 503）；`readTimeout` 大于 `innodb_lock_wait_timeout` 的缺省值 50s，锁等待照常以 `1205` 返回。`tenuto-server migrate` 不设这两项 |
+| `WORKFLOW_DB_DSN` | 生产后端必填 | MySQL DSN；`tenuto-server migrate` 在这个库上执行 Tenuto 的迁移。`parseTime=true`、`loc=UTC`、`interpolateParams=true` 由 Server 设置；字符集用 `utf8mb4`，GBK、Big5、SJIS 等不能与客户端插值同用的字符集启动失败（见[部署 Tenuto Server](../deploy/server.md#必需配置)）。DSN 没有给出 `readTimeout` / `writeTimeout` 时，Server 设为 `60s` / `30s`：数据库失联或主从切换时，挂在连接上的读写在这个期限内以连接错误返回（应答 503）；`readTimeout` 大于 `innodb_lock_wait_timeout` 的缺省值 50s，锁等待照常以 `1205` 返回。`tenuto-server migrate` 不设这两项。每条连接建立时 Server 还设置会话 `wait_timeout` 为 `WORKFLOW_DB_CONN_MAX_IDLE_TIME + 60s`（缺省 `120`）：副本与 MySQL 之间静默丢包时，事务停滞、MySQL 不再收到该连接的语句时，已开始的事务最迟在这个时长后被 MySQL 回滚并释放行锁（服务端缺省是 8 小时；服务端正在执行的语句不受 `wait_timeout` 管；`app.WithDatabase` 注入的 DB 句柄不适用；滚动升级期间旧副本仍是服务端缺省值）。DSN 里写了 `wait_timeout=<秒>` 时保留该值，不大于 `WORKFLOW_DB_CONN_MAX_IDLE_TIME` 时启动报错（MySQL 会先断开池里的空闲连接）；`migrate` 不设 |
 | `WORKFLOW_HISTORY_PAGE_TOKEN_KEY_BASE64` | 生产后端必填 | Base64 编码的 History Page Token HMAC Key，解码后至少 32 字节 |
 | `WORKFLOW_DB_MAX_OPEN_CONNS` | `50` | 最大连接数，最小 `2`：readiness 探针在每个池里长期占一条连接，小于 2 时 Server 启动失败（注入的连接池同样检查）；Workflow 与 TaskQ 两个连接池各自的上限，所有副本合计最多 `副本数 × 2 × 该值`，要小于 MySQL 的 `max_connections`（见[数据库连接数](../deploy/production.md#数据库连接数)） |
 | `WORKFLOW_DB_MAX_IDLE_CONNS` | `10` | 最大空闲连接数，同样作用于两个连接池；不能大于 `WORKFLOW_DB_MAX_OPEN_CONNS` |
 | `WORKFLOW_DB_CONN_MAX_LIFETIME` | `30m` | 连接最大生命周期 |
-| `WORKFLOW_DB_CONN_MAX_IDLE_TIME` | `5m` | 空闲连接生命周期 |
+| `WORKFLOW_DB_CONN_MAX_IDLE_TIME` | `1m` | 空闲连接生命周期；同时决定会话 `wait_timeout`（加 60s），调大会同步放大数据库黑洞、事务停滞且 MySQL 不再收到该连接语句时被挂起事务的行锁时长上界 |
 
 ## TaskQ
 
