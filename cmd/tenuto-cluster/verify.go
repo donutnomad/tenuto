@@ -243,14 +243,47 @@ type dbReport struct {
 	TimerStates      map[string]int64 `json:"timer_states_of_closed_runs"`
 	ChildStates      map[string]int64 `json:"child_states_of_closed_runs"`
 	OpenWorkflowTask int64            `json:"closed_runs_with_open_workflow_task"`
-	TaskQTasks       map[string]int64 `json:"taskq_tasks"`
-	Violations       []string         `json:"violations,omitempty"`
-	Warnings         []string         `json:"warnings,omitempty"`
+	BufferedEvents   int64            `json:"buffered_events"`
+	// BufferedWithoutStartedWFT 是有缓冲行、却没有 started WFT 的 Run 数。
+	BufferedWithoutStartedWFT int64 `json:"runs_buffered_without_started_workflow_task"`
+	// TimerLatency 是用户 Timer 的触发延迟（TimerFired 的时间减持久化的截止时间）。
+	TimerLatency timerLatencyReport `json:"timer_latency"`
+	TaskQTasks   map[string]int64   `json:"taskq_tasks"`
+	Violations   []string           `json:"violations,omitempty"`
+	Warnings     []string           `json:"warnings,omitempty"`
+}
+
+// checkBufferedEvents 核对 buffered events（解耦改造步 4）：WFT 关闭与 Run 关闭都 flush 缓冲区，结束后不残留；缓冲行只属于
+// 有 started WFT 的 Run。升级链里早于步 4 的版本没有这张表，此时跳过。
+func checkBufferedEvents(ctx context.Context, db *sql.DB, report *dbReport) error {
+	var tables int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'tenuto_buffered_events'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables == 0 {
+		return nil
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tenuto_buffered_events`).Scan(&report.BufferedEvents); err != nil {
+		return err
+	}
+	if report.BufferedEvents > 0 {
+		report.Violations = append(report.Violations, fmt.Sprintf("%d buffered events left after every run closed", report.BufferedEvents))
+	}
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(DISTINCT b.run_id) FROM tenuto_buffered_events b
+		JOIN tenuto_execution_states s ON s.run_id = b.run_id
+		WHERE s.open_workflow_task_event_id = 0
+		   OR COALESCE(CAST(JSON_EXTRACT(s.blocked_json, '$.workflow_task.started_scheduled_event_id') AS SIGNED), 0) <> s.open_workflow_task_event_id`).Scan(&report.BufferedWithoutStartedWFT); err != nil {
+		return err
+	}
+	if report.BufferedWithoutStartedWFT > 0 {
+		report.Violations = append(report.Violations, fmt.Sprintf("%d runs have buffered events without a started workflow task", report.BufferedWithoutStartedWFT))
+	}
+	return nil
 }
 
 // checkDatabase 只读查询工具创建的库：Run 行与 execution state 一致；已关闭 Run 的 Activity 与子 Workflow
 // state 都是终态（负载等待了每一个）；派发记录、TaskQ 任务与 Timer state 的残留计入报告。
-func checkDatabase(ctx context.Context, db *sql.DB, namespace string) (dbReport, error) {
+func checkDatabase(ctx context.Context, db *sql.DB, namespace string, faults []faultEvent, replicas int) (dbReport, error) {
 	report := dbReport{}
 	var mismatched []string
 	rows, err := db.QueryContext(ctx, `SELECT r.id, r.status, COALESCE(s.status, '<missing>') FROM tenuto_runs r
@@ -297,6 +330,14 @@ func checkDatabase(ctx context.Context, db *sql.DB, namespace string) (dbReport,
 	if report.OpenWorkflowTask > 0 {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("%d closed runs still record an open workflow task", report.OpenWorkflowTask))
 	}
+	if err := checkBufferedEvents(ctx, db, &report); err != nil {
+		return report, err
+	}
+	if report.TimerLatency, err = checkTimerLatency(ctx, db, namespace, faults, replicas); err != nil {
+		return report, err
+	}
+	report.Violations = append(report.Violations, report.TimerLatency.violations()...)
+	report.Warnings = append(report.Warnings, report.TimerLatency.warnings()...)
 	if report.TaskQTasks, err = countBy(ctx, db, "SELECT CONCAT(queue_name, IF(dispatched_at IS NULL, '/pending', '/dispatched')) AS bucket, COUNT(*) FROM taskq_tasks GROUP BY bucket"); err != nil {
 		return report, err
 	}

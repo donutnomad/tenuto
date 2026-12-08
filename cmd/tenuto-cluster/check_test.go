@@ -45,6 +45,24 @@ func TestCheckHistoryAcceptsValidHistory(t *testing.T) {
 	}
 }
 
+// N 版副本（不丢弃被取消 Timer 的缓冲 TimerFired）在混跑窗口里写下的「先取消后触发」算一次关闭；窗口内是违例。
+func TestCheckHistoryAcceptsTimerFiredFlushedAfterCancel(t *testing.T) {
+	events := insertBefore(validHistory(), 11, history.Event{TimerCancelled: &history.TimerCancelledEvent{ScheduledEventID: 6, TimerID: "#t1"}})
+	if problems := checkHistory(events); len(problems) != 0 {
+		t.Fatalf("problems = %v", problems)
+	}
+	events = insertBefore(events, 13, history.Event{TimerFired: &history.TimerFiredEvent{ScheduledEventID: 6}})
+	if problems := checkHistory(events); !strings.Contains(strings.Join(problems, "\n"), "fired or cancelled 2 times") {
+		t.Fatalf("second TimerFired after the cancel: problems = %v", problems)
+	}
+	// 相邻核对窗口内（纯 N+1）：flush 应已丢弃被取消 Timer 的 TimerFired，先取消后触发是违例。
+	buffered := insertBefore(validHistory(), 11, history.Event{TimerCancelled: &history.TimerCancelledEvent{ScheduledEventID: 6, TimerID: "#t1"}})
+	buffered[12].Timestamp = time.Now()
+	if problems := checkHistory(buffered); !strings.Contains(strings.Join(problems, "\n"), "fired or cancelled 2 times") {
+		t.Fatalf("TimerFired after the cancel inside the adjacency window: problems = %v", problems)
+	}
+}
+
 func TestCheckHistoryFindsViolations(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -78,6 +96,10 @@ func TestCheckHistoryFindsViolations(t *testing.T) {
 		{"activity attempt started twice", func(e []history.Event) []history.Event {
 			return insertBefore(e, 10, history.Event{ActivityStarted: &history.ActivityStartedEvent{ScheduledEventID: 5, Attempt: 2}})
 		}, "attempt 2 started 2 times"},
+		{"fact between a buffering workflow task's started and close events", func(e []history.Event) []history.Event {
+			e[15].Timestamp = time.Now()
+			return insertBefore(e, 16, history.Event{WorkflowSignaled: &history.WorkflowSignaledEvent{Name: workload.SignalName}})
+		}, "want its close event"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
