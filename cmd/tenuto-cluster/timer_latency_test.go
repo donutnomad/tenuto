@@ -52,24 +52,47 @@ func TestSummarizeTimerLatency(t *testing.T) {
 	if v := summarizeTimerLatency([]timerLatencySample{sample(1, 5*time.Second)}, faults, 3).violations(); len(v) != 1 {
 		t.Fatalf("db-latency/db-drop/api fault on leader, 5s: violations = %v", v)
 	}
-	// db-blackhole 落在 leader（或 all 目标）上：心跳卡住，租约丢失，12s。
-	faults = []faultEvent{fault(0, actionDBBlackhole, "all replicas", true)}
-	if v := summarizeTimerLatency([]timerLatencySample{sample(1, 11*time.Second)}, faults, 3).violations(); v != nil {
+	// db-blackhole 落在 leader（或 all 目标）上：心跳卡住，租约丢失，14s。
+	faults = []faultEvent{fault(0, actionDBBlackhole, "all replicas", true), fault(5*time.Second, actionHeal, "all replicas", false)}
+	if v := summarizeTimerLatency([]timerLatencySample{sample(1, 13*time.Second)}, faults, 3).violations(); v != nil {
 		t.Fatalf("db-blackhole on all: %v", v)
 	}
-	faults = []faultEvent{fault(0, actionDBBlackhole, "replica-1", false)}
-	if v := summarizeTimerLatency([]timerLatencySample{sample(1, 11*time.Second)}, faults, 3).violations(); len(v) != 1 {
-		t.Fatalf("db-blackhole on a follower, 11s: %v", v)
+	// 数据库停滞（db-blackhole、isolate）落在非 leader 上：挂起的事务持有行锁到故障结束，截止时间在窗口内的 Timer 最晚
+	// 在故障结束 + 3s 触发；晚于这个时刻违例；窗口之外（截止时间晚于故障结束 + 3s）仍按 3s。
+	for _, action := range []string{actionDBBlackhole, actionIsolate} {
+		faults = []faultEvent{fault(0, action, "replica-1", false), fault(20*time.Second, actionHeal, "replica-1", false)}
+		if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(5*time.Second), 18*time.Second)}, faults, 3).violations(); v != nil {
+			t.Fatalf("%s on a follower, lock released at heal: %v", action, v)
+		}
+		if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(5*time.Second), 18*time.Second+time.Millisecond)}, faults, 3).violations(); len(v) != 1 || !strings.Contains(v[0], "db stall") {
+			t.Fatalf("%s on a follower, past heal + 3s: %v", action, v)
+		}
+		if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(24*time.Second), 4*time.Second)}, faults, 3).violations(); len(v) != 1 {
+			t.Fatalf("%s on a follower, deadline after the window: %v", action, v)
+		}
+	}
+	// 没有 heal 或停滞超过读超时：行锁在 dbReadTimeout 后释放。
+	faults = []faultEvent{fault(0, actionDBBlackhole, "replica-1", false), fault(150*time.Second, actionHeal, "replica-1", false)}
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(5*time.Second), dbReadTimeout-2*time.Second)}, faults, 3).violations(); v != nil {
+		t.Fatalf("long db-blackhole, lock released at the read timeout: %v", v)
+	}
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(5*time.Second), dbReadTimeout)}, faults, 3).violations(); len(v) != 1 {
+		t.Fatalf("long db-blackhole, past the read timeout: %v", v)
+	}
+	// partition 不停滞数据库：非 leader 的 partition 仍是 3s。
+	faults = []faultEvent{fault(0, actionPartition, "replica-1", false)}
+	if v := summarizeTimerLatency([]timerLatencySample{sample(1, 5*time.Second)}, faults, 3).violations(); len(v) != 1 {
+		t.Fatalf("partition on a follower, 5s: %v", v)
 	}
 
-	// leader 被 kill、isolate、partition、pause：窗口内 12s，警告而非违例；超过 12s 违例。
+	// leader 被 kill、isolate、partition、pause：窗口内 14s，警告而非违例；超过 14s 违例。
 	for _, action := range []string{actionKillLeader, actionKillReplica, actionIsolate, actionPartition, actionPauseReplica, actionDBBlackhole, actionUpgradeStop} {
-		faults = []faultEvent{fault(0, action, "replica-2", true)}
-		got = summarizeTimerLatency([]timerLatencySample{sample(1, 11*time.Second), sampleAt(2, deadline.Add(2*time.Second), 9*time.Second)}, faults, 3)
+		faults = []faultEvent{fault(0, action, "replica-2", true), fault(2*time.Second, actionHeal, "replica-2", false)}
+		got = summarizeTimerLatency([]timerLatencySample{sample(1, 11*time.Second), sampleAt(2, deadline.Add(2*time.Second), 9*time.Second), sample(4, 13*time.Second)}, faults, 3)
 		if got.violations() != nil || len(got.warnings()) != 1 || !strings.Contains(got.warnings()[0], "fault windows") {
 			t.Fatalf("%s leader: violations=%v warnings=%v", action, got.violations(), got.warnings())
 		}
-		if v := summarizeTimerLatency([]timerLatencySample{sample(3, 13*time.Second)}, faults, 3).violations(); len(v) != 1 || !strings.Contains(v[0], action+" replica-2") {
+		if v := summarizeTimerLatency([]timerLatencySample{sample(3, 15*time.Second)}, faults, 3).violations(); len(v) != 1 || !strings.Contains(v[0], action+" replica-2") {
 			t.Fatalf("%s leader, 13s: violations = %v", action, v)
 		}
 	}
@@ -93,16 +116,16 @@ func TestSummarizeTimerLatency(t *testing.T) {
 		t.Fatalf("two of three down, 30s: violations = %v", v)
 	}
 
-	// 窗口起点边界：截止时间在注入前 3s 的 Timer 在注入后 12s 内触发（延迟 15s）；再早 1ms 的按 3s 判定。
+	// 窗口起点边界：截止时间在注入前 3s 的 Timer 在注入后 14s 内触发（延迟 17s）；再早 1ms 的按 3s 判定。
 	faults = []faultEvent{fault(0, actionKillLeader, "replica-2", true)}
-	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(-3*time.Second), 15*time.Second)}, faults, 3).violations(); v != nil {
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(-3*time.Second), 17*time.Second)}, faults, 3).violations(); v != nil {
 		t.Fatalf("window start: %v", v)
 	}
 	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(-3*time.Second-time.Millisecond), 5*time.Second)}, faults, 3).violations(); len(v) != 1 {
 		t.Fatalf("before window start: %v", v)
 	}
 	// 窗口终点：截止时间在 [At-3s, At) 的上限随截止时间缩短，不再多出 3s。
-	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(-2*time.Second), 14*time.Second+time.Millisecond)}, faults, 3).violations(); len(v) != 1 {
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(-2*time.Second), 16*time.Second+time.Millisecond)}, faults, 3).violations(); len(v) != 1 {
 		t.Fatalf("over the end-based limit: %v", v)
 	}
 
@@ -112,12 +135,12 @@ func TestSummarizeTimerLatency(t *testing.T) {
 		t.Fatalf("unrecovered span: %v", v)
 	}
 
-	// upgrade-stop → upgrade-start：单副本集群（replicas=1）升级即全部下线，窗口内的 Timer 在恢复后 12s 内触发。
+	// upgrade-stop → upgrade-start：单副本集群（replicas=1）升级即全部下线，窗口内的 Timer 在恢复后 14s 内触发。
 	faults = []faultEvent{fault(0, actionUpgradeStop, "replica-0", true), fault(8*time.Second, actionUpgradeStart, "replica-0", false)}
-	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(time.Second), 18*time.Second)}, faults, 1).violations(); v != nil {
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(time.Second), 21*time.Second)}, faults, 1).violations(); v != nil {
 		t.Fatalf("upgrade all-down: %v", v)
 	}
-	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(time.Second), 20*time.Second+time.Millisecond)}, faults, 1).violations(); len(v) != 1 {
+	if v := summarizeTimerLatency([]timerLatencySample{sampleAt(1, deadline.Add(time.Second), 21*time.Second+time.Millisecond)}, faults, 1).violations(); len(v) != 1 {
 		t.Fatalf("upgrade all-down over limit: %v", v)
 	}
 

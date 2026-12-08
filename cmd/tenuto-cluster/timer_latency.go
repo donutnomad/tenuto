@@ -15,13 +15,22 @@ import (
 //   - 故障时刻的 leader 被 kill、isolate、partition、pause 或数据库黑洞（心跳卡住，租约丢失）：新 leader 在租约
 //     dueScannerLeaseTTL 到期后接任，截止时间落在故障前 timerLatencyNormal 到故障后 timerLatencyLeader 之间的 Timer
 //     在注入时刻 + timerLatencyLeader 之前触发；
-//   - 全部副本同时下线：截止时间落在下线窗口内的 Timer 在恢复时刻 + timerLatencyLeader 之前触发。
+//   - 全部副本同时下线：截止时间落在下线窗口内的 Timer 在恢复时刻 + timerLatencyLeader 之前触发；
+//   - 数据库黑洞与 isolate（任意目标）：目标副本在黑洞前已开始的事务停在 MySQL 里，持有的行锁（Run 的 execution state 行）
+//     到连接恢复或副本的数据库读超时（dbReadTimeout）才释放，其他副本（含接任的 leader）触发这个 Run 的 Timer 在行锁上等待。
+//     截止时间落在故障前 timerLatencyNormal 到故障结束（至多 dbReadTimeout）之间的 Timer 在故障结束 + timerLatencyNormal
+//     之前触发。
 //   - 注入时刻查不到 leader（锁读取失败或空窗）时，副本故障按 leader 处理并写入 Warnings。
 const (
 	timerLatencyNormal = 3 * time.Second
 	dueScanInterval    = 2 * time.Second
 	dueScannerLeaseTTL = 10 * time.Second
-	timerLatencyLeader = dueScannerLeaseTTL + dueScanInterval
+	// timerLatencyTakeoverMargin 是接任 leader 的开销余量：租约到期之后的抢锁、首轮扫描与触发（isolate leader 实测 12.23s）。
+	timerLatencyTakeoverMargin = 2 * time.Second
+	timerLatencyLeader         = dueScannerLeaseTTL + dueScanInterval + timerLatencyTakeoverMargin
+	// dbReadTimeout 是服务端连接读超时的缺省值（server/app/config.go defaultDatabaseReadTimeout）：数据库黑洞时副本上挂起的
+	// 事务在这个期限后断开连接，行锁随之释放。
+	dbReadTimeout = 60 * time.Second
 )
 
 // timerLatencyReport 汇总用户 Timer 的触发延迟（毫秒）。Slow 列出超过 timerLatencyNormal 的前几个（带所属故障窗口），
@@ -77,11 +86,18 @@ func checkTimerLatency(ctx context.Context, db *sql.DB, namespace string, faults
 	return summarizeTimerLatency(samples, faults, replicas), nil
 }
 
-// timerWindow 是一段允许 Timer 更晚触发的时间：截止时间落在 [From, End + timerLatencyLeader] 内的 Timer 最晚在
-// End + timerLatencyLeader 触发（End 是 leader 受影响的注入时刻，或全部副本恢复的时刻）。
+// timerWindow 是一段允许 Timer 更晚触发的时间：截止时间落在 [From, End + Slack] 内的 Timer 最晚在 End + Slack 触发
+// （End 是 leader 受影响的注入时刻、全部副本恢复的时刻，或数据库黑洞的行锁释放时刻）。
 type timerWindow struct {
 	From, End time.Time
+	Slack     time.Duration
 	Reason    string
+}
+
+// dbStallAction 是让目标副本与数据库之间的流量停滞的故障：目标副本已开始的事务挂在 MySQL 里，行锁不释放。
+func dbStallAction(action string) bool {
+	name, _, _ := strings.Cut(action, " ")
+	return name == actionDBBlackhole || name == actionIsolate
 }
 
 // leaderFaultAction 是 leader 受影响时到期扫描要等租约接任的故障：kill 与 pause 让它停止续租，isolate、partition 与
@@ -106,7 +122,7 @@ func replicaDownAction(action string) bool {
 }
 
 // timerWindows 由故障时间线得出放宽上限的窗口：leader 受影响的窗口（Leader 由 recordFault 在注入时刻得出：目标是扫描
-// leader、目标含全部副本，或查不到 leader），以及全部副本同时下线的窗口。
+// leader、目标含全部副本，或查不到 leader）、数据库停滞的行锁窗口（任意目标），以及全部副本同时下线的窗口。
 func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 	var windows []timerWindow
 	type downSpan struct {
@@ -117,7 +133,21 @@ func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 	for i, fault := range faults {
 		if fault.Leader && leaderFaultAction(fault.Action) {
 			windows = append(windows, timerWindow{From: fault.At.Add(-timerLatencyNormal), End: fault.At,
-				Reason: fmt.Sprintf("leader fault %s %s at %s", fault.Action, fault.Target, fault.At.Format("15:04:05.000"))})
+				Slack: timerLatencyLeader, Reason: fmt.Sprintf("leader fault %s %s at %s", fault.Action, fault.Target, fault.At.Format("15:04:05.000"))})
+		}
+		if dbStallAction(fault.Action) {
+			// 行锁在停滞结束（heal）时释放；没有 heal 或停滞超过读超时时，副本在 dbReadTimeout 后断开连接。
+			end := fault.At.Add(dbReadTimeout)
+			for _, next := range faults[i+1:] {
+				if next.Target == fault.Target && next.Action == actionHeal {
+					if next.At.Before(end) {
+						end = next.At
+					}
+					break
+				}
+			}
+			windows = append(windows, timerWindow{From: fault.At.Add(-timerLatencyNormal), End: end, Slack: timerLatencyNormal,
+				Reason: fmt.Sprintf("db stall %s %s at %s (row locks held until %s)", fault.Action, fault.Target, fault.At.Format("15:04:05.000"), end.Format("15:04:05.000"))})
 		}
 		if !replicaDownAction(fault.Action) {
 			continue
@@ -147,7 +177,7 @@ func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 			}
 		}
 		if replicas > 0 && len(down) >= replicas {
-			windows = append(windows, timerWindow{From: span.from.Add(-timerLatencyNormal), End: to,
+			windows = append(windows, timerWindow{From: span.from.Add(-timerLatencyNormal), End: to, Slack: timerLatencyLeader,
 				Reason: fmt.Sprintf("all replicas down %s-%s", span.from.Format("15:04:05.000"), to.Format("15:04:05.000"))})
 		}
 	}
@@ -155,11 +185,11 @@ func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 }
 
 // limitFor 返回截止时间 deadline 的 Timer 的延迟上限与所属窗口的说明（没有窗口时是 timerLatencyNormal 与空串）：
-// max(timerLatencyNormal, End + timerLatencyLeader - deadline)。
+// max(timerLatencyNormal, End + Slack - deadline)。
 func limitFor(windows []timerWindow, deadline time.Time) (time.Duration, string) {
 	limit, reason := timerLatencyNormal, ""
 	for _, w := range windows {
-		until := w.End.Add(timerLatencyLeader)
+		until := w.End.Add(w.Slack)
 		if !deadline.Before(w.From) && !deadline.After(until) && until.Sub(deadline) > limit {
 			limit, reason = until.Sub(deadline), w.Reason
 		}
