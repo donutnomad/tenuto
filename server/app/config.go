@@ -62,7 +62,7 @@ const (
 	defaultMaxInFlightPerConn      = 4
 	defaultDatabaseMaxIdleConns    = 10
 	defaultDatabaseConnMaxLifetime = 30 * time.Minute
-	// 空闲上限同时决定会话 wait_timeout（+1 分钟），即网络静默丢包时被挂起事务持有行锁的时长上界；
+	// 空闲上限同时决定会话 wait_timeout（+1 分钟），即网络静默丢包、事务停滞且 MySQL 不再收到该连接的语句时，被挂起事务持有行锁的时长上界（服务端正在执行的语句不受 wait_timeout 管）；
 	// 1 分钟只让低流量时的空闲连接多重建一次（一次 TCP 加认证）。
 	defaultDatabaseConnMaxIdleTime = time.Minute
 	// memory 后端未设 WORKFLOW_TASK_TOKEN_SECRET 时使用的开发密钥。

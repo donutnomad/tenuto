@@ -862,7 +862,7 @@ func mysqlConfig(dsn string, pool DatabaseConfig) (*mysqldriver.Config, error) {
 const waitTimeoutMargin = time.Minute
 
 // applyWaitTimeout 为每条新连接设置会话 wait_timeout（驱动在建立连接时执行 SET）。
-// 副本与 MySQL 之间静默丢包时，已开始的事务停在 MySQL 里持有行锁，MySQL 只在 wait_timeout 后回滚它；
+// 副本与 MySQL 之间静默丢包时，已开始的事务停在 MySQL 里持有行锁，事务停滞、MySQL 不再收到该连接的语句时，MySQL 在 wait_timeout 后回滚它（服务端正在执行的语句不受 wait_timeout 管）；
 // 缺省的服务端值是 8 小时，这里取 ConnMaxIdleTime + 1 分钟。
 // DSN 已显式给出 wait_timeout 时保留用户值，但必须大于 ConnMaxIdleTime，否则 MySQL 会先掐断池里的空闲连接，
 // 启动报配置错误。idle 为 0（迁移）时不设置。
@@ -870,7 +870,10 @@ func applyWaitTimeout(cfg *mysqldriver.Config, idle time.Duration) error {
 	if idle <= 0 {
 		return nil
 	}
-	if raw, ok := cfg.Params["wait_timeout"]; ok {
+	for name, raw := range cfg.Params {
+		if !strings.EqualFold(name, "wait_timeout") {
+			continue
+		}
 		seconds, err := strconv.Atoi(strings.Trim(raw, "'\""))
 		if err != nil || seconds <= 0 {
 			return fmt.Errorf("DSN wait_timeout=%q must be a positive number of seconds", raw)

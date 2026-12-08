@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"testing"
@@ -27,11 +28,14 @@ func TestMySQLConfigWaitTimeout(t *testing.T) {
 		pool    DatabaseConfig
 		want    string // 空表示不设置
 		wantErr string
+		key     string // 期望的参数名，缺省 wait_timeout
 	}{
 		{name: "default", dsn: dsn, pool: defaultPool(), want: "120"},
 		{name: "custom idle", dsn: dsn, pool: DatabaseConfig{ConnMaxIdleTime: 5 * time.Minute}, want: "360"},
 		{name: "fractional idle rounds up", dsn: dsn, pool: DatabaseConfig{ConnMaxIdleTime: 1500 * time.Millisecond}, want: "62"},
 		{name: "user value kept", dsn: dsn + "?wait_timeout=900", pool: defaultPool(), want: "900"},
+		{name: "user value other case kept", dsn: dsn + "?Wait_Timeout=900", pool: defaultPool(), want: "900", key: "Wait_Timeout"},
+		{name: "user value other case below idle", dsn: dsn + "?WAIT_TIMEOUT=10", pool: defaultPool(), wantErr: "must be greater"},
 		{name: "user value equal to idle", dsn: dsn + "?wait_timeout=60", pool: defaultPool(), wantErr: "must be greater"},
 		{name: "user value below idle", dsn: dsn + "?wait_timeout=10", pool: defaultPool(), wantErr: "must be greater"},
 		{name: "user value not a number", dsn: dsn + "?wait_timeout=abc", pool: defaultPool(), wantErr: "positive number"},
@@ -51,10 +55,14 @@ func TestMySQLConfigWaitTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := parsed.Params["wait_timeout"]; got != tt.want {
-				t.Fatalf("wait_timeout = %q, want %q", got, tt.want)
+			key := cmp.Or(tt.key, "wait_timeout")
+			if got := parsed.Params[key]; got != tt.want {
+				t.Fatalf("%s = %q, want %q", key, got, tt.want)
 			}
-			if tt.want != "" && !strings.Contains(parsed.FormatDSN(), "wait_timeout="+tt.want) {
+			if len(parsed.Params) > 1 {
+				t.Fatalf("Params = %v, want a single wait_timeout entry", parsed.Params)
+			}
+			if tt.want != "" && !strings.Contains(parsed.FormatDSN(), key+"="+tt.want) {
 				t.Fatalf("FormatDSN lacks wait_timeout: %s", parsed.FormatDSN())
 			}
 		})
