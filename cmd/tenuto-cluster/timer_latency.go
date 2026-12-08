@@ -12,9 +12,11 @@ import (
 // 用户 Timer 的触发延迟上限（解耦改造步 5 的持久定时队列，各故障的界见 docs/operations/production-readiness.md）：
 // 到期事项以数据库到期列为准，leader 的到期扫描每 dueScanInterval 读出窗口内到期的事项按截止时间触发。
 //   - 无故障与其他故障（非 leader 副本被 kill、db-*、api-blackhole 等）：timerLatencyNormal；
-//   - 故障时刻的 leader 被 kill、isolate、partition 或 pause：新 leader 在租约 dueScannerLeaseTTL 到期后接任，
-//     截止时间落在故障前 timerLatencyNormal 到故障后 timerLatencyLeader 之间的 Timer 允许到 timerLatencyLeader；
-//   - 全部副本同时下线：截止时间落在下线窗口内的 Timer 在窗口结束后 timerLatencyLeader 内触发。
+//   - 故障时刻的 leader 被 kill、isolate、partition、pause 或数据库黑洞（心跳卡住，租约丢失）：新 leader 在租约
+//     dueScannerLeaseTTL 到期后接任，截止时间落在故障前 timerLatencyNormal 到故障后 timerLatencyLeader 之间的 Timer
+//     在注入时刻 + timerLatencyLeader 之前触发；
+//   - 全部副本同时下线：截止时间落在下线窗口内的 Timer 在恢复时刻 + timerLatencyLeader 之前触发。
+//   - 注入时刻查不到 leader（锁读取失败或空窗）时，副本故障按 leader 处理并写入 Warnings。
 const (
 	timerLatencyNormal = 3 * time.Second
 	dueScanInterval    = 2 * time.Second
@@ -23,7 +25,8 @@ const (
 )
 
 // timerLatencyReport 汇总用户 Timer 的触发延迟（毫秒）。Slow 列出超过 timerLatencyNormal 的前几个（带所属故障窗口），
-// Late 列出超过所属窗口上限的前几个，LateCount 是它们的总数。
+// Late 列出超过所属窗口上限的前几个，LateCount 是它们的总数，EarlyCount 是提前触发（延迟为负）的个数，
+// UnknownLeader 是注入时刻查不到 leader、按 leader 处理的副本故障数。
 type timerLatencyReport struct {
 	Fired     int64    `json:"fired"`
 	P50       int64    `json:"p50_ms"`
@@ -34,6 +37,9 @@ type timerLatencyReport struct {
 	Slow      []string `json:"slow_samples,omitempty"`
 	LateCount int      `json:"late"`
 	Late      []string `json:"late_samples,omitempty"`
+
+	EarlyCount    int `json:"early"`
+	UnknownLeader int `json:"unknown_leader_faults,omitempty"`
 }
 
 // timerLatencySample 是一个已触发的用户 Timer：持久化的截止时间与 TimerFired 事件的时间。
@@ -71,25 +77,25 @@ func checkTimerLatency(ctx context.Context, db *sql.DB, namespace string, faults
 	return summarizeTimerLatency(samples, faults, replicas), nil
 }
 
-// timerWindow 是一段允许 Timer 更晚触发的时间：截止时间落在 [From, To] 内的 Timer 允许迟到 Limit。
+// timerWindow 是一段允许 Timer 更晚触发的时间：截止时间落在 [From, End + timerLatencyLeader] 内的 Timer 最晚在
+// End + timerLatencyLeader 触发（End 是 leader 受影响的注入时刻，或全部副本恢复的时刻）。
 type timerWindow struct {
-	From, To time.Time
-	Limit    time.Duration
-	Reason   string
+	From, End time.Time
+	Reason    string
 }
 
-// leaderFaultActions 是 leader 受影响时到期扫描要等租约接任的故障（kill 与 pause 让它停止续租，isolate 与 partition
-// 把它与数据库或其他副本隔开）。
+// leaderFaultAction 是 leader 受影响时到期扫描要等租约接任的故障：kill 与 pause 让它停止续租，isolate、partition 与
+// db-blackhole 把它与数据库或其他副本隔开（心跳卡住，租约丢失）。
 func leaderFaultAction(action string) bool {
 	name, _, _ := strings.Cut(action, " ")
 	switch name {
-	case actionKillLeader, actionKillReplica, actionPauseReplica, actionPartition, actionIsolate, actionUpgradeStop:
+	case actionKillLeader, actionKillReplica, actionPauseReplica, actionPartition, actionIsolate, actionDBBlackhole, actionUpgradeStop:
 		return true
 	}
 	return false
 }
 
-// replicaDownAction 让副本进程停止服务，recoverAction 是对应的恢复事件。
+// replicaDownAction 让副本进程停止服务。
 func replicaDownAction(action string) bool {
 	name, _, _ := strings.Cut(action, " ")
 	switch name {
@@ -99,8 +105,8 @@ func replicaDownAction(action string) bool {
 	return false
 }
 
-// timerWindows 由故障时间线得出放宽上限的窗口：故障时刻的 leader 受影响的窗口（Leader 由 recordFault 在注入时刻查
-// 到期扫描锁得出），以及全部副本同时下线的窗口。
+// timerWindows 由故障时间线得出放宽上限的窗口：leader 受影响的窗口（Leader 由 recordFault 在注入时刻得出：目标是扫描
+// leader、目标含全部副本，或查不到 leader），以及全部副本同时下线的窗口。
 func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 	var windows []timerWindow
 	type downSpan struct {
@@ -110,7 +116,7 @@ func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 	var spans []downSpan
 	for i, fault := range faults {
 		if fault.Leader && leaderFaultAction(fault.Action) {
-			windows = append(windows, timerWindow{From: fault.At.Add(-timerLatencyNormal), To: fault.At.Add(timerLatencyLeader), Limit: timerLatencyLeader,
+			windows = append(windows, timerWindow{From: fault.At.Add(-timerLatencyNormal), End: fault.At,
 				Reason: fmt.Sprintf("leader fault %s %s at %s", fault.Action, fault.Target, fault.At.Format("15:04:05.000"))})
 		}
 		if !replicaDownAction(fault.Action) {
@@ -141,19 +147,21 @@ func timerWindows(faults []faultEvent, replicas int) []timerWindow {
 			}
 		}
 		if replicas > 0 && len(down) >= replicas {
-			windows = append(windows, timerWindow{From: span.from.Add(-timerLatencyNormal), To: to, Limit: to.Sub(span.from) + timerLatencyLeader,
+			windows = append(windows, timerWindow{From: span.from.Add(-timerLatencyNormal), End: to,
 				Reason: fmt.Sprintf("all replicas down %s-%s", span.from.Format("15:04:05.000"), to.Format("15:04:05.000"))})
 		}
 	}
 	return windows
 }
 
-// limitFor 返回截止时间 deadline 的 Timer 的延迟上限与所属窗口的说明（没有窗口时是 timerLatencyNormal 与空串）。
+// limitFor 返回截止时间 deadline 的 Timer 的延迟上限与所属窗口的说明（没有窗口时是 timerLatencyNormal 与空串）：
+// max(timerLatencyNormal, End + timerLatencyLeader - deadline)。
 func limitFor(windows []timerWindow, deadline time.Time) (time.Duration, string) {
 	limit, reason := timerLatencyNormal, ""
 	for _, w := range windows {
-		if !deadline.Before(w.From) && !deadline.After(w.To) && w.Limit > limit {
-			limit, reason = w.Limit, w.Reason
+		until := w.End.Add(timerLatencyLeader)
+		if !deadline.Before(w.From) && !deadline.After(until) && until.Sub(deadline) > limit {
+			limit, reason = until.Sub(deadline), w.Reason
 		}
 	}
 	return limit, reason
@@ -166,6 +174,11 @@ func summarizeTimerLatency(samples []timerLatencySample, faults []faultEvent, re
 		return report
 	}
 	windows := timerWindows(faults, replicas)
+	for _, fault := range faults {
+		if fault.LeaderUnknown && leaderFaultAction(fault.Action) {
+			report.UnknownLeader++
+		}
+	}
 	type latency struct {
 		ms     int64
 		sample timerLatencySample
@@ -180,6 +193,12 @@ func summarizeTimerLatency(samples []timerLatencySample, faults []faultEvent, re
 		return latencies[max(0, min(rank, len(latencies)-1))].ms
 	}
 	report.P50, report.P90, report.P99, report.Max = at(0.50), at(0.90), at(0.99), latencies[len(latencies)-1].ms
+	for _, l := range latencies {
+		if l.ms >= 0 {
+			break
+		}
+		report.EarlyCount++
+	}
 	for i := len(latencies) - 1; i >= 0; i-- {
 		late := time.Duration(latencies[i].ms) * time.Millisecond
 		if late <= timerLatencyNormal {
@@ -213,16 +232,20 @@ func (r timerLatencyReport) violations() []string {
 		out = append(out, fmt.Sprintf("%d timers fired later than their limit (%s outside fault windows; leader faults %s): %v",
 			r.LateCount, timerLatencyNormal, timerLatencyLeader, r.Late))
 	}
-	if r.Fired > 0 && r.P50 < 0 {
-		out = append(out, fmt.Sprintf("timers fired before their deadline (p50 %dms)", r.P50))
+	if r.EarlyCount > 0 {
+		out = append(out, fmt.Sprintf("%d timers fired before their deadline", r.EarlyCount))
 	}
 	return out
 }
 
 // warnings：超过 timerLatencyNormal 但落在故障窗口内、没有超过窗口上限的延迟。
 func (r timerLatencyReport) warnings() []string {
+	var out []string
 	if r.SlowCount > r.LateCount {
-		return []string{fmt.Sprintf("%d timers later than %s inside fault windows (max %dms): %v", r.SlowCount-r.LateCount, timerLatencyNormal, r.Max, r.Slow)}
+		out = append(out, fmt.Sprintf("%d timers later than %s inside fault windows (max %dms): %v", r.SlowCount-r.LateCount, timerLatencyNormal, r.Max, r.Slow))
 	}
-	return nil
+	if r.UnknownLeader > 0 {
+		out = append(out, fmt.Sprintf("%d replica faults injected while the due-scanner leader was unknown (lock unreadable or vacant); treated as leader faults", r.UnknownLeader))
+	}
+	return out
 }

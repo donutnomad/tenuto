@@ -453,8 +453,10 @@ type faultEvent struct {
 	At     time.Time `json:"at"`
 	Action string    `json:"action"`
 	Target string    `json:"target"`
-	// Leader 为 true 表示注入时刻目标副本持有到期扫描锁（timer 延迟判定据此放宽上限）。
-	Leader bool `json:"leader,omitempty"`
+	// Leader 为 true 表示注入时刻按 leader 受影响处理（timer 延迟判定据此放宽上限）：目标副本持有到期扫描锁、
+	// 目标含全部副本，或查不到 leader（LeaderUnknown）。
+	Leader        bool `json:"leader,omitempty"`
+	LeaderUnknown bool `json:"leader_unknown,omitempty"`
 }
 
 // executionReport 是执行记录与 History 对照的结果。

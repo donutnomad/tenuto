@@ -123,7 +123,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 
 | action | 故障 | 恢复 |
 | --- | --- | --- |
-| `kill-leader` | `kill -9` 持有 `workflow:reconciler` 锁的副本（`tenuto_leader_lock` 里未过期的 `leader_ip`，它就是该副本的 `WORKFLOW_NODE_ID`）；查不到时退回随机副本，时间线里注明 | `down` 后以同一配置重启 |
+| `kill-leader` | `kill -9` 持有 `workflow:due-scanner-v2` 锁的副本（`tenuto_leader_lock` 里未过期的 `leader_ip`，它就是该副本的 `WORKFLOW_NODE_ID`）；查不到时退回随机副本，时间线里注明 | `down` 后以同一配置重启 |
 | `kill-replica` | `kill -9` 随机副本 | 同上 |
 | `pause-replica` | `SIGSTOP` 随机副本，模拟卡顿：它持有的租约与锁不释放 | `down` 后 `SIGCONT` |
 | `kill-worker` | `kill -9` 随机 Worker | `down` 后重启 |
@@ -157,7 +157,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 | 重放 | 用 Worker 的解释器从头重放 History（与 Workflow Task 执行同一路径）报非确定性错误，或最后一个 Workflow Task 重放出的关闭命令与输出不同 |
 | Activity 执行记录 | History 里完成的 attempt 没有对应的执行记录；同一 Activity 的同一 attempt 被执行两次（Server 只让一次 Start 成功） |
 | 库内状态（只读） | Run 行与 execution state 的状态不同；已关闭 Run 的 Activity state 或子 Workflow state 不是终态（负载等待了每一个）；Run 都关闭后 `tenuto_buffered_events` 仍有残留，或缓冲行属于没有 started Workflow Task 的 Run（升级链里早于该表的版本没有这张表，跳过） |
-| Timer 延迟 | 已触发的用户 Timer 的 `TimerFired` 时间减持久化的截止时间，超过上限，或提前触发。上限按故障时间线逐个 Timer 判定：无故障与其他故障 3s；截止时间落在「注入前 3s 到注入后 12s」内，且注入时刻目标副本持有到期扫描锁（`workflow:due-scanner-v2`）的 kill、isolate、partition、pause（含 `kill-replica` 恰好选中 leader、滚动升级停掉 leader）12s（租约 10s 加扫描间隔 2s）；全部副本同时下线时，截止时间落在下线窗口内的 Timer 在窗口结束后 12s 内。时间线的每条故障记录里 `leader` 为 true 表示注入时刻目标是扫描 leader。报告里的 p50/p90/p99/max 是全部 Timer 的分布，`late_samples` 列出超限的 Timer 及所属窗口 |
+| Timer 延迟 | 已触发的用户 Timer 的 `TimerFired` 时间减持久化的截止时间，超过上限，或有任何一个提前触发。上限按故障时间线逐个 Timer 判定：无故障与其他故障（`db-latency`、`db-drop`、`api-blackhole`、非 leader 副本的故障）3s；注入时刻目标是到期扫描 leader（`workflow:due-scanner-v2` 锁的持有者）的 kill、isolate、partition、pause、`db-blackhole`（含 `kill-replica` 恰好选中 leader、滚动升级停掉 leader、目标为全部副本的 `db-blackhole`）：截止时间落在「注入前 3s 到注入后 12s」内的 Timer 最晚在注入时刻 + 12s（租约 10s 加扫描间隔 2s）触发，即上限为 max(3s, 注入时刻 + 12s − 截止时间)；全部副本同时下线时，截止时间落在下线窗口内的 Timer 最晚在恢复时刻 + 12s 触发。时间线里每条故障的 `leader` 为 true 表示按 leader 受影响处理；注入时刻查不到 leader（读锁失败或锁空窗）时副本故障同样按 leader 处理，`leader_unknown` 为 true，并写入 Warnings。报告里的 p50/p90/p99/max 是全部 Timer 的分布，`late_samples` 列出超限的 Timer 及所属窗口，`early` 是提前触发的个数 |
 
 另外报告、不算违规的：
 
