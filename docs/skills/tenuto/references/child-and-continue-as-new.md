@@ -2,6 +2,28 @@
 
 ## Child Workflow
 
+推荐用生成的强类型桥（`references/codegen.md`「子 Workflow 桥」）：
+
+```go
+// 来源：docs/examples/child-workflow/payout/workflow.go
+out, err := transfer.ExecuteTransferChild(ctx, transfer.TransferInput{TransferID: in.PayoutID, Amount: in.Amount})
+if err != nil {
+    if workflow.IsApplicationError(err, "TransferDeclined") {
+        return PayoutOutput{Result: "declined"}, nil
+    }
+    return PayoutOutput{}, err
+}
+if out.Status == "confirmed" {
+    return PayoutOutput{Result: "paid", TxID: out.TxID}, nil
+}
+```
+
+- 签名 `func ExecuteXxxChild(ctx workflow.Context, in In, opts ...workflow.ChildWorkflowOptions) (Out, error)`，`In` / `Out` 是子 Workflow 自己的输入输出类型；子 Workflow 可以在同包（递归）、同模块其他包、另一个 Go 模块。
+- 生成器把它改写成 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，错误、取消、父关闭策略、Child ID 与直接调用完全相同。
+- 只有签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 有桥；其他签名用下面的 `ExecuteChildWorkflow`。
+
+直接调用：
+
 ```go
 // func ExecuteChildWorkflow(ctx Context, workflowType string, input any, opts ...ChildWorkflowOptions) ChildWorkflowFuture
 var child map[string]any
@@ -13,7 +35,7 @@ if err != nil {
 
 - `workflowType` 是子 Workflow 的 Workflow Type（它的 `@Workflow(type=...)`），需要已在同一 Namespace 登记：子 Workflow 的 `WorkflowDefinition()` 放进某个 Worker 的 `worker.Options.Workflows`。
 - `input` 是 struct 或 `map[string]any`，编码成 JSON object。
-- 调用时立即产生启动命令；`Get` 的目标是 `*map[string]any`，内容是子 Run 的 Output。
+- 调用时立即产生启动命令；`Get` 的目标是结构体指针或 `*map[string]any`，内容是子 Run 的 Output。
 - 子 Run 的 Workflow ID 是 `<父 Run ID>/<Child ID>`，例如 `01a1…/#c1`（`server/biz/domain/execution/child_start.go`）。同一个父 Run 可以启动多个同类型的子 Workflow，它们与该类型的顶层 Run 互不冲突。
 - 按 Workflow ID 对子 Run 做 Signal、Query、取消时用 `<父 Run ID>/<Child ID>`，或直接用子 Run ID。
 
@@ -36,7 +58,7 @@ if err != nil {
 }
 ```
 
-`out` 是 `map[string]any`，元素类型是 `any`：在 Workflow 里与字面量直接比较恒为 `false`。需要按子 Run 的输出字段分支时，把 map 交给一个 Activity 转成 struct。
+`Get` 进 `map[string]any` 时元素类型是 `any`：在 Workflow 里与字面量直接比较恒为 `false`。按子 Run 的输出字段分支用桥或结构体目标（`var out TransferOutput; ...Get(ctx, &out)`）。
 
 ### 父关闭策略
 
@@ -60,6 +82,23 @@ audit := workflow.ExecuteChildWorkflow(ctx, "audit-workflow", input, workflow.Ch
 
 ### 并发
 
+桥等子 Workflow 结束才返回；并发调用把桥放进协程，几个子 Run 在同一个 Workflow Task 里启动：
+
+```go
+var fromOut, toOut riskscreen.ScreenOutput
+var fromErr, toErr error
+wg := workflow.NewWaitGroup(ctx)
+wg.Go(ctx, func(ctx workflow.Context) {
+    fromOut, fromErr = riskscreen.ExecuteRiskScreenChild(ctx, riskscreen.ScreenInput{Account: in.From})
+})
+wg.Go(ctx, func(ctx workflow.Context) {
+    toOut, toErr = riskscreen.ExecuteRiskScreenChild(ctx, riskscreen.ScreenInput{Account: in.To})
+})
+wg.Wait(ctx)
+```
+
+直接调用 `ExecuteChildWorkflow` 时拿到 Future：
+
 ```go
 payment := workflow.ExecuteChildWorkflow(ctx, "payment-workflow", paymentInput)
 inventory := workflow.ExecuteChildWorkflow(ctx, "inventory-workflow", inventoryInput)
@@ -80,7 +119,7 @@ if err := inventory.Get(ctx, &inventoryResult); err != nil {
 
 - `ChildWorkflowOptions` 只有 `ParentClosePolicy`：子 Run 的 Workflow ID 与超时由引擎决定。
 - 父 Run 关闭（含主函数提前返回）后子 Run 按父关闭策略处理；默认被终止，需要继续运行时用 Abandon。
-- Child ID 由协程路径与该协程内的 Child 序号生成（主协程第一个是 `#c1`）；新增、删除、重排 `ExecuteChildWorkflow` 调用需要版本保护。
+- Child ID 由协程路径与该协程内的 Child 序号生成（主协程第一个是 `#c1`）；新增、删除、重排 `ExecuteChildWorkflow` 或桥调用需要版本保护。把 `ExecuteChildWorkflow(...).Get` 换成等价的桥调用不改变 Program。
 
 ### 何时拆成 Child
 

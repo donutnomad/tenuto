@@ -31,6 +31,7 @@ Workflow 函数规则：
 - 包级普通函数，第一个参数 `workflow.Context`；输入是一个 struct DTO（或其指针）、`map[string]any` 或省略，形参名任意（不必叫 `input`）；标量、切片、`any` 入参生成时报 `Workflow W 的输入类型 ... 不是 JSON object`；返回 `(Out, error)`、`error` 或只返回数据。
 - 输出类型是 struct 或 `map[string]any`；Run 的 Output 存成 JSON object。
 - 一个包目录只有一条 `@Workflow`；多个 Workflow 放在多个包。
+- 签名为 `func(workflow.Context, In) (Out, error)` 时生成子 Workflow 桥 `ExecuteXxxChild`（见下文「子 Workflow 桥」）。
 - `sdk/workflow` 可以用命名别名导入（`wf "github.com/donutnomad/tenuto/sdk/workflow"`），生成器把别名改写成 Worker 绑定的包名 `workflow`；用别名时同一文件里不能再有名为 `workflow` 的标识符（生成期报 `file:line`）。点导入与空白导入被拒绝。
 
 ### @Activity
@@ -90,7 +91,7 @@ go tool tenuto-workflow-gen generate \
 | --- | --- |
 | `<pkgdir>...` | 包目录，位于某个 Go 模块内，至少含一条 `@Workflow` 或 `@Activity` |
 | `-lang` | `v1`（缺省，冻结）或 `v2`（值语义与 Go 一致；Program 要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2 |
-| `-watch` | 监听入口文件、同包 DTO、被引用的契约包；每次成功生成后更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
+| `-watch` | 监听入口文件、同包 DTO、被引用的契约包与被调用的子 Workflow 包；每次成功生成后更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
 | `-url` | 生成成功后提交 `workflow.json` 到该 Server（只发 `namespace` 与 `workflow`）；省略时不联网 |
 | `-namespace` | 提交使用的 Namespace，缺省 `default` |
 | `-publish` | 配合 `-url`：注册并激活 latest；省略时只登记 |
@@ -114,11 +115,11 @@ make build-example    # 先生成再构建示例二进制
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error` |
+| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild` 与签名断言 |
 | `zz_<pkg>_artifacts_gen.go` | embed `workflow.json`，导出 `WorkflowDefinition() registration.Definition` |
 | `workflow.json` | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
-只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
+只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`；只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
 
 生成的桥（来源：`docs/examples/startup-workflow/zz_startupflow_contract_gen.go`）：
 
@@ -155,6 +156,26 @@ paid, err := CallCharge(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 3
 - 输入可以是 struct 字面量、struct 变量、Workflow 入口形参或 `map[string]any`。
 - 同包写 `CallX(ctx, in, opts)`，跨包写 `pkg.CallX(ctx, in, opts)`，Workflow 文件 import 契约包。`opts` 是 `workflow.ActivityOptions`，至少设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`，否则生成器报错。
 - `out` 可以是 `_`，`err` 必须接收。
+
+## 子 Workflow 桥
+
+每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己包的 `zz_<pkg>_contract_gen.go` 里得到（来源：`docs/examples/child-workflow/transfer/zz_transfer_contract_gen.go`）：
+
+```go
+func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workflow.ChildWorkflowOptions) (TransferOutput, error) {
+    var out TransferOutput
+    err := workflow.ExecuteChildWorkflow(ctx, "custodian.transfer", in, opts...).Get(ctx, &out)
+    return out, err
+}
+
+var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
+```
+
+- 桥名 = `Execute` + Workflow Type 按 Activity 桥名规则派生的名字 + `Child`：`custodian.transfer` → `ExecuteTransferChild`，`custodian.risk-screen` → `ExecuteRiskScreenChild`。
+- 没有输入、只返回 `error` 或只返回数据的 Workflow、Type 派生不出标识符的 Workflow 不生成桥；用 `workflow.ExecuteChildWorkflow`。
+- 父 Workflow 的调用形态与 `CallX` 相同（`out, err := ...`、`out, err = ...`、`return ...`、`if _, err := ...; err != nil`，协程闭包里也可以），生成器改写成 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`：Program、命令与 History 与手写这行相同，不进入 `activities`，不需要新 Server 或 Worker 能力。
+- 被调用包的定位：同包（递归）；同模块其他包（生成父 Workflow 时一并写出它的桥文件）；另一个 Go 模块（按 `go` 命令解析 `require` / `replace` 得到目录，只读它的 `@Workflow`，不写那个模块的文件，那个模块自己生成并发布桥）。只读取以 `alias.ExecuteXxxChild` 形式引用的包。
+- 示例：`docs/examples/child-workflow`（`payout` 并发调用两次 `riskscreen`，再调用 `transfer`，按 `out.Status` 分支）。
 
 ## 契约与 wire 指纹
 
