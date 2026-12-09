@@ -13,6 +13,7 @@ import (
 
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/wlang/go2wlang"
+	"golang.org/x/tools/go/packages"
 )
 
 // Plan 是注解生成的第一阶段结果：注解、契约、待写桥文件与 watch 输入。
@@ -88,6 +89,15 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	if spec.File != "" {
+		child, ok, err := childContract(spec, absolute, importPath)
+		if err != nil {
+			return Plan{}, err
+		}
+		if ok {
+			ownContracts = append(ownContracts, child)
+		}
+	}
 	contracts := map[string][]Contract{importPath: ownContracts}
 	watchFiles := append(append([]string{}, specSources...), ownSources...)
 	if spec.File == "" {
@@ -105,20 +115,48 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	childCalls := childBridgeImports(source)
+	var external []string
 	for _, importedPath := range importPathsOf(source) {
 		importedDir, inModule := module.dirForImport(importedPath)
 		if !inModule {
+			if childCalls[importedPath] {
+				external = append(external, importedPath)
+			}
 			continue
 		}
 		importedContracts, sources, err := scanContracts(importedDir, module)
 		if err != nil {
 			return Plan{}, err
 		}
+		if childCalls[importedPath] {
+			child, childSources, err := scanChildContract(importedDir, importedPath)
+			if err != nil {
+				return Plan{}, err
+			}
+			importedContracts = append(importedContracts, child...)
+			sources = append(sources, childSources...)
+		}
 		if len(importedContracts) == 0 {
 			continue
 		}
 		contracts[importedPath] = importedContracts
 		watchFiles = append(watchFiles, sources...)
+	}
+	// 模块外的包（另一个 Go 模块里的 @Workflow）按 go 命令解析出的目录只读扫描：桥文件由那个模块自己生成并随
+	// 源码发布，这里只取它的 Workflow Type 与输入输出类型。
+	for importedPath, importedDir := range externalPackageDirs(absolute, external) {
+		child, sources, err := scanChildContract(importedDir, importedPath)
+		if err != nil {
+			return Plan{}, err
+		}
+		for i := range child {
+			child[i].External = true
+		}
+		if len(child) > 0 {
+			contracts[importedPath] = child
+			watchFiles = append(watchFiles, sources...)
+		}
 	}
 	return Plan{
 		Dir:         absolute,
@@ -440,6 +478,65 @@ func declarationDocs(declaration ast.Decl) []*ast.CommentGroup {
 	return nil
 }
 
+// childBridgeImports 返回源码里以 alias.ExecuteXxxChild 形式引用的包的 import path：只有这些包需要读取 @Workflow，
+// 其他导入不受影响。
+func childBridgeImports(src []byte) map[string]bool {
+	file, err := parser.ParseFile(token.NewFileSet(), "source.go", src, 0)
+	if err != nil {
+		return nil
+	}
+	aliases := fileImportAliases(file)
+	out := map[string]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		selector, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		root, ok := selector.X.(*ast.Ident)
+		name := selector.Sel.Name
+		if ok && root.Obj == nil && strings.HasPrefix(name, "Execute") && strings.HasSuffix(name, "Child") && len(name) > len("ExecuteChild") {
+			if path, ok := aliases[root.Name]; ok {
+				out[path] = true
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// scanChildContract 读取 dir 里的 @Workflow，返回它的子 Workflow 桥契约（没有 @Workflow 或签名不生成桥时为空）
+// 与读过的源文件。
+func scanChildContract(dir, importPath string) ([]Contract, []string, error) {
+	spec, sources, err := scanWorkflowSpec(dir)
+	if err != nil || spec.File == "" {
+		return nil, sources, err
+	}
+	child, ok, err := childContract(spec, dir, importPath)
+	if err != nil || !ok {
+		return nil, sources, err
+	}
+	return []Contract{child}, sources, nil
+}
+
+// externalPackageDirs 用 go 命令（packages.Load，只要包名与文件）解析模块外 import path 的源码目录，dir 是
+// 发起解析的模块内目录。解析失败的包跳过：调用点不改写，之后的类型检查或翻译报出原因。
+func externalPackageDirs(dir string, importPaths []string) map[string]string {
+	dirs := map[string]string{}
+	if len(importPaths) == 0 {
+		return dirs
+	}
+	loaded, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.NeedName | packages.NeedFiles}, importPaths...)
+	if err != nil {
+		return dirs
+	}
+	for _, pkg := range loaded {
+		if len(pkg.Errors) == 0 && len(pkg.GoFiles) > 0 {
+			dirs[pkg.PkgPath] = filepath.Dir(pkg.GoFiles[0])
+		}
+	}
+	return dirs
+}
+
 // importPathsOf 取源码文件 import 的路径。
 func importPathsOf(src []byte) []string {
 	file, err := parser.ParseFile(token.NewFileSet(), "source.go", src, parser.ImportsOnly)
@@ -510,6 +607,9 @@ func bridgeFiles(contracts []Contract) []GeneratedFile {
 	grouped := map[string][]Contract{}
 	var dirs []string
 	for _, contract := range contracts {
+		if contract.External {
+			continue
+		}
 		if _, exists := grouped[contract.PkgDir]; !exists {
 			dirs = append(dirs, contract.PkgDir)
 		}

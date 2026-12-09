@@ -22,7 +22,8 @@ type rewriteResult struct {
 }
 
 // rewriteWorkflowCalls 把 workflow 函数体里对生成桥 CallXXX 的调用改写成
-// `workflow.ExecuteActivity(ctx, marker, in, opts...).Get(ctx, &out)`。
+// `workflow.ExecuteActivity(ctx, marker, in, opts...).Get(ctx, &out)`，对子 Workflow 桥 ExecuteXxxChild 的调用改写成
+// `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`。
 //
 // 只改内存中的源码副本；支持的语句形态固定为
 //
@@ -411,7 +412,7 @@ func (w *rewriter) rewriteAssign(stmt *ast.AssignStmt, call *ast.CallExpr, contr
 	if define && errName != "_" && declaredErr {
 		assignOp = ":="
 	}
-	parts = append(parts, errName+" "+assignOp+" "+w.executeActivity(call, contract, qualifier, "&"+receiver))
+	parts = append(parts, errName+" "+assignOp+" "+w.executeBridge(call, contract, qualifier, "&"+receiver))
 	w.recordUse(contract, qualifier)
 	w.replace(stmt, strings.Join(parts, "; "))
 }
@@ -436,11 +437,34 @@ func (w *rewriter) rewriteReturn(stmt *ast.ReturnStmt, call *ast.CallExpr, contr
 	errName := w.freeName("bridgeErr")
 	parts := []string{
 		"var " + outName + " " + outputType,
-		errName + " := " + w.executeActivity(call, contract, qualifier, "&"+outName),
+		errName + " := " + w.executeBridge(call, contract, qualifier, "&"+outName),
 		"return " + outName + ", " + errName,
 	}
 	w.recordUse(contract, qualifier)
 	w.replace(stmt, strings.Join(parts, "; "))
+}
+
+// executeBridge 生成桥调用的改写：Activity 桥见 executeActivity，子 Workflow 桥是
+// `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, out)`，与手写的 ExecuteChildWorkflow 相同。
+func (w *rewriter) executeBridge(call *ast.CallExpr, contract Contract, qualifier, outArg string) string {
+	if !contract.Child {
+		return w.executeActivity(call, contract, qualifier, outArg)
+	}
+	if len(call.Args) < 2 {
+		w.err = fmt.Errorf("%s: %s 至少需要 (ctx, in) 两个参数", w.position(call.Pos()), w.callText(call))
+		return ""
+	}
+	ctxExpr := w.source(call.Args[0])
+	var rest strings.Builder
+	for i, arg := range call.Args[1:] {
+		rest.WriteString(", ")
+		rest.WriteString(w.source(arg))
+		if call.Ellipsis.IsValid() && i == len(call.Args[1:])-1 {
+			rest.WriteString("...")
+		}
+	}
+	return fmt.Sprintf("%s.ExecuteChildWorkflow(%s, %s%s).Get(%s, %s)",
+		w.wfAlias, ctxExpr, strconv.Quote(contract.Type), rest.String(), ctxExpr, outArg)
 }
 
 // executeActivity 生成 `workflow.ExecuteActivity(ctx, marker, in, opts...).Get(ctx, out)`。
@@ -640,6 +664,10 @@ func (w *rewriter) workflowPackageName() string {
 }
 
 func (w *rewriter) recordUse(contract Contract, qualifier string) {
+	// 子 Workflow 桥不是 Activity：不进入 Program 的 activities 与契约指纹。
+	if contract.Child {
+		return
+	}
 	if _, exists := w.used[contract.Pos]; exists {
 		return
 	}

@@ -17,6 +17,16 @@ func CallCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.Activit
 var _ activity.Caller[ComputeInput, ComputeOutput] = CallCompute
 var _ activity.Handler[ComputeInput, ComputeOutput] = Compute
 
+// ExecuteClusterOrderChild 启动子 Workflow cluster-order 并等待它的结果。
+// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "cluster-order", in, opts...).Get(ctx, &out)。
+func ExecuteClusterOrderChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {
+	var out Output
+	err := workflow.ExecuteChildWorkflow(ctx, "cluster-order", in, opts...).Get(ctx, &out)
+	return out, err
+}
+
+var _ func(workflow.Context, Input) (Output, error) = Order
+
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
 // worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。

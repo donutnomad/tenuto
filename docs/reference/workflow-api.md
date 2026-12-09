@@ -19,6 +19,8 @@ status: Stable
 | `Sleep(ctx, duration)` | `error` | Durable Timer |
 | `Await(ctx, condition)` | `error` | 等待纯内存条件；条件不满足而 ctx 已取消时返回取消错误 |
 | `ExecuteChildWorkflow(ctx, type, input, opts...)` | `ChildWorkflowFuture` | 启动 Child Workflow；`ChildWorkflowOptions.ParentClosePolicy` 选择父关闭策略，`WaitForCancellation` 选择取消后是否等子 Workflow 结束 |
+| `ChildWorkflowFuture.Get(ctx, out)` | `error` | 等待子 Workflow 结果；`out` 是结构体指针或 `*map[string]any` |
+| 生成的 `ExecuteXxxChild(ctx, in, opts...)` | `(Out, error)` | 子 Workflow 的强类型桥，等价于 `ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，见[子 Workflow 桥](/develop/code-generation#子-workflow-桥) |
 | `ContinueAsNew(ctx, type, input)` | `error` | 关闭当前 Run 并创建下一段 |
 | `GetInfo(ctx)` | `Info` | 当前 activation 的 History 快照 |
 

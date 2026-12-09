@@ -17,6 +17,16 @@ func CallBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptio
 var _ activity.Caller[BeatInput, BeatOutput] = CallBeat
 var _ activity.Handler[BeatInput, BeatOutput] = Beat
 
+// ExecuteR4HbChild 启动子 Workflow r4-hb 并等待它的结果。
+// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r4-hb", in, opts...).Get(ctx, &out)。
+func ExecuteR4HbChild(ctx workflow.Context, in BeatInput, opts ...workflow.ChildWorkflowOptions) (BeatOutput, error) {
+	var out BeatOutput
+	err := workflow.ExecuteChildWorkflow(ctx, "r4-hb", in, opts...).Get(ctx, &out)
+	return out, err
+}
+
+var _ func(workflow.Context, BeatInput) (BeatOutput, error) = Heartbeat
+
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
 // worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。

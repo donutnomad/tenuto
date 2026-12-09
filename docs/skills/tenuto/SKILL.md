@@ -152,6 +152,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 
 - Activity 签名固定为 `func(context.Context, In) (Out, error)`，`In` / `Out` 是 struct 或 `map[string]any`：线上是 JSON object，单个值包进 struct 字段。
 - Workflow 里只通过桥 `CallX` 或 `workflow.ExecuteActivity` 调度 Activity，桥只能是 `out, err := CallX(...)`、`out, err = CallX(...)`、`return CallX(...)`、`if _, err := CallX(...); err != nil` 的完整右值：直接调用 `@Activity` 实现函数、嵌在表达式里、丢弃全部返回值都被拒绝。
+- 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
@@ -192,14 +193,14 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 
 | 需求 | API | 参考 |
 | --- | --- | --- |
-| 声明 Workflow / Activity、运行生成、读懂产物 | `@Workflow`、`@Activity`、`tenuto-workflow-gen generate` | `references/codegen.md` |
+| 声明 Workflow / Activity、运行生成、读懂产物与桥（`CallX`、`ExecuteXxxChild`） | `@Workflow`、`@Activity`、`tenuto-workflow-gen generate` | `references/codegen.md` |
 | 确认某段 Go 能否写进 Workflow | — | `references/go-subset.md` |
 | 调度 Activity、队列如何决定、超时、重试、心跳、取消、Worker 停止、异步完成、幂等 | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions`、`workflow.TimeoutTypeOf`、`activity.GetInfo`、`activity.RecordHeartbeat`、`activity.GetWorkerStopChannel`、`activity.ErrWorkerStopping`、`activity.ErrPending` | `references/activities.md` |
 | 类型化错误与分支 | `apperror.New*`、`workflow.NewApplicationError*`、`workflow.IsApplicationError` | `references/errors.md` |
 | 并行、等待最先完成的一个 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewSelector`、`Await` | `references/concurrency.md` |
 | 接收外部事件、暴露状态、带结果的命令 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | `references/messaging.md` |
 | 等待、当前时间、随机值、一次性求值 | `workflow.Sleep`、`Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | `references/time-and-randomness.md` |
-| 拆子流程、父关闭策略、控制 History 长度 | `workflow.ExecuteChildWorkflow`、`ChildWorkflowOptions`、`ContinueAsNew`、`GetInfo` | `references/child-and-continue-as-new.md` |
+| 拆子流程、强类型子 Workflow 桥、父关闭策略、控制 History 长度 | `ExecuteXxxChild`、`workflow.ExecuteChildWorkflow`、`ChildWorkflowOptions`、`ContinueAsNew`、`GetInfo` | `references/child-and-continue-as-new.md` |
 | 取消（交给 Workflow 代码）、取消后补偿、局部取消、终止、业务时限 | `CancelWorkflow`、`workflow.WithCancel`、`workflow.NewDisconnectedContext`、`workflow.IsCanceledError`、`WaitForCancellation`、`TerminateWorkflow`、Timer + `Await` | `references/cancellation-timeouts.md` |
 | 修改已上线的 Workflow / Activity | `workflow.GetVersion`、`policy`、`version`、BuildID | `references/versioning.md` |
 | 配置与部署 Worker、优雅停止、启动 Server、MySQL schema 迁移（`tenuto-server migrate`）与改表流程 | `worker.New`、`worker.Options`、`Worker.Run` / `Stop`、`activity.NewRegistry` | `references/workers.md` |

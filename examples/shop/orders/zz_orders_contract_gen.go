@@ -17,6 +17,16 @@ func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityO
 var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
 var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
 
+// ExecutePlaceOrderChild 启动子 Workflow place-order 并等待它的结果。
+// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "place-order", in, opts...).Get(ctx, &out)。
+func ExecutePlaceOrderChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {
+	var out OrderOutput
+	err := workflow.ExecuteChildWorkflow(ctx, "place-order", in, opts...).Get(ctx, &out)
+	return out, err
+}
+
+var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
+
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
 // worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
