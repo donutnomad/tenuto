@@ -2,7 +2,7 @@ package main
 
 //go:generate go -C ../../.. tool gogen -async=true ./...
 
-//go:generate go -C ../../.. run ./compiler/cmd/tenuto-workflow-gen generate ./docs/examples/versioned-workflow/v1 ./docs/examples/versioned-workflow/v2 ./docs/examples/startup-workflow ./docs/examples/saga-workflow ./docs/examples/multiprocess/contracts ./docs/examples/multiprocess/v1 ./docs/examples/multiprocess/v2 ./docs/examples/multiprocess/v3 ./docs/examples/upgrade-demo/appa/v1 ./docs/examples/upgrade-demo/appa/v2 ./docs/examples/upgrade-demo/appa/v3 ./docs/examples/upgrade-demo/appb/v1 ./docs/examples/upgrade-demo/appb/v2 ./cmd/tenuto-cluster/workload/order ./cmd/tenuto-cluster/workload/steps ./cmd/tenuto-cluster/workload/r4hb ./cmd/tenuto-cluster/workload/r4sig ./cmd/tenuto-cluster/workload/r5acct ./cmd/tenuto-cluster/workload/r5acct2
+//go:generate go -C ../../.. run ./compiler/cmd/tenuto-workflow-gen generate ./docs/examples/versioned-workflow/v1 ./docs/examples/versioned-workflow/v2 ./docs/examples/startup-workflow ./docs/examples/saga-workflow ./docs/examples/child-workflow/transfer ./docs/examples/child-workflow/riskscreen ./docs/examples/child-workflow/payout ./docs/examples/multiprocess/contracts ./docs/examples/multiprocess/v1 ./docs/examples/multiprocess/v2 ./docs/examples/multiprocess/v3 ./docs/examples/upgrade-demo/appa/v1 ./docs/examples/upgrade-demo/appa/v2 ./docs/examples/upgrade-demo/appa/v3 ./docs/examples/upgrade-demo/appb/v1 ./docs/examples/upgrade-demo/appb/v2 ./cmd/tenuto-cluster/workload/order ./cmd/tenuto-cluster/workload/steps ./cmd/tenuto-cluster/workload/r4hb ./cmd/tenuto-cluster/workload/r4sig ./cmd/tenuto-cluster/workload/r5acct ./cmd/tenuto-cluster/workload/r5acct2
 
 import (
 	"context"

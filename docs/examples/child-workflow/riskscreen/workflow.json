@@ -1,0 +1,120 @@
+{
+  "type": "custodian.risk-screen",
+  "name": "custodian.risk-screen",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "if": {
+          "cond": {
+            "HasPrefix": [
+              {
+                "pkg": "strings"
+              },
+              {
+                "var": "in.Account"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "blocked"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "riskscreen.ScreenOutput",
+                      {
+                        "Verdict": {
+                          "literal": {
+                            "type": "string",
+                            "value": "block"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "riskscreen.ScreenOutput",
+                {
+                  "Verdict": {
+                    "literal": {
+                      "type": "string",
+                      "value": "pass"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strings": "strings"
+    },
+    "types": {
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenInput",
+        "language_name": "riskscreen.ScreenInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Account",
+            "json_name": "account",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "412f61e7fd741fe5674d90389e17d12d7b608629f4354d4c31e5901d30e1c38f"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput",
+        "language_name": "riskscreen.ScreenOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Verdict",
+            "json_name": "verdict",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "dc5ce1ed7cd864241fb89da474e464e7de8d753e0788815d57214992e4e7ef47"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenInput",
+      "output": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

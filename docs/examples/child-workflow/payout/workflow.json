@@ -1,0 +1,733 @@
+{
+  "type": "payout",
+  "name": "payout",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "fromVerdict": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "toVerdict": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "screenErr": {
+            "literal": {
+              "type": "null",
+              "value": null
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "wg": {
+            "NewWaitGroup": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "Go": [
+            {
+              "var": "wg"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "let": {
+                      "out": {
+                        "zero": "riskscreen.ScreenOutput"
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "err": {
+                        "Get": [
+                          {
+                            "ExecuteChildWorkflow": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "custodian.risk-screen"
+                                }
+                              },
+                              {
+                                "struct": [
+                                  "riskscreen.ScreenInput",
+                                  {
+                                    "Account": {
+                                      "var": "in.From"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "out": "out"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "!=": [
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "set": {
+                            "screenErr": {
+                              "var": "err"
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "set": {
+                      "fromVerdict": {
+                        "var": "out.Verdict"
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ctx",
+                    "workflow.Context"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "Go": [
+            {
+              "var": "wg"
+            },
+            {
+              "var": "ctx"
+            },
+            {
+              "fn": {
+                "do": [
+                  {
+                    "let": {
+                      "out": {
+                        "zero": "riskscreen.ScreenOutput"
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "err": {
+                        "Get": [
+                          {
+                            "ExecuteChildWorkflow": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "custodian.risk-screen"
+                                }
+                              },
+                              {
+                                "struct": [
+                                  "riskscreen.ScreenInput",
+                                  {
+                                    "Account": {
+                                      "var": "in.To"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "out": "out"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "!=": [
+                          {
+                            "var": "err"
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "set": {
+                            "screenErr": {
+                              "var": "err"
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "set": {
+                      "toVerdict": {
+                        "var": "out.Verdict"
+                      }
+                    }
+                  }
+                ],
+                "params": [
+                  [
+                    "ctx",
+                    "workflow.Context"
+                  ]
+                ],
+                "returns": []
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "Wait": [
+            {
+              "var": "wg"
+            },
+            {
+              "var": "ctx"
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "screenErr"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "payout.PayoutOutput",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "screenErr"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "or": [
+              {
+                "!=": [
+                  {
+                    "var": "fromVerdict"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "pass"
+                    }
+                  }
+                ]
+              },
+              {
+                "!=": [
+                  {
+                    "var": "toVerdict"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "pass"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "payout.PayoutOutput",
+                      {
+                        "Result": {
+                          "literal": {
+                            "type": "string",
+                            "value": "blocked"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "out": {
+            "zero": "transfer.TransferOutput"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "ExecuteChildWorkflow": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "custodian.transfer"
+                    }
+                  },
+                  {
+                    "struct": [
+                      "transfer.TransferInput",
+                      {
+                        "Amount": {
+                          "var": "in.Amount"
+                        },
+                        "TransferID": {
+                          "var": "in.PayoutID"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "out"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "let": {
+                "applicationError1": {
+                  "IsApplicationError": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "TransferDeclined"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "var": "applicationError1"
+                },
+                "then": [
+                  {
+                    "return": {
+                      "tuple": [
+                        {
+                          "struct": [
+                            "payout.PayoutOutput",
+                            {
+                              "Result": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "declined"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "payout.PayoutOutput",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "var": "out.Status"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "confirmed"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "payout.PayoutOutput",
+                      {
+                        "Result": {
+                          "literal": {
+                            "type": "string",
+                            "value": "paid"
+                          }
+                        },
+                        "TxID": {
+                          "var": "out.TxID"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "payout.PayoutOutput",
+                {
+                  "Result": {
+                    "literal": {
+                      "type": "string",
+                      "value": "review"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "riskscreen": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen",
+      "transfer": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput",
+        "language_name": "*riskscreen.ScreenOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput",
+        "fingerprint": "1cd920c71c048b7d801dd5860e5016a3c8d350c1f6102d48270d3da4187c1f31"
+      },
+      "*github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput",
+        "language_name": "*transfer.TransferOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput",
+        "fingerprint": "7d4915868ff1f4807abc328cb20305eefb189fb167d43db0a76341745bb07f17"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutInput",
+        "language_name": "payout.PayoutInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "PayoutID",
+            "json_name": "payout_id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "From",
+            "json_name": "from",
+            "type_id": "string"
+          },
+          {
+            "go_name": "To",
+            "json_name": "to",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "625bb664ae19b94dc9d82f53fddbf395c736750683e3e7e4e78a77dcdbf9e753"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutOutput",
+        "language_name": "payout.PayoutOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          },
+          {
+            "go_name": "TxID",
+            "json_name": "tx_id",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "57d92207761540fa1bbb8945d428f98198513589576598e9656e034850cea2e5"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenInput",
+        "language_name": "riskscreen.ScreenInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Account",
+            "json_name": "account",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "412f61e7fd741fe5674d90389e17d12d7b608629f4354d4c31e5901d30e1c38f"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/riskscreen.ScreenOutput",
+        "language_name": "riskscreen.ScreenOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Verdict",
+            "json_name": "verdict",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "dc5ce1ed7cd864241fb89da474e464e7de8d753e0788815d57214992e4e7ef47"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferInput",
+        "language_name": "transfer.TransferInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "TransferID",
+            "json_name": "transfer_id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "b2bcb22cb802be0627b9604c08bdedfeee76d4fab3b707180b9b00ff5f151f4a"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput",
+        "language_name": "transfer.TransferOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "TxID",
+            "json_name": "tx_id",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "b00235f043bcc85d6afb6a42e5719ed0135b986575b75d5b40c02260c0b01f19"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutInput",
+      "output": "github.com/donutnomad/tenuto/docs/examples/child-workflow/payout.PayoutOutput"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

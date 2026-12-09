@@ -1,0 +1,190 @@
+{
+  "type": "custodian.transfer",
+  "name": "custodian.transfer",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "if": {
+          "cond": {
+            "\u003e": [
+              {
+                "var": "in.Amount"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "10000"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "transfer.TransferOutput",
+                      {}
+                    ]
+                  },
+                  {
+                    "NewApplicationError": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "amount over limit"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "TransferDeclined"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "\u003e": [
+              {
+                "var": "in.Amount"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "5000"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "transfer.TransferOutput",
+                      {
+                        "Status": {
+                          "literal": {
+                            "type": "string",
+                            "value": "pending_review"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "transfer.TransferOutput",
+                {
+                  "Status": {
+                    "literal": {
+                      "type": "string",
+                      "value": "confirmed"
+                    }
+                  },
+                  "TxID": {
+                    "+": [
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "tx-"
+                        }
+                      },
+                      {
+                        "var": "in.TransferID"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferInput",
+        "language_name": "transfer.TransferInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "TransferID",
+            "json_name": "transfer_id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Amount",
+            "json_name": "amount",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "b2bcb22cb802be0627b9604c08bdedfeee76d4fab3b707180b9b00ff5f151f4a"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput",
+        "language_name": "transfer.TransferOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "TxID",
+            "json_name": "tx_id",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "b00235f043bcc85d6afb6a42e5719ed0135b986575b75d5b40c02260c0b01f19"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferInput",
+      "output": "github.com/donutnomad/tenuto/docs/examples/child-workflow/transfer.TransferOutput"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
