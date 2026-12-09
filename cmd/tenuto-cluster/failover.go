@@ -129,6 +129,7 @@ func parseFailoverFlags(args []string) (failoverConfig, []faultStep, error) {
 	fs := flag.NewFlagSet("failover", flag.ContinueOnError)
 	cfg.register(fs)
 	fs.StringVar(&cfg.Faults, "faults", defaultFaults, "fault schedule at:fault,... (see the docs for the fault syntax; empty = none)")
+	fs.DurationVar(&timerStuckAfter, "timer-stuck-after", timerStuckAfter, "violation when a user timer fires later than this after its deadline (catches unbounded stalls, not an SLA)")
 	if err := fs.Parse(args); err != nil {
 		return cfg, nil, err
 	}
@@ -302,7 +303,7 @@ func runOrders(ctx context.Context, mode string, cfg orderRun, serverBin string,
 	if n := summary.SignalOutcome["timeout"]; n > 0 {
 		summary.Warnings = append(summary.Warnings, fmt.Sprintf("%d runs took the signal-timeout branch", n))
 	}
-	if summary.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog(), cfg.Replicas); err != nil {
+	if summary.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog()); err != nil {
 		summary.Violations = append(summary.Violations, fmt.Sprintf("database checks failed: %v", err))
 	}
 	summary.Violations = append(summary.Violations, summary.Database.Violations...)

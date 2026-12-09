@@ -72,6 +72,7 @@ func parseSoakFlags(args []string) (soakConfig, []faultStep, error) {
 	fs.IntVar(&cfg.AcctK, "acct-k", 20, "operations per r5-acct chain")
 	fs.IntVar(&cfg.AcctPerGen, "acct-per-gen", 5, "operations per r5-acct run before ContinueAsNew")
 	fs.DurationVar(&cfg.AcctGap, "acct-gap", 3*time.Second, "pause between two operations of one r5-acct chain")
+	fs.DurationVar(&timerStuckAfter, "timer-stuck-after", timerStuckAfter, "violation when a user timer fires later than this after its deadline (catches unbounded stalls, not an SLA)")
 	if err := fs.Parse(args); err != nil {
 		return cfg, nil, err
 	}
@@ -1048,7 +1049,7 @@ func (s *soak) finish(ctx context.Context, runErr error) error {
 		s.sample(ctx, s.summary.StartedAt)
 	}
 	if runErr == nil && s.db != nil {
-		database, err := checkDatabase(ctx, s.db.db, s.cfg.Namespace, s.cl.faultLog(), s.cfg.Replicas)
+		database, err := checkDatabase(ctx, s.db.db, s.cfg.Namespace, s.cl.faultLog())
 		s.mu.Lock()
 		if err != nil {
 			s.summary.Violations = append(s.summary.Violations, fmt.Sprintf("database checks failed: %v", err))

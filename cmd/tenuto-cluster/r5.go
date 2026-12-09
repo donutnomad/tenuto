@@ -69,6 +69,7 @@ func runR5(ctx context.Context, args []string) error {
 	fs.DurationVar(&cfg.Settle, "settle", 30*time.Second, "wait before the database checks")
 	fs.BoolVar(&cfg.Pace, "pace", false, "wait for each ContinueAsNew before the next generation's operations")
 	fs.BoolVar(&cfg.Embedded, "embedded", false, "keep the replicas' embedded Workflow Worker (default: standalone Workflow Workers)")
+	fs.DurationVar(&timerStuckAfter, "timer-stuck-after", timerStuckAfter, "violation when a user timer fires later than this after its deadline (catches unbounded stalls, not an SLA)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -168,7 +169,7 @@ func runR5(ctx context.Context, args []string) error {
 	rep.Executions = analyzeExecutions(rep.completed, groupExecutions(records), rep.Timeline)
 	rep.Violations = append(rep.Violations, rep.Executions.Violations...)
 	if db != nil {
-		if rep.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog(), cfg.Replicas); err != nil {
+		if rep.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog()); err != nil {
 			rep.violate("database checks: %v", err)
 		}
 	}

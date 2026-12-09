@@ -283,7 +283,7 @@ func checkBufferedEvents(ctx context.Context, db *sql.DB, report *dbReport) erro
 
 // checkDatabase 只读查询工具创建的库：Run 行与 execution state 一致；已关闭 Run 的 Activity 与子 Workflow
 // state 都是终态（负载等待了每一个）；派发记录、TaskQ 任务与 Timer state 的残留计入报告。
-func checkDatabase(ctx context.Context, db *sql.DB, namespace string, faults []faultEvent, replicas int) (dbReport, error) {
+func checkDatabase(ctx context.Context, db *sql.DB, namespace string, faults []faultEvent) (dbReport, error) {
 	report := dbReport{}
 	var mismatched []string
 	rows, err := db.QueryContext(ctx, `SELECT r.id, r.status, COALESCE(s.status, '<missing>') FROM tenuto_runs r
@@ -333,11 +333,10 @@ func checkDatabase(ctx context.Context, db *sql.DB, namespace string, faults []f
 	if err := checkBufferedEvents(ctx, db, &report); err != nil {
 		return report, err
 	}
-	if report.TimerLatency, err = checkTimerLatency(ctx, db, namespace, faults, replicas); err != nil {
+	if report.TimerLatency, err = checkTimerLatency(ctx, db, namespace, faults); err != nil {
 		return report, err
 	}
 	report.Violations = append(report.Violations, report.TimerLatency.violations()...)
-	report.Warnings = append(report.Warnings, report.TimerLatency.warnings()...)
 	if report.TaskQTasks, err = countBy(ctx, db, "SELECT CONCAT(queue_name, IF(dispatched_at IS NULL, '/pending', '/dispatched')) AS bucket, COUNT(*) FROM taskq_tasks GROUP BY bucket"); err != nil {
 		return report, err
 	}

@@ -81,6 +81,7 @@ func runR4(ctx context.Context, args []string) error {
 	fs.DurationVar(&cfg.Deadline, "deadline", 10*time.Minute, "wait for every run to close")
 	fs.DurationVar(&cfg.Settle, "settle", 45*time.Second, "wait before the database checks")
 	fs.DurationVar(&cfg.Down, "down", 150*time.Second, "downtime (sched)")
+	fs.DurationVar(&timerStuckAfter, "timer-stuck-after", timerStuckAfter, "violation when a user timer fires later than this after its deadline (catches unbounded stalls, not an SLA)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -155,7 +156,7 @@ func runR4(ctx context.Context, args []string) error {
 	rep.Timeline = cl.faultLog()
 	rep.Executions = analyzeExecutions(rep.completed, groupExecutions(records), rep.Timeline)
 	rep.Violations = append(rep.Violations, rep.Executions.Violations...)
-	if rep.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog(), cfg.Replicas); err != nil {
+	if rep.Database, err = checkDatabase(ctx, db.db, cfg.Namespace, cl.faultLog()); err != nil {
 		rep.violate("database checks: %v", err)
 	}
 	rep.Violations = append(rep.Violations, rep.Database.Violations...)

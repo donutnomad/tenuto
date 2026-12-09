@@ -157,7 +157,7 @@ Activity 的结果只由输入决定，Run 的输出（顺序与并行结果之�
 | 重放 | 用 Worker 的解释器从头重放 History（与 Workflow Task 执行同一路径）报非确定性错误，或最后一个 Workflow Task 重放出的关闭命令与输出不同 |
 | Activity 执行记录 | History 里完成的 attempt 没有对应的执行记录；同一 Activity 的同一 attempt 被执行两次（Server 只让一次 Start 成功） |
 | 库内状态（只读） | Run 行与 execution state 的状态不同；已关闭 Run 的 Activity state 或子 Workflow state 不是终态（负载等待了每一个）；Run 都关闭后 `tenuto_buffered_events` 仍有残留，或缓冲行属于没有 started Workflow Task 的 Run（升级链里早于该表的版本没有这张表，跳过） |
-| Timer 延迟 | 已触发的用户 Timer 的 `TimerFired` 时间减持久化的截止时间，超过上限，或有任何一个提前触发。上限按故障时间线逐个 Timer 判定：无故障与其他故障（`db-latency`、`db-drop`、`api-blackhole`、非 leader 副本的故障）3s；注入时刻目标是到期扫描 leader（`workflow:due-scanner-v2` 锁的持有者）的 kill、isolate、partition、pause、`db-blackhole`（含 `kill-replica` 恰好选中 leader、滚动升级停掉 leader、目标为全部副本的 `db-blackhole`）：截止时间落在「注入前 3s 到注入后 14s」内的 Timer 最晚在注入时刻 + 14s（租约 10s、扫描间隔 2s 加接任余量 2s）触发，即上限为 max(3s, 注入时刻 + 14s − 截止时间)；目标不论是否 leader 的 `db-blackhole` 与 `isolate`（数据库流量停滞，目标副本已开始的事务停在 MySQL 里持有行锁，其他副本触发同一个 Run 的 Timer 在行锁上等待）另有一个行锁窗口：截止时间落在「注入前 3s 到故障结束」内的 Timer 最晚在故障结束 + 3s 触发，故障结束取 `heal` 时刻与注入后 60s（副本数据库读超时的缺省值）中较早的一个；两个窗口取较宽松的上限（行锁窗口比 3s 宽松，窗口内非行锁原因的延迟也不会被判违例）；全部副本同时下线时，截止时间落在下线窗口内的 Timer 最晚在恢复时刻 + 14s 触发。时间线里每条故障的 `leader` 为 true 表示按 leader 受影响处理；注入时刻查不到 leader（读锁失败或锁空窗）时副本故障同样按 leader 处理，`leader_unknown` 为 true，并写入 Warnings。报告里的 p50/p90/p99/max 是全部 Timer 的分布，`late_samples` 列出超限的 Timer 及所属窗口，`early` 是提前触发的个数 |
+| Timer 延迟 | Timer 的语义是不早于截止时间触发、最终一定触发；几秒的延迟是正常的，不是缺陷。判定只有两项：已触发的用户 Timer 的 `TimerFired` 时间早于持久化的截止时间（任何一个提前触发都违规）；触发延迟超过卡死阈值（缺省 60s，`soak`、`failover`、`r4`、`r5` 的 `-timer-stuck-after` 覆盖），用来抓无界卡住（例如挂起事务的行锁一直不释放），不是延迟 SLA。没有触发的 Timer 由其他核对覆盖：Workflow 全部关闭、History 不变式与已关闭 Run 的 Timer 状态核对。报告里的 p50/p90/p99/max 是全部 Timer 的分布，`by_fault` 按故障动作给出分布（Timer 的截止时间落在某次注入故障之后 30s 内时归入该故障，否则归入 `none`），只是观测信息，不参与判定；`early`、`stuck` 是判定用的个数，`early_samples`、`stuck_samples` 列出前几个 |
 
 另外报告、不算违规的：
 
@@ -251,7 +251,7 @@ A 与 B 跨越表结构变更时，演练验证的是[数据库 Schema](/deploy/
 | Activity 调度延迟 | `ActivityScheduled` 到第一次 attempt 的 `ActivityStarted` |
 | 吞吐 | `-duration` 窗口内完成数 / 窗口秒数；全部完成数 / 首次启动到最后完成的秒数 |
 | 错误 | 启动失败、`Get` 失败、结果与期望不同（有结果错误时退出码 1） |
-| MySQL | `SHOW GLOBAL STATUS` 的 `Questions`、`Com_select`、`Com_insert`、`Com_update`、`Com_delete`、`Innodb_row_lock_waits`、`Innodb_row_lock_time` 前后差值（总量、每秒、每个完成的 Workflow）与采样到的 `Threads_connected` 最大值。只读，不改服务端变量；计数器是全局的，同一服务端上其他库的负载也计入 |
+| MySQL | `SHOW GLOBAL STATUS` 的 `Questions`、`Com_select`、`Com_insert`、`Com_update`、`Com_delete`、`Innodb_row_lock_waits`、`Innodb_row_lock_time` 前后差值（总量、每秒、每个完成的 Workflow）与采样到的 `Threads_connected` 最大值。只读，不改服务端变量；计数器是服务端全局的，包含工具自己的核对与采样查询 |
 | 进程资源 | 每 `-sample-interval` 用 `ps` 采样各副本与 Worker 的累计 CPU 时间与 RSS，报告平均、最大 CPU%（按单核计）与 RSS |
 
 分位数用 nearest-rank 法（p95 是排序后第 ⌈0.95·n⌉ 个值），单位毫秒。
