@@ -18,7 +18,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -801,32 +800,11 @@ func (c *cluster) startWorker(ctx context.Context, i int) error {
 
 // recordFault 把一次故障或恢复记入时间线（供执行记录分析推断重复执行的原因），返回记录的时刻。
 func (c *cluster) recordFault(action, target string) time.Time {
-	// 副本故障记下注入时刻的到期扫描 leader（查库在锁外进行）；目标含全部副本时 leader 必然受影响；
-	// 查不到 leader（读锁失败或锁空窗）时按 leader 处理并标记。
-	leader, unknown := false, false
-	if c.db != nil && isInjectedFault(action) {
-		switch {
-		case strings.HasPrefix(target, "replica-"):
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			nodeID, err := c.db.reconcilerLeader(ctx)
-			cancel()
-			unknown = err != nil || nodeID == ""
-			leader = unknown || nodeID == "tenuto-cluster-"+target
-		case strings.HasPrefix(target, "all"):
-			leader = true
-		}
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	c.faults = append(c.faults, faultEvent{At: now, Action: action, Target: target, Leader: leader, LeaderUnknown: unknown})
-	suffix := ""
-	if unknown {
-		suffix = " (due-scanner leader unknown)"
-	} else if leader {
-		suffix = " (due-scanner leader)"
-	}
-	fmt.Printf("%s fault: %s %s%s\n", now.Format("15:04:05.000"), action, target, suffix)
+	c.faults = append(c.faults, faultEvent{At: now, Action: action, Target: target})
+	fmt.Printf("%s fault: %s %s\n", now.Format("15:04:05.000"), action, target)
 	return now
 }
 
