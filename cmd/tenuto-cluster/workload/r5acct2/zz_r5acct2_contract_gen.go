@@ -27,6 +27,16 @@ func CallBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptio
 var _ activity.Caller[BookInput, BookOutput] = CallBook
 var _ activity.Handler[BookInput, BookOutput] = Book
 
+// ExecuteR5AcctChild 启动子 Workflow r5-acct 并等待它的结果。
+// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)。
+func ExecuteR5AcctChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {
+	var out Output
+	err := workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)
+	return out, err
+}
+
+var _ func(workflow.Context, Input) (Output, error) = Account
+
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
 // worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。

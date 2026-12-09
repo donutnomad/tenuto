@@ -132,6 +132,10 @@ func CallDouble(ctx workflow.Context, in Num, opts ...workflow.ActivityOptions) 
 }
 `
 	for _, path := range bridges {
+		// 只替换 calc 的 Activity 桥；Workflow 包自己的子 Workflow 桥保持生成的内容。
+		if filepath.Base(filepath.Dir(path)) != "calc" {
+			continue
+		}
 		if err := os.WriteFile(path, []byte(nativeBridge), 0o644); err != nil {
 			t.Fatal(err)
 		}

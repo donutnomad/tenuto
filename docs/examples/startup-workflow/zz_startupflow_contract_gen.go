@@ -17,6 +17,16 @@ func CallSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.Activ
 var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
 var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
 
+// ExecuteStartupGreetingChild 启动子 Workflow startup-greeting 并等待它的结果。
+// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "startup-greeting", in, opts...).Get(ctx, &out)。
+func ExecuteStartupGreetingChild(ctx workflow.Context, in GreetInput, opts ...workflow.ChildWorkflowOptions) (GreetOutput, error) {
+	var out GreetOutput
+	err := workflow.ExecuteChildWorkflow(ctx, "startup-greeting", in, opts...).Get(ctx, &out)
+	return out, err
+}
+
+var _ func(workflow.Context, GreetInput) (GreetOutput, error) = Greet
+
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
 // worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
