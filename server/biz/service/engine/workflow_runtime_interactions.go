@@ -315,6 +315,20 @@ func (s *Server) UpdateWithStart(
 	args protocol.Payloads,
 	stage protocol.UpdateWaitStage,
 ) (runID string, result protocol.WorkflowUpdateResult, err error) {
+	return s.updateWithStart(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, stage, time.Time{})
+}
+
+// updateWithStart 是 UpdateWithStart 的实现。since 非零时（外部 Workflow 的 Update）updateID 还在 Workflow ID 自 since
+// 起当过 current 的各 Run 上去重（findUpdateSince），找到时返回那个 Run 上记下的结果。
+func (s *Server) updateWithStart(
+	ctx context.Context,
+	namespace, workflowType, workflowID string,
+	startInput map[string]any,
+	updateName, updateID string,
+	args protocol.Payloads,
+	stage protocol.UpdateWaitStage,
+	since time.Time,
+) (runID string, result protocol.WorkflowUpdateResult, err error) {
 	args, err = normalizeUpdateArgs(args)
 	if err != nil {
 		return "", protocol.WorkflowUpdateResult{}, err
@@ -355,7 +369,7 @@ func (s *Server) UpdateWithStart(
 
 	// start + accept 在同一 keyed lock 内原子完成（ensureStartedThenAcceptUpdate）。
 	runID, err = s.ensureStartedThenAcceptUpdate(
-		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, hasExisting, &result)
+		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, hasExisting, &result, since)
 	if err != nil {
 		return "", protocol.WorkflowUpdateResult{}, err
 	}

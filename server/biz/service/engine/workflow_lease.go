@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -159,7 +160,8 @@ func (s *Server) withWorkflowLease(ctx context.Context, namespace, workflowID, r
 //   - 该 Workflow ID 没有进行中的 Run → 新 Run、current CAS、WorkflowStarted 与 UpdateAccepted 写入同一个事务；
 //   - 已有进行中的 Run → 复用它，只写 UpdateAccepted（updateID 已记录时返回记录的结果）。
 //
-// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。
+// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。since 非零时同样查
+// Workflow ID 自 since 起的各 Run（findUpdateSince）。
 // 队列调度和 timer 注册在提交完成后执行；long-poll 等待在锁外，由调用方负责。
 func (s *Server) ensureStartedThenAcceptUpdate(
 	ctx context.Context, namespace, workflowType, workflowID string,
@@ -168,6 +170,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 	args protocol.Payloads,
 	existing history.WorkflowUpdateRecord, hasExisting bool,
 	result *protocol.WorkflowUpdateResult,
+	since time.Time,
 ) (runID string, err error) {
 	release, err := s.keyedMu.Lock(ctx, workflowLockKey(namespace, workflowID)) // 拿锁：覆盖 start + accept 全窗口
 	if err != nil {
@@ -177,7 +180,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 
 	for attempt := 1; ; attempt++ {
 		runID, err = s.startOrAcceptUpdate(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args,
-			existing, hasExisting, result, attempt < maxCurrentRunLeaseAttempts)
+			existing, hasExisting, result, since, attempt < maxCurrentRunLeaseAttempts)
 		if !errors.Is(err, errLeasedCurrentRunClosed) {
 			return runID, err
 		}
@@ -193,11 +196,23 @@ func (s *Server) startOrAcceptUpdate(
 	args protocol.Payloads,
 	existing history.WorkflowUpdateRecord, hasExisting bool,
 	result *protocol.WorkflowUpdateResult,
+	since time.Time,
 	checkCurrent bool,
 ) (string, error) {
 	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return "", err
+	}
+	// 在解析 current 之后查：之后的事务只在 current 未变时提交（复用时它仍在运行，启动时 current CAS），其他 Run 在这之间
+	// 不会再接受这个 Update。
+	if !since.IsZero() {
+		runID, record, found, err := s.findUpdateSince(namespace, workflowID, updateID, since)
+		if err != nil || found {
+			if found {
+				*result = execution.RecordedUpdateResult(runID, updateID, record)
+			}
+			return runID, err
+		}
 	}
 	if plan != nil {
 		if hasExisting {

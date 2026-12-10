@@ -616,54 +616,152 @@ func TestSignalExternalWorkflowConcurrentExecutorsDeliverOnce(t *testing.T) {
 	}
 }
 
-// Update 已在 run1 上被接受并绑定；另一个执行者的快照早于绑定（看到的绑定为空），run1 结束、客户端启动 run2 之后才执行
-// Update-With-Start（在 run2 上再被接受一次，这是快照过期本身的代价）。它的绑定按旧值比较失败，绑定仍是 run1，它改在 run1 上取结果。
-func TestUpdateWithStartWorkflowStaleExecutorKeepsBinding(t *testing.T) {
+// Update 已在 run1 上被接受，run1 结束、客户端启动 run2 之后，又有执行者对 Workflow ID 执行 Update-With-Start：
+//   - stale snapshot：另一个执行者的快照早于绑定（看到的绑定为空）；
+//   - unbound：调用方 state 上没有绑定（接受后、绑定提交前进程退出，绑定事务出错，v1.2.0 留下的行）。
+//
+// Update-With-Start 在 Workflow ID 自 Initiated 起的各 Run 上按 UpdateID 找到 run1：run2 不接受、不执行它，绑定不改成
+// run2，调用方得到 run1 的 AcceptedUpdateCompletedWorkflow。
+func TestUpdateWithStartWorkflowExecutesOnceAcrossRuns(t *testing.T) {
+	for _, staleSnapshot := range []bool{true, false} {
+		name := map[bool]string{true: "stale snapshot", false: "unbound"}[staleSnapshot]
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			store := memory.NewExecutionManager()
+			mgr := &failingEventManager{ExecutionManager: store}
+			// 真实时钟：findUpdateSince 比较 Initiated 的时间与 Run 的创建时间，两者在生产中都是墙上时钟。
+			srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+			t.Cleanup(srv.Stop)
+			const entityType, entityID = "ext-entity-once", "entity-once"
+			registerNoopType(t, srv, entityType)
+			callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-once-caller", Program: programtest.Noop()})
+			completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
+			run1 := waitAcceptedUpdate(t, store, entityID, "caller-id")
+			waitExternalTargetBound(t, mgr, callerRunID, run1)
+			// 结果写不进去：绑定一直留在调用方 state 上，可以在执行者之后检查。
+			mgr.failOn(history.EventExternalWorkflowUpdateCompleted)
+			if err := srv.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+				t.Fatal(err)
+			}
+			run2, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+				"acquire", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
+			if err != nil || run2 == run1 {
+				t.Fatalf("client update-with-start run=%s err=%v, want a new run", run2, err)
+			}
+
+			events, _ := mgr.GetEvents(callerRunID)
+			var initiated history.Event
+			for _, event := range events {
+				if event.ExternalWorkflowUpdateInitiated != nil {
+					initiated = event
+				}
+			}
+			task := &execution.RunTask{RunTaskKey: execution.ExternalIntentKey(callerRunID, execution.RunTaskExternalUpdate, initiated.ID), Namespace: protocol.DefaultNamespace}
+			if staleSnapshot {
+				_, _ = srv.updateExternal(ctx, task, initiated, "") // 写回结果失败（failOn）
+			} else {
+				if err := mgr.RunInTx(func(tx execution.ExecutionTx) error {
+					return tx.SetExternalTargetRunID(callerRunID, initiated.ID, "")
+				}); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = srv.runExternalTask(ctx, task)
+			}
+			state, err := mgr.GetWorkflowExecutionState(callerRunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// run1 上的 Update 已完成（终止时）：没有绑定的执行者直接写回结果（这里写回失败），不再绑定。
+			if got := execution.ExternalTargetRunID(state, initiated.ID); got == run2 {
+				t.Fatalf("binding = %q, want the accepting run %s", got, run1)
+			}
+			run2Events, _ := mgr.GetEvents(run2)
+			if got := countEngineEvents(run2Events, history.EventWorkflowUpdateAccepted); got != 1 {
+				t.Fatalf("run2 accepted updates = %d (pending %v), want only client-id", got, pendingUpdateIDs(t, mgr, run2))
+			}
+
+			mgr.failOn("")
+			if _, err := srv.runExternalTask(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+			if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != "AcceptedUpdateCompletedWorkflow" {
+				t.Fatalf("result = %+v outcome=%+v, want AcceptedUpdateCompletedWorkflow from %s", result, result.Outcome, run1)
+			}
+		})
+	}
+}
+
+// updateRaceManager 在执行者按 UpdateID 查过目标之后的第一个事务之前执行一次 hook，模拟执行者在查询与写入之间停顿。
+type updateRaceManager struct {
+	execution.ExecutionManager
+	updateKey   string
+	seen, armed atomic.Bool
+	hook        func()
+}
+
+func (m *updateRaceManager) GetEventsByDedupeKeys(runID string, keys []string) ([]history.Event, error) {
+	if m.armed.Load() && len(keys) > 0 && keys[0] == m.updateKey {
+		m.seen.Store(true)
+	}
+	return m.ExecutionManager.GetEventsByDedupeKeys(runID, keys)
+}
+
+func (m *updateRaceManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
+	if m.seen.Load() && m.armed.CompareAndSwap(true, false) {
+		m.hook()
+	}
+	return m.ExecutionManager.RunInTx(fn)
+}
+
+// 执行者查过 UpdateID、写入之前停顿：另一个副本在这期间让 run1 接受这个 Update，run1 结束、run2 启动。执行者的事务发现
+// current 已变，重新解析之后在 run1 上找到它：Update 合计只被接受一次，调用方得到 run1 的结果。
+func TestUpdateWithStartWorkflowPausedExecutorExecutesOnce(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewExecutionManager()
-	mgr := &failingEventManager{ExecutionManager: store}
-	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	mgr := &updateRaceManager{ExecutionManager: store, updateKey: execution.UpdateDedupeKeys("caller-id")[0]}
+	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)
-	const entityType, entityID = "ext-entity-stale", "entity-stale"
+	other := assembleServer(store, newTestTaskQueue(), newTestTaskQueue()) // 另一个副本：自己的进程内锁
+	t.Cleanup(other.Stop)
+	const entityType, entityID = "ext-entity-paused", "entity-paused"
 	registerNoopType(t, srv, entityType)
-	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-stale-caller", Program: programtest.Noop()})
-	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
-	run1 := waitAcceptedUpdate(t, store, entityID, "caller-id")
-	waitExternalTargetBound(t, mgr, callerRunID, run1)
-	// 结果写不进去：绑定一直留在调用方 state 上，可以在过期执行者之后检查。
-	mgr.failOn(history.EventExternalWorkflowUpdateCompleted)
-	if err := srv.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
-		t.Fatal(err)
-	}
-	run2, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
-		"acquire", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
-	if err != nil || run2 == run1 {
-		t.Fatalf("client update-with-start run=%s err=%v, want a new run", run2, err)
-	}
-
-	events, _ := mgr.GetEvents(callerRunID)
-	var initiated history.Event
-	for _, event := range events {
-		if event.ExternalWorkflowUpdateInitiated != nil {
-			initiated = event
-		}
-	}
-	task := &execution.RunTask{RunTaskKey: execution.ExternalIntentKey(callerRunID, execution.RunTaskExternalUpdate, initiated.ID), Namespace: protocol.DefaultNamespace}
-	_, _ = srv.updateExternal(ctx, task, initiated, "") // 写回结果失败（failOn），只看绑定
-	state, err := mgr.GetWorkflowExecutionState(callerRunID)
+	registerNoopType(t, other, entityType)
+	run1, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"warmup", "warmup-id", updateArgs(map[string]any{"n": 0}), protocol.UpdateWaitStageEnums.Accepted)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := execution.ExternalTargetRunID(state, initiated.ID); got != run1 {
-		t.Fatalf("binding = %q, want %s (the accepting run)", got, run1)
+	var run2 atomic.Value
+	mgr.hook = func() {
+		if _, _, err := other.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+			"acquire", "caller-id", updateArgs(map[string]any{"n": 1}), protocol.UpdateWaitStageEnums.Accepted); err != nil {
+			t.Error(err)
+		}
+		if err := other.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+			t.Error(err)
+		}
+		id, _, err := other.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+			"acquire", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
+		if err != nil {
+			t.Error(err)
+		}
+		run2.Store(id)
 	}
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-paused-caller", Program: programtest.Noop()})
+	mgr.armed.Store(true)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
 
-	mgr.failOn("")
-	if _, err := srv.runExternalTask(ctx, task); err != nil {
-		t.Fatal(err)
-	}
 	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	run2ID, _ := run2.Load().(string)
+	if run2ID == "" || run2ID == run1 {
+		t.Fatalf("hook did not start run2 (run2=%q)", run2ID)
+	}
 	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != "AcceptedUpdateCompletedWorkflow" {
 		t.Fatalf("result = %+v outcome=%+v, want AcceptedUpdateCompletedWorkflow from %s", result, result.Outcome, run1)
+	}
+	run2Events, _ := mgr.GetEvents(run2ID)
+	if got := countEngineEvents(run2Events, history.EventWorkflowUpdateAccepted); got != 1 {
+		t.Fatalf("run2 accepted updates = %d (pending %v), want only client-id", got, pendingUpdateIDs(t, mgr, run2ID))
 	}
 }

@@ -18,7 +18,8 @@ import (
 // ============================================
 // 动作在调用方 Run 的投递意图上执行：WFT 完成提交后由快路径在独立 goroutine 里执行（不占调用方的 keyed lock，避免
 // 两个互相发 Signal 的 Workflow 交叉持锁），没有做完时由扫描器执行。目标侧复用客户端入口：SignalWorkflow（RequestID 由调用方
-// Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回），两者都按幂等键去重。
+// Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回，另在 Workflow ID
+// 自 Initiated 起的各 Run 上按 UpdateID 去重，见 findUpdateSince），两者都按幂等键去重。
 //
 // Signal 投递之前、Update 被接受之后把目标 Run 绑定到调用方 execution state 的这项等待上（execution.BindExternalTarget），
 // 之后的重试只认这个 Run。
@@ -38,6 +39,10 @@ const externalUpdateRecheck = time.Minute
 // externalSignalRebindAttempts 是按 Workflow ID 寻址的 Signal 在绑定的 Run 投递前结束时，一次动作里重新解析、重新绑定的
 // 轮数上限。
 const externalSignalRebindAttempts = 3
+
+// externalClockSkew 是 findUpdateSince 容忍的副本间时钟偏差：Initiated 的时间来自调用方所在副本，Run 的创建时间来自
+// 启动它的副本。
+const externalClockSkew = time.Minute
 
 // externalStartConflictAttempts 是 Update-With-Start 遇到并发启动冲突时的尝试次数。
 const externalStartConflictAttempts = 3
@@ -223,8 +228,8 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	// 另一个副本同时为同一个 Workflow ID 启动 Run 时 current 指针的 CAS 失败（ErrCurrentRunConflict）：重新解析即可复用
 	// 它启动的 Run，立即重试几次，不等扫描器的退避。
 	for attempt := 1; ; attempt++ {
-		runID, result, err = s.UpdateWithStart(ctx, task.Namespace, ev.WorkflowType, ev.WorkflowID, ev.Input,
-			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted)
+		runID, result, err = s.updateWithStart(ctx, task.Namespace, ev.WorkflowType, ev.WorkflowID, ev.Input,
+			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted, initiated.Timestamp)
 		if !errors.Is(err, execution.ErrCurrentRunConflict) || attempt == externalStartConflictAttempts {
 			break
 		}
@@ -249,6 +254,37 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	}
 	s.awaitExternalUpdate(task, initiated, runID, result)
 	return false, nil
+}
+
+// findUpdateSince 在 workflowID 自 since 起当过 current 的各 Run 上按 updateID 找已接受的 Update，返回找到它的 Run 与
+// 记录。同一个 Workflow ID 的 Run 依次运行，每个 Run 在下一个 Run 创建之前结束：从最新的 Run 往前查，查到一个创建于
+// since 之前的 Run 就停，更早的 Run 在 since 之前已经结束，不会接受这次操作的 Update。
+func (s *Server) findUpdateSince(namespace, workflowID, updateID string, since time.Time) (string, history.WorkflowUpdateRecord, bool, error) {
+	cutoff := since.Add(-externalClockSkew)
+	filter := execution.StoreListFilter{Namespace: namespace, WorkflowID: workflowID, IncludeTerminal: true, OrderDesc: true, Limit: 10, SkipTotal: true}
+	for {
+		page, err := s.mgr.List(filter)
+		if err != nil {
+			return "", history.WorkflowUpdateRecord{}, false, err
+		}
+		for _, run := range page.Runs {
+			events, err := s.mgr.GetEventsByDedupeKeys(run.ID, execution.UpdateDedupeKeys(updateID))
+			if err != nil {
+				return "", history.WorkflowUpdateRecord{}, false, err
+			}
+			if record, ok := execution.UpdateRecordFromEvents(updateID, events); ok {
+				return run.ID, record, true, nil
+			}
+			if run.CreatedAt.Before(cutoff) {
+				return "", history.WorkflowUpdateRecord{}, false, nil
+			}
+		}
+		if !page.HasMore || len(page.Runs) == 0 {
+			return "", history.WorkflowUpdateRecord{}, false, nil
+		}
+		cursor := execution.CursorOf(page.Runs[len(page.Runs)-1])
+		filter.After = &cursor
+	}
 }
 
 // resumeExternalUpdate 在绑定的 Run 上取 Update 的结果：已完成（含 Run 结束时的 AcceptedUpdateCompletedWorkflow）时
