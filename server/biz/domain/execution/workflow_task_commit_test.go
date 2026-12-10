@@ -403,7 +403,7 @@ func TestSupersededCloseCommandMarksRunClosing(t *testing.T) {
 	}
 	update := func(id string) error {
 		return store.RunInTx(func(tx execution.ExecutionTx) error {
-			_, err := execution.AcceptUpdate(tx, run, "run-1", "run-1", "add", id, nil)
+			_, err := execution.AcceptUpdate(tx, run, "run-1", "run-1", "add", id, "", nil)
 			return err
 		})
 	}

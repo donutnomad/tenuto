@@ -226,7 +226,7 @@ func (s *Server) UpdateWorkflow(ctx context.Context, namespace, workflowID, runI
 		var scheduled bool
 		var e error
 		record, hasRecord := existing.on(current.ID)
-		result, scheduled, e = execution.AcceptOrReuseUpdate(tx, current, tid, bid, name, updateID, args, record, hasRecord)
+		result, scheduled, e = execution.AcceptOrReuseUpdate(tx, current, tid, bid, name, updateID, "", args, record, hasRecord)
 		if e != nil {
 			return LeaseAction{}, e
 		}

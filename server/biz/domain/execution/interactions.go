@@ -60,10 +60,12 @@ func RecordSignal(tx ExecutionTx, current *Run, treeID, branchID, name, requestI
 	return recordInteraction(tx, current, treeID, branchID, event)
 }
 
-// AcceptUpdate 在 Run 上记一条 WorkflowUpdateAccepted；同一个 updateID 只记一条。Run 正在关闭时新的 Update 返回
-// ErrWorkflowClosing。
-func AcceptUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID string, args history.Payloads) (int64, error) {
-	return recordInteraction(tx, current, treeID, branchID, history.NewWorkflowUpdateAcceptedEvent(name, updateID, args))
+// AcceptUpdate 在 Run 上记一条 WorkflowUpdateAccepted；同一个 updateID 只记一条（已记下时不改它的 RequestID）。
+// requestID 是外部 Workflow 操作的 request ID，客户端的 Update 为空。Run 正在关闭时新的 Update 返回 ErrWorkflowClosing。
+func AcceptUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID, requestID string, args history.Payloads) (int64, error) {
+	event := history.NewWorkflowUpdateAcceptedEvent(name, updateID, args)
+	event.WorkflowUpdateAccepted.RequestID = requestID
+	return recordInteraction(tx, current, treeID, branchID, event)
 }
 
 // recordInteraction 先按去重键找已记下的同一请求（重发返回第一次的事件 ID），再做关闭检查，最后写入；顺序与 Temporal

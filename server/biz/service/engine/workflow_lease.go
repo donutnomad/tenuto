@@ -209,7 +209,7 @@ func (s *Server) startOrAcceptUpdate(
 			return plan.expectedCurrent, nil
 		}
 		if err := s.commitStart(ctx, plan, func(tx execution.ExecutionTx) error {
-			accepted, _, e := execution.AcceptOrReuseUpdate(tx, plan.run, plan.treeID, plan.branchID, updateName, updateID, args, history.WorkflowUpdateRecord{}, false)
+			accepted, _, e := execution.AcceptOrReuseUpdate(tx, plan.run, plan.treeID, plan.branchID, updateName, updateID, externalRequestID, args, history.WorkflowUpdateRecord{}, false)
 			*result = accepted
 			if e != nil || externalRequestID == "" {
 				return e
@@ -240,7 +240,7 @@ func (s *Server) startOrAcceptUpdate(
 			return e
 		}
 		record, hasRecord := existing.on(currentID)
-		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, record, hasRecord)
+		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, externalRequestID, args, record, hasRecord)
 		if e != nil {
 			return e
 		}

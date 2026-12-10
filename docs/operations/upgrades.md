@@ -222,6 +222,15 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 外部 Update 的目标被 Reset：Reset 把已接受的 Update 搬到新 Run，`workflow.UpdateWithStartWorkflow` 的调用方改在新 Run 上取 Handler 的结果。v1.2.2 及更早的版本返回旧 Run 结束带来的 `AcceptedUpdateCompletedWorkflow`，而 Handler 在新 Run 上照常执行。混跑期间由旧副本执行的等待仍是旧行为。客户端 `UpdateWorkflow` 不变：结果来自请求寻址的 Run。
 - `sdk/workflow` 导出错误类型常量 `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate`，与 `workflow.IsApplicationError` 一起使用。编译引用它们的 Workflow 代码需要 v1.2.3 的 SDK；生成器把常量折叠成字符串字面量写进 Program，生成的 Program 在旧版本 Worker 上照常运行。取值与之前的字符串相同，已有代码不用改。
 
+### v1.2.4（无迁移）
+
+没有 schema 迁移，可以与 v1.2.3 混跑、回滚到 v1.2.3。
+
+- History 多两个可选字段：Reset 终止被取代的 Run 时 `WorkflowTerminated.resetRunId`（取代它的新 Run），外部 Update 被接受时 `WorkflowUpdateAccepted.requestId`（外部操作的 request ID）。读 History 的工具按 JSON 忽略未知字段即可；回滚到 v1.2.3 时旧版本忽略它们。
+- 外部 Update 的调用方跟随目标 Reset 时只跟随同一次接受。v1.2.3 跟随到“接受过同一个 Update ID”的 Run：按终止原因 `reset` 与 current Run 推断，或取 base 的 `reset_run_id`，会跟到另一次接受——用户以 reason `reset` 终止之后、Reset 排除了这次接受之后、或很晚才观察时，新 Run 上之后用同一个 Update ID 接受的请求（客户端 Update 或另一个调用方）的结果被当成这次的结果。v1.2.4 的规则：调用方只跟随同一次接受（v1.2.4 起）：绑定的 Run 被 Reset 终止时，调用方取这个 Run 的 `WorkflowTerminated.resetRunId`（取代它的新 Run）走一步，新 Run 上这个 Update ID 的 `WorkflowUpdateAccepted` 与绑定 Run 上的那条带同一个非空 `requestId`（外部操作的 request ID，Reset 原样复制这条事件）时改绑到新 Run、在它上面取结果；新 Run 又被 Reset 时同样再走一步。其余情况调用方得到绑定 Run 的 `AcceptedUpdateCompletedWorkflow`，不会拿到另一次接受的结果：绑定的 Run 不是被 Reset 终止的（完成、失败、Continue-As-New、用户终止——reason 写成 `reset` 也一样——或结束之后才被 Reset）；Reset 没有把这次接受带进新 Run（重置点在接受之前且排除 `update`，或新 Run 从不含这次接受的 base 分叉），之后在新 Run 上用同一个 Update ID 接受的请求不算；接受事件没有 `requestId`（调用方用同一个 Update ID 加入了客户端 Update 的接受，或接受写于 v1.2.4 之前）。多个调用方用同一个 Update ID 加入另一个外部调用方的接受时，随这次接受一起跟随。
+- 升级前已接受的外部 Update 没有 `requestId`：它们的目标之后被 Reset 时调用方不跟随，得到 `AcceptedUpdateCompletedWorkflow`，与 v1.2.2 的行为相同。混跑期间由 v1.2.3 副本接受的 Update 同样没有 `requestId`，由 v1.2.3 副本执行的等待仍按旧规则跟随，全部副本升级之后才完全按新规则。
+- `runID` 为空的 `workflow.SignalExternalWorkflow`：Server 先读 current 指针、再读那个 Run，两次读之间目标 Continue-As-New 或被 Reset 时读到的 Run 已结束，v1.2.3 及之前把这个 Signal 判为 `ExternalWorkflowClosed`，而 current Run 正在运行。v1.2.4 起重新解析，同一个已结束的 Run 连续两次是 current 才判定已结束。目标正在关闭（`workflow is closing`）时稍等后重新解析，不再交给扫描器、约 30 秒后才重试。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

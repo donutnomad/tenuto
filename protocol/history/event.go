@@ -251,6 +251,8 @@ type WorkflowCancelledEvent struct {
 
 type WorkflowTerminatedEvent struct {
 	Reason string `json:"reason,omitempty"`
+	// ResetRunID 只出现在 Reset 终止被取代的 Run 时：取代它的新 Run（v1.2.4 起写入）。
+	ResetRunID string `json:"resetRunId,omitempty"`
 }
 
 type WorkflowContinuedAsNewEvent struct {
@@ -522,6 +524,9 @@ type WorkflowUpdateAcceptedEvent struct {
 	Name     string    `json:"name,omitempty"`
 	UpdateID string    `json:"updateId,omitempty"`
 	Args     *Payloads `json:"args,omitempty"`
+	// RequestID 是接受这个 Update 的外部 Workflow 操作（workflow.UpdateWithStartWorkflow）的 request ID（v1.2.4 起写入）；
+	// 客户端的 Update 为空。Reset 原样带进新 Run，外部操作的调用方按它认出这是不是同一次接受。
+	RequestID string `json:"requestId,omitempty"`
 }
 
 // WorkflowUpdateCompletedEvent 只有一个结果来源：Outcome（成功=Success，失败=Failure）。

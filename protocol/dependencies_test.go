@@ -136,8 +136,6 @@ func TestEngineWritePathsReadRunInTransaction(t *testing.T) {
 		"childCloseIntent": true,
 		// 外部 Signal 的预检：解析目标 Run 并按状态区分「不存在」与「已结束」；写入在目标的锁下重新判定。
 		"externalSignalTarget": true,
-		// 外部 Update 的目标被 Reset：查 Reset 出的新 Run 是否接受了这个 Update；改绑按读到的旧值比较后写。
-		"resetUpdateRun": true,
 	}
 	runReads := func(call *ast.CallExpr) bool {
 		selector, ok := call.Fun.(*ast.SelectorExpr)

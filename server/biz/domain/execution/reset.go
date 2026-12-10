@@ -244,7 +244,11 @@ func CommitResetRun(tx ExecutionTx, request ResetRunCommit) error {
 		return err
 	}
 	for _, replaced := range request.Terminate {
-		if _, err := terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, ResetTerminationReason, false); err != nil {
+		// 终止事件记下取代它的新 Run：被终止的 Run 不是 base 时 ResetRunID 只记在 base 上，外部 Update 的调用方按这个
+		// 事件从被终止的 Run 找到新 Run。
+		terminated := history.NewWorkflowTerminatedEvent(ResetTerminationReason)
+		terminated.WorkflowTerminated.ResetRunID = request.NewRun.ID
+		if _, err := terminate(tx, locked[replaced.RunID], replaced.TreeID, replaced.BranchID, terminated, false); err != nil {
 			return err
 		}
 	}
