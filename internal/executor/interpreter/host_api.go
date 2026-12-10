@@ -101,15 +101,20 @@ var hostTypeBindings = []struct {
 
 // hostSymbols 是 workflow 源码可直接引用的 SDK 常量。
 var hostSymbols = map[string]any{
-	"workflow.ParentClosePolicyTerminate":          workflow.ParentClosePolicyTerminate,
-	"workflow.ParentClosePolicyRequestCancel":      workflow.ParentClosePolicyRequestCancel,
-	"workflow.ParentClosePolicyAbandon":            workflow.ParentClosePolicyAbandon,
-	"workflow.WorkflowIDConflictPolicyUseExisting": workflow.WorkflowIDConflictPolicyUseExisting,
-	"workflow.TimeoutTypeScheduleToStart":          string(workflow.TimeoutTypeScheduleToStart),
-	"workflow.TimeoutTypeStartToClose":             string(workflow.TimeoutTypeStartToClose),
-	"workflow.TimeoutTypeScheduleToClose":          string(workflow.TimeoutTypeScheduleToClose),
-	"workflow.TimeoutTypeHeartbeat":                string(workflow.TimeoutTypeHeartbeat),
-	"workflow.ErrCanceled":                         types.NewValue(types.TError, workflow.ErrCanceled),
+	"workflow.ParentClosePolicyTerminate":               workflow.ParentClosePolicyTerminate,
+	"workflow.ParentClosePolicyRequestCancel":           workflow.ParentClosePolicyRequestCancel,
+	"workflow.ParentClosePolicyAbandon":                 workflow.ParentClosePolicyAbandon,
+	"workflow.WorkflowIDConflictPolicyUseExisting":      workflow.WorkflowIDConflictPolicyUseExisting,
+	"workflow.TimeoutTypeScheduleToStart":               string(workflow.TimeoutTypeScheduleToStart),
+	"workflow.TimeoutTypeStartToClose":                  string(workflow.TimeoutTypeStartToClose),
+	"workflow.TimeoutTypeScheduleToClose":               string(workflow.TimeoutTypeScheduleToClose),
+	"workflow.TimeoutTypeHeartbeat":                     string(workflow.TimeoutTypeHeartbeat),
+	"workflow.ErrCanceled":                              types.NewValue(types.TError, workflow.ErrCanceled),
+	"workflow.ErrorTypeExternalWorkflowNotFound":        workflow.ErrorTypeExternalWorkflowNotFound,
+	"workflow.ErrorTypeExternalWorkflowClosed":          workflow.ErrorTypeExternalWorkflowClosed,
+	"workflow.ErrorTypeExternalWorkflowRequestRejected": workflow.ErrorTypeExternalWorkflowRequestRejected,
+	"workflow.ErrorTypeAcceptedUpdateCompletedWorkflow": workflow.ErrorTypeAcceptedUpdateCompletedWorkflow,
+	"workflow.ErrorTypeUnknownUpdate":                   workflow.ErrorTypeUnknownUpdate,
 }
 
 // executeWLang 在 main 协程上执行 Workflow 的 WLang 程序，记录 body 的返回值。

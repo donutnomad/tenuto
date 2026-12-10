@@ -311,10 +311,55 @@ func (s *Server) resumeExternalUpdate(ctx context.Context, task *execution.RunTa
 		result = execution.RecordedUpdateResult(targetRunID, updateID, record)
 	}
 	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
+		bound, pending, err := s.followExternalUpdateReset(ctx, task, updateID, targetRunID, result.Outcome)
+		if err != nil || !pending {
+			return !pending && err == nil, err
+		}
+		if bound != targetRunID {
+			return s.resumeExternalUpdate(ctx, task, initiated, bound)
+		}
 		return true, s.recordExternalUpdate(ctx, task, initiated, targetRunID, result.Outcome)
 	}
 	s.awaitExternalUpdate(task, initiated, targetRunID, result)
 	return false, nil
+}
+
+// followExternalUpdateReset 处理绑定的 Run 被 Reset 结束的情况：outcome 是 Run 结束带来的 AcceptedUpdateCompletedWorkflow、
+// Reset 出的新 Run 接受了同一个 updateID（resetUpdateRun）时，把绑定从 targetRunID 改到新 Run（按旧值比较后写，另一个
+// 执行者先改绑时沿用它的绑定），返回新的绑定。新 Run 又被 Reset 时由调用方在新的绑定上再跟随一次。其余情况返回
+// targetRunID，结果照常写回。调用方已结束或操作已有结果时 pending 为 false。
+func (s *Server) followExternalUpdateReset(ctx context.Context, task *execution.RunTask, updateID, targetRunID string, outcome *protocol.UpdateOutcome) (bound string, pending bool, err error) {
+	if outcome.Failure == nil || outcome.Failure.Type != protocol.UpdateFailureTypeWorkflowClosed {
+		return targetRunID, true, nil
+	}
+	next, err := s.resetUpdateRun(targetRunID, updateID)
+	if err != nil {
+		return "", false, err
+	}
+	if next == "" {
+		return targetRunID, true, nil
+	}
+	return s.bindExternalTarget(ctx, task, targetRunID, next)
+}
+
+// resetUpdateRun 返回已结束的 runID 被 Reset 出的新 Run（Run.ResetRunID），条件是新 Run 接受了 updateID：Reset 把
+// WorkflowUpdateAccepted 搬到新 Run，Handler 在那里执行。没有这样的 Run 时返回空串。只读预检，改绑按旧值比较后写。
+func (s *Server) resetUpdateRun(runID, updateID string) (string, error) {
+	run, err := s.mgr.Get(runID)
+	if err != nil {
+		return "", err
+	}
+	if run.ResetRunID == "" || !history.IsTerminalStatus(run.Status) {
+		return "", nil
+	}
+	events, err := s.mgr.GetEventsByDedupeKeys(run.ResetRunID, execution.UpdateDedupeKeys(updateID))
+	if err != nil {
+		return "", err
+	}
+	if _, accepted := execution.UpdateRecordFromEvents(updateID, events); !accepted {
+		return "", nil
+	}
+	return run.ResetRunID, nil
 }
 
 // awaitExternalUpdate 在本进程起一个等待 goroutine（同一行至多一个）：经 awaitUpdateResult 等目标 Run 上的 Update 完成，
@@ -332,6 +377,22 @@ func (s *Server) awaitExternalUpdate(task *execution.RunTask, initiated history.
 		for ctx.Err() == nil {
 			result = s.awaitUpdateResult(ctx, task.Namespace, targetRunID, ev.UpdateID, result)
 			if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
+				bound, pending, err := s.followExternalUpdateReset(context.Background(), task, ev.UpdateID, targetRunID, result.Outcome)
+				if err != nil {
+					s.logger.Warn("follow the reset of the external update target failed; the due scanner retries it",
+						slog.String("run_id", key.RunID), slog.Int64("scheduled_event_id", key.ScheduledEventID), slog.Any("err", err))
+					return
+				}
+				if !pending {
+					s.completeExternalTask(key)
+					return
+				}
+				if bound != targetRunID {
+					// Reset 把这个 Update 搬到了新 Run：改在新 Run 上等结果。
+					targetRunID = bound
+					result = protocol.WorkflowUpdateResult{UpdateID: ev.UpdateID, RunID: bound, Stage: protocol.UpdateReachedStageEnums.Accepted}
+					continue
+				}
 				if err := s.recordExternalUpdate(context.Background(), task, initiated, targetRunID, result.Outcome); err != nil {
 					s.logger.Warn("record external update result failed; the due scanner retries it",
 						slog.String("run_id", key.RunID), slog.Int64("scheduled_event_id", key.ScheduledEventID), slog.Any("err", err))
@@ -388,14 +449,14 @@ func externalFailure(err error) (*protocol.Failure, bool) {
 	failure := &protocol.Failure{Message: err.Error(), NonRetryable: true}
 	switch {
 	case errors.Is(err, execution.ErrRunNotFound), errors.Is(err, execution.ErrNoCurrentRun):
-		failure.Type = execution.ExternalFailureNotFound
+		failure.Type = protocol.ExternalFailureTypeNotFound
 	case errors.Is(err, errExternalTargetClosed):
-		failure.Type = execution.ExternalFailureClosed
+		failure.Type = protocol.ExternalFailureTypeClosed
 	case errors.Is(err, protocol.ErrResourceExhausted):
 		return nil, false
 	case errors.Is(err, protocol.ErrInvalidRequest), errors.Is(err, protocol.ErrUpdateRejected),
 		errors.Is(err, definition.ErrWorkflowConfigNotFound), errors.Is(err, protocol.ErrPayloadTooLarge):
-		failure.Type = execution.ExternalFailureRejected
+		failure.Type = protocol.ExternalFailureTypeRejected
 	default:
 		return nil, false
 	}

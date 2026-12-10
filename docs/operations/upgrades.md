@@ -164,7 +164,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | 1 | 全部 Server 副本（含独立 Workflow Worker 所连的副本）升级到 v1.2.0。只升级 Server 时行为不变 |
 | 2 | 发布使用这两个 API 的 Workflow 代码（Worker 与 Program） |
 
-- 新 Worker 遇到旧 Server：Server 在派发的 Workflow Task 里声明 `external-workflow-v1` 能力，旧 Server 不声明。Worker 不把这两种命令提交给不声明的 Server，Workflow Task 以 `workflow_panic` 失败，原因 `... requires a Tenuto Server that declares "external-workflow-v1"; upgrade every Server replica ...`，Run 显示 Blocked；Server 升级后按退避自动继续。旧 Server 不校验命令种类，Worker 侧的这道检查保证命令不会被无声丢弃。
+- 新 Worker 遇到旧 Server：Server 在派发的 Workflow Task 里声明 `external-workflow-v1` 能力，旧 Server 不声明。Worker 不把这两种命令提交给不声明的 Server，Workflow Task 以 `workflow_panic` 失败，原因 `... requires a Tenuto Server that declares "external-workflow-v1"; upgrade every Server replica ...`，Run 显示 Blocked；Server 升级后按退避自动继续。这道检查只看派发 Workflow Task 的副本：混跑期间新副本派发、旧副本处理完成请求时，旧副本不校验命令种类，把这两种命令丢弃，调用方的 `Get` 一直等不到结果。所以必须先完成第 1 步，再发布第 2 步的代码（v1.2.3 起 Server 拒绝不认识的命令，见「v1.2.3」）。
 - 滚动期间：旧副本的扫描器遇到 `external_signal`、`external_update` 行只记 WARN 并推后 1 分钟，由新副本执行。
 - 回滚：只有在没有 Run 的 History 记有这些事件时才能回滚到 v1.2.0 之前的版本。旧版本不认识这些事件与投递意图：记过它们的 Run 不能在旧版本上正确重放，未完成的操作不再推进。
 
@@ -174,7 +174,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 - Go Client：`client.Client` 接口新增 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`（调用方给出 `RequestID`，见[MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)）。自己实现这个接口的类型与 mock 要补上这两个方法才能编译。
 - `workflow.UpdateWithStartWorkflow` 的结果：Handler 返回标量或数组时 `Get(ctx, nil)` 在 v1.2.0 返回错误，v1.2.1 起返回 nil（忽略结果）。v1.2.0 上已经走过这个 `Get`、并按它的错误分支的 Run，升级后重放走另一条分支，可能报 non-determinism。升级前确认没有这样的 Run，或让它们在 v1.2.0 上跑完。
-- 外部 Workflow 操作把目标 Run 记在调用方 execution state 上：Signal 重试先认已投递，Update 被接受后只在接受它的 Run 上恢复等待，见[外部 Workflow 的实现](/develop/external-workflows#实现)。v1.2.0 Server 执行过、没有记下目标 Run 的操作在升级后照 v1.2.0 的方式重试。
+- 外部 Workflow 操作把目标 Run 记在调用方 execution state 上：Signal 重试先认已投递，Update 被接受后只在接受它的 Run 上恢复等待，见[送达保证与例外](/develop/external-workflows#送达保证与例外)。v1.2.0 Server 执行过、没有记下目标 Run 的操作在升级后照 v1.2.0 的方式重试。
 
 ### v1.2.2（迁移 `0008_external_update_runs`）
 
@@ -185,6 +185,16 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | 1 | 用 v1.2.2 的二进制执行 `tenuto-server migrate`。旧版本副本不读写这张表，迁移之后照常运行 |
 | 2 | 滚动替换全部 Server 副本（含独立 Workflow Worker 所连的副本）。库没有执行迁移时 v1.2.2 副本启动失败 |
 
+- 升级前检查：列出调用方还没有记下目标 Run 的外部 Update（v1.2.0 留下的操作，或 v1.2.1 上接受后没记下 Run 的操作）。这些操作在 v1.2.2 的操作记录表里没有记录，属于下面的例外。结果应为 0；不为 0 时先让它们在当前版本上完成（调用方 Run 写回结果、投递意图行被删除），再滚动替换：
+
+  ```sql
+  SELECT t.run_id, t.scheduled_event_id, t.created_at
+  FROM tenuto_run_tasks t
+  JOIN tenuto_execution_states s ON s.run_id = t.run_id
+  WHERE t.kind = 'external_update'
+    AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(CONVERT(s.open_waits_json USING utf8mb4),
+          CONCAT('$."', t.scheduled_event_id, '".child_run_id'))), '') = '';
+  ```
 - 混跑：下面的去重保证在全部副本都是 v1.2.2 之后成立。滚动期间 v1.2.1 / v1.2.0 副本执行的外部操作不写操作记录、不按旧值比较目标 Run 的记录，仍可能出现修复前的重复投递与重复执行。
 - 回滚：可以回滚到 v1.2.1 或 v1.2.0。旧版本启动时对库里多出的迁移 0008 只记警告，表保留、不再写入；回滚期间失去 v1.2.2 的去重保证，之后再升级到 v1.2.2 不需要再执行迁移。旧版本的保留期回收不删这张表：回滚期间被回收的 Run 的行留在表里，重新升级后也不会被删。这些行不影响行为（只有那次外部 Update 的执行者按主键读它，那次操作已经结束），需要清理时在重新升级之后执行：
 
@@ -200,7 +210,16 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 - v1.2.1 的回归：`runID` 为空的 `workflow.SignalExternalWorkflow` 在解析到的 Run 投递之前结束（完成后启动新 Run、Continue-As-New）时，调用方得到 `SignalExternalWorkflowFailed`（`ExternalWorkflowRequestRejected`），而 current Run 正在运行。v1.2.2 起改投 current Run，没有运行中的 Run 时为 `ExternalWorkflowClosed`；指定 `runID` 的 Signal 遇到同样的情况为 `ExternalWorkflowClosed`。
 - 同一次外部操作被两个执行者（快路径、扫描器、其他副本）同时执行时，后到者可能覆盖先到者记下的目标 Run：Signal 被投递两次，或已投递的 Signal 被报成 `ExternalWorkflowClosed`；已接受的 Update 被改记。v1.2.2 起目标 Run 的记录按读到的旧值比较后写，写回 Signal 的失败之前在调用方 state 的锁内核对记录未变。
-- 外部 Update 还没有记下接受它的 Run 时（接受后进程退出、记录事务出错、并发执行者的过期快照），重试的 Update-With-Start 只在 current Run 上去重，接受它的 Run 结束后会在新的 current Run 上再执行一次 Handler。v1.2.2 起接受 Update 的事务同时写操作记录，同一次调用至多被一个 Run 接受，不依赖时钟。客户端的 Update-With-Start 不写记录，行为不变。
+- 外部 Update 还没有记下接受它的 Run 时（接受后进程退出、记录事务出错、并发执行者的过期快照），重试的 Update-With-Start 只在 current Run 上去重，接受它的 Run 结束后会在新的 current Run 上再执行一次 Handler。v1.2.2 起接受 Update 的事务同时写操作记录，同一次调用至多被一个 Run 接受，不依赖时钟。客户端的 Update-With-Start 不写操作记录。
+- 客户端 `UpdateWithStartWorkflow` 与按 Workflow ID（`RunID` 为空）的 `UpdateWorkflow` 行为有变化：Server 在锁外按 Workflow ID 读到的已有 Update 记录，只在那个 Run 仍是 current 时使用。修复前 current 在读取之后换成另一个 Run（上一个 Run 结束、Continue-As-New、Reset）时，Server 返回旧 Run 上的记录，却标成新 Run 的结果（错误的 Run ID 与结果，或一直等到那个 Run 结束）；v1.2.2 起在新的 current Run 上接受这个 Update，Handler 在新 Run 上执行，返回新 Run 的结果。按 `UpdateID` 重试的调用方在这个窗口里可能看到 Handler 在新 Run 上再执行一次，与 Update 的去重范围是一个 Run 的规则一致。
+
+### v1.2.3（无迁移）
+
+没有 schema 迁移与存储格式变化，可以与 v1.2.2 混跑、回滚到 v1.2.2。
+
+- Server 拒绝不认识的 Workflow 命令类型：Workflow Task 以 `bad_command_type` 失败，命令不落库，Run 显示 Blocked 并按退避重试，由认识这个命令的副本提交后继续。之前的版本把不认识的命令丢弃（同批其他命令照常提交），依赖这个命令结果的 Workflow 永远等不到结果。这个检查覆盖以后新增的命令类型：发布带新命令的 Worker 时，已是 v1.2.3 及以上的旧副本不会丢弃它，Workflow Task 在新副本上重试成功。混跑期间 v1.2.2 及更早的副本仍会丢弃不认识的命令，新命令仍需全部副本升级之后再发布。
+- 外部 Update 的目标被 Reset：Reset 把已接受的 Update 搬到新 Run，`workflow.UpdateWithStartWorkflow` 的调用方改在新 Run 上取 Handler 的结果。v1.2.2 及更早的版本返回旧 Run 结束带来的 `AcceptedUpdateCompletedWorkflow`，而 Handler 在新 Run 上照常执行。混跑期间由旧副本执行的等待仍是旧行为。客户端 `UpdateWorkflow` 不变：结果来自请求寻址的 Run。
+- `sdk/workflow` 导出错误类型常量 `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate`，与 `workflow.IsApplicationError` 一起使用。Workflow 代码引用它们需要 v1.2.3 的 Worker（生成器与解释器认识这些常量）；取值与之前的字符串相同，已有代码不用改。
 
 ## Capability 握手
 

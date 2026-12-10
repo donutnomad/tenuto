@@ -131,11 +131,12 @@ if err := handle.Get(ctx, &result); err != nil {
 | `PanicError` | Activity 函数 panic |
 | `PayloadSizeLimitExceeded` | Activity 结果或心跳详情超过载荷上限（默认 2 MiB，`WORKFLOW_PAYLOAD_SIZE_LIMIT_BYTES`）；不可重试 |
 | `ActivityResultRejected` | Server 以不可重试的 4xx 拒绝 Activity 结果，Worker 改报的失败；不可重试 |
-| `UnknownUpdate` | Update 名没有注册 Handler |
+| `UnknownUpdate` | Update 名没有注册 Handler（Workflow 代码里用 `workflow.ErrorTypeUnknownUpdate`） |
 | `DataConversionError` | Update 参数无法解码成 Handler 的参数类型 |
 | `HandlerExecutionError` | Update Handler 执行出错（非业务返回的错误） |
 | `HistoryLimitExceeded` | Run 因 Event History 超过硬上限被关闭：任何写入（命令、Signal、Update、Activity / Timer 结果、`WorkflowTaskScheduled`）会超过上限时，Server 用终态预留写 `WorkflowFailed`，message 写明指标、预计值与上限（Temporal 写 `WorkflowExecutionTerminated`） |
-| `AcceptedUpdateCompletedWorkflow` | Update 已接受、Handler 尚未完成时 Run 关闭（不可重试） |
+| `AcceptedUpdateCompletedWorkflow` | Update 已接受、Handler 尚未完成时 Run 关闭（不可重试；`workflow.ErrorTypeAcceptedUpdateCompletedWorkflow`） |
+| `ExternalWorkflowNotFound` / `ExternalWorkflowClosed` / `ExternalWorkflowRequestRejected` | 外部 Workflow 操作的目标不存在、已结束、拒绝请求（不可重试；`workflow.ErrorTypeExternalWorkflow*`） |
 
 ## 设计规则
 

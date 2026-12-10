@@ -24,8 +24,8 @@ import (
 // 事要做，不扫描 History。结果事件按调度事件 ID 去重（history.DedupeKey，跨 History 与缓冲区），快路径、扫描器与另一个副本
 // 重复写回只落一条。调用方 Run 结束时行随 DeleteRunTasks 删除，尚未完成的操作不再写回（目标不受影响）。
 //
-// 不另建表：动作需要的目标、名字与参数从 Initiated 事件读取（一次按事件 ID 的点读），Update 的结果从目标 Run 按
-// UpdateID 的去重键索引读取。
+// 动作需要的目标、名字与参数从 Initiated 事件读取（一次按事件 ID 的点读），Update 的结果从目标 Run 按 UpdateID 的去重键
+// 索引读取；哪个 Run 接受了这次 Update 记在操作记录表里（见下）。
 //
 // 目标 Run 绑定（BindExternalTarget）：Signal 在投递之前、Update 在被接受之后把目标 Run ID 记在调用方 execution state
 // 的这项等待上（OpenWaits 的 ChildRunID，与子 Workflow 记子 Run 相同），之后的重试只认这个 Run。绑定按执行者读到的旧值
@@ -37,8 +37,11 @@ import (
 //
 // Update：接受它的事务同时按操作的 RequestID 写一行操作记录（RecordExternalUpdateRun，tenuto_external_update_runs），
 // 同一次操作至多被一个 Run 接受；执行者先点读记录，有记录就绑定并在记录的 Run 上取结果。绑定之后只在这个 Run 上等结果，
-// Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start。
-// 记录随接受它的 Run 在保留期删除。
+// Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start；例外是
+// 绑定的 Run 被 Reset 结束、Reset 把 WorkflowUpdateAccepted 搬到了新 Run（Run.ResetRunID）：绑定按旧值比较后改到新 Run，
+// 在那里取 Handler 的结果。记录随接受它的 Run 在保留期删除。
+//
+// Reset 同样把已投递的 Signal 搬到新 Run（带同一个 RequestID）：这是操作者发起的重放，不是重复投递，调用方的结果不变。
 // ============================================
 
 const (
@@ -55,17 +58,6 @@ func IsExternalRunTask(kind RunTaskKind) bool {
 const (
 	WaitingExternalSignal WaitingType = "external_signal"
 	WaitingExternalUpdate WaitingType = "external_update"
-)
-
-// 外部 Workflow 操作失败时结果事件里 Failure.Type 的取值（Update 的 handler 失败与 AcceptedUpdateCompletedWorkflow 沿用目标
-// 给出的 outcome）。
-const (
-	// ExternalFailureNotFound：目标 Workflow ID 没有 Run，或指定的 Run 不存在。
-	ExternalFailureNotFound = "ExternalWorkflowNotFound"
-	// ExternalFailureClosed：Signal 的目标 Run 已结束。
-	ExternalFailureClosed = "ExternalWorkflowClosed"
-	// ExternalFailureRejected：目标拒绝了请求，例如 Workflow 类型不符、类型没有登记、输入不合法、Update 被 validator 拒绝。
-	ExternalFailureRejected = "ExternalWorkflowRequestRejected"
 )
 
 // ErrBadExternalWorkflowAttributes 表示 Workflow 发出的外部 Workflow 命令属性不合法（目标为空、名字为空、超长、

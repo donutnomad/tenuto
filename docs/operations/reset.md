@@ -70,6 +70,8 @@ Activity Reset 以 Run ID 和 Activity ID 定位 Run 里一个尚未关闭的 Ac
 
 重置点上尚未完成的[外部 Workflow 操作](/develop/external-workflows)同样阻止 Reset（错误 `cannot reset: pending external workflow signals or updates exist at reset point`）：保留的 History 里有 `SignalExternalWorkflowInitiated` / `ExternalWorkflowUpdateInitiated`、没有它的结果事件。
 
+被 Reset 的 Run 是外部操作的目标时：另一个 Workflow 经 `workflow.UpdateWithStartWorkflow` 发来、已接受的 Update 随 Reset 搬到新 Run，Handler 在新 Run 上执行，调用方得到新 Run 的结果（v1.2.3 起）；经 `workflow.SignalExternalWorkflow` 发来的 Signal 随 Reset 在新 Run 上再写一次，调用方的结果不变。排除 `update` 时调用方得到 `AcceptedUpdateCompletedWorkflow`。
+
 以上判定和新 Run 的 state 都按保留的 History 求出，包括 reset 继承的前缀：Activity 的类型、队列、输入、超时、重试策略与 Trace 取自 `ActivityScheduled`，Timer 的 deadline 取自 `TimerScheduled`。对 reset 出来的 Run 再 reset 到它的分叉点之前，结果与直接 reset 原 Run 相同。
 
 以上处理与 Temporal 一致（源码：`service/history/ndc/workflow_resetter.go` 的 `prepareResetWorkflow` 与 `failInflightActivity`，核对版本 `temporalio/temporal@67959df`），区别有两处：

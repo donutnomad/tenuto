@@ -156,7 +156,7 @@ func TestQueuedUpdateRunsWhenHandlerRegistered(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(commands) != 2 || commands[0].UpdateID != "u-1" || commands[0].UpdateOutcome.Success == nil ||
-		commands[1].UpdateID != "u-2" || commands[1].UpdateOutcome.Failure == nil || commands[1].UpdateOutcome.Failure.Type != unknownUpdateFailureType {
+		commands[1].UpdateID != "u-2" || commands[1].UpdateOutcome.Failure == nil || commands[1].UpdateOutcome.Failure.Type != protocol.UpdateFailureTypeUnknownUpdate {
 		t.Fatalf("commands = %+v, want u-1 handled and u-2 rejected as unknown", commands)
 	}
 }
