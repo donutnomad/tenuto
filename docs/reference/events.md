@@ -59,6 +59,11 @@ Timer 使用 `TimerScheduled`、`TimerFired`、`TimerCancelled`（Workflow 取�
 | `WorkflowSignaled` | Signal Name、input 与 requestId；同一个 Run 上同一个 requestId 只记一条 |
 | `WorkflowUpdateAccepted` | Update Name、Update ID 与 Payload args |
 | `WorkflowUpdateCompleted` | Success/Failure Outcome。Run 关闭时已接受、尚未完成的 Update 不写这个事件：它的结果由 Run 的终态事件确定，为 `AcceptedUpdateCompletedWorkflow` 失败 |
+| `SignalExternalWorkflowInitiated` | Workflow 向另一个 Workflow 发 Signal（命令事件）：externalId、workflowId、runId、signalName、input |
+| `ExternalWorkflowSignaled` | Signal 已写进目标 History：externalId、scheduledEventId（Initiated 的事件 ID）、workflowId、runId（实际收到的 Run） |
+| `SignalExternalWorkflowFailed` | Signal 没有送达：failure 的 type 为 `ExternalWorkflowNotFound`、`ExternalWorkflowClosed` 或 `ExternalWorkflowRequestRejected` |
+| `ExternalWorkflowUpdateInitiated` | Workflow 对另一个 Workflow 执行 Update-With-Start（命令事件）：externalId、workflowId、workflowType、input、updateName、updateId、args |
+| `ExternalWorkflowUpdateCompleted` | Update 的结果：scheduledEventId、runId（执行 Update 的 Run，请求被拒绝时为空）、Success/Failure outcome。调用方 Run 结束后才得到的结果不写 |
 | `MarkerRecorded` | Side Effect、GetVersion 和确定性随机值 |
 | `SearchAttributesUpserted` | 业务索引字段更新 |
 

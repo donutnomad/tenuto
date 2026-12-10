@@ -199,6 +199,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 类型化错误与分支 | `apperror.New*`、`workflow.NewApplicationError*`、`workflow.IsApplicationError` | `references/errors.md` |
 | 并行、等待最先完成的一个 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewSelector`、`Await` | `references/concurrency.md` |
 | 接收外部事件、暴露状态、带结果的命令 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | `references/messaging.md` |
+| 从 Workflow 向另一个 Workflow 发 Signal、执行 Update-With-Start 并持久等结果（共享资源实体） | `workflow.SignalExternalWorkflow`、`workflow.UpdateWithStartWorkflow`、`Selector.AddExternalFuture` | `references/messaging.md#从-workflow-调用另一个-workflow` |
 | 等待、当前时间、随机值、一次性求值 | `workflow.Sleep`、`Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | `references/time-and-randomness.md` |
 | 拆子流程、强类型子 Workflow 桥、父关闭策略、控制 History 长度 | `ExecuteXxxChild`、`workflow.ExecuteChildWorkflow`、`ChildWorkflowOptions`、`ContinueAsNew`、`GetInfo` | `references/child-and-continue-as-new.md` |
 | 取消（交给 Workflow 代码）、取消后补偿、局部取消、终止、业务时限 | `CancelWorkflow`、`workflow.WithCancel`、`workflow.NewDisconnectedContext`、`workflow.IsCanceledError`、`WaitForCancellation`、`TerminateWorkflow`、Timer + `Await` | `references/cancellation-timeouts.md` |
@@ -282,4 +283,5 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | `docs/examples/versioned-workflow/` | `GetVersion` 分支（v1 → v2）、跨包 Activity、`@RemoteActivity` 契约、用旧 History 重放新 Program 的测试、`curl` 注册与启动流程 |
 | `docs/examples/multiprocess/` | Server + 两个 Activity 进程经 HTTP 协作，remote 契约包共享，v1 → v2 → v3 发布与不兼容升级的观察（`run-demo.sh` 需要本机 MySQL） |
 | `docs/examples/messaging/` | Update Handler、Query Handler 与 `sdk/client` 调用端的最小片段 |
+| `docs/examples/shared-entity/` | 共享资源实体：两个 waiter 经 `workflow.UpdateWithStartWorkflow` 等同一个实体，releaser 经 `workflow.SignalExternalWorkflow` 让实体给出结果；内存后端的端到端测试 |
 | `docs/examples/upgrade-demo/` | 升级演练；内容以该目录自带的说明为准 |

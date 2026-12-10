@@ -17,6 +17,8 @@ Command 是 Workflow Worker 重放代码后提交的意图。Server 校验并把
 | `ScheduleActivity` | `ActivityScheduled` | 投递 Activity Task |
 | `ScheduleTimer` | `TimerScheduled` | 建立 Durable Timer |
 | `StartChildWorkflow` | `ChildWorkflowStarted` | 创建 Child Run；`ParentClosePolicy` 为空时记为 `terminate`，未知取值让 Workflow Task 失败 |
+| `SignalExternalWorkflow` | `SignalExternalWorkflowInitiated` | 向目标写 Signal，结果写回 `ExternalWorkflowSignaled` / `SignalExternalWorkflowFailed` |
+| `UpdateWithStartWorkflow` | `ExternalWorkflowUpdateInitiated` | 对目标执行 Update-With-Start，Update 完成后写回 `ExternalWorkflowUpdateCompleted`；目标或名字为空、超长、冲突策略不支持时 Workflow Task 以 `bad_external_workflow_attributes` 失败 |
 
 ## 取消
 
@@ -46,6 +48,6 @@ Workflow 代码取消一个作用域时，为其中已提交、尚未结束的�
 
 ## 匹配与幂等
 
-Server 使用 ActivityID、Scheduled Event ID、Timer ID、Child ID、Update ID 和 Marker ID 将 Command 与 History 匹配。重放生成的 Command 序列必须与已有 Event 保持确定性。
+Server 使用 ActivityID、Scheduled Event ID、Timer ID、Child ID、外部操作 ID（ExternalID）、Update ID 和 Marker ID 将 Command 与 History 匹配。重放生成的 Command 序列必须与已有 Event 保持确定性。
 
 Workflow Task Completed、Command Event 和 mutable state 更新在同一事务边界提交。任务投递由 dispatch 状态恢复。

@@ -145,6 +145,8 @@ curl --fail-with-body -sS "$TENUTO_URL/runtime/workflow/signal" \
   -d '{"namespace":"orders","run_id":"<run-id>","name":"approval-result","input":{"approved":true}}'
 ```
 
+从另一个 Workflow 发送用 `workflow.SignalExternalWorkflow`，见[外部 Workflow](/develop/external-workflows#signalexternalworkflow)。
+
 ## Signal-With-Start
 
 `SignalWithStartWorkflow` 在同一个 Workflow ID 临界区内解析 current Run：存在进行中的 Run 时向它写入 Signal；没有 Run 或上一个 Run 已结束时，按 Workflow Type 启动新 Run，并在同一个事务里写入 Signal。

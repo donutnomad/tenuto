@@ -191,6 +191,7 @@ sel.Select(ctx)
 | `AddFuture(ctx, f, cb)` | Activity 完成或失败 | `func(f workflow.ActivityFuture)` |
 | `AddSignalFuture(ctx, f, cb)` | 此刻有未消费的同名 Signal（`f` 已消费过时恒就绪），每次 `Select` 重新判定；选中时 `f` 取走这条 Signal，同名 Signal 已被别的 Future 取走时继续等待 | `func(f workflow.SignalFuture)` |
 | `AddChildFuture(ctx, f, cb)` | Child Workflow 完成或失败 | `func(f workflow.ChildWorkflowFuture)` |
+| `AddExternalFuture(ctx, f, cb)` | 外部 Signal 送达或 Update 完成（[外部 Workflow](/develop/external-workflows)） | `func(f workflow.ExternalWorkflowFuture)` |
 | `AddReceive(ctx, ch, cb)` | Channel 有值可收或已关闭 | `func(ch workflow.Channel, more bool)` |
 | `AddSend(ctx, ch, v, cb)` | Channel 接受了值 | `func()` |
 | `AddDefault(ctx, cb)` | 没有任何 case 就绪 | `func()` |

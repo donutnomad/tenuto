@@ -6,6 +6,7 @@
 | 读取 Workflow 当前状态，不改变它 | Query | 不写入 |
 | 修改状态并同步取得结果或业务错误 | Update | `WorkflowUpdateAccepted` + `WorkflowUpdateCompleted` |
 | Run 不存在时先启动再投递 | Signal-With-Start、Update-With-Start | 同上 |
+| 从一个 Workflow 向另一个 Workflow 发 Signal、执行 Update-With-Start 并持久等结果 | `workflow.SignalExternalWorkflow`、`workflow.UpdateWithStartWorkflow` | 调用方：Initiated + 结果事件；目标：同上 |
 
 注册顺序：在 Workflow 函数开头、第一次阻塞之前注册全部 Query 与 Update Handler，然后才开始调度 Activity 或等待。调用端 API 的完整签名见 `client-api.md`。
 
@@ -89,6 +90,29 @@ run, err := c.SignalWithStartWorkflow(ctx, workflowID, "approval-requested",
 - 目标 Run 已终态时返回 `client.ErrInvalidArgument`；Workflow 不再等待该名称时 Signal 留在 History 无人消费。
 - `SignalWithStartWorkflow`：该 Workflow ID 存在运行中的 Run 时向它写 Signal；没有 Run 或 current Run 已结束时按 Workflow Type 启动新 Run，启动与 Signal 在一个事务里提交。`workflowID` 留空时 SDK 生成，等同于每次都启动新 Run。SDK 以同一个 request ID 重发时，current Run（含已结束）或它的链首（continue-as-new、失败重试）记过这条 Signal 就返回第一次的 Run 与事件 ID，不启动第二个 Run（同 Temporal）。
 - 重试 Run 在 Workflow 重试的退避期内收到 Signal：写入 History，不提前开始，退避到期一并处理；SignalWithStart、取消请求与 Update 让它立即开始（同 Temporal 默认行为）。
+
+## 从 Workflow 调用另一个 Workflow
+
+同一 Namespace。两个调用都是持久命令：发起写 `SignalExternalWorkflowInitiated` / `ExternalWorkflowUpdateInitiated`，结果写 `ExternalWorkflowSignaled` / `SignalExternalWorkflowFailed` / `ExternalWorkflowUpdateCompleted`，重放从 History 读回，Server 重启、换 Worker 后照样送达。来源：`docs/examples/shared-entity`。
+
+```go
+// func SignalExternalWorkflow(ctx Context, workflowID, runID, signalName string, arg any) ExternalWorkflowFuture
+err := workflow.SignalExternalWorkflow(ctx, entityID, "", "finish", entity.FinishSignal{Result: "granted"}).Get(ctx, nil)
+
+// func UpdateWithStartWorkflow(ctx Context, opts UpdateWithStartWorkflowOptions, updateName string, args ...any) ExternalWorkflowFuture
+var got entity.WaitResult
+err = workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOptions{
+    WorkflowID: entityID, WorkflowType: "slots.entity", Input: entity.Input{ID: entityID},
+}, "wait-result").Get(ctx, &got)
+```
+
+- Signal：`runID` 为空发给 current Run。`Get` 在 Signal 写进目标 History 后返回 nil；同一次调用只记一条 `WorkflowSignaled`。失败是不可重试的应用错误，`Type` 为 `ExternalWorkflowNotFound`（没有 Run）、`ExternalWorkflowClosed`（目标已结束）、`ExternalWorkflowRequestRejected`。
+- Update-With-Start：语义同客户端 Update-With-Start。`WorkflowIDConflictPolicy` 只有 `UseExisting`（缺省）：有运行中的 Run 时复用，否则用 `Input` 启动新 Run。没有 `TaskQueue`（按 Workflow Type 投递）。`UpdateID` 缺省按调用方 Run + 调用位置生成，每个调用方各执行一次；多个调用方给同一个 `UpdateID` 时目标只执行一次，大家拿同一个结果。`Get(ctx, &out)` 等 Update 完成，按 JSON tag 解码；Handler 可以长时间阻塞。错误：Handler 的错误原样返回；目标先结束为 `AcceptedUpdateCompletedWorkflow`；没有 Handler 为 `UnknownUpdate`；validator 拒绝、类型不符、类型未登记为 `ExternalWorkflowRequestRejected`。
+- 并发：可在 `workflow.Go` 里调用，Selector 用 `AddExternalFuture(ctx, f, func(f workflow.ExternalWorkflowFuture))`。
+- 取消：调用方 `ctx` 取消时 `Get` 返回取消错误，调用方停止等待；目标不受影响（Signal 已送达就留着，Update 继续执行），结果不再写回。调用方 Run 先结束时未投递的 Signal 不再投递，需要确认送达就先 `Get` 再返回。Reset 到外部操作尚未完成的位置被拒绝。
+- 与 Temporal 不同：Temporal 不允许从 Workflow 发 Update（用 Nexus），`UpdateWithStartWorkflow` 是 Tenuto 扩展；没有 `RequestCancelExternalWorkflow` 与 `childWorkflowOnly`。
+- 不生成强类型桥（调用方看不到目标的 Handler），直接 `Get` 进结构体。结果按 Update 名参与换版前的载荷检查（`result of external update "<name>"`）。
+- 发布顺序：先把全部 Server 升到 v1.2.0（无迁移），再发布用这两个 API 的代码。Worker 发现派发 Workflow Task 的 Server 没有声明 `external-workflow-v1` 时以 `workflow_panic` 失败（原因写明升级 Server），Run Blocked，升级后自动继续。命令属性不合法（目标或名字为空、超长）时 Workflow Task 以 `bad_external_workflow_attributes` 失败。
 
 ## Query
 

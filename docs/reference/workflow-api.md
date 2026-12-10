@@ -21,6 +21,9 @@ status: Stable
 | `ExecuteChildWorkflow(ctx, type, input, opts...)` | `ChildWorkflowFuture` | 启动 Child Workflow；`ChildWorkflowOptions.ParentClosePolicy` 选择父关闭策略，`WaitForCancellation` 选择取消后是否等子 Workflow 结束 |
 | `ChildWorkflowFuture.Get(ctx, out)` | `error` | 等待子 Workflow 结果；`out` 是结构体指针或 `*map[string]any` |
 | 生成的 `ExecuteXxxChild(ctx, in, opts...)` | `(Out, error)` | 子 Workflow 的强类型桥，等价于 `ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，见[子 Workflow 桥](/develop/code-generation#子-workflow-桥) |
+| `SignalExternalWorkflow(ctx, workflowID, runID, signalName, arg)` | `ExternalWorkflowFuture` | 向同一 Namespace 的另一个 Workflow 发 Signal；`runID` 为空时发给 current Run。见[外部 Workflow](/develop/external-workflows) |
+| `UpdateWithStartWorkflow(ctx, opts, updateName, args...)` | `ExternalWorkflowFuture` | 对另一个 Workflow 执行 Update-With-Start（`UpdateWithStartWorkflowOptions`：`WorkflowID`、`WorkflowType`、`Input`、`WorkflowIDConflictPolicy`、`UpdateID`），持久等待 Update 结果 |
+| `ExternalWorkflowFuture.Get(ctx, out)` | `error` | Signal 送达或 Update 完成；Update 结果解码进结构体指针或 `*map[string]any`，`out` 可为 `nil` |
 | `ContinueAsNew(ctx, type, input)` | `error` | 关闭当前 Run 并创建下一段 |
 | `GetInfo(ctx)` | `Info` | 当前 activation 的 History 快照 |
 
@@ -94,7 +97,7 @@ func(workflow.Context, ...Args) (Result, error)
 | `NewSelector(ctx)` | 多路等待 |
 | `Selector.AddReceive/AddSend/AddDefault` | Channel case |
 | `Selector.AddFuture` | Activity Future case |
-| `AddSignalFuture/AddChildFuture` | 其他 Future case |
+| `AddSignalFuture/AddChildFuture/AddExternalFuture` | 其他 Future case |
 | `Selector.Select(ctx)` | 执行首个 ready case |
 
 闭包使用内联函数，循环捕获当前值。详细约束见 [并发、Channel 与 Selector](/develop/concurrency)。

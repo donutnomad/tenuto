@@ -237,7 +237,7 @@ auto upgrade to 3f2a… refused: payloads recorded in history cannot be read by 
 
 检查从 Program 的语句里找每处解码（`Get`、`ApplicationErrorDetail`、Update 处理函数的参数）的位置与类型：
 
-- future：直接调用（`workflow.WaitSignal(ctx, "approve").Get(...)`）、保存它的变量、future 切片的元素、同包函数的 future 参数（按调用处的实参），以及 Selector 回调的参数——`AddFuture` / `AddSignalFuture` / `AddChildFuture` 回调里的 `f` 就是加入的那个 future。
+- future：直接调用（`workflow.WaitSignal(ctx, "approve").Get(...)`）、保存它的变量、future 切片的元素、同包函数的 future 参数（按调用处的实参），以及 Selector 回调的参数——`AddFuture` / `AddSignalFuture` / `AddChildFuture` / `AddExternalFuture` 回调里的 `f` 就是加入的那个 future。`UpdateWithStartWorkflow` 的结果按 Update 名检查（`result of external update "<name>"`）。
 - 名字（Signal 名、Activity `type`、子 Workflow Type、MutableSideEffect ID、Update 名）：字面量与 Go 常量、只赋值为同一常量的变量、常量的 `+` 拼接、实参全是常量的 `fmt.Sprintf`、每个调用处都传同一常量的同包函数参数。
 - 类型：`var v T`、`v := T{...}`、同包函数的返回值（含 `v, err := f()`）、从另一个变量或字段（`v := in.Order`）复制、入口参数。变量按作用域查找，不同闭包里的同名变量互不影响。
 
