@@ -64,6 +64,45 @@ func TestWaitersReceiveEntityResult(t *testing.T) {
 	}
 }
 
+// 实体在 Handler 完成之前被终止：waiter 得到 AcceptedUpdateCompletedWorkflow，再调用一次 UpdateWithStartWorkflow，
+// 在新启动的实体 Run 上等到结果。
+func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
+	c := startServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	const entityID = "slot-2"
+	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "waiter-carol"}, "slots.waiter", waiter.Input{EntityID: entityID, Name: "carol"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitAccepted(ctx, t, c, entityID, 1)
+	first := currentRunID(ctx, t, c, entityID)
+	if err := c.TerminateWorkflow(ctx, entityID, first, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// waiter 重试启动新的实体 Run，并在它上面等结果。
+	for ctx.Err() == nil {
+		if currentRunID(ctx, t, c, entityID) != first {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	waitAccepted(ctx, t, c, entityID, 1)
+
+	release, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-" + entityID}, "slots.releaser", releaser.Input{EntityID: entityID, Result: "granted"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := release.Get(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	var out waiter.Output
+	if err := run.Get(ctx, &out); err != nil || out.Result != "granted" {
+		t.Fatalf("waiter = %+v, %v", out, err)
+	}
+}
+
 // 实体不存在时 SignalExternalWorkflow 的 Get 返回错误，releaser 失败。
 func TestReleaserFailsWithoutEntity(t *testing.T) {
 	c := startServer(t)
@@ -77,6 +116,15 @@ func TestReleaserFailsWithoutEntity(t *testing.T) {
 	if err := run.Get(ctx, &out); err == nil {
 		t.Fatalf("releaser succeeded without an entity: %+v", out)
 	}
+}
+
+func currentRunID(ctx context.Context, t *testing.T, c client.Client, workflowID string) string {
+	t.Helper()
+	description, err := c.DescribeWorkflowExecution(ctx, workflowID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return description.RunID
 }
 
 // waitAccepted 等实体的 History 里有 want 条 WorkflowUpdateAccepted。

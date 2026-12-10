@@ -118,7 +118,7 @@ type Approval struct {
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	id := "custodian.multisig-impl/" + input["business"].(string) + "/eth"
 	if err := workflow.SignalExternalWorkflow(ctx, id, "", "approve", Approval{Approved: true, By: "ops"}).Get(ctx, nil); err != nil {
-		return map[string]any{"result": "failed", "type": workflow.IsApplicationError(err, "ExternalWorkflowNotFound")}, nil
+		return map[string]any{"result": "failed", "type": workflow.IsApplicationError(err, workflow.ErrorTypeExternalWorkflowNotFound)}, nil
 	}
 	return map[string]any{"result": "sent"}, nil
 }

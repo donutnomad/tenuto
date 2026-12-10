@@ -44,6 +44,9 @@ type UpdateOutcome struct {
 // AcceptedUpdateCompletedWorkflow 同名。
 const UpdateFailureTypeWorkflowClosed = "AcceptedUpdateCompletedWorkflow"
 
+// UpdateFailureTypeUnknownUpdate 是 Update 的名字没有注册 Handler 时 Update 的失败类型。
+const UpdateFailureTypeUnknownUpdate = "UnknownUpdate"
+
 // WorkflowClosedUpdateOutcome 是已接受、未完成的 Update 在 Run 关闭后的结果：不可重试的失败。
 func WorkflowClosedUpdateOutcome() *UpdateOutcome {
 	return &UpdateOutcome{Failure: &Failure{

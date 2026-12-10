@@ -240,7 +240,7 @@ func (SignalFuture) Get(ctx Context, out any) error {
 //
 // Register handlers before the workflow's first blocking call. An update whose
 // name has no handler when the main coroutine first blocks or returns is
-// completed with an "UnknownUpdate" failure.
+// completed with an ErrorTypeUnknownUpdate ("UnknownUpdate") failure.
 func SetUpdateHandler(ctx Context, updateName string, handler any) error {
 	panic("workflow.SetUpdateHandler is a definition marker")
 }
@@ -424,6 +424,21 @@ type ExternalWorkflowFuture struct{}
 func SignalExternalWorkflow(ctx Context, workflowID, runID, signalName string, arg any) ExternalWorkflowFuture {
 	panic("workflow.SignalExternalWorkflow is a definition marker")
 }
+
+// 外部 Workflow 操作与 Update 失败时 *apperror.Error 的 Type()，与 IsApplicationError 一起判断失败原因。
+const (
+	// ErrorTypeExternalWorkflowNotFound：目标 Workflow ID 没有 Run，或指定的 Run 不存在。
+	ErrorTypeExternalWorkflowNotFound = protocol.ExternalFailureTypeNotFound
+	// ErrorTypeExternalWorkflowClosed：Signal 的目标 Run 已结束。
+	ErrorTypeExternalWorkflowClosed = protocol.ExternalFailureTypeClosed
+	// ErrorTypeExternalWorkflowRequestRejected：目标拒绝了请求，例如 Workflow 类型不符、类型没有登记、输入不合法、
+	// Update 被 validator 拒绝。
+	ErrorTypeExternalWorkflowRequestRejected = protocol.ExternalFailureTypeRejected
+	// ErrorTypeAcceptedUpdateCompletedWorkflow：Update 已被接受，Handler 完成之前目标 Run 已结束。
+	ErrorTypeAcceptedUpdateCompletedWorkflow = protocol.UpdateFailureTypeWorkflowClosed
+	// ErrorTypeUnknownUpdate：目标没有注册这个名字的 Update Handler。
+	ErrorTypeUnknownUpdate = protocol.UpdateFailureTypeUnknownUpdate
+)
 
 // WorkflowIDConflictPolicy 定义在 protocol，这里保留 SDK 对外路径。
 type WorkflowIDConflictPolicy = protocol.WorkflowIDConflictPolicy

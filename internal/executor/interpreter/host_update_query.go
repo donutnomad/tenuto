@@ -91,7 +91,7 @@ func (e *WorkflowExecutor) updateHandlerCoroutine(rec history.WorkflowUpdateReco
 		if !registered {
 			e.emitUpdateHandlerFailure(rec, &protocol.Failure{
 				Message: fmt.Sprintf("no update handler registered for %q", rec.Name),
-				Type:    unknownUpdateFailureType,
+				Type:    protocol.UpdateFailureTypeUnknownUpdate,
 			})
 			return
 		}
@@ -142,9 +142,6 @@ func (e *WorkflowExecutor) emitUpdateHandlerFailure(rec history.WorkflowUpdateRe
 		UpdateOutcome: &protocol.UpdateOutcome{Failure: failure},
 	})
 }
-
-// unknownUpdateFailureType 是「该 name 没有注册 handler」的失败类型。
-const unknownUpdateFailureType = "UnknownUpdate"
 
 // registeredUpdateHandler 是 SetUpdateHandler 登记的一个 handler 闭包（只登记，不执行；执行由
 // update handler 协程在其 UpdateAccepted 所属批完成）。

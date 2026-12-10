@@ -31,6 +31,8 @@ type FinishSignal struct {
 }
 
 // Entity 的 Update wait-result 一直等到收到 Signal finish 才返回结果；所有等待中的 Update 返回之后实体结束。
+// 返回之前 Await 到 pending == 0：已接受、Handler 没有完成的 Update 会随 Run 结束以 AcceptedUpdateCompletedWorkflow 失败。
+// 实体决定结束的这个 Workflow Task 进行期间到达的 Update 让这次结束作废，重做时 Handler 照常执行。
 //
 // @Workflow(type="slots.entity")
 func Entity(ctx workflow.Context, in Input) (Output, error) {

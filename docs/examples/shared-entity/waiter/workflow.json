@@ -16,57 +16,158 @@
       {
         "let": {
           "err": {
-            "Get": [
+            "literal": {
+              "type": "null",
+              "value": null
+            }
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c=": [
               {
-                "UpdateWithStartWorkflow": [
-                  {
-                    "pkg": "workflow"
-                  },
-                  {
-                    "var": "ctx"
-                  },
-                  {
-                    "struct": [
-                      "workflow.UpdateWithStartWorkflowOptions",
-                      {
-                        "Input": {
+                "var": "attempt"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "err": {
+                  "Get": [
+                    {
+                      "UpdateWithStartWorkflow": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
                           "struct": [
-                            "entity.Input",
+                            "workflow.UpdateWithStartWorkflowOptions",
                             {
-                              "ID": {
+                              "Input": {
+                                "struct": [
+                                  "entity.Input",
+                                  {
+                                    "ID": {
+                                      "var": "in.EntityID"
+                                    }
+                                  }
+                                ]
+                              },
+                              "WorkflowID": {
                                 "var": "in.EntityID"
+                              },
+                              "WorkflowType": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "slots.entity"
+                                }
                               }
                             }
                           ]
                         },
-                        "WorkflowID": {
-                          "var": "in.EntityID"
-                        },
-                        "WorkflowType": {
+                        {
                           "literal": {
                             "type": "string",
-                            "value": "slots.entity"
+                            "value": "wait-result"
                           }
                         }
-                      }
-                    ]
-                  },
-                  {
-                    "literal": {
-                      "type": "string",
-                      "value": "wait-result"
+                      ]
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "out": "got"
                     }
+                  ]
+                }
+              }
+            },
+            {
+              "let": {
+                "entityClosed": {
+                  "IsApplicationError": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "err"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "AcceptedUpdateCompletedWorkflow"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "var": "entityClosed"
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "break": true
                   }
                 ]
-              },
-              {
-                "var": "ctx"
-              },
-              {
-                "out": "got"
               }
-            ]
-          }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "1"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "attempt": {
+                  "+": [
+                    {
+                      "var": "attempt"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "attempt"
         }
       },
       {

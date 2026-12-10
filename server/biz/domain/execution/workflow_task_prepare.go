@@ -47,6 +47,13 @@ var ErrBadRecordMarkerAttributes = errors.New("bad record marker attributes")
 // WorkflowTaskFailedCauseBadRecordMarkerAttributes 是 RecordMarker 命令被拒绝时 WorkflowTaskFailed 的 cause。
 const WorkflowTaskFailedCauseBadRecordMarkerAttributes = "bad_record_marker_attributes"
 
+// ErrBadCommandType 表示 Workflow Task 提交了本 Server 不认识的命令类型（例如更新的 SDK 发出的新命令落到旧副本）。
+var ErrBadCommandType = errors.New("bad command type")
+
+// WorkflowTaskFailedCauseBadCommandType 是命令类型不被认识时 WorkflowTaskFailed 的 cause。同批命令不落库，Workflow Task
+// 按退避重试，由认识这个命令的 Server 副本提交。
+const WorkflowTaskFailedCauseBadCommandType = "bad_command_type"
+
 // BadCommandAttributesCause 返回命令校验错误（ValidateWorkflowCommand 的结果）对应的 WorkflowTaskFailed cause。
 // 这类错误由 Workflow 代码决定，重试同一批命令得到同样的结果：Workflow Task 记为失败，Run 显示 Blocked。
 func BadCommandAttributesCause(err error) (string, bool) {
@@ -61,6 +68,8 @@ func BadCommandAttributesCause(err error) (string, bool) {
 		return WorkflowTaskFailedCauseBadRecordMarkerAttributes, true
 	case errors.Is(err, ErrBadExternalWorkflowAttributes):
 		return WorkflowTaskFailedCauseBadExternalWorkflowAttributes, true
+	case errors.Is(err, ErrBadCommandType):
+		return WorkflowTaskFailedCauseBadCommandType, true
 	}
 	return "", false
 }
@@ -111,6 +120,8 @@ func CheckCommandPayloadSize(command history.Command, limit int) error {
 
 // ValidateWorkflowCommand 校验 runID 的 Workflow Task 提交的一条命令。标识不超过 protocol 的长度上限（子 Workflow 的
 // Workflow ID 是 <runID>/<ChildID>，整体受 MaxWorkflowIDLength 限制）；调度 Activity 命令另见 ValidateScheduleActivityCommand。
+// 不认识的命令类型返回 ErrBadCommandType：Workflow Task 以 bad_command_type 失败、Run 显示 Blocked 并按退避重试。
+// 没有这个分支时，命令没有对应事件，提交在 WorkflowTaskActions 处报错回滚，Workflow Task 只能等超时重做，原因不可见。
 func ValidateWorkflowCommand(runID string, command history.Command) error {
 	switch command.Type {
 	case history.CmdScheduleActivity:
@@ -135,6 +146,11 @@ func ValidateWorkflowCommand(runID string, command history.Command) error {
 		); err != nil {
 			return fmt.Errorf("%w: %w", ErrBadRecordMarkerAttributes, err)
 		}
+	case history.CmdRequestCancelActivity, history.CmdCancelTimer, history.CmdRequestCancelChildWorkflow,
+		history.CmdCompleteWorkflowUpdate, history.CmdUpsertSearchAttributes,
+		history.CmdCompleteWorkflow, history.CmdFailWorkflow, history.CmdCancelWorkflow, history.CmdContinueAsNew:
+	default:
+		return fmt.Errorf("%w: %q is not supported by this server", ErrBadCommandType, command.Type)
 	}
 	return nil
 }

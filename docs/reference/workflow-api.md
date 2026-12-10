@@ -48,11 +48,12 @@ status: Stable
 | API | 说明 |
 | --- | --- |
 | `WaitSignal(ctx, name)` | 返回 Signal Future |
-| `SetUpdateHandler(ctx, name, handler)` | 注册 Update Handler；没有同名 Handler 的 Update 以 `UnknownUpdate` 完成 |
+| `SetUpdateHandler(ctx, name, handler)` | 注册 Update Handler；没有同名 Handler 的 Update 以 `UnknownUpdate`（`ErrorTypeUnknownUpdate`）完成 |
 | `SetQueryHandler(ctx, name, handler) error` | 注册只读 Query Handler；名称为空或 Handler 形状不对时返回错误；Handler 调用阻塞原语或 `Go` 时该次 Query 被拒 |
 | `NewApplicationError(message, type, details...)` | 创建稳定业务失败 |
 | `IsApplicationError(err, type) bool` | 判断应用错误的 Type |
 | `TimeoutTypeOf(err) TimeoutType` | 超时错误的超时种类（`TimeoutTypeScheduleToStart`、`TimeoutTypeStartToClose`、`TimeoutTypeScheduleToClose`、`TimeoutTypeHeartbeat`）；不是超时错误时为空串 |
+| `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate` | 外部 Workflow 操作与 Update 失败的 Type 常量，配合 `IsApplicationError` 使用，见[外部 Workflow](/develop/external-workflows) |
 
 `ActivityOptions` 的四个超时（`ScheduleToStartTimeout`、`StartToCloseTimeout`、`ScheduleToCloseTimeout`、`HeartbeatTimeout`）与 `RetryPolicy` 的 `InitialInterval`、`MaxInterval` 都是 `time.Duration`。`RetryPolicy` 的零值字段取 Server 的缺省值，见 [Activity 重试与超时](/sdk/activity-options#retry-policy)。
 

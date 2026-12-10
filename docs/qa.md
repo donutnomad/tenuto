@@ -860,6 +860,7 @@ Blocked 常见的 cause：
 | `non_deterministic_error` | 代码产生的命令与 History 不同 | 恢复旧命令序列或补 `GetVersion` 分支后重新发布 |
 | `bad_schedule_activity_attributes` | 调度 Activity 时没有关闭超时（选项来自变量，生成期检查不到） | 设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout` |
 | `schedule_activity_duplicate_id` | `ActivityOptions.ActivityID` 与同一 Run 里仍未关闭的 Activity 重复 | 让并发调用用不同的 ID |
+| `bad_command_type` | Worker 提交了这个 Server 不认识的命令（新版本 Worker 的命令落到旧 Server 副本） | 把全部 Server 副本升级到 Worker 要求的版本；Run 按退避自动继续 |
 
 报错原文与处理的完整清单在 skill 的故障排查表（`docs/skills/tenuto/SKILL.md`）。Activity 一直重试、Run 不结束，通常是缺省 RetryPolicy 不限次数且没有设置 `ScheduleToCloseTimeout`（[RetryPolicy](/develop/activity-execution#retrypolicy)）。
 
