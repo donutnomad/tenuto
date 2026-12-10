@@ -78,7 +78,7 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 	if n := countRows(t, store, &executionrepo.RunSearchAttributePO{}, "run_id = ?", "run-1"); n != 1 {
 		t.Fatalf("run search attribute rows = %d, want 1", n)
 	}
-	// 附属状态：投递意图 + activity state + timer state。
+	// 附属状态：投递意图 + activity state + timer state + 外部 Update 操作记录。
 	if err := store.db.Create(&executionrepo.RunTaskPO{
 		RunID: "run-1", Kind: "activity_task", ScheduledEventID: 1, Namespace: "default",
 		FireAt: time.Now(), CreatedAt: time.Now(), UpdatedAt: time.Now(),
@@ -88,6 +88,12 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 	if err := store.db.Create(&executionrepo.TimerStatePO{
 		RunID: "run-1", ScheduledEventID: 1, Status: "pending",
 		Deadline: time.Now(), CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// run-1 接受过的外部 Update 操作的记录。
+	if err := store.db.Create(&executionrepo.ExternalUpdateRunPO{
+		RequestID: "external:caller:5", RunID: "run-1", CreatedAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +124,7 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 		{"run search attributes", &executionrepo.RunSearchAttributePO{}, "run_id = ?", []any{"run-1"}},
 		{"run tasks", &executionrepo.RunTaskPO{}, "run_id = ?", []any{"run-1"}},
 		{"timer states", &executionrepo.TimerStatePO{}, "run_id = ?", []any{"run-1"}},
+		{"external update runs", &executionrepo.ExternalUpdateRunPO{}, "run_id = ?", []any{"run-1"}},
 		{"history tree", &executionrepo.HistoryTreePO{}, "tree_id = ?", []any{"tree-1"}},
 		{"deletion tasks", &executionrepo.DeletionTaskPO{}, "tree_id = ?", []any{"tree-1"}},
 	} {

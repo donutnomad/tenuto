@@ -159,15 +159,17 @@ func (s *Server) withWorkflowLease(ctx context.Context, namespace, workflowID, r
 //   - 该 Workflow ID 没有进行中的 Run → 新 Run、current CAS、WorkflowStarted 与 UpdateAccepted 写入同一个事务；
 //   - 已有进行中的 Run → 复用它，只写 UpdateAccepted（updateID 已记录时返回记录的结果）。
 //
-// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。
+// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。externalRequestID 的含义见
+// updateWithStart。
 // 队列调度和 timer 注册在提交完成后执行；long-poll 等待在锁外，由调用方负责。
 func (s *Server) ensureStartedThenAcceptUpdate(
 	ctx context.Context, namespace, workflowType, workflowID string,
 	startInput map[string]any,
 	updateName, updateID string,
 	args protocol.Payloads,
-	existing history.WorkflowUpdateRecord, hasExisting bool,
+	existing recordedUpdate,
 	result *protocol.WorkflowUpdateResult,
+	externalRequestID string,
 ) (runID string, err error) {
 	release, err := s.keyedMu.Lock(ctx, workflowLockKey(namespace, workflowID)) // 拿锁：覆盖 start + accept 全窗口
 	if err != nil {
@@ -177,7 +179,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 
 	for attempt := 1; ; attempt++ {
 		runID, err = s.startOrAcceptUpdate(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args,
-			existing, hasExisting, result, attempt < maxCurrentRunLeaseAttempts)
+			existing, result, externalRequestID, attempt < maxCurrentRunLeaseAttempts)
 		if !errors.Is(err, errLeasedCurrentRunClosed) {
 			return runID, err
 		}
@@ -191,8 +193,9 @@ func (s *Server) startOrAcceptUpdate(
 	startInput map[string]any,
 	updateName, updateID string,
 	args protocol.Payloads,
-	existing history.WorkflowUpdateRecord, hasExisting bool,
+	existing recordedUpdate,
 	result *protocol.WorkflowUpdateResult,
+	externalRequestID string,
 	checkCurrent bool,
 ) (string, error) {
 	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
@@ -200,14 +203,18 @@ func (s *Server) startOrAcceptUpdate(
 		return "", err
 	}
 	if plan != nil {
-		if hasExisting {
-			*result = execution.RecordedUpdateResult(plan.expectedCurrent, updateID, existing)
+		// 锁外读到的记录只在读它的 Run 仍是 current 时算数：current 在读取之后换成了别的 Run 时，那个 Run 上没有这个 Update。
+		if record, ok := existing.on(plan.expectedCurrent); ok {
+			*result = execution.RecordedUpdateResult(plan.expectedCurrent, updateID, record)
 			return plan.expectedCurrent, nil
 		}
 		if err := s.commitStart(ctx, plan, func(tx execution.ExecutionTx) error {
 			accepted, _, e := execution.AcceptOrReuseUpdate(tx, plan.run, plan.treeID, plan.branchID, updateName, updateID, args, history.WorkflowUpdateRecord{}, false)
 			*result = accepted
-			return e
+			if e != nil || externalRequestID == "" {
+				return e
+			}
+			return execution.RecordExternalUpdateRun(tx, externalRequestID, plan.run.ID)
 		}); err != nil {
 			return "", err
 		}
@@ -232,9 +239,15 @@ func (s *Server) startOrAcceptUpdate(
 		if e != nil {
 			return e
 		}
-		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, existing, hasExisting)
+		record, hasRecord := existing.on(currentID)
+		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, record, hasRecord)
 		if e != nil {
 			return e
+		}
+		if externalRequestID != "" {
+			if e := execution.RecordExternalUpdateRun(tx, externalRequestID, currentID); e != nil {
+				return e
+			}
 		}
 		*result = accepted
 		if !sched {

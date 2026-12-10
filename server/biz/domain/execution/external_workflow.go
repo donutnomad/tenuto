@@ -28,11 +28,17 @@ import (
 // UpdateID 的去重键索引读取。
 //
 // 目标 Run 绑定（BindExternalTarget）：Signal 在投递之前、Update 在被接受之后把目标 Run ID 记在调用方 execution state
-// 的这项等待上（OpenWaits 的 ChildRunID，与子 Workflow 记子 Run 相同），之后的重试只认这个 Run。Signal 先查这个 Run 是否
-// 已按 RequestID 记下（已记下即已投递，不因它之后结束报 ExternalWorkflowClosed，也不再投给接续 Run）；Update 只在这个 Run
-// 上等结果，Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行
-// Update-With-Start（current 可能已是另一个 Run，handler 会在那里再执行一次）。Update 被接受之后、绑定提交之前进程退出时，
-// 重试照旧执行 Update-With-Start，按 current Run 上的 UpdateID 去重。
+// 的这项等待上（OpenWaits 的 ChildRunID，与子 Workflow 记子 Run 相同），之后的重试只认这个 Run。绑定按执行者读到的旧值
+// 比较后再写（调用方 state 的锁内），并发的执行者（快路径、扫描器、另一个副本）里后到的改认先到者的绑定。
+//
+// Signal 先查绑定的 Run 是否已按 RequestID 记下（已记下即已投递，不因它之后结束报 ExternalWorkflowClosed，也不再投给接续
+// Run）。绑定的 Run 在投递前结束且没有记下时：按 Workflow ID 寻址的重新解析 current Run、重新绑定后投递，指定 Run ID 的
+// 写回 ExternalWorkflowClosed。失败只在绑定仍是执行者读到的那个时写回（RecordExternalResultIfBound）。
+//
+// Update：接受它的事务同时按操作的 RequestID 写一行操作记录（RecordExternalUpdateRun，tenuto_external_update_runs），
+// 同一次操作至多被一个 Run 接受；执行者先点读记录，有记录就绑定并在记录的 Run 上取结果。绑定之后只在这个 Run 上等结果，
+// Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start。
+// 记录随接受它的 Run 在保留期删除。
 // ============================================
 
 const (
@@ -79,20 +85,42 @@ func ExternalUpdateID(callerRunID, externalID string) string {
 	return callerRunID + "/" + externalID
 }
 
-// BindExternalTarget 在调用方 Run 的事务里把 scheduledEventID 这次外部 Workflow 操作绑定到目标 Run。调用方已结束或这次
-// 操作已有结果时不写，返回 false。
-func BindExternalTarget(tx ExecutionTx, callerRunID string, scheduledEventID int64, targetRunID string) (bool, error) {
+// BindExternalTarget 在调用方 Run 的事务里（持调用方 execution state 的锁）把 scheduledEventID 这次外部 Workflow 操作的
+// 绑定从 expected 换成 targetRunID，返回换完之后的绑定。当前绑定不等于 expected（另一个执行者先绑定了）时不写，返回
+// 当前绑定：调用方改认它，不向别的 Run 投递。调用方已结束或这次操作已有结果时不写，pending 为 false。
+func BindExternalTarget(tx ExecutionTx, callerRunID string, scheduledEventID int64, expected, targetRunID string) (bound string, pending bool, err error) {
 	state, err := tx.GetWorkflowExecutionStateForUpdate(callerRunID)
 	if errors.Is(err, ErrRunNotFound) {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil || !ExternalOperationPending(state, scheduledEventID) {
-		return false, err
+		return "", false, err
 	}
-	if ExternalTargetRunID(state, scheduledEventID) == targetRunID {
-		return true, nil
+	if current := ExternalTargetRunID(state, scheduledEventID); current != expected || current == targetRunID {
+		return current, true, nil
 	}
-	return true, tx.SetExternalTargetRunID(callerRunID, scheduledEventID, targetRunID)
+	return targetRunID, true, tx.SetExternalTargetRunID(callerRunID, scheduledEventID, targetRunID)
+}
+
+// ExternalUpdateRecordedError 表示这次外部 Update 操作已由另一个 Run 接受（RecordExternalUpdateRun 发现的记录）：
+// 接受它的事务回滚，调用方改在 RunID 上取结果。
+type ExternalUpdateRecordedError struct {
+	RunID string
+}
+
+func (e *ExternalUpdateRecordedError) Error() string {
+	return "external update already accepted by run " + e.RunID
+}
+
+// RecordExternalUpdateRun 在目标 Run 接受外部 Update 的同一个事务里记下「操作 requestID 由 runID 接受」
+// （tenuto_external_update_runs，主键 request_id）。另一个 Run 已记下这次操作时返回 *ExternalUpdateRecordedError，
+// 事务回滚：同一次操作至多被一个 Run 接受，与执行者是否停顿、调用方 state 上的绑定是否写成无关。
+func RecordExternalUpdateRun(tx ExecutionTx, requestID, runID string) error {
+	recorded, err := tx.InsertExternalUpdateRun(requestID, runID)
+	if err != nil || recorded == runID {
+		return err
+	}
+	return &ExternalUpdateRecordedError{RunID: recorded}
 }
 
 // ExternalTargetRunID 返回 scheduledEventID 这次外部 Workflow 操作绑定的目标 Run，没有绑定时为空。
@@ -203,6 +231,24 @@ func RecordExternalResult(tx ExecutionTx, run *Run, treeID, branchID string, eve
 	}
 	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, event)
 	return inserted, err
+}
+
+// RecordExternalResultIfBound 与 RecordExternalResult 相同，另要求这次操作的绑定仍是 bound（在调用方 state 的锁内核对）：
+// 绑定已被另一个执行者改掉时不写，返回当前绑定。Signal 写回失败之前用它：另一个执行者可能已在新绑定的 Run 上投递。
+func RecordExternalResultIfBound(tx ExecutionTx, run *Run, treeID, branchID string, event history.Event, bound string) (current string, inserted bool, err error) {
+	state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
+	if err != nil {
+		return "", false, err
+	}
+	scheduledEventID := event.FlatScheduledEventID()
+	if !ExternalOperationPending(state, scheduledEventID) {
+		return bound, false, nil
+	}
+	if current := ExternalTargetRunID(state, scheduledEventID); current != bound {
+		return current, false, nil
+	}
+	_, inserted, err = tx.AppendIdempotent(run.ID, treeID, branchID, event)
+	return bound, inserted, err
 }
 
 // CheckPendingExternalOperations 拒绝分叉点上尚未完成的外部 Workflow 操作：reset 出的 Run 没有它们的投递意图，结果不会

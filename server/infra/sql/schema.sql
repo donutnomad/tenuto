@@ -403,6 +403,16 @@ CREATE TABLE `tenuto_buffered_events` (
   PRIMARY KEY (`run_id`, `seq`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+-- tenuto_external_update_runs 记下一次外部 Update 操作（request_id）由哪个 Run 接受：接受 Update 的事务同时插入，主键冲突时
+-- 回滚、改在记录的 Run 上取结果。行随接受它的 Run 在保留期删除时删除。锁层级 L3（叶子）。
+CREATE TABLE `tenuto_external_update_runs` (
+  `request_id` VARCHAR(191) NOT NULL,
+  `run_id`     VARCHAR(191) NOT NULL,
+  `created_at` DATETIME(3)  NOT NULL,
+  PRIMARY KEY (`request_id`),
+  INDEX `idx_external_update_runs_run_id` (`run_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS `tenuto_leader_lock` (
   `lock_name`   VARCHAR(64)     NOT NULL COMMENT '锁名称/组件名',
   `leader_ip`   VARCHAR(64)     NOT NULL COMMENT '当前持有锁的节点IP和端口',

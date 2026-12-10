@@ -19,8 +19,8 @@ import (
 //   - L2：Run 的 Activity / timer / child state 行与缓冲事件行（tenuto_buffered_events，只在持有这个 Run 的 L1 之后
 //     访问）。事务若要取同一个 Run 的 L1，必须先取 L1；持有任何 Run 的
 //     L2 之后不再取另一个已存在 Run 的 L1。只取 L2 的事务（Activity 心跳）只持有这一种行。
-//   - L3：Run 的投递意图（outbox，tenuto_run_tasks）行。持有 L3 之后不再取任何已存在 Run 的 L1；取 L2 只允许
-//     本事务已持有 L1 的 Run 与本事务创建的 Run：同一 Run 的 L1 已让写它的事务串行，扫描器与快路径的单语句 UPDATE
+//   - L3：Run 的投递意图（outbox，tenuto_run_tasks）行与外部 Update 操作记录（tenuto_external_update_runs）行。
+//     持有 L3 之后不再取任何已存在 Run 的 L1；取 L2 只允许本事务已持有 L1 的 Run 与本事务创建的 Run：同一 Run 的 L1 已让写它的事务串行，扫描器与快路径的单语句 UPDATE
 //     不在事务里、只持有一行 outbox、不等其它锁，构不成环。事务通常在末尾写投递意图。
 //
 // 一个事务对多个已存在的 Run 取 L1 时，先用 ExecutionTx.LockRuns 声明顺序：子 Workflow 关闭向父 Run 传播时

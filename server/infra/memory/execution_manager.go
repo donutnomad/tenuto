@@ -39,9 +39,11 @@ type ExecutionManager struct {
 	// runTasks 是已提交的投递意图（outbox），由 txMu 保护：事务在 commit 时写入，RunTaskStore 的方法取 txMu 读写。
 	runTasks map[execution.RunTaskKey]*execution.RunTask
 	// buffered 是已提交的 Run 缓冲区（buffered events），由 txMu 保护：事务在 commit 时写入。
-	buffered        map[string][]bufferedEvent
-	historyTokenKey []byte
-	historyLimits   history.HistoryLimits
+	buffered map[string][]bufferedEvent
+	// externalUpdateRuns 是已提交的外部 Update 操作记录（request_id → 接受它的 Run），由 txMu 保护：事务在 commit 时写入。
+	externalUpdateRuns map[string]string
+	historyTokenKey    []byte
+	historyLimits      history.HistoryLimits
 	// clock 是存储的时间来源：事件时间、execution state 的时间字段与分页令牌有效期都取自它。
 	clock clock.Clock
 }
@@ -72,6 +74,7 @@ func newExecutionManager(limits history.HistoryLimits) *ExecutionManager {
 		WorkflowExecutionStateStore: executionStates,
 		runTasks:                    make(map[execution.RunTaskKey]*execution.RunTask),
 		buffered:                    make(map[string][]bufferedEvent),
+		externalUpdateRuns:          make(map[string]string),
 		historyTokenKey:             tokenKey,
 		historyLimits:               limits,
 		clock:                       systemclock.Clock{},
@@ -410,6 +413,7 @@ func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.Exec
 		executionStates: m.WorkflowExecutionStateStore,
 		runTasks:        m.runTasks,
 		buffered:        m.buffered,
+		externalUpdates: m.externalUpdateRuns,
 		historyLimits:   m.historyLimits,
 		clock:           m.clock,
 		locks:           execution.NewLockTracker(),
@@ -442,6 +446,7 @@ type memExecutionTx struct {
 	executionStates *WorkflowExecutionStateStore
 	runTasks        map[execution.RunTaskKey]*execution.RunTask
 	buffered        map[string][]bufferedEvent
+	externalUpdates map[string]string
 	historyLimits   history.HistoryLimits
 	clock           clock.Clock
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
@@ -470,6 +475,8 @@ type memExecutionTx struct {
 	pendingSessions   map[string]sticky.Session
 	// pendingRunTaskOps 按调用顺序记录本事务对投递意图的写入：同一事务里先删后写（或先写后删）以最后一次为准。
 	pendingRunTaskOps []pendingRunTaskOp
+	// pendingExternalUpdates 是本事务写入的外部 Update 操作记录（request_id → Run），提交时写入。
+	pendingExternalUpdates map[string]string
 }
 
 // pendingRunTaskOp 是事务内对投递意图的一次写入：task 非空是 upsert，否则按 key 删一条或按 runID 删整个 Run。
@@ -1432,7 +1439,32 @@ func (t *memExecutionTx) commit() error {
 			delete(t.runTasks, op.key)
 		}
 	}
+	maps.Copy(t.externalUpdates, t.pendingExternalUpdates)
 	return nil
+}
+
+// InsertExternalUpdateRun 与 MySQL 后端相同：已有记录（已提交或本事务写入）时返回它，否则在提交时写入。
+func (t *memExecutionTx) InsertExternalUpdateRun(requestID, runID string) (string, error) {
+	t.locks.Leaf()
+	if recorded, ok := t.pendingExternalUpdates[requestID]; ok {
+		return recorded, nil
+	}
+	if recorded, ok := t.externalUpdates[requestID]; ok {
+		return recorded, nil
+	}
+	if t.pendingExternalUpdates == nil {
+		t.pendingExternalUpdates = make(map[string]string)
+	}
+	t.pendingExternalUpdates[requestID] = runID
+	return runID, nil
+}
+
+// GetExternalUpdateRunID 读已提交的外部 Update 操作记录。
+func (m *ExecutionManager) GetExternalUpdateRunID(requestID string) (string, bool, error) {
+	m.txMu.Lock()
+	defer m.txMu.Unlock()
+	runID, ok := m.externalUpdateRuns[requestID]
+	return runID, ok, nil
 }
 
 // UpsertRunTask 在提交时写入投递意图（task.Normalize 之后的样子），同键已有行时保留它的 CreatedAt。

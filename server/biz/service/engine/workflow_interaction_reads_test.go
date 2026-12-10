@@ -118,7 +118,7 @@ func TestUpdateLookupAndWaitDoNotReadWholeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec, ok := server.lookupUpdate("", "", run.ID, "up-2")
+	rec, ok := server.lookupUpdate("", "", run.ID, "up-2").on(run.ID)
 	if !ok || rec.CompletedEventID != closedID || rec.Outcome == nil || rec.Outcome.Failure == nil {
 		t.Fatalf("update closed by the run = %+v (found %v), want failure at %d", rec, ok, closedID)
 	}
@@ -190,7 +190,7 @@ func TestUpdateWaitSeesCompletionCommittedWithRunClose(t *testing.T) {
 		t.Fatalf("update result = %+v, want the handler's success", result)
 	}
 	// 幂等重试与 UpdateWithStart 共用的查找同样从同一次读取里得到结果。
-	rec, ok := server.lookupUpdate("", "", run.ID, "up-1")
+	rec, ok := server.lookupUpdate("", "", run.ID, "up-1").on(run.ID)
 	if !ok || rec.Outcome == nil || rec.Outcome.Success == nil {
 		t.Fatalf("lookup after close = %+v (found %v), want the handler's success", rec, ok)
 	}

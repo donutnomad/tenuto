@@ -541,6 +541,68 @@ var EventSchema = EventSchemaType{
 	fieldType:      EventPO{},
 }
 
+type ExternalUpdateRunSchemaType struct {
+	RequestID gsql.StringField   // string
+	RunID     gsql.StringField   // string
+	CreatedAt gsql.DateTimeField // time.Time
+	fieldType ExternalUpdateRunPO
+	alias     string
+	tableName string
+}
+
+func (t ExternalUpdateRunSchemaType) TableName() string {
+	return t.tableName
+}
+
+func (t ExternalUpdateRunSchemaType) Alias() string {
+	return t.alias
+}
+
+func (t *ExternalUpdateRunSchemaType) WithTable(tableName string) {
+	tn := gsql.TN(tableName)
+	t.RequestID = t.RequestID.WithTable(&tn)
+	t.RunID = t.RunID.WithTable(&tn)
+	t.CreatedAt = t.CreatedAt.WithTable(&tn)
+}
+
+func (t ExternalUpdateRunSchemaType) As(alias string) ExternalUpdateRunSchemaType {
+	var ret = t
+	ret.alias = alias
+	ret.WithTable(alias)
+	return ret
+}
+
+func (t ExternalUpdateRunSchemaType) ModelType() *ExternalUpdateRunPO {
+	return &t.fieldType
+}
+
+func (t ExternalUpdateRunSchemaType) ModelTypeAny() any {
+	return &t.fieldType
+}
+
+func (t ExternalUpdateRunSchemaType) AllFields() field.BaseFields {
+	return field.BaseFields{
+		t.RequestID,
+		t.RunID,
+		t.CreatedAt,
+	}
+}
+
+func (t ExternalUpdateRunSchemaType) Star() field.IField {
+	if t.alias != "" {
+		return gsql.StarWith(t.alias)
+	}
+	return gsql.StarWith(t.tableName)
+}
+
+var ExternalUpdateRunSchema = ExternalUpdateRunSchemaType{
+	tableName: "tenuto_external_update_runs",
+	RequestID: gsql.StringFieldOf[string]("tenuto_external_update_runs", "request_id"),
+	RunID:     gsql.StringFieldOf[string]("tenuto_external_update_runs", "run_id"),
+	CreatedAt: gsql.DateTimeFieldOf[time.Time]("tenuto_external_update_runs", "created_at"),
+	fieldType: ExternalUpdateRunPO{},
+}
+
 type HistoryTreeSchemaType struct {
 	TreeID    gsql.StringField   // string
 	BranchID  gsql.StringField   // string

@@ -181,6 +181,30 @@ CREATE TABLE IF NOT EXISTS tenuto_buffered_events (
 `
 }
 
+// ExternalUpdateRunPO 一行记下一次外部 Update 操作（request_id，见 execution.ExternalRequestID）由哪个 Run 接受
+// （execution.RecordExternalUpdateRun）：接受 Update 的事务同时插入，主键冲突时事务回滚。锁层级 L3（叶子）。
+// @Gsql
+// @Setter(setter=false, patch=v2)
+type ExternalUpdateRunPO struct {
+	RequestID string    `gorm:"column:request_id"`
+	RunID     string    `gorm:"column:run_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+func (ExternalUpdateRunPO) TableName() string { return "tenuto_external_update_runs" }
+
+func (ExternalUpdateRunPO) MysqlCreateTable() string {
+	return `
+CREATE TABLE IF NOT EXISTS tenuto_external_update_runs (
+  request_id VARCHAR(191) NOT NULL,
+  run_id     VARCHAR(191) NOT NULL,
+  created_at DATETIME(3)  NOT NULL,
+  PRIMARY KEY (request_id),
+  INDEX idx_external_update_runs_run_id (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+`
+}
+
 // HistoryTreePO
 // @Gsql
 // @Setter(setter=false, patch=v2)
