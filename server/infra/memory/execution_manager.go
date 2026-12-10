@@ -463,10 +463,11 @@ type memExecutionTx struct {
 	pendingResetRunIDs    []pendingResetRunID
 	pendingCurrentCASes   []pendingCurrentRunCAS
 	pendingActivations    []pendingActivation
-	// pendingRetryAts 是 SetWorkflowTaskRetryAt 的写入，afterEvents 是写入时本事务已追加的事件数：重放与提交都在第
-	// afterEvents 个事件之后应用它，与 MySQL 后端在同一份 state 上依次改动的结果相同。
-	pendingRetryAts []pendingRetryAt
-	pendingSessions map[string]sticky.Session
+	// pendingStateEdits 是不经事件的 state 写入（SetWorkflowTaskRetryAt、SetExternalTargetRunID），afterEvents 是写入时
+	// 本事务已追加的事件数：重放与提交都在第 afterEvents 个事件之后应用它，与 MySQL 后端在同一份 state 上依次改动的
+	// 结果相同。
+	pendingStateEdits []pendingStateEdit
+	pendingSessions   map[string]sticky.Session
 	// pendingRunTaskOps 按调用顺序记录本事务对投递意图的写入：同一事务里先删后写（或先写后删）以最后一次为准。
 	pendingRunTaskOps []pendingRunTaskOp
 }
@@ -737,12 +738,12 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 			state.BeginActivation(activation.scheduledEventID, activation.executionGeneration, activation.activationID, t.clock.Now())
 		}
 	}
-	t.applyRetryAts(state, runID, 0)
+	t.applyStateEdits(state, runID, 0)
 	for i, pending := range t.pendingEvents {
 		if pending.runID == runID {
 			execution.ApplyEventToExecutionState(state, pending.event, pending.size)
 		}
-		t.applyRetryAts(state, runID, i+1)
+		t.applyStateEdits(state, runID, i+1)
 	}
 	t.applyBufferOps(state, runID)
 	return state, nil
@@ -750,26 +751,38 @@ func (t *memExecutionTx) GetWorkflowExecutionStateForUpdate(runID string) (*exec
 
 func (t *memExecutionTx) HistoryLimits() history.HistoryLimits { return t.historyLimits }
 
-type pendingRetryAt struct {
+type pendingStateEdit struct {
 	runID       string
-	retryAt     *time.Time
+	apply       func(*execution.WorkflowExecutionState)
 	afterEvents int
 }
 
-// SetWorkflowTaskRetryAt 缓冲重试时刻的写入，在本事务可见的 state 与提交时按写入时的事件位置应用。
-func (t *memExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error {
+// editState 缓冲一次不经事件的 state 写入，在本事务可见的 state 与提交时按写入时的事件位置应用。
+func (t *memExecutionTx) editState(runID string, apply func(*execution.WorkflowExecutionState)) error {
 	if err := t.lockState(runID); err != nil {
 		return err
 	}
-	t.pendingRetryAts = append(t.pendingRetryAts, pendingRetryAt{runID: runID, retryAt: retryAt, afterEvents: len(t.pendingEvents)})
+	t.pendingStateEdits = append(t.pendingStateEdits, pendingStateEdit{runID: runID, apply: apply, afterEvents: len(t.pendingEvents)})
 	return nil
 }
 
-// applyRetryAts 把在第 index 个事件之后写入的重试时刻应用到 state。
-func (t *memExecutionTx) applyRetryAts(state *execution.WorkflowExecutionState, runID string, index int) {
-	for _, pending := range t.pendingRetryAts {
+// SetWorkflowTaskRetryAt 缓冲重试时刻的写入。
+func (t *memExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error {
+	return t.editState(runID, func(state *execution.WorkflowExecutionState) { state.SetWorkflowTaskRetryAt(retryAt) })
+}
+
+// SetExternalTargetRunID 缓冲外部 Workflow 操作目标 Run 的写入。
+func (t *memExecutionTx) SetExternalTargetRunID(runID string, scheduledEventID int64, targetRunID string) error {
+	return t.editState(runID, func(state *execution.WorkflowExecutionState) {
+		state.SetExternalTargetRunID(scheduledEventID, targetRunID)
+	})
+}
+
+// applyStateEdits 把在第 index 个事件之后写入的 state 改动应用到 state。
+func (t *memExecutionTx) applyStateEdits(state *execution.WorkflowExecutionState, runID string, index int) {
+	for _, pending := range t.pendingStateEdits {
 		if pending.runID == runID && pending.afterEvents == index {
-			state.SetWorkflowTaskRetryAt(pending.retryAt)
+			pending.apply(state)
 		}
 	}
 }
@@ -1289,9 +1302,9 @@ func (t *memExecutionTx) GetChildWorkflowStateForUpdate(runID string, scheduledE
 	return t.children.GetChildWorkflowState(runID, scheduledEventID)
 }
 
-// commitRetryAts 把在第 index 个事件之后写入的重试时刻写进已提交的 state。
-func (t *memExecutionTx) commitRetryAts(index int) error {
-	for _, pending := range t.pendingRetryAts {
+// commitStateEdits 把在第 index 个事件之后写入的 state 改动写进已提交的 state。
+func (t *memExecutionTx) commitStateEdits(index int) error {
+	for _, pending := range t.pendingStateEdits {
 		if pending.afterEvents != index {
 			continue
 		}
@@ -1299,7 +1312,7 @@ func (t *memExecutionTx) commitRetryAts(index int) error {
 		if err != nil {
 			return err
 		}
-		state.SetWorkflowTaskRetryAt(pending.retryAt)
+		pending.apply(state)
 		t.executionStates.put(state)
 	}
 	return nil
@@ -1340,7 +1353,7 @@ func (t *memExecutionTx) commit() error {
 			return fmt.Errorf("workflow activation %s of run %s changed during the transaction", activation.activationID, activation.runID)
 		}
 	}
-	if err := t.commitRetryAts(0); err != nil {
+	if err := t.commitStateEdits(0); err != nil {
 		return err
 	}
 	for i, pe := range t.pendingEvents {
@@ -1351,7 +1364,7 @@ func (t *memExecutionTx) commit() error {
 		t.events.appendPrebuilt(pe.runID, pe.event)
 		execution.ApplyEventToExecutionState(state, pe.event, pe.size)
 		t.executionStates.put(state)
-		if err := t.commitRetryAts(i + 1); err != nil {
+		if err := t.commitStateEdits(i + 1); err != nil {
 			return err
 		}
 	}

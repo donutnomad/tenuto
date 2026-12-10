@@ -385,19 +385,24 @@ func TestUpdateWithStartWorkflowTargetClosedBeforeCompletion(t *testing.T) {
 	}
 }
 
-// waitExternalTargetBound 等调用方 Run 上 kind 种类的投递意图绑定 targetRunID。
-func waitExternalTargetBound(t *testing.T, mgr execution.ExecutionManager, callerRunID string, kind execution.RunTaskKind, targetRunID string) {
+// waitExternalTargetBound 等调用方 Run 上唯一一次外部 Workflow 操作在 execution state 里绑定 targetRunID。
+func waitExternalTargetBound(t *testing.T, mgr execution.ExecutionManager, callerRunID, targetRunID string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, task := range runTasksOfRun(t, mgr, callerRunID) {
-			if task.Kind == kind && execution.ExternalTargetRunID(task) == targetRunID {
+		state, err := mgr.GetWorkflowExecutionState(callerRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, wait := range state.OpenWaits {
+			if (wait.Type == execution.WaitingExternalSignal || wait.Type == execution.WaitingExternalUpdate) &&
+				execution.ExternalTargetRunID(state, id) == targetRunID {
 				return
 			}
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("caller %s never bound its %s intent to run %s", callerRunID, kind, targetRunID)
+	t.Fatalf("caller %s never bound its external operation to run %s", callerRunID, targetRunID)
 }
 
 // Update 在 run1 上被接受后等待 goroutine 丢失（Server 重启），run1 结束、另一个调用方的 Update-With-Start 启动了 run2：
@@ -411,7 +416,7 @@ func TestUpdateWithStartWorkflowRecoveryStaysOnAcceptingRun(t *testing.T) {
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-rerun-caller", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
 	run1 := waitAcceptedUpdate(t, mgr, entityID, "caller-id")
-	waitExternalTargetBound(t, mgr, callerRunID, execution.RunTaskExternalUpdate, run1)
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
 	srv.Stop()
 
 	restarted := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk)
@@ -451,7 +456,7 @@ func TestSignalExternalWorkflowRetryAfterTargetClosed(t *testing.T) {
 	mgr.failOn(history.EventExternalWorkflowSignaled)
 	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
 	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 5*time.Second)
-	waitExternalTargetBound(t, mgr, callerRunID, execution.RunTaskExternalSignal, run1)
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
 	if err := srv.completeWorkflow(run1, nil); err != nil {
 		t.Fatal(err)
 	}

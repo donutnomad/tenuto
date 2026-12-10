@@ -3,7 +3,6 @@ package execution
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -28,11 +27,12 @@ import (
 // 不另建表：动作需要的目标、名字与参数从 Initiated 事件读取（一次按事件 ID 的点读），Update 的结果从目标 Run 按
 // UpdateID 的去重键索引读取。
 //
-// 目标 Run 绑定（BindExternalTarget）：Signal 在投递之前、Update 在被接受之后把目标 Run ID 记进这一行，之后的重试只认
-// 这个 Run。Signal 先查这个 Run 是否已按 RequestID 记下（已记下即已投递，不因它之后结束报 ExternalWorkflowClosed，也
-// 不再投给接续 Run）；Update 只在这个 Run 上等结果，Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow
-// 写回，不再对 Workflow ID 执行 Update-With-Start（current 可能已是另一个 Run，handler 会在那里再执行一次）。Update
-// 被接受之后、绑定提交之前进程退出时，重试照旧执行 Update-With-Start，按 current Run 上的 UpdateID 去重。
+// 目标 Run 绑定（BindExternalTarget）：Signal 在投递之前、Update 在被接受之后把目标 Run ID 记在调用方 execution state
+// 的这项等待上（OpenWaits 的 ChildRunID，与子 Workflow 记子 Run 相同），之后的重试只认这个 Run。Signal 先查这个 Run 是否
+// 已按 RequestID 记下（已记下即已投递，不因它之后结束报 ExternalWorkflowClosed，也不再投给接续 Run）；Update 只在这个 Run
+// 上等结果，Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行
+// Update-With-Start（current 可能已是另一个 Run，handler 会在那里再执行一次）。Update 被接受之后、绑定提交之前进程退出时，
+// 重试照旧执行 Update-With-Start，按 current Run 上的 UpdateID 去重。
 // ============================================
 
 const (
@@ -79,34 +79,25 @@ func ExternalUpdateID(callerRunID, externalID string) string {
 	return callerRunID + "/" + externalID
 }
 
-// externalTargetRunKey 是投递意图里记目标 Run ID 的键。外部 Workflow 操作的行不传播 trace，目标 Run 记在
-// RunTask.TraceContext 里，不改表结构。
-const externalTargetRunKey = "tenuto.external.target_run_id"
-
-// ExternalTargetRunID 返回投递意图绑定的目标 Run，没有绑定时为空。
-func ExternalTargetRunID(task *RunTask) string {
-	return task.TraceContext[externalTargetRunKey]
-}
-
-// WithExternalTarget 返回绑定了目标 Run 的投递意图副本，fire_at 改为 fireAt。
-func WithExternalTarget(task *RunTask, targetRunID string, fireAt time.Time) *RunTask {
-	bound := *task
-	bound.TraceContext = map[string]string{externalTargetRunKey: targetRunID}
-	bound.FireAt = fireAt
-	return &bound
-}
-
-// BindExternalTarget 在调用方 Run 的事务里写入绑定了目标 Run 的投递意图（WithExternalTarget 的结果，补投记账归零）。
-// 调用方已结束或这次操作已有结果时不写，返回 false。
-func BindExternalTarget(tx ExecutionTx, bound *RunTask) (bool, error) {
-	state, err := tx.GetWorkflowExecutionStateForUpdate(bound.RunID)
+// BindExternalTarget 在调用方 Run 的事务里把 scheduledEventID 这次外部 Workflow 操作绑定到目标 Run。调用方已结束或这次
+// 操作已有结果时不写，返回 false。
+func BindExternalTarget(tx ExecutionTx, callerRunID string, scheduledEventID int64, targetRunID string) (bool, error) {
+	state, err := tx.GetWorkflowExecutionStateForUpdate(callerRunID)
 	if errors.Is(err, ErrRunNotFound) {
 		return false, nil
 	}
-	if err != nil || !ExternalOperationPending(state, bound.ScheduledEventID) {
+	if err != nil || !ExternalOperationPending(state, scheduledEventID) {
 		return false, err
 	}
-	return true, tx.UpsertRunTask(bound)
+	if ExternalTargetRunID(state, scheduledEventID) == targetRunID {
+		return true, nil
+	}
+	return true, tx.SetExternalTargetRunID(callerRunID, scheduledEventID, targetRunID)
+}
+
+// ExternalTargetRunID 返回 scheduledEventID 这次外部 Workflow 操作绑定的目标 Run，没有绑定时为空。
+func ExternalTargetRunID(state *WorkflowExecutionState, scheduledEventID int64) string {
+	return state.OpenWaits[scheduledEventID].ChildRunID
 }
 
 // ExternalSignalDedupeKey 是目标 Run 上按 RequestID 记下的 WorkflowSignaled 的去重键。

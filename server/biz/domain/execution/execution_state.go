@@ -319,6 +319,21 @@ func (s *WorkflowExecutionState) SetWorkflowTaskRetryAt(retryAt *time.Time) {
 	s.setWorkflowTaskRetryAt(dueTimePtr(retryAt))
 }
 
+// SetExternalTargetRunID 把 OpenWaits 里 scheduledEventID 那一项外部 Workflow 操作绑定到目标 Run（ChildRunID），返回
+// 是否改动；不是进行中的外部 Workflow 操作或已绑定同一个 Run 时不改。只由 ExecutionTx.SetExternalTargetRunID 的实现
+// 调用。绑定不经事件：从 History 重建的 state 没有它，操作按没有绑定处理。
+func (s *WorkflowExecutionState) SetExternalTargetRunID(scheduledEventID int64, targetRunID string) bool {
+	wait, ok := s.OpenWaits[scheduledEventID]
+	if !ok || (wait.Type != WaitingExternalSignal && wait.Type != WaitingExternalUpdate) || wait.ChildRunID == targetRunID {
+		return false
+	}
+	wait.ChildRunID = targetRunID
+	openWaits := maps.Clone(s.OpenWaits)
+	openWaits[scheduledEventID] = wait
+	s.setOpenWaits(openWaits)
+	return true
+}
+
 // BlockedRetryAt 返回 blocked 的 Run 重试 Workflow Task 的时刻：持久化的 WorkflowTaskRetryAt；没有时（从 History 重建的 state）
 // 为最近一次 WorkflowTaskFailed 加当前档位的退避。Run 不在 blocked 时 blocked 为 false。退避到期之前到达的事实只写入
 // History，由这次重试一并处理。扫描器按 workflow_task_retry_at 读出的事项与这里用的是同一个值。

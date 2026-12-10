@@ -127,5 +127,5 @@ sel.Select(ctx)
 
 - 命令 `SignalExternalWorkflow`、`UpdateWithStartWorkflow` 落成调用方 History 的 `SignalExternalWorkflowInitiated`、`ExternalWorkflowUpdateInitiated`；同一事务写一行投递意图（`tenuto_run_tasks`，种类 `external_signal` / `external_update`）。
 - 提交后 Server 在后台执行意图：Signal 走与客户端 `SignalWorkflow` 相同的路径；Update 走客户端 Update-With-Start 的路径，等到 Accepted 后在本进程等待完成。没有完成的意图由到期扫描器重试，Update 每分钟检查一次，Server 重启后由它恢复等待。
-- 意图记下目标 Run：Signal 在投递前记下解析到的 Run，重试时先查这个 Run 是否已记下这次 Signal，已记下就按已投递写回，不会因为它之后结束报 `ExternalWorkflowClosed`，也不会再投给接续 Run。Update 在被接受后记下接受它的 Run，之后只在这个 Run 上等结果；这个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行一次。
+- 调用方的 execution state 记下目标 Run（这次操作的等待项上，与子 Workflow 记子 Run 相同，没有 schema 变更）：Signal 在投递前记下解析到的 Run，重试时先查这个 Run 是否已记下这次 Signal，已记下就按已投递写回，不会因为它之后结束报 `ExternalWorkflowClosed`，也不会再投给接续 Run。Update 在被接受后记下接受它的 Run，之后只在这个 Run 上等结果；这个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行一次。
 - 结果写成 `ExternalWorkflowSignaled`、`SignalExternalWorkflowFailed` 或 `ExternalWorkflowUpdateCompleted`，按 Initiated 事件 ID 去重，并调度调用方的 Workflow Task。

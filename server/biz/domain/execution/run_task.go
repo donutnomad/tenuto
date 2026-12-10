@@ -52,8 +52,7 @@ type RunTaskKey struct {
 //
 // Attempt、Stamp 只对 Activity 有意义（WFT 为 0），投递时与 state 对照判定陈旧。Deliveries、LastDeliveredAt
 // 与 LastError 是补投记账，由存储维护：UpsertRunTask 把它们归零，RecordRunTaskDelivery 与 DeferRunTask 改写。
-// CreatedAt、UpdatedAt 取存储的时钟。外部 Workflow 操作的行不传播 trace，TraceContext 记绑定的目标 Run
-// （ExternalTargetRunID）。
+// CreatedAt、UpdatedAt 取存储的时钟。
 type RunTask struct {
 	RunTaskKey
 	Namespace       string

@@ -244,6 +244,10 @@ type ExecutionTx interface {
 	// WorkflowExecutionState.SetWorkflowTaskRetryAt），nil 清除；随事务提交，MySQL 上并进提交前写回 execution state 行的
 	// 那一条 UPDATE。
 	SetWorkflowTaskRetryAt(runID string, retryAt *time.Time) error
+	// SetExternalTargetRunID 在事务内加锁的 execution state 上把外部 Workflow 操作（OpenWaits 里 scheduledEventID 那一项）
+	// 绑定到目标 Run（见 WorkflowExecutionState.SetExternalTargetRunID）；随事务提交，MySQL 上并进提交前写回 execution
+	// state 行的那一条 UPDATE（open_waits_json）。
+	SetExternalTargetRunID(runID string, scheduledEventID int64, targetRunID string) error
 	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
 	// Run 的 execution state 行锁（L1），不另加锁。
 	GetStickySessionForUpdate(runID string) (sticky.Session, error)

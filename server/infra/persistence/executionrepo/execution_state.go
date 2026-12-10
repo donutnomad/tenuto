@@ -197,6 +197,17 @@ func (t *gormExecutionTx) SetWorkflowTaskRetryAt(runID string, retryAt *time.Tim
 	return nil
 }
 
+// SetExternalTargetRunID 在本事务持有行锁的 state 上记下外部 Workflow 操作的目标 Run，随 flushStates 写回
+// （open_waits_json）。
+func (t *gormExecutionTx) SetExternalTargetRunID(runID string, scheduledEventID int64, targetRunID string) error {
+	state, err := t.lockedState(runID)
+	if err != nil {
+		return err
+	}
+	state.SetExternalTargetRunID(scheduledEventID, targetRunID)
+	return nil
+}
+
 // GetStickySessionForUpdate 返回本事务持有行锁的那一行里的会话（含本事务的写入）。
 func (t *gormExecutionTx) GetStickySessionForUpdate(runID string) (sticky.Session, error) {
 	if _, err := t.lockedState(runID); err != nil {
