@@ -126,7 +126,7 @@ more := ch.Receive(ctx, &got)
 
 - `Receive` 按目标类型接收：目标与发送值同类型（`string`、`int`、struct、slice、map）时得到这个值；目标是 `map[string]any` 时 struct 换成 map、标量包成 `{"value": v}`；目标是接口类型（`var v any`）生成期报错。
 - 向已关闭的 Channel 发送、发送阻塞期间 Channel 被关闭，会 panic 并使当前 Workflow Task 失败。
-- 多个接收方（`Receive` 与 `AddReceive` 的 Selector）等同一个 Channel 时，每个值只交给一个接收方，按开始等待的先后；多个 Selector 被交付的值不互相覆盖。
+- 多个接收方（`Receive` 与 `AddReceive` 的 Selector）等同一个 Channel 时，每个值恰好被一个接收方取走，交付按开始等待的先后；已交付给 Selector 但回调还没执行时，值可能被先执行的接收方取走。v1.2.4 及更早的 Worker 会让后交付的值覆盖先交付的，升级时的重放注意事项见 `docs/operations/upgrades.md`「v1.2.5」。
 - `workflow.Channel` 可以存进 `[]workflow.Channel`、作为函数参数；不能作为 map 的值（`[E_TYPE] unsupported type`）。
 - Channel 的值只在内存中传递，不写入 History。
 

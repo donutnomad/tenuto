@@ -163,7 +163,7 @@ more := ch.Receive(ctx, &got)
 
 - `Receive` 与 Go 一样按目标类型接收：目标与发送的值同类型（`var s string`、`var n int`、结构体、slice、map）时得到这个值，slice 与 map 与发送方共享。目标是 `map[string]any` 时，发送的结构体换成对应的 map，标量包成 `{"value": v}`。目标不能是接口类型（`var v any`），生成期报错：Channel 传递的值不带 Go 类型。
 - 向已关闭的 Channel 发送、发送阻塞期间 Channel 被关闭，都会 panic 并使当前 Workflow Task 失败。
-- 多个接收方（`Receive` 与 Selector 的 `AddReceive`）同时等待同一个 Channel 时，每个发送的值只交给一个接收方，按开始等待的先后（先到先得）；等待中的 Selector 被交付的值不会互相覆盖。
+- 多个接收方（`Receive` 与 Selector 的 `AddReceive`）同时等待同一个 Channel 时，每个发送的值恰好被一个接收方取走，交付按开始等待的先后；已交付给某个 Selector、而它的回调还没执行时，这个值可能被先执行的接收方取走，回调里的 `Receive` 取下一个值或继续等待。
 - `workflow.Channel` 可以存进 `[]workflow.Channel`、作为函数参数传递；不能作为 map 的值（`map[string]workflow.Channel` 报 `[E_TYPE] unsupported type`）。
 - Channel 的值只在内存中传递，不写入 History；重放时由协程重新执行得到相同的传递顺序。
 
@@ -203,7 +203,7 @@ sel.Select(ctx)
 - `Select` 每次只执行一个 case。多个 case 同时就绪时按添加顺序取第一个。
 - 有 `AddDefault` 且没有 case 就绪时，`Select` 立即执行 default 并返回；没有 default 时阻塞到某个 case 就绪。
 - `AddXxxFuture` 的第二个参数是对应原语返回的 Future 变量或其内联调用，种类与方法匹配。
-- 在回调里对 Future 调用 `Get` 取得结果或错误；`AddReceive` 的回调里调用 `ch.Receive` 取出值。`AddReceive` 命中时值已交给这个 Selector，排在 Channel 缓冲之前，回调里的 `Receive` 先取到它；回调没有取走时它留给下一个接收方。多个 Selector 等同一个 Channel 时每个被交付的值各排一项，被选中的回调各取到一个值。
+- 在回调里对 Future 调用 `Get` 取得结果或错误；`AddReceive` 的回调里调用 `ch.Receive` 取出值。`AddReceive` 命中时值已交给这个 Selector，排在 Channel 缓冲之前，回调里的 `Receive` 先取到它；回调没有取走时它留给下一个接收方。多个 Selector 等同一个 Channel 时每个被交付的值各排一项，每个值恰好被一个接收方取走。
 - 方法返回 Selector，支持链式写法，也可以逐条调用。
 - 处理 N 个事件需要调用 N 次 `Select`。
 - `SignalFuture` 被选中时才消费 Signal，没被选中的不占 Signal，所以循环里每轮新建 Selector、内联调用 `WaitSignal` 不会漏掉 Signal（与 Temporal 的 Signal Channel 相同，见 [Signal](/develop/signals#接收-signal)）。

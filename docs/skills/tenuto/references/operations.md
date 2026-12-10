@@ -243,3 +243,5 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 - sticky 不参与 Workflow Task 完成的 fence：本版本不再记 `workflow task sticky owner fence is stale`，`workflow task token generation fence is stale` 只在 Execution Generation 变化（reset、Activity reset）后出现。滚动升级期间上一版本副本校验本版本签发的 token，结果与升级前相同（本版本照旧维护 `sticky_generation` 与 `sticky_worker_identity`），这两条日志可能来自上一版本副本。升级后每个有 sticky 绑定的 Run 冷恢复一次（迁移 `0003` 不保留已有绑定）。
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
+
+v1.2.5 修复多个接收方等同一个 Channel 时的丢值：在旧 Worker 上已经丢过值并按此记下命令的 Run，在 v1.2.5 Worker 上重放会报 non-determinism；升级 Worker 前让用到“多个 Selector 等同一个 Channel”写法的 Run 在旧版本上跑完（`docs/operations/upgrades.md`「v1.2.5」）。

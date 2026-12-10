@@ -190,8 +190,8 @@ type channelHandle struct {
 }
 
 // NewChannel 创建无缓冲 channel。返回值的型名是 SDK 型名 workflow.Channel（与 ExecuteActivity 返回
-// workflow.ActivityFuture 相同），`[]workflow.Channel`、`map[string]workflow.Channel` 与 workflow.Channel 类型的
-// 变量、字段按这个型名做名义匹配。
+// workflow.ActivityFuture 相同），`[]workflow.Channel`、函数参数与 workflow.Channel 类型的变量按这个型名做名义匹配
+// （map 的值与结构体字段仍不支持）。
 func (api *runtimeWorkflowAPI) NewChannel(ctx workflowContext) types.Value {
 	return types.NewValue("workflow.Channel", channelHandle{executor: api.executor, ch: coroutine2.NewChannel()})
 }

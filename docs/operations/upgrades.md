@@ -231,6 +231,12 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 升级前已接受的外部 Update 没有 `requestId`：它们的目标之后被 Reset 时调用方不跟随，得到 `AcceptedUpdateCompletedWorkflow`，与 v1.2.2 的行为相同。混跑期间由 v1.2.3 副本接受的 Update 同样没有 `requestId`；由 v1.2.3 副本执行的 Reset 不写 `resetRunId`，v1.2.4 的等待方遇到这样终止的 Run 同样不跟随；由 v1.2.3 副本执行的等待仍按旧规则跟随，全部副本升级之后才完全按新规则。
 - `runID` 为空的 `workflow.SignalExternalWorkflow`：Server 先读 current 指针、再读那个 Run，两次读之间目标 Continue-As-New 或被 Reset 时读到的 Run 已结束，v1.2.3 及之前把这个 Signal 判为 `ExternalWorkflowClosed`，而 current Run 正在运行。v1.2.4 起重新解析，同一个已结束的 Run 连续两次是 current 才判定已结束。目标正在关闭（`workflow is closing`）时稍等后重新解析，不再交给扫描器、约 30 秒后才重试。
 
+### v1.2.5（无迁移）
+
+- 多个接收方同时等待同一个 Channel 时（例如多个协程各自 `NewSelector` → `AddReceive(ch)` → `Select` 的 worker 池，生产者连续 `Send` 几个值），v1.2.4 及更早的 Worker 会让后交付的值覆盖先交付的：被覆盖的值丢失，等它的接收方永远阻塞，或者 Workflow 在丢值后照常完成。v1.2.5 把交付的值按顺序排队，每个值恰好被一个接收方取走。
+- 重放兼容：只有一个待取值的执行（单个 Selector、普通 `Receive`、两者混用且没有连续交付）重放结果不变。在旧 Worker 上已经丢过值、并按丢值后的结果记下命令的 Run，在 v1.2.5 Worker 上重放会走出另一组命令，报 non-determinism。用到上述写法的 Workflow，升级 Worker 前让这些 Run 在旧版本上跑完；新旧 Worker 混跑期间同样有这个风险。
+- `workflow.Channel` 可以放进 slice、作为函数参数；不能作为 map 的值。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。
