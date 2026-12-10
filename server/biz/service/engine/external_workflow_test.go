@@ -200,7 +200,7 @@ func TestSignalExternalWorkflowBadAttributes(t *testing.T) {
 }
 
 // 不认识的命令类型（例如更新的 SDK 发出的新命令落到旧 Server）：这次 WFT 以 bad_command_type 失败、按退避重试，
-// 同批的其他命令也不落库，Run 仍在运行。
+// 同批的其他命令也不落库，Run 仍在运行。修复前提交在 WorkflowTaskActions 处报错回滚，不记录原因，WFT 等超时重做。
 func TestUnknownCommandTypeFailsWorkflowTask(t *testing.T) {
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "unknown-command", Program: programtest.Noop()})
@@ -1214,5 +1214,57 @@ func TestUpdateWithStartWorkflowAcceptedWhileEntityEnds(t *testing.T) {
 	}
 	if run, err := mgr.Get(run1); err != nil || run.Status != history.StatusCompleted {
 		t.Fatalf("entity run = %+v, %v; want completed", run, err)
+	}
+}
+
+func resetRunForExternalTest(t *testing.T, srv *Server, runID string, exclude ...string) string {
+	t.Helper()
+	newRunID, err := srv.ResetWorkflow(context.Background(), execution.ResetWorkflowRequest{Namespace: protocol.DefaultNamespace, RunID: runID,
+		Reason: "redo", ResetType: execution.ResetTypeEnums.LastWorkflowTask, ReapplyExcludeTypes: exclude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newRunID
+}
+
+// 同一个 base 被 Reset 两次：run1 → run2（调用方跟随到 run2），再 Reset run1 → run3（终止 run2，ResetRunID 只记在
+// run1 上）。调用方从被 Reset 终止的 run2 跟随到 current Run run3，得到 run3 上 Handler 的结果。
+func TestUpdateWithStartWorkflowFollowsSecondResetOfBase(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset2-entity", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, run1)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset2-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "ext-reset2-entity", "ext-reset2-entity", "acquire", "rid"))
+	waitAcceptedUpdate(t, mgr, "ext-reset2-entity", "rid")
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	run2 := resetRunForExternalTest(t, srv, run1)
+	waitExternalTargetBound(t, mgr, callerRunID, run2)
+	run3 := resetRunForExternalTest(t, srv, run1)
+	waitExternalTargetBound(t, mgr, callerRunID, run3)
+	completeTargetUpdate(t, srv, mgr, run3, "acquire", "rid", updateSuccessOutcome(t, map[string]any{"slot": 3}))
+
+	event := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted)
+	if got := event.ExternalWorkflowUpdateCompleted.RunID; got != run3 {
+		t.Fatalf("result run = %s, want %s (run2 %s)", got, run3, run2)
+	}
+	if out := updateSuccessValue(t, event); out["slot"] != float64(3) {
+		t.Fatalf("result = %v", out)
+	}
+}
+
+// Reset 排除 update：新 Run 没有这个 Update，调用方得到 run1 结束带来的 AcceptedUpdateCompletedWorkflow。
+func TestUpdateWithStartWorkflowResetExcludingUpdates(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-ex-entity", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, run1)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-ex-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "ext-reset-ex-entity", "ext-reset-ex-entity", "acquire", "rid"))
+	waitAcceptedUpdate(t, mgr, "ext-reset-ex-entity", "rid")
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	resetRunForExternalTest(t, srv, run1, "update")
+
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != protocol.UpdateFailureTypeWorkflowClosed {
+		t.Fatalf("result = %+v", result)
 	}
 }

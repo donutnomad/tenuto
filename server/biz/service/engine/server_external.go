@@ -342,24 +342,57 @@ func (s *Server) followExternalUpdateReset(ctx context.Context, task *execution.
 	return s.bindExternalTarget(ctx, task, targetRunID, next)
 }
 
-// resetUpdateRun 返回已结束的 runID 被 Reset 出的新 Run（Run.ResetRunID），条件是新 Run 接受了 updateID：Reset 把
-// WorkflowUpdateAccepted 搬到新 Run，Handler 在那里执行。没有这样的 Run 时返回空串。只读预检，改绑按旧值比较后写。
+// resetUpdateRun 返回已结束的 runID 被 Reset 取代之后接受了 updateID 的 Run：Reset 把 WorkflowUpdateAccepted 搬到新 Run，
+// Handler 在那里执行。runID 是 Reset 的 base 时新 Run 是它的 ResetRunID；runID 是被 Reset 终止的 current Run 而 base 是
+// 另一个 Run（例如同一个 base 第二次 Reset，ResetRunID 只记在 base 上）时，新 Run 是这个 Workflow ID 的 current Run。
+// 候选 Run 没有接受这个 Update 时返回空串。只读预检，改绑按旧值比较后写。
 func (s *Server) resetUpdateRun(runID, updateID string) (string, error) {
 	run, err := s.mgr.Get(runID)
 	if err != nil {
 		return "", err
 	}
-	if run.ResetRunID == "" || !history.IsTerminalStatus(run.Status) {
+	if !history.IsTerminalStatus(run.Status) {
 		return "", nil
 	}
-	events, err := s.mgr.GetEventsByDedupeKeys(run.ResetRunID, execution.UpdateDedupeKeys(updateID))
+	next := run.ResetRunID
+	if next == "" {
+		terminal, err := s.mgr.GetEventsByDedupeKeys(runID, execution.UpdateDedupeKeys(updateID))
+		if err != nil {
+			return "", err
+		}
+		if !terminatedByReset(terminal) {
+			return "", nil
+		}
+		current, err := s.resolveRun(run.Namespace, run.WorkflowID, "")
+		if errors.Is(err, execution.ErrNoCurrentRun) || errors.Is(err, execution.ErrRunNotFound) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		next = current.ID
+	}
+	if next == runID {
+		return "", nil
+	}
+	events, err := s.mgr.GetEventsByDedupeKeys(next, execution.UpdateDedupeKeys(updateID))
 	if err != nil {
 		return "", err
 	}
 	if _, accepted := execution.UpdateRecordFromEvents(updateID, events); !accepted {
 		return "", nil
 	}
-	return run.ResetRunID, nil
+	return next, nil
+}
+
+// terminatedByReset 报告 events 里 Run 的终态事件是不是 Reset 终止它时写的 WorkflowTerminated。
+func terminatedByReset(events []history.Event) bool {
+	for _, event := range events {
+		if event.WorkflowTerminated != nil && event.WorkflowTerminated.Reason == execution.ResetTerminationReason {
+			return true
+		}
+	}
+	return false
 }
 
 // awaitExternalUpdate 在本进程起一个等待 goroutine（同一行至多一个）：经 awaitUpdateResult 等目标 Run 上的 Update 完成，

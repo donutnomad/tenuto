@@ -38,7 +38,7 @@ import (
 // Update：接受它的事务同时按操作的 RequestID 写一行操作记录（RecordExternalUpdateRun，tenuto_external_update_runs），
 // 同一次操作至多被一个 Run 接受；执行者先点读记录，有记录就绑定并在记录的 Run 上取结果。绑定之后只在这个 Run 上等结果，
 // Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start；例外是
-// 绑定的 Run 被 Reset 结束、Reset 把 WorkflowUpdateAccepted 搬到了新 Run（Run.ResetRunID）：绑定按旧值比较后改到新 Run，
+// 绑定的 Run 被 Reset 结束、Reset 把 WorkflowUpdateAccepted 搬到了新 Run（base 的 Run.ResetRunID；被 Reset 终止的非 base Run 取 current Run）：绑定按旧值比较后改到新 Run，
 // 在那里取 Handler 的结果。记录随接受它的 Run 在保留期删除。
 //
 // Reset 同样把已投递的 Signal 搬到新 Run（带同一个 RequestID）：这是操作者发起的重放，不是重复投递，调用方的结果不变。

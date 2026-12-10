@@ -146,7 +146,7 @@ if err != nil {
 ## 混跑与发布顺序
 
 1. **全部** Server 副本升级到 v1.2.0 及以上之后，才发布使用这两个 API 的 Workflow 代码。没有 schema 迁移。
-2. Server 在派发 Workflow Task 时声明 `external-workflow-v1` 能力。Worker 发现派发方没有声明时不提交这两种命令：Workflow Task 以 `workflow_panic` 失败，原因写明需要升级全部 Server 副本，Run 显示 Blocked，Server 升级后按退避自动继续。这个检查只看派发这个 Workflow Task 的副本：新副本派发、v1.2.3 之前的旧副本处理完成请求时，旧副本不认识这两种命令，提交时把它们丢弃，不写 Initiated 事件，调用方的 `Get` 一直等不到结果。所以第 1 步的顺序是必需的，能力检查不能代替它。v1.2.3 起 Server 拒绝不认识的命令类型（Workflow Task 以 `bad_command_type` 失败并退避重试），以后新增的命令落到 v1.2.3 及以上的旧副本时不再被丢弃。
+2. Server 在派发 Workflow Task 时声明 `external-workflow-v1` 能力。Worker 发现派发方没有声明时不提交这两种命令：Workflow Task 以 `workflow_panic` 失败，原因写明需要升级全部 Server 副本，Run 显示 Blocked，Server 升级后按退避自动继续。这个检查只看派发这个 Workflow Task 的副本：新副本派发、v1.2.0 之前的旧副本处理完成请求时，旧副本不认识这两种命令：提交整个回滚（同批命令都不落库），Workflow Task 保持 started，直到 Workflow Task 超时后重做；不记录失败原因，Run 不显示 Blocked。命令不会丢失，重做的 Workflow Task 由新副本提交时成功，但每次落到旧副本都要等一个 Workflow Task 超时。所以先完成第 1 步，能力检查不能代替它。v1.2.3 起 Server 以 `bad_command_type` 明确拒绝不认识的命令类型（Run 显示 Blocked，按退避重试），以后新增的命令落到 v1.2.3 及以上的旧副本时失败可见、不用等超时。
 3. 滚动期间旧副本的到期扫描器不认识新的投递意图种类（`external_signal`、`external_update`），把它们推后，由新副本执行。
 4. 不使用这两个 API 的 Program 内容与 hash 不变。
 

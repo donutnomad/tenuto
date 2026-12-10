@@ -164,7 +164,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | 1 | 全部 Server 副本（含独立 Workflow Worker 所连的副本）升级到 v1.2.0。只升级 Server 时行为不变 |
 | 2 | 发布使用这两个 API 的 Workflow 代码（Worker 与 Program） |
 
-- 新 Worker 遇到旧 Server：Server 在派发的 Workflow Task 里声明 `external-workflow-v1` 能力，旧 Server 不声明。Worker 不把这两种命令提交给不声明的 Server，Workflow Task 以 `workflow_panic` 失败，原因 `... requires a Tenuto Server that declares "external-workflow-v1"; upgrade every Server replica ...`，Run 显示 Blocked；Server 升级后按退避自动继续。这道检查只看派发 Workflow Task 的副本：混跑期间新副本派发、旧副本处理完成请求时，旧副本不校验命令种类，把这两种命令丢弃，调用方的 `Get` 一直等不到结果。所以必须先完成第 1 步，再发布第 2 步的代码（v1.2.3 起 Server 拒绝不认识的命令，见「v1.2.3」）。
+- 新 Worker 遇到旧 Server：Server 在派发的 Workflow Task 里声明 `external-workflow-v1` 能力，旧 Server 不声明。Worker 不把这两种命令提交给不声明的 Server，Workflow Task 以 `workflow_panic` 失败，原因 `... requires a Tenuto Server that declares "external-workflow-v1"; upgrade every Server replica ...`，Run 显示 Blocked；Server 升级后按退避自动继续。这道检查只看派发 Workflow Task 的副本：混跑期间新副本派发、旧副本处理完成请求时，旧副本不认识这两种命令：提交整个回滚（同批命令都不落库），Workflow Task 保持 started，直到 Workflow Task 超时后重做；不记录失败原因，Run 不显示 Blocked。命令不会丢失，重做的 Workflow Task 由新副本提交时成功，但每次落到旧副本都要等一个 Workflow Task 超时。所以先完成第 1 步，再发布第 2 步的代码（v1.2.3 起 Server 以 `bad_command_type` 明确拒绝不认识的命令，见「v1.2.3」）。
 - 滚动期间：旧副本的扫描器遇到 `external_signal`、`external_update` 行只记 WARN 并推后 1 分钟，由新副本执行。
 - 回滚：只有在没有 Run 的 History 记有这些事件时才能回滚到 v1.2.0 之前的版本。旧版本不认识这些事件与投递意图：记过它们的 Run 不能在旧版本上正确重放，未完成的操作不再推进。
 
@@ -185,13 +185,14 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | 1 | 用 v1.2.2 的二进制执行 `tenuto-server migrate`。旧版本副本不读写这张表，迁移之后照常运行 |
 | 2 | 滚动替换全部 Server 副本（含独立 Workflow Worker 所连的副本）。库没有执行迁移时 v1.2.2 副本启动失败 |
 
-- 升级前检查：列出调用方还没有记下目标 Run 的外部 Update（v1.2.0 留下的操作，或 v1.2.1 上接受后没记下 Run 的操作）。这些操作在 v1.2.2 的操作记录表里没有记录，属于下面的例外。结果应为 0；不为 0 时先让它们在当前版本上完成（调用方 Run 写回结果、投递意图行被删除），再滚动替换：
+- 升级前检查：列出调用方还没有记下目标 Run 的外部 Update（v1.2.0 留下的操作，或 v1.2.1 上接受后没记下 Run 的操作）。这些操作在 v1.2.2 的操作记录表里没有记录，属于下面的例外；不为空时先让它们在当前版本上完成（调用方 Run 写回结果、投递意图行被删除），再滚动替换。刚发起、还没被目标接受的 Update 同样没有目标 Run，正常流量下也会出现在结果里，它们不属于例外：在没有新外部 Update 的时段执行，或用 `created_at` 只看足够早的行（下例是一小时之前，也可以换成 v1.2.1 全部上线的时刻）。结果应为空：
 
   ```sql
   SELECT t.run_id, t.scheduled_event_id, t.created_at
   FROM tenuto_run_tasks t
   JOIN tenuto_execution_states s ON s.run_id = t.run_id
   WHERE t.kind = 'external_update'
+    AND t.created_at < UTC_TIMESTAMP(3) - INTERVAL 1 HOUR
     AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(CONVERT(s.open_waits_json USING utf8mb4),
           CONCAT('$."', t.scheduled_event_id, '".child_run_id'))), '') = '';
   ```
@@ -217,9 +218,9 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 没有 schema 迁移与存储格式变化，可以与 v1.2.2 混跑、回滚到 v1.2.2。
 
-- Server 拒绝不认识的 Workflow 命令类型：Workflow Task 以 `bad_command_type` 失败，命令不落库，Run 显示 Blocked 并按退避重试，由认识这个命令的副本提交后继续。之前的版本把不认识的命令丢弃（同批其他命令照常提交），依赖这个命令结果的 Workflow 永远等不到结果。这个检查覆盖以后新增的命令类型：发布带新命令的 Worker 时，已是 v1.2.3 及以上的旧副本不会丢弃它，Workflow Task 在新副本上重试成功。混跑期间 v1.2.2 及更早的副本仍会丢弃不认识的命令，新命令仍需全部副本升级之后再发布。
+- Server 拒绝不认识的 Workflow 命令类型：Workflow Task 以 `bad_command_type` 失败（原因写明命令类型），同批命令都不落库，Run 显示 Blocked 并按退避重试，由认识这个命令的副本提交后继续。之前的版本遇到不认识的命令时提交整个回滚（同批命令都不落库），Workflow Task 保持 started，直到 Workflow Task 超时后重做；不记录失败原因，Run 不显示 Blocked。命令不会丢失，重做的 Workflow Task 由新副本提交时成功，但每次落到旧副本都要等一个 Workflow Task 超时。v1.2.3 起这种情况立即可见（失败原因与 Blocked 状态），重试按退避进行，不再等 Workflow Task 超时。混跑期间落到 v1.2.2 及更早副本的完成请求仍是旧行为，带新命令的 Worker 仍在全部副本升级之后再发布。
 - 外部 Update 的目标被 Reset：Reset 把已接受的 Update 搬到新 Run，`workflow.UpdateWithStartWorkflow` 的调用方改在新 Run 上取 Handler 的结果。v1.2.2 及更早的版本返回旧 Run 结束带来的 `AcceptedUpdateCompletedWorkflow`，而 Handler 在新 Run 上照常执行。混跑期间由旧副本执行的等待仍是旧行为。客户端 `UpdateWorkflow` 不变：结果来自请求寻址的 Run。
-- `sdk/workflow` 导出错误类型常量 `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate`，与 `workflow.IsApplicationError` 一起使用。Workflow 代码引用它们需要 v1.2.3 的 Worker（生成器与解释器认识这些常量）；取值与之前的字符串相同，已有代码不用改。
+- `sdk/workflow` 导出错误类型常量 `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate`，与 `workflow.IsApplicationError` 一起使用。编译引用它们的 Workflow 代码需要 v1.2.3 的 SDK；生成器把常量折叠成字符串字面量写进 Program，生成的 Program 在旧版本 Worker 上照常运行。取值与之前的字符串相同，已有代码不用改。
 
 ## Capability 握手
 

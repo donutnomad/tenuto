@@ -50,7 +50,7 @@ const WorkflowTaskFailedCauseBadRecordMarkerAttributes = "bad_record_marker_attr
 // ErrBadCommandType 表示 Workflow Task 提交了本 Server 不认识的命令类型（例如更新的 SDK 发出的新命令落到旧副本）。
 var ErrBadCommandType = errors.New("bad command type")
 
-// WorkflowTaskFailedCauseBadCommandType 是命令类型不被认识时 WorkflowTaskFailed 的 cause。命令不落库，Workflow Task
+// WorkflowTaskFailedCauseBadCommandType 是命令类型不被认识时 WorkflowTaskFailed 的 cause。同批命令不落库，Workflow Task
 // 按退避重试，由认识这个命令的 Server 副本提交。
 const WorkflowTaskFailedCauseBadCommandType = "bad_command_type"
 
@@ -120,7 +120,8 @@ func CheckCommandPayloadSize(command history.Command, limit int) error {
 
 // ValidateWorkflowCommand 校验 runID 的 Workflow Task 提交的一条命令。标识不超过 protocol 的长度上限（子 Workflow 的
 // Workflow ID 是 <runID>/<ChildID>，整体受 MaxWorkflowIDLength 限制）；调度 Activity 命令另见 ValidateScheduleActivityCommand。
-// 不认识的命令类型返回 ErrBadCommandType：本 Server 不会落地它，丢弃会让 Workflow 永远等不到结果。
+// 不认识的命令类型返回 ErrBadCommandType：Workflow Task 以 bad_command_type 失败、Run 显示 Blocked 并按退避重试。
+// 没有这个分支时，命令没有对应事件，提交在 WorkflowTaskActions 处报错回滚，Workflow Task 只能等超时重做，原因不可见。
 func ValidateWorkflowCommand(runID string, command history.Command) error {
 	switch command.Type {
 	case history.CmdScheduleActivity:
