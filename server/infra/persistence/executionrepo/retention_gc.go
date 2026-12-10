@@ -346,6 +346,10 @@ func (s *Repository) deleteRunRows(tx *gorm.DB, runIDs []string) error {
 			return fmt.Errorf("buffered events: %w", err)
 		}
 	}
+	if err := gsql.From[ExternalUpdateRunPO](ExternalUpdateRunSchema).
+		Where(ExternalUpdateRunSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
+		return fmt.Errorf("external update runs: %w", err)
+	}
 	if err := gsql.From[WorkflowExecutionStatePO](WorkflowExecutionStateSchema).
 		Where(WorkflowExecutionStateSchema.RunID.IN(runIDs...)).Delete(tx).Error; err != nil {
 		return fmt.Errorf("workflow execution state: %w", err)

@@ -58,7 +58,7 @@ err := workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOpt
 | `WorkflowType` | 必填。目标正在运行时必须与它的类型相同；不同时 Update 以 `ExternalWorkflowRequestRejected` 失败 |
 | `Input` | 启动新 Run 时的输入；复用运行中的 Run 时不使用 |
 | `WorkflowIDConflictPolicy` | 只支持 `workflow.WorkflowIDConflictPolicyUseExisting`（缺省）：已有运行中的 Run 时复用它，没有时启动新 Run |
-| `UpdateID` | Update 的幂等键。缺省由 Server 按调用方 Run 与调用位置生成，每个调用方各执行一次 Update。多个调用方给同一个 `UpdateID` 时目标只执行一次 Update，所有调用方得到同一个结果 |
+| `UpdateID` | Update 的幂等键。缺省由 Server 按调用方 Run 与调用位置生成，每个调用方各执行一次 Update。去重范围是目标的一个 Run（同客户端 Update）：多个调用方给同一个 `UpdateID`、落到同一个 Run 时目标只执行一次，大家拿同一个结果；落到不同的 Run（中间 Continue-As-New、上一个 Run 结束后启动新 Run）时在新 Run 上再执行一次。同一次调用无论重试多少次只被一个 Run 接受，见[实现](#实现) |
 
 `args` 按 Update Handler 的参数依次编码，规则与客户端 `UpdateWorkflow` 的 `Args` 相同。没有 `TaskQueue` 选项：Tenuto 按 Workflow Type 投递 Workflow Task。
 
@@ -127,6 +127,9 @@ sel.Select(ctx)
 
 - 命令 `SignalExternalWorkflow`、`UpdateWithStartWorkflow` 落成调用方 History 的 `SignalExternalWorkflowInitiated`、`ExternalWorkflowUpdateInitiated`；同一事务写一行投递意图（`tenuto_run_tasks`，种类 `external_signal` / `external_update`）。
 - 提交后 Server 在后台执行意图：Signal 走与客户端 `SignalWorkflow` 相同的路径；Update 走客户端 Update-With-Start 的路径，等到 Accepted 后在本进程等待完成。没有完成的意图由到期扫描器重试，Update 每分钟检查一次，Server 重启后由它恢复等待。
-- 调用方的 execution state 记下目标 Run（这次操作的等待项上，与子 Workflow 记子 Run 相同，没有 schema 变更）：Signal 在投递前记下解析到的 Run，重试时先查这个 Run 是否已记下这次 Signal，已记下就按已投递写回，不会因为它之后结束报 `ExternalWorkflowClosed`，也不会再投给接续 Run。记下的 Run 在投递之前结束、且没有记下这次 Signal 时：`runID` 为空的 Signal 重新解析 current Run、改记这个 Run 并投给它，没有运行中的 Run 时结果为 `ExternalWorkflowClosed`；指定了 `runID` 的 Signal 结果为 `ExternalWorkflowClosed`。快路径、到期扫描器与其他副本可能同时执行同一次操作：记下目标 Run 是按执行者读到的旧值比较后再写，后到的执行者改认先记下的 Run，先在那个 Run 上按 RequestID 查是否已投递，同一次 `SignalExternalWorkflow` 在各 Run 上合计只写一条 `WorkflowSignaled`；Update 记下接受它的 Run 之后，其他执行者也不会改记。
-- Update 在被接受后记下接受它的 Run，之后只在这个 Run 上等结果；这个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行一次。还没有记下 Run 时（接受之后、记下 Run 的事务提交之前 Server 进程退出，记下 Run 的事务出错，另一个执行者在记下之前读到调用方状态，v1.2.0 Server 留下的操作），重试执行 Update-With-Start 之前先在这个 Workflow ID 自 Initiated 事件起当过 current 的各 Run 上按 Update ID 查找（容忍副本间 1 分钟的时钟偏差），找到就取那个 Run 上的结果，不在 current Run 上再接受；查找在解析 current 之后进行，写入只在 current 未变时提交，执行者在查找与写入之间停顿也不会重复接受。仍会让 Handler 在 current Run 上再执行一次的情况只有两种：副本间时钟偏差超过 1 分钟；接受它的 Run 在重试之前已按 Retention 删除。
+- 调用方的 execution state 记下目标 Run（这次操作的等待项上，与子 Workflow 记子 Run 相同）。快路径、到期扫描器与其他副本可能同时执行同一次操作，记下目标 Run 是按执行者读到的旧值比较后再写，后到的执行者改认先记下的 Run。
+- Signal 在投递前记下解析到的 Run，只投给记下的 Run。重试时先解析目标，再查记下的 Run 是否已按 RequestID 记下这次 Signal，已记下就按已投递写回，不会因为它之后结束报 `ExternalWorkflowClosed`，也不会再投给接续 Run。记下的 Run 在投递之前结束、且没有记下这次 Signal 时：`runID` 为空的 Signal 重新解析 current Run、改记这个 Run 并投给它，没有运行中的 Run 时结果为 `ExternalWorkflowClosed`；指定了 `runID` 的 Signal 结果为 `ExternalWorkflowClosed`。写回失败之前在调用方 execution state 的锁内核对记下的 Run 仍是执行者读到的那个，已被其他执行者改记时先在新记下的 Run 上查是否已投递。同一次 `SignalExternalWorkflow` 在目标各 Run 上合计只写一条 `WorkflowSignaled`，结果里的 Run ID 是实际收到它的 Run。
+- Update：目标 Run 接受 Update 的事务同时在 `tenuto_external_update_runs` 插入一行（主键是这次操作的 RequestID，值是接受它的 Run）。执行者在 Update-With-Start 之前按主键点读这一行，有记录就在记录的 Run 上取结果；接受时撞上主键（另一个执行者已让别的 Run 接受）则整个事务回滚，改在记录的 Run 上取结果。所以同一次调用至多被一个 Run 接受、Handler 至多执行一次，与执行者是否崩溃、停顿或并发无关，不依赖时钟。被接受之后只在那个 Run 上等结果；那个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行一次。
+- 唯一的例外是 v1.2.2 之前的 Server 接受、调用方也没有记下目标 Run 的操作（v1.2.0 留下的操作，v1.2.1 上接受后进程退出或记下 Run 的事务出错）：表里没有它们的记录，接受它的 Run 结束后重试会在新的 current Run 上再执行一次。
+- `tenuto_external_update_runs` 的行随接受它的 Run 在保留期（Retention）删除时一起删除。
 - 结果写成 `ExternalWorkflowSignaled`、`SignalExternalWorkflowFailed` 或 `ExternalWorkflowUpdateCompleted`，按 Initiated 事件 ID 去重，并调度调用方的 Workflow Task。

@@ -46,6 +46,10 @@ func TestGormRunTaskContract(t *testing.T) {
 	executiontest.RunTaskContract(t, newContractManager)
 }
 
+func TestGormExternalUpdateRunContract(t *testing.T) {
+	executiontest.ExternalUpdateRunContract(t, newContractManager)
+}
+
 func TestGormRunReadUnderLockContract(t *testing.T) {
 	executiontest.RunReadUnderLockContract(t, newContractManager)
 }

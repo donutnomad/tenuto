@@ -18,8 +18,8 @@ import (
 // ============================================
 // 动作在调用方 Run 的投递意图上执行：WFT 完成提交后由快路径在独立 goroutine 里执行（不占调用方的 keyed lock，避免
 // 两个互相发 Signal 的 Workflow 交叉持锁），没有做完时由扫描器执行。目标侧复用客户端入口：SignalWorkflow（RequestID 由调用方
-// Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回，另在 Workflow ID
-// 自 Initiated 起的各 Run 上按 UpdateID 去重，见 findUpdateSince），两者都按幂等键去重。
+// Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回；接受它的事务同时按同一个
+// RequestID 记下接受它的 Run，见 execution.RecordExternalUpdateRun），两者都按幂等键去重。
 //
 // Signal 投递之前、Update 被接受之后把目标 Run 绑定到调用方 execution state 的这项等待上（execution.BindExternalTarget），
 // 之后的重试只认这个 Run。
@@ -39,10 +39,6 @@ const externalUpdateRecheck = time.Minute
 // externalSignalRebindAttempts 是按 Workflow ID 寻址的 Signal 在绑定的 Run 投递前结束时，一次动作里重新解析、重新绑定的
 // 轮数上限。
 const externalSignalRebindAttempts = 3
-
-// externalClockSkew 是 findUpdateSince 容忍的副本间时钟偏差：Initiated 的时间来自调用方所在副本，Run 的创建时间来自
-// 启动它的副本。
-const externalClockSkew = time.Minute
 
 // externalStartConflictAttempts 是 Update-With-Start 遇到并发启动冲突时的尝试次数。
 const externalStartConflictAttempts = 3
@@ -131,19 +127,15 @@ func (s *Server) pendingExternalOperation(task *execution.RunTask) (initiated hi
 // （存储故障、目标正在关闭）返回给调用方重试。投递之前把解析到的 Run 绑定到这次操作上（按读到的旧绑定比较后写），Signal
 // 只投给绑定的 Run；每一轮先解析目标，再查绑定的 Run 是否已记下这个 Signal，已记下即已投递。另一个执行者先绑定时改认它的
 // 绑定。绑定的 Run 在预检之后、投递之前结束时下一轮重新解析：按 Workflow ID 寻址的改绑 current Run 再投递，指定了 Run ID
-// 的写回 ExternalWorkflowClosed。至多 externalSignalRebindAttempts 轮，之后留给扫描器重试。
+// 的写回 ExternalWorkflowClosed。失败只在绑定仍是本执行者读到的那个时写回（recordExternalSignalFailure），绑定已变时改认
+// 新绑定、先在它上面去重。至多 externalSignalRebindAttempts 轮，之后留给扫描器重试。
 func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, initiated history.Event, bound string) error {
 	ev := initiated.SignalExternalWorkflowInitiated
 	requestID := execution.ExternalRequestID(task.RunID, initiated.ID)
 	result := history.ExternalWorkflowSignaledEvent{ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID}
-	var err error
-	for attempt := 1; ; attempt++ {
-		if attempt > externalSignalRebindAttempts {
-			return fmt.Errorf("workflow %s: external signal target keeps changing, retry later: %v", ev.WorkflowID, err)
-		}
+	for attempt := 1; attempt <= externalSignalRebindAttempts; attempt++ {
 		// 先解析、后查绑定的 Run：解析到别的 Run 或终态说明绑定的 Run 已结束，不会再记下 Signal，此后的去重结果是确定的。
-		var targetRunID string
-		targetRunID, err = s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
+		targetRunID, err := s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
 		if bound != "" {
 			events, dedupeErr := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
 			if dedupeErr != nil && !errors.Is(dedupeErr, execution.ErrRunNotFound) {
@@ -154,38 +146,70 @@ func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, in
 				return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
 			}
 		}
-		if err != nil {
-			break
-		}
-		if targetRunID != bound {
-			current, pending, bindErr := s.bindExternalTarget(ctx, task, bound, targetRunID)
-			if bindErr != nil || !pending {
-				return bindErr
+		if err == nil {
+			if targetRunID != bound {
+				current, pending, bindErr := s.bindExternalTarget(ctx, task, bound, targetRunID)
+				if bindErr != nil || !pending {
+					return bindErr
+				}
+				if current != targetRunID {
+					// 另一个执行者先绑定了 current：改认它，下一轮先在它上面去重，不向别的 Run 投递。
+					bound = current
+					continue
+				}
+				bound = targetRunID
 			}
-			if current != targetRunID {
-				// 另一个执行者先绑定了 current：改认它，下一轮先在它上面去重，不向别的 Run 投递。
-				bound = current
+			if _, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, targetRunID, ev.SignalName, requestID, ev.Input); err == nil {
+				result.RunID = targetRunID
+				return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+			}
+			// 目标 Run 在预检之后结束：下一轮重新解析（指定 Run ID 时得到 ExternalWorkflowClosed），并先在它上面去重——
+			// 另一个执行者可能在它结束之前投递过。
+			if status, statusErr := s.GetRunStatus(targetRunID); statusErr == nil && history.IsTerminalStatus(status) {
 				continue
 			}
-			bound = targetRunID
 		}
-		if _, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, targetRunID, ev.SignalName, requestID, ev.Input); err == nil {
-			result.RunID = targetRunID
-			return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+		failure, permanent := externalFailure(err)
+		if !permanent {
+			return err
 		}
-		// 目标 Run 在预检之后结束：下一轮重新解析（指定 Run ID 时得到 ExternalWorkflowClosed），并先在它上面去重——另一个
-		// 执行者可能在它结束之前投递过。
-		if status, statusErr := s.GetRunStatus(targetRunID); statusErr != nil || !history.IsTerminalStatus(status) {
-			break
+		rebound, err := s.recordExternalSignalFailure(ctx, task, history.NewSignalExternalWorkflowFailedEvent(history.SignalExternalWorkflowFailedEvent{
+			ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, RunID: ev.RunID, Failure: failure,
+		}), bound)
+		if err != nil || rebound == bound {
+			return err
 		}
+		bound = rebound
 	}
-	failure, permanent := externalFailure(err)
-	if !permanent {
-		return err
-	}
-	return s.recordExternalResult(ctx, task, history.NewSignalExternalWorkflowFailedEvent(history.SignalExternalWorkflowFailedEvent{
-		ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, RunID: ev.RunID, Failure: failure,
-	}))
+	return fmt.Errorf("external signal to workflow %s: the target run kept changing within %d attempts; the due scanner retries it",
+		ev.WorkflowID, externalSignalRebindAttempts)
+}
+
+// recordExternalSignalFailure 在调用方 Run 的事务里写回 Signal 的失败，条件是这次操作的绑定仍是 bound
+// （execution.RecordExternalResultIfBound）；绑定已被另一个执行者改掉时不写，返回新的绑定。
+func (s *Server) recordExternalSignalFailure(ctx context.Context, task *execution.RunTask, event history.Event, bound string) (string, error) {
+	rebound := bound
+	err := s.runInTx(ctx, "record_external_workflow_result", func(tx execution.ExecutionTx) error {
+		rebound = bound
+		run, err := tx.GetRunForUpdate(task.RunID)
+		if errors.Is(err, execution.ErrRunNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		treeID, branchID, err := runBranchInfoFromRun(run)
+		if err != nil {
+			return err
+		}
+		current, inserted, err := execution.RecordExternalResultIfBound(tx, run, treeID, branchID, event, bound)
+		rebound = current
+		if err != nil || !inserted {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, run.ID, run)
+	})
+	return rebound, err
 }
 
 // bindExternalTarget 在调用方 Run 的事务里把这次操作的绑定从 expected 换成 targetRunID（execution.BindExternalTarget），
@@ -222,6 +246,14 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 		return s.resumeExternalUpdate(ctx, task, initiated, targetRunID)
 	}
 	ev := initiated.ExternalWorkflowUpdateInitiated
+	requestID := execution.ExternalRequestID(task.RunID, initiated.ID)
+	// 已有 Run 接受过这次操作（另一个执行者接受之后没有绑定成：进程退出、绑定事务出错、快照过期）：绑定它并在它上面取结果。
+	if recorded, found, err := s.mgr.GetExternalUpdateRunID(requestID); err != nil || found {
+		if err != nil {
+			return false, err
+		}
+		return s.bindAndResumeExternalUpdate(ctx, task, initiated, recorded)
+	}
 	var runID string
 	var result protocol.WorkflowUpdateResult
 	var err error
@@ -229,10 +261,14 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	// 它启动的 Run，立即重试几次，不等扫描器的退避。
 	for attempt := 1; ; attempt++ {
 		runID, result, err = s.updateWithStart(ctx, task.Namespace, ev.WorkflowType, ev.WorkflowID, ev.Input,
-			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted, initiated.Timestamp)
+			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted, requestID)
 		if !errors.Is(err, execution.ErrCurrentRunConflict) || attempt == externalStartConflictAttempts {
 			break
 		}
+	}
+	// 另一个 Run 在点读之后接受了这次操作：接受它的事务已回滚，改在记录的 Run 上取结果。
+	if recorded, ok := errors.AsType[*execution.ExternalUpdateRecordedError](err); ok {
+		return s.bindAndResumeExternalUpdate(ctx, task, initiated, recorded.RunID)
 	}
 	if err != nil {
 		failure, permanent := externalFailure(err)
@@ -256,35 +292,14 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	return false, nil
 }
 
-// findUpdateSince 在 workflowID 自 since 起当过 current 的各 Run 上按 updateID 找已接受的 Update，返回找到它的 Run 与
-// 记录。同一个 Workflow ID 的 Run 依次运行，每个 Run 在下一个 Run 创建之前结束：从最新的 Run 往前查，查到一个创建于
-// since 之前的 Run 就停，更早的 Run 在 since 之前已经结束，不会接受这次操作的 Update。
-func (s *Server) findUpdateSince(namespace, workflowID, updateID string, since time.Time) (string, history.WorkflowUpdateRecord, bool, error) {
-	cutoff := since.Add(-externalClockSkew)
-	filter := execution.StoreListFilter{Namespace: namespace, WorkflowID: workflowID, IncludeTerminal: true, OrderDesc: true, Limit: 10, SkipTotal: true}
-	for {
-		page, err := s.mgr.List(filter)
-		if err != nil {
-			return "", history.WorkflowUpdateRecord{}, false, err
-		}
-		for _, run := range page.Runs {
-			events, err := s.mgr.GetEventsByDedupeKeys(run.ID, execution.UpdateDedupeKeys(updateID))
-			if err != nil {
-				return "", history.WorkflowUpdateRecord{}, false, err
-			}
-			if record, ok := execution.UpdateRecordFromEvents(updateID, events); ok {
-				return run.ID, record, true, nil
-			}
-			if run.CreatedAt.Before(cutoff) {
-				return "", history.WorkflowUpdateRecord{}, false, nil
-			}
-		}
-		if !page.HasMore || len(page.Runs) == 0 {
-			return "", history.WorkflowUpdateRecord{}, false, nil
-		}
-		cursor := execution.CursorOf(page.Runs[len(page.Runs)-1])
-		filter.After = &cursor
+// bindAndResumeExternalUpdate 把这次 Update 绑定到记录里接受它的 Run（另一个执行者已绑定时沿用它的绑定），在绑定的 Run
+// 上取结果。
+func (s *Server) bindAndResumeExternalUpdate(ctx context.Context, task *execution.RunTask, initiated history.Event, runID string) (bool, error) {
+	bound, pending, err := s.bindExternalTarget(ctx, task, "", runID)
+	if err != nil || !pending {
+		return !pending && err == nil, err
 	}
+	return s.resumeExternalUpdate(ctx, task, initiated, bound)
 }
 
 // resumeExternalUpdate 在绑定的 Run 上取 Update 的结果：已完成（含 Run 结束时的 AcceptedUpdateCompletedWorkflow）时

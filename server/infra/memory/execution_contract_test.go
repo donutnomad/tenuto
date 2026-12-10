@@ -54,6 +54,10 @@ func TestMemoryRunTaskContract(t *testing.T) {
 	executiontest.RunTaskContract(t, newContractManager)
 }
 
+func TestMemoryExternalUpdateRunContract(t *testing.T) {
+	executiontest.ExternalUpdateRunContract(t, newContractManager)
+}
+
 func TestMemoryRunReadUnderLockContract(t *testing.T) {
 	executiontest.RunReadUnderLockContract(t, newContractManager)
 }

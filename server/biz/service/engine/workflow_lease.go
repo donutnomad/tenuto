@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -160,8 +159,8 @@ func (s *Server) withWorkflowLease(ctx context.Context, namespace, workflowID, r
 //   - 该 Workflow ID 没有进行中的 Run → 新 Run、current CAS、WorkflowStarted 与 UpdateAccepted 写入同一个事务；
 //   - 已有进行中的 Run → 复用它，只写 UpdateAccepted（updateID 已记录时返回记录的结果）。
 //
-// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。since 非零时同样查
-// Workflow ID 自 since 起的各 Run（findUpdateSince）。
+// updateID 已记录在刚结束的 current Run 上时，这次调用是一次重试：返回记录的结果，不启动新 Run。externalRequestID 的含义见
+// updateWithStart。
 // 队列调度和 timer 注册在提交完成后执行；long-poll 等待在锁外，由调用方负责。
 func (s *Server) ensureStartedThenAcceptUpdate(
 	ctx context.Context, namespace, workflowType, workflowID string,
@@ -170,7 +169,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 	args protocol.Payloads,
 	existing history.WorkflowUpdateRecord, hasExisting bool,
 	result *protocol.WorkflowUpdateResult,
-	since time.Time,
+	externalRequestID string,
 ) (runID string, err error) {
 	release, err := s.keyedMu.Lock(ctx, workflowLockKey(namespace, workflowID)) // 拿锁：覆盖 start + accept 全窗口
 	if err != nil {
@@ -180,7 +179,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 
 	for attempt := 1; ; attempt++ {
 		runID, err = s.startOrAcceptUpdate(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args,
-			existing, hasExisting, result, since, attempt < maxCurrentRunLeaseAttempts)
+			existing, hasExisting, result, externalRequestID, attempt < maxCurrentRunLeaseAttempts)
 		if !errors.Is(err, errLeasedCurrentRunClosed) {
 			return runID, err
 		}
@@ -196,23 +195,12 @@ func (s *Server) startOrAcceptUpdate(
 	args protocol.Payloads,
 	existing history.WorkflowUpdateRecord, hasExisting bool,
 	result *protocol.WorkflowUpdateResult,
-	since time.Time,
+	externalRequestID string,
 	checkCurrent bool,
 ) (string, error) {
 	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return "", err
-	}
-	// 在解析 current 之后查：之后的事务只在 current 未变时提交（复用时它仍在运行，启动时 current CAS），其他 Run 在这之间
-	// 不会再接受这个 Update。
-	if !since.IsZero() {
-		runID, record, found, err := s.findUpdateSince(namespace, workflowID, updateID, since)
-		if err != nil || found {
-			if found {
-				*result = execution.RecordedUpdateResult(runID, updateID, record)
-			}
-			return runID, err
-		}
 	}
 	if plan != nil {
 		if hasExisting {
@@ -222,7 +210,10 @@ func (s *Server) startOrAcceptUpdate(
 		if err := s.commitStart(ctx, plan, func(tx execution.ExecutionTx) error {
 			accepted, _, e := execution.AcceptOrReuseUpdate(tx, plan.run, plan.treeID, plan.branchID, updateName, updateID, args, history.WorkflowUpdateRecord{}, false)
 			*result = accepted
-			return e
+			if e != nil || externalRequestID == "" {
+				return e
+			}
+			return execution.RecordExternalUpdateRun(tx, externalRequestID, plan.run.ID)
 		}); err != nil {
 			return "", err
 		}
@@ -250,6 +241,11 @@ func (s *Server) startOrAcceptUpdate(
 		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, existing, hasExisting)
 		if e != nil {
 			return e
+		}
+		if externalRequestID != "" {
+			if e := execution.RecordExternalUpdateRun(tx, externalRequestID, currentID); e != nil {
+				return e
+			}
 		}
 		*result = accepted
 		if !sched {

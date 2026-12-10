@@ -315,11 +315,12 @@ func (s *Server) UpdateWithStart(
 	args protocol.Payloads,
 	stage protocol.UpdateWaitStage,
 ) (runID string, result protocol.WorkflowUpdateResult, err error) {
-	return s.updateWithStart(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, stage, time.Time{})
+	return s.updateWithStart(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, stage, "")
 }
 
-// updateWithStart 是 UpdateWithStart 的实现。since 非零时（外部 Workflow 的 Update）updateID 还在 Workflow ID 自 since
-// 起当过 current 的各 Run 上去重（findUpdateSince），找到时返回那个 Run 上记下的结果。
+// updateWithStart 是 UpdateWithStart 的实现。externalRequestID 非空时（外部 Workflow 的 Update）接受它的事务同时记下
+// 「这次操作由这个 Run 接受」（execution.RecordExternalUpdateRun）；已由另一个 Run 接受时事务回滚，返回
+// *execution.ExternalUpdateRecordedError。
 func (s *Server) updateWithStart(
 	ctx context.Context,
 	namespace, workflowType, workflowID string,
@@ -327,7 +328,7 @@ func (s *Server) updateWithStart(
 	updateName, updateID string,
 	args protocol.Payloads,
 	stage protocol.UpdateWaitStage,
-	since time.Time,
+	externalRequestID string,
 ) (runID string, result protocol.WorkflowUpdateResult, err error) {
 	args, err = normalizeUpdateArgs(args)
 	if err != nil {
@@ -369,7 +370,7 @@ func (s *Server) updateWithStart(
 
 	// start + accept 在同一 keyed lock 内原子完成（ensureStartedThenAcceptUpdate）。
 	runID, err = s.ensureStartedThenAcceptUpdate(
-		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, hasExisting, &result, since)
+		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, hasExisting, &result, externalRequestID)
 	if err != nil {
 		return "", protocol.WorkflowUpdateResult{}, err
 	}

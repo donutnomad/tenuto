@@ -122,6 +122,9 @@ type Store interface {
 	// 每个条件都走索引，结果规模与待处理的事项数成正比，与 Running Run 总数无关。到期事项不在这里：由扫描器按到期索引
 	// （DueItemStore）触发。
 	ListRecoveryRunIDs() ([]string, error)
+	// GetExternalUpdateRunID 返回外部 Update 操作（requestID，见 ExternalRequestID）记下的接受它的 Run（见
+	// RecordExternalUpdateRun）；没有记录时 found 为 false。按主键的点读。
+	GetExternalUpdateRunID(requestID string) (runID string, found bool, err error)
 }
 
 var (
@@ -248,6 +251,9 @@ type ExecutionTx interface {
 	// 绑定到目标 Run（见 WorkflowExecutionState.SetExternalTargetRunID）；随事务提交，MySQL 上并进提交前写回 execution
 	// state 行的那一条 UPDATE（open_waits_json）。
 	SetExternalTargetRunID(runID string, scheduledEventID int64, targetRunID string) error
+	// InsertExternalUpdateRun 记下外部 Update 操作 requestID 由 runID 接受（tenuto_external_update_runs，L3 叶子）。已有
+	// 记录时不写，返回记录里的 Run（加锁读，看得到其他事务已提交的记录）；否则返回 runID。死锁重放时再写一次，结果相同。
+	InsertExternalUpdateRun(requestID, runID string) (recordedRunID string, err error)
 	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
 	// Run 的 execution state 行锁（L1），不另加锁。
 	GetStickySessionForUpdate(runID string) (sticky.Session, error)
