@@ -145,6 +145,23 @@ func TestGenerateRejectsDirectActivityCall(t *testing.T) {
 	}
 }
 
+// TestRunExitsNonZeroWhenAnyPackageFails 固定 go generate 的契约：多个目录里只要有一个
+// 生成失败，进程退出码就非零且错误写到 stderr，即使失败目录之后还有成功的目录。
+func TestRunExitsNonZeroWhenAnyPackageFails(t *testing.T) {
+	bad := copyFixtureFrom(t, "directcall")
+	good := copyFixture(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"generate", bad, good}, &stdout, &stderr); code != 1 {
+		t.Fatalf("exit = %d, want 1; stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "generation failed") || !strings.Contains(stderr.String(), "CallCharge") {
+		t.Fatalf("stderr = %q, want generation failed diagnostic", stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "output: "+good) {
+		t.Fatalf("later package must still be generated, stdout=%s", stdout.String())
+	}
+}
+
 // TestGenerateContractPackageAndWatch 覆盖纯契约包首次生成、watch 更新及写入失败。
 func TestGenerateContractPackageAndWatch(t *testing.T) {
 	// Happy Path: 首次生成与 watch 使用相同入口，纯契约包只写桥。
