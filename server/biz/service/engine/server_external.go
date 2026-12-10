@@ -20,9 +20,11 @@ import (
 // 两个互相发 Signal 的 Workflow 交叉持锁），没有做完时由扫描器执行。目标侧复用客户端入口：SignalWorkflow（RequestID 由调用方
 // Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回），两者都按幂等键去重。
 //
+// Signal 投递之前、Update 被接受之后把目标 Run 绑定到行上（execution.BindExternalTarget），之后的重试只认这个 Run。
 // Signal 投递后、Update 拿到结果后在调用方 Run 的事务里写回结果事件（execution.RecordExternalResult，按 OpenWaits 与
 // 去重键判重）并调度 WFT，然后删行。Update 尚未完成时本进程起一个等待 goroutine（每个行至多一个），经 runWatch 等目标 Run
-// 变化，完成即写回；行推后 externalUpdateRecheck，扫描器到期再做一次（Server 重启、换 leader 之后由它恢复等待）。
+// 变化，完成即写回；行推后 externalUpdateRecheck，扫描器到期在绑定的 Run 上再查一次（Server 重启、换 leader 之后由它恢复
+// 等待）。
 //
 // 调用方 Run 已结束（含 continue-as-new、终止）或行已经没有事可做时直接删行：未投递的 Signal 不再投递，目标上的
 // Update 不受影响，结果不再写回。
@@ -115,15 +117,33 @@ func (s *Server) pendingExternalOperation(task *execution.RunTask) (history.Even
 }
 
 // signalExternal 向目标写 Signal 并写回结果。目标不存在、已结束或拒绝请求时写回 SignalExternalWorkflowFailed；其余错误
-// （存储故障、目标正在关闭）返回给调用方重试。
+// （存储故障、目标正在关闭）返回给调用方重试。投递之前把解析到的 Run 绑定到行上，Signal 只投给绑定的 Run；重试先查
+// 绑定的 Run 是否已记下这个 Signal，已记下即已投递，之后才做终态检查与重新解析。
 func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, initiated history.Event) error {
 	ev := initiated.SignalExternalWorkflowInitiated
+	requestID := execution.ExternalRequestID(task.RunID, initiated.ID)
 	result := history.ExternalWorkflowSignaledEvent{ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID}
+	bound := execution.ExternalTargetRunID(task)
+	if bound != "" {
+		events, err := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
+		if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
+			return err
+		}
+		if len(events) > 0 {
+			result.RunID = bound
+			return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+		}
+	}
 	targetRunID, err := s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
+	if err == nil && targetRunID != bound {
+		pending, bindErr := s.bindExternalTarget(ctx, task, targetRunID, s.clock.Now().Add(execution.RunTaskFastPathGrace))
+		if bindErr != nil || !pending {
+			return bindErr
+		}
+	}
 	if err == nil {
 		result.RunID = targetRunID
-		_, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, ev.RunID, ev.SignalName,
-			execution.ExternalRequestID(task.RunID, initiated.ID), ev.Input)
+		_, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, targetRunID, ev.SignalName, requestID, ev.Input)
 	}
 	if err == nil {
 		return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
@@ -135,6 +155,22 @@ func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, in
 	return s.recordExternalResult(ctx, task, history.NewSignalExternalWorkflowFailedEvent(history.SignalExternalWorkflowFailedEvent{
 		ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, RunID: ev.RunID, Failure: failure,
 	}))
+}
+
+// bindExternalTarget 在调用方 Run 的事务里把目标 Run 绑定到行上（execution.BindExternalTarget），成功后 task 改成写入的
+// 样子。调用方已结束或操作已有结果时返回 false，动作不再做。
+func (s *Server) bindExternalTarget(ctx context.Context, task *execution.RunTask, targetRunID string, fireAt time.Time) (bool, error) {
+	bound := execution.WithExternalTarget(task, targetRunID, fireAt)
+	var pending bool
+	err := s.runInTx(ctx, "bind_external_workflow_target", func(tx execution.ExecutionTx) error {
+		var err error
+		pending, err = execution.BindExternalTarget(tx, bound)
+		return err
+	})
+	if err == nil && pending {
+		*task = *bound
+	}
+	return pending, err
 }
 
 // errExternalTargetClosed 表示 Signal 的目标 Run 已结束。
@@ -153,8 +189,12 @@ func (s *Server) externalSignalTarget(namespace, workflowID, runID string) (stri
 	return target.ID, nil
 }
 
-// updateExternal 对目标执行 Update-With-Start（只等到 Accepted）：已有结果时写回并完成，否则起等待 goroutine 并报告等待。
+// updateExternal 对目标执行 Update-With-Start（只等到 Accepted）：已有结果时写回并完成，否则把接受它的 Run 绑定到行上，
+// 起等待 goroutine 并报告等待。行已绑定 Run 时只在那个 Run 上查结果与等待（resumeExternalUpdate）。
 func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, initiated history.Event) (bool, error) {
+	if targetRunID := execution.ExternalTargetRunID(task); targetRunID != "" {
+		return s.resumeExternalUpdate(ctx, task, initiated, targetRunID)
+	}
 	ev := initiated.ExternalWorkflowUpdateInitiated
 	var runID string
 	var result protocol.WorkflowUpdateResult
@@ -178,7 +218,26 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
 		return true, s.recordExternalUpdate(ctx, task, initiated, runID, result.Outcome)
 	}
+	pending, err := s.bindExternalTarget(ctx, task, runID, s.clock.Now().Add(externalUpdateRecheck))
+	if err != nil || !pending {
+		return !pending && err == nil, err
+	}
 	s.awaitExternalUpdate(task, initiated, runID, result)
+	return false, nil
+}
+
+// resumeExternalUpdate 在绑定的 Run 上取 Update 的结果：已完成（含 Run 结束时的 AcceptedUpdateCompletedWorkflow）时
+// 写回并完成，否则起等待 goroutine。
+func (s *Server) resumeExternalUpdate(ctx context.Context, task *execution.RunTask, initiated history.Event, targetRunID string) (bool, error) {
+	updateID := initiated.ExternalWorkflowUpdateInitiated.UpdateID
+	result := protocol.WorkflowUpdateResult{UpdateID: updateID, RunID: targetRunID, Stage: protocol.UpdateReachedStageEnums.Accepted}
+	if record, ok := s.lookupUpdate(task.Namespace, "", targetRunID, updateID); ok {
+		result = execution.RecordedUpdateResult(targetRunID, updateID, record)
+	}
+	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
+		return true, s.recordExternalUpdate(ctx, task, initiated, targetRunID, result.Outcome)
+	}
+	s.awaitExternalUpdate(task, initiated, targetRunID, result)
 	return false, nil
 }
 

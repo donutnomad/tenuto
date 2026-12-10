@@ -18,7 +18,8 @@ import (
 // - Happy Path: Update 的命令带目标、启动输入与按 handler 参数编码的 args；结果按结构体解码，字段可比较分支
 // - Happy Path: WaitGroup 的两条 lane 并发发起两个 Update，同一批产两条命令；Selector.AddExternalFuture 等第一个结果
 // - Error Case: SignalExternalWorkflowFailed、Update 的失败 outcome 在 Get 返回带 type 的错误
-// - Error Case: Update 结果不是 JSON 对象时 Get 返回 DataConversionError
+// - Error Case: Update 结果是 JSON 标量或数组时，解码进结构体的 Get 返回 DataConversionError
+// - Edge Case: Update 结果是 JSON 标量或数组时 Get(ctx, nil) 返回 nil
 // - Edge Case: ctx 取消时 Future 以取消错误返回，不产新命令
 // - Edge Case: 完整 History 重放两次命令一致，不报非确定性
 // ============================================
@@ -237,15 +238,43 @@ func TestUpdateWithStartWorkflowCommandAndResult(t *testing.T) {
 			t.Fatalf("handler 失败应返回带 type 的错误: %+v", complete)
 		}
 	})
-	t.Run("non-object result", func(t *testing.T) {
+	t.Run("non-object result into a struct", func(t *testing.T) {
 		sim, command := start(t)
 		sim.updated(command.ExternalID, successOutcome(t, "plain"))
 		complete, ok := findCompleteCmd(sim.decide())
 		if !ok || complete.Output["result"] != "error" || !strings.Contains(complete.Output["message"].(string), "not an object") {
-			t.Fatalf("非对象结果应返回错误: %+v", complete)
+			t.Fatalf("非对象结果解码进结构体应返回错误: %+v", complete)
+		}
+	})
+	t.Run("non-object result ignored by Get(ctx, nil)", func(t *testing.T) {
+		for _, result := range []any{"plain", 42, []string{"a", "b"}} {
+			sim := newExtSim(t, extUpdateIgnoreResultSrc)
+			command := sim.decide()[0]
+			sim.updated(command.ExternalID, successOutcome(t, result))
+			complete, ok := findCompleteCmd(sim.decide())
+			if !ok || complete.Output["result"] != "ok" {
+				t.Fatalf("结果 %v：Get(ctx, nil) 应返回 nil: %+v", result, complete)
+			}
+			assertReplayStable(t, sim.cancelSim)
 		}
 	})
 }
+
+const extUpdateIgnoreResultSrc = `package flows
+
+import workflow "github.com/donutnomad/tenuto/sdk/workflow"
+
+func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
+	err := workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOptions{
+		WorkflowID:   "counter/" + input["business"].(string),
+		WorkflowType: "counter",
+	}, "increment").Get(ctx, nil)
+	if err != nil {
+		return map[string]any{"result": "error", "message": err.Error()}, nil
+	}
+	return map[string]any{"result": "ok"}, nil
+}
+`
 
 const extConcurrentSrc = `package flows
 

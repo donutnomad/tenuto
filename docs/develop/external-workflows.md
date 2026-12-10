@@ -62,7 +62,7 @@ err := workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOpt
 
 `args` 按 Update Handler 的参数依次编码，规则与客户端 `UpdateWorkflow` 的 `Args` 相同。没有 `TaskQueue` 选项：Tenuto 按 Workflow Type 投递 Workflow Task。
 
-`Get(ctx, &out)` 等 Update 完成，结果按 `out` 的 JSON tag 解码；`out` 是结构体指针或 `*map[string]any`，也可以为 `nil`。Handler 可以长时间阻塞（`Await`、Activity、Timer），调用方的 Run 一直等待，期间不占 Worker。
+`Get(ctx, &out)` 等 Update 完成，结果按 `out` 的 JSON tag 解码；`out` 是结构体指针或 `*map[string]any`，也可以为 `nil`。Handler 的结果可以是任意 JSON 值：`Get(ctx, nil)` 忽略结果；结果是标量或切片时不能解码进结构体或 map，`Get(ctx, &out)` 返回 `DataConversionError`，这类结果用 `Get(ctx, nil)` 等完成，或让 Handler 返回结构体。Handler 可以长时间阻塞（`Await`、Activity、Timer），调用方的 Run 一直等待，期间不占 Worker。
 
 `Get` 返回的错误：
 
@@ -90,7 +90,7 @@ sel.Select(ctx)
 
 ## 取消与关闭
 
-- 调用方的 `ctx` 被取消时 `Get` 返回取消错误，调用方停止等待。目标不受影响：已投递的 Signal 留在目标 History 里，已接受的 Update 继续执行，结果不再写回调用方。`ctx` 在调用之前已取消时不发出命令。
+- 调用方的 `ctx` 被取消时 `Get` 返回取消错误，调用方停止等待。目标不受影响：已投递的 Signal 留在目标 History 里，已接受的 Update 继续执行。调用方 Run 仍在运行时，操作完成后 Server 照常把结果事件写进调用方的 History，Workflow 不再读取它。`ctx` 在调用之前已取消时不发出命令。
 - 调用方 Run 在操作完成前结束（返回、失败、Continue-As-New、终止）时，尚未投递的 Signal 不再投递，Update 的结果不再写回，目标同样不受影响。需要确认送达时先 `Get` 再返回。
 - Reset 的重置点上有尚未完成的外部操作时 Reset 被拒绝（`cannot reset: pending external workflow signals or updates exist at reset point`），选择操作完成之后的重置点。
 
@@ -118,8 +118,8 @@ sel.Select(ctx)
 
 ## 混跑与发布顺序
 
-1. 先把全部 Server 副本升级到 v1.2.0 及以上，再发布使用这两个 API 的 Workflow 代码。没有 schema 迁移。
-2. Server 在派发 Workflow Task 时声明 `external-workflow-v1` 能力。Worker 发现派发方没有声明时不提交这两种命令：Workflow Task 以 `workflow_panic` 失败，原因写明需要升级全部 Server 副本，Run 显示 Blocked；Server 升级后按退避自动继续，命令不会被旧 Server 无声丢弃。
+1. **全部** Server 副本升级到 v1.2.0 及以上之后，才发布使用这两个 API 的 Workflow 代码。没有 schema 迁移。
+2. Server 在派发 Workflow Task 时声明 `external-workflow-v1` 能力。Worker 发现派发方没有声明时不提交这两种命令：Workflow Task 以 `workflow_panic` 失败，原因写明需要升级全部 Server 副本，Run 显示 Blocked，Server 升级后按退避自动继续。这个检查只看派发这个 Workflow Task 的副本：新副本派发、旧副本处理完成请求时，旧副本不认识这两种命令，提交时把它们丢弃，不写 Initiated 事件，调用方的 `Get` 一直等不到结果。所以第 1 步的顺序是必需的，能力检查不能代替它。
 3. 滚动期间旧副本的到期扫描器不认识新的投递意图种类（`external_signal`、`external_update`），把它们推后，由新副本执行。
 4. 不使用这两个 API 的 Program 内容与 hash 不变。
 
@@ -127,4 +127,5 @@ sel.Select(ctx)
 
 - 命令 `SignalExternalWorkflow`、`UpdateWithStartWorkflow` 落成调用方 History 的 `SignalExternalWorkflowInitiated`、`ExternalWorkflowUpdateInitiated`；同一事务写一行投递意图（`tenuto_run_tasks`，种类 `external_signal` / `external_update`）。
 - 提交后 Server 在后台执行意图：Signal 走与客户端 `SignalWorkflow` 相同的路径；Update 走客户端 Update-With-Start 的路径，等到 Accepted 后在本进程等待完成。没有完成的意图由到期扫描器重试，Update 每分钟检查一次，Server 重启后由它恢复等待。
+- 意图记下目标 Run：Signal 在投递前记下解析到的 Run，重试时先查这个 Run 是否已记下这次 Signal，已记下就按已投递写回，不会因为它之后结束报 `ExternalWorkflowClosed`，也不会再投给接续 Run。Update 在被接受后记下接受它的 Run，之后只在这个 Run 上等结果；这个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行一次。
 - 结果写成 `ExternalWorkflowSignaled`、`SignalExternalWorkflowFailed` 或 `ExternalWorkflowUpdateCompleted`，按 Initiated 事件 ID 去重，并调度调用方的 Workflow Task。
