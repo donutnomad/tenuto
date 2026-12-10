@@ -243,6 +243,62 @@ func TestSignalsAndQueries(t *testing.T) {
 	}
 }
 
+// SignalWorkflowWithOptions 与 SignalWithStartWorkflowWithOptions 带调用方给出的 RequestID：重发（例如 MQ 重投的消息）
+// 在同一个 Run 上只记一条 Signal 并返回成功；超长或非 UTF-8 的 RequestID 在发送前被拒绝。
+func TestSignalRequestIDDedupes(t *testing.T) {
+	env := newTestEnv(t, true)
+	env.register("waiting", waitingSrc)
+	ctx := context.Background()
+
+	running := env.execute("waiting", "idem-1")
+	send := func(requestID, value string) error {
+		return env.client.SignalWorkflowWithOptions(ctx, client.SignalWorkflowOptions{
+			WorkflowID: "idem-1", SignalName: "add", Arg: map[string]any{"value": value}, RequestID: requestID,
+		})
+	}
+	must(t, send("msg-1", "x"))
+	must(t, send("msg-1", "x"))
+	must(t, send("msg-2", "y"))
+	var out map[string]any
+	must(t, get(t, running, &out))
+	if out["count"] != int64(2) || out["last"] != "y" {
+		t.Fatalf("result = %v, want the duplicate recorded once", out)
+	}
+
+	swsOptions := func(requestID, value string) client.SignalWithStartWorkflowOptions {
+		return client.SignalWithStartWorkflowOptions{
+			WorkflowID: "idem-sws", SignalName: "add", SignalArg: map[string]any{"value": value},
+			WorkflowType: "waiting", RequestID: requestID,
+		}
+	}
+	first, err := env.client.SignalWithStartWorkflowWithOptions(ctx, swsOptions("sws-msg-1", "a"))
+	must(t, err)
+	again, err := env.client.SignalWithStartWorkflowWithOptions(ctx, swsOptions("sws-msg-1", "a"))
+	must(t, err)
+	if again.GetRunID() != first.GetRunID() {
+		t.Fatalf("repeated SignalWithStart run = %s, want %s", again.GetRunID(), first.GetRunID())
+	}
+	_, err = env.client.SignalWithStartWorkflowWithOptions(ctx, swsOptions("sws-msg-2", "b"))
+	must(t, err)
+	must(t, get(t, first, &out))
+	if out["count"] != int64(2) || out["last"] != "b" {
+		t.Fatalf("SignalWithStart result = %v, want the duplicate recorded once", out)
+	}
+
+	for _, bad := range []string{strings.Repeat("r", protocol.MaxRequestIDLength+1), "bad\xff"} {
+		if err := send(bad, "z"); err == nil || !strings.Contains(err.Error(), "request ID") {
+			t.Fatalf("request ID %q: err = %v", bad, err)
+		}
+		if _, err := env.client.SignalWithStartWorkflowWithOptions(ctx, swsOptions(bad, "z")); err == nil || !strings.Contains(err.Error(), "request ID") {
+			t.Fatalf("SignalWithStart request ID %q: err = %v", bad, err)
+		}
+	}
+	if err := send(strings.Repeat("r", protocol.MaxRequestIDLength), "z"); !errors.Is(err, client.ErrInvalidArgument) {
+		// idem-1 已结束：长度合规的 RequestID 发到了 Server，按已结束的 Run 拒绝。
+		t.Fatalf("max-length request ID to a closed run: %v", err)
+	}
+}
+
 type limitResult struct {
 	Previous int64 `json:"previous"`
 	Current  int64 `json:"current"`

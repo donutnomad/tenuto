@@ -199,6 +199,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 类型化错误与分支 | `apperror.New*`、`workflow.NewApplicationError*`、`workflow.IsApplicationError` | `references/errors.md` |
 | 并行、等待最先完成的一个 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewSelector`、`Await` | `references/concurrency.md` |
 | 接收外部事件、暴露状态、带结果的命令 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | `references/messaging.md` |
+| MQ 消费者把消息转成 Signal，重投的消息只记一次 | `client.SignalWorkflowWithOptions` / `SignalWithStartWorkflowWithOptions` 的 `RequestID`（同一个 Run 内去重） | `references/messaging.md#signal` |
 | 从 Workflow 向另一个 Workflow 发 Signal、执行 Update-With-Start 并持久等结果（共享资源实体） | `workflow.SignalExternalWorkflow`、`workflow.UpdateWithStartWorkflow`、`Selector.AddExternalFuture` | `references/messaging.md#从-workflow-调用另一个-workflow` |
 | 等待、当前时间、随机值、一次性求值 | `workflow.Sleep`、`Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | `references/time-and-randomness.md` |
 | 拆子流程、强类型子 Workflow 桥、父关闭策略、控制 History 长度 | `ExecuteXxxChild`、`workflow.ExecuteChildWorkflow`、`ChildWorkflowOptions`、`ContinueAsNew`、`GetInfo` | `references/child-and-continue-as-new.md` |

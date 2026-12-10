@@ -384,3 +384,105 @@ func TestUpdateWithStartWorkflowTargetClosedBeforeCompletion(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 }
+
+// waitExternalTargetBound 等调用方 Run 上唯一一次外部 Workflow 操作在 execution state 里绑定 targetRunID。
+func waitExternalTargetBound(t *testing.T, mgr execution.ExecutionManager, callerRunID, targetRunID string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		state, err := mgr.GetWorkflowExecutionState(callerRunID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, wait := range state.OpenWaits {
+			if (wait.Type == execution.WaitingExternalSignal || wait.Type == execution.WaitingExternalUpdate) &&
+				execution.ExternalTargetRunID(state, id) == targetRunID {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("caller %s never bound its external operation to run %s", callerRunID, targetRunID)
+}
+
+// Update 在 run1 上被接受后等待 goroutine 丢失（Server 重启），run1 结束、另一个调用方的 Update-With-Start 启动了 run2：
+// 扫描器只在 run1 上取结果，调用方得到 AcceptedUpdateCompletedWorkflow，run2 上不会再接受、再执行这个 Update。
+func TestUpdateWithStartWorkflowRecoveryStaysOnAcceptingRun(t *testing.T) {
+	ctx := context.Background()
+	mgr := memory.NewExecutionManager()
+	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	const entityType, entityID = "ext-entity-rerun", "entity-rerun"
+	registerNoopType(t, srv, entityType)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-rerun-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
+	run1 := waitAcceptedUpdate(t, mgr, entityID, "caller-id")
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	srv.Stop()
+
+	restarted := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk)
+	t.Cleanup(restarted.Stop)
+	if err := restarted.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run2, _, err := restarted.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"acquire", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
+	if err != nil || run2 == run1 {
+		t.Fatalf("client update-with-start run=%s err=%v, want a new run", run2, err)
+	}
+	clk.Advance(2 * time.Minute)
+	if _, err := restarted.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != "AcceptedUpdateCompletedWorkflow" {
+		t.Fatalf("result = %+v outcome=%+v, want AcceptedUpdateCompletedWorkflow from %s", result, result.Outcome, run1)
+	}
+	if ids := pendingUpdateIDs(t, mgr, run2); len(ids) != 1 || ids[0] != "client-id" {
+		t.Fatalf("run2 pending updates = %v, want only client-id", ids)
+	}
+}
+
+// Signal 已写入 run1、调用方写回结果失败，之后 run1 结束、run2 成为 current：重试认出 run1 已记下这个 Signal，调用方得到
+// ExternalWorkflowSignaled（RunID 为 run1），不报 ExternalWorkflowClosed，也不再投给 run2。
+func TestSignalExternalWorkflowRetryAfterTargetClosed(t *testing.T) {
+	ctx := context.Background()
+	mgr := &failingEventManager{ExecutionManager: memory.NewExecutionManager()}
+	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	target := &program.WorkflowConfig{Type: "ext-signal-retry-target", Program: programtest.Noop()}
+	run1 := startReconcileTestRun(t, srv, target)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-retry-caller", Program: programtest.Noop()})
+
+	mgr.failOn(history.EventExternalWorkflowSignaled)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
+	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 5*time.Second)
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	if err := srv.completeWorkflow(run1, nil); err != nil {
+		t.Fatal(err)
+	}
+	run2 := startReconcileTestRun(t, srv, target)
+	if run2 == run1 {
+		t.Fatal("no new current run")
+	}
+	events, _ := mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventExternalWorkflowSignaled) != 0 {
+		t.Fatal("result written while its append was failing")
+	}
+	mgr.failOn("")
+
+	clk.Advance(time.Minute)
+	if _, err := srv.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowSignaled).ExternalWorkflowSignaled; got.RunID != run1 {
+		t.Fatalf("signaled event = %+v, want run %s", got, run1)
+	}
+	events, _ = mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventSignalExternalWorkflowFailed) != 0 {
+		t.Fatal("delivered signal reported as failed")
+	}
+	run2Events, _ := mgr.GetEvents(run2)
+	if got := countEngineEvents(run2Events, history.EventWorkflowSignaled); got != 0 {
+		t.Fatalf("run2 signals = %d, want 0", got)
+	}
+}

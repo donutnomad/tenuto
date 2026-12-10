@@ -88,6 +88,25 @@ func TestExternalWorkflowAcrossServers(t *testing.T) {
 	if entityRunID == "" {
 		t.Fatal("entity never accepted the update")
 	}
+	// 两个调用方的 Update 都绑定接受它的 Run（经存储读回调用方的 execution state），恢复时只在这个 Run 上取结果。
+	for bound := 0; bound < len(runIDs); {
+		bound = 0
+		for _, runID := range runIDs {
+			state, err := mgr.GetWorkflowExecutionState(runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for id, wait := range state.OpenWaits {
+				if wait.Type == execution.WaitingExternalUpdate && execution.ExternalTargetRunID(state, id) == entityRunID {
+					bound++
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d updates bound to the accepting run", bound, len(runIDs))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	success, err := protocol.NewJSONPayload(map[string]any{"slot": 1})
 	if err != nil {
 		t.Fatal(err)

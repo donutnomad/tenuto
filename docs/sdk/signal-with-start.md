@@ -48,7 +48,7 @@ SDK 为每次 `SignalWithStartWorkflow` 生成一个 request ID，瞬时错误�
 
 所以第一次请求已提交、应答丢失、重发到达之前 Run 已经结束时，重发不会启动第二个 Run。
 
-应用代码在调用超出 `ctx` 期限后再调用一次、或进程重启后重放消息，是新的 request ID，会形成第二条 Signal（Run 已结束时还会启动新 Run）。Payload 应包含业务 Message ID，Workflow 依据该 ID 去重。
+应用代码在调用超出 `ctx` 期限后再调用一次、或进程重启后重放消息，是新的 request ID，会形成第二条 Signal（Run 已结束时还会启动新 Run）。需要跨调用去重时用 `SignalWithStartWorkflowWithOptions`，在 `RequestID` 里给稳定的业务键（例如 MQ 消息 ID），重复的调用按上面的规则返回第一次的 Run；`RequestID` 至多 128 字节的合法 UTF-8。见 [MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)。
 
 ## 行为矩阵
 

@@ -462,7 +462,7 @@ func UpdateWithStartWorkflow(ctx Context, opts UpdateWithStartWorkflowOptions, u
 }
 
 // Get 等外部 Workflow 操作结束：Signal 已投递或 Update 已完成时返回 nil，Update 的结果解码进 out（Signal 传 nil）；
-// 失败时返回它的错误。
+// 失败时返回它的错误。out 为 nil 时忽略结果；结果是 JSON 标量或数组时不能解码进结构体或 map，返回 DataConversionError。
 func (ExternalWorkflowFuture) Get(ctx Context, out any) error {
 	panic("workflow.ExternalWorkflowFuture.Get is a definition marker")
 }

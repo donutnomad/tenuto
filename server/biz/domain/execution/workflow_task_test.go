@@ -89,8 +89,9 @@ func (t *workflowTaskTestTx) BeginWorkflowActivation(string, int64, int64, strin
 func (t *workflowTaskTestTx) GetStickySessionForUpdate(runID string) (sticky.Session, error) {
 	return sticky.NewSession(runID), nil
 }
-func (t *workflowTaskTestTx) UpdateStickySession(sticky.Session) error        { return nil }
-func (t *workflowTaskTestTx) SetWorkflowTaskRetryAt(string, *time.Time) error { return nil }
+func (t *workflowTaskTestTx) UpdateStickySession(sticky.Session) error           { return nil }
+func (t *workflowTaskTestTx) SetWorkflowTaskRetryAt(string, *time.Time) error    { return nil }
+func (t *workflowTaskTestTx) SetExternalTargetRunID(string, int64, string) error { return nil }
 func (t *workflowTaskTestTx) HistoryLimits() history.HistoryLimits {
 	return history.DefaultHistoryLimits()
 }

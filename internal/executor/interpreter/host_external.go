@@ -24,14 +24,17 @@ import (
 // 错误结束，不发命令：已提交的操作照常执行，结果事件到达后不再被读取。
 // ============================================
 
-// externalResult 是一次外部 Workflow 操作的结果：failure 非 nil 是失败，否则 out 是 Update 的结果（Signal 为 nil）。
+// externalResult 是一次外部 Workflow 操作的结果：failure 非 nil 是失败，否则 out 是 Update 的对象结果（Signal 与 null
+// 结果为 nil）。nonObject 非空表示 Update 的结果是 JSON 标量或数组（值为它的 Go 类型描述）：Get(ctx, nil) 忽略它，
+// 解码进结构体或 map 时报 DataConversionError。
 type externalResult struct {
-	out     map[string]any
-	failure *protocol.Failure
+	out       map[string]any
+	nonObject string
+	failure   *protocol.Failure
 }
 
-// externalUpdateResult 把 Update 的 outcome 还原成 Future 的结果：成功载荷必须是 JSON 对象或 null（Get 的目标是
-// 结构体或 map），数字按 json.Number 保持精度。
+// externalUpdateResult 把 Update 的 outcome 还原成 Future 的结果：成功载荷可以是任意 JSON，对象按 map 保存（数字按
+// json.Number 保持精度），其余只记下类型，由 Get 按目标决定是否报错。
 func externalUpdateResult(outcome *protocol.UpdateOutcome) (externalResult, error) {
 	if outcome == nil || outcome.Validate() != nil {
 		return externalResult{}, errors.New("update outcome is missing or invalid")
@@ -51,11 +54,7 @@ func externalUpdateResult(outcome *protocol.UpdateOutcome) (externalResult, erro
 	case map[string]any:
 		return externalResult{out: object}, nil
 	}
-	return externalResult{failure: &protocol.Failure{
-		Message:      fmt.Sprintf("update result is a JSON %T, not an object: decode it into a struct or map", value),
-		Type:         "DataConversionError",
-		NonRetryable: true,
-	}}, nil
+	return externalResult{nonObject: fmt.Sprintf("%T", value)}, nil
 }
 
 // SignalExternalWorkflow 产 CmdSignalExternalWorkflow；历史里已有它的 Initiated 时补 shadow 与之配对。
@@ -149,7 +148,17 @@ func (f ExternalWorkflowFuture) Get(ctx workflowContext, out *map[string]any) er
 			if failure != nil {
 				return failure
 			}
-			if out != nil && output != nil {
+			if out == nil {
+				return nil
+			}
+			if kind := f.executor.externalResults[f.id].nonObject; kind != "" {
+				return apperror.FromFailure(protocol.Failure{
+					Message:      fmt.Sprintf("update result is a JSON %s, not an object: decode it into a struct or map, or pass nil to Get", kind),
+					Type:         "DataConversionError",
+					NonRetryable: true,
+				}, apperror.JSONDecoder)
+			}
+			if output != nil {
 				*out = output
 			}
 			return nil
