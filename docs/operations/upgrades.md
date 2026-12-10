@@ -181,6 +181,7 @@ v1.2.1：
 v1.2.2：
 
 - 修复 v1.2.1 的回归：`runID` 为空的 `workflow.SignalExternalWorkflow` 在解析到的 Run 投递之前结束（完成后启动新 Run、Continue-As-New）时，调用方得到 `SignalExternalWorkflowFailed`（`ExternalWorkflowRequestRejected`），而 current Run 正在运行。v1.2.2 起改投 current Run，没有运行中的 Run 时为 `ExternalWorkflowClosed`；指定 `runID` 的 Signal 遇到同样的情况为 `ExternalWorkflowClosed`。
+- 修复：同一次外部操作被两个执行者（快路径、扫描器、其他副本）同时执行时，后到者可能覆盖先到者记下的目标 Run，目标换 Run 后 Signal 被投递两次、已接受的 Update 被改记。v1.2.2 起记下目标 Run 按读到的旧值比较后写，后到者改认先记下的 Run。
 
 ## Capability 握手
 

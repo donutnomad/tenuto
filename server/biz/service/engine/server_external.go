@@ -123,35 +123,44 @@ func (s *Server) pendingExternalOperation(task *execution.RunTask) (initiated hi
 }
 
 // signalExternal 向目标写 Signal 并写回结果。目标不存在、已结束或拒绝请求时写回 SignalExternalWorkflowFailed；其余错误
-// （存储故障、目标正在关闭）返回给调用方重试。投递之前把解析到的 Run 绑定到这次操作上，Signal 只投给绑定的 Run；重试先查
-// 绑定的 Run 是否已记下这个 Signal，已记下即已投递，之后才做终态检查与重新解析。
-// 绑定的 Run 在预检之后、投递之前结束时：按 Workflow ID 寻址的 Signal 重新解析 current Run、重新绑定后再投递（至多
-// externalSignalRebindAttempts 轮，之后留给扫描器重试），指定了 Run ID 的 Signal 写回 ExternalWorkflowClosed。
+// （存储故障、目标正在关闭）返回给调用方重试。投递之前把解析到的 Run 绑定到这次操作上（按读到的旧绑定比较后写），Signal
+// 只投给绑定的 Run；每一轮先解析目标，再查绑定的 Run 是否已记下这个 Signal，已记下即已投递。另一个执行者先绑定时改认它的
+// 绑定。绑定的 Run 在预检之后、投递之前结束时下一轮重新解析：按 Workflow ID 寻址的改绑 current Run 再投递，指定了 Run ID
+// 的写回 ExternalWorkflowClosed。至多 externalSignalRebindAttempts 轮，之后留给扫描器重试。
 func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, initiated history.Event, bound string) error {
 	ev := initiated.SignalExternalWorkflowInitiated
 	requestID := execution.ExternalRequestID(task.RunID, initiated.ID)
 	result := history.ExternalWorkflowSignaledEvent{ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID}
 	var err error
 	for attempt := 1; ; attempt++ {
+		if attempt > externalSignalRebindAttempts {
+			return fmt.Errorf("workflow %s: external signal target keeps changing, retry later: %v", ev.WorkflowID, err)
+		}
+		// 先解析、后查绑定的 Run：解析到别的 Run 或终态说明绑定的 Run 已结束，不会再记下 Signal，此后的去重结果是确定的。
+		var targetRunID string
+		targetRunID, err = s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
 		if bound != "" {
-			events, err := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
-			if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
-				return err
+			events, dedupeErr := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
+			if dedupeErr != nil && !errors.Is(dedupeErr, execution.ErrRunNotFound) {
+				return dedupeErr
 			}
 			if len(events) > 0 {
 				result.RunID = bound
 				return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
 			}
 		}
-		var targetRunID string
-		targetRunID, err = s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
 		if err != nil {
 			break
 		}
 		if targetRunID != bound {
-			pending, bindErr := s.bindExternalTarget(ctx, task, targetRunID)
+			current, pending, bindErr := s.bindExternalTarget(ctx, task, bound, targetRunID)
 			if bindErr != nil || !pending {
 				return bindErr
+			}
+			if current != targetRunID {
+				// 另一个执行者先绑定了 current：改认它，下一轮先在它上面去重，不向别的 Run 投递。
+				bound = current
+				continue
 			}
 			bound = targetRunID
 		}
@@ -159,15 +168,10 @@ func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, in
 			result.RunID = targetRunID
 			return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
 		}
+		// 目标 Run 在预检之后结束：下一轮重新解析（指定 Run ID 时得到 ExternalWorkflowClosed），并先在它上面去重——另一个
+		// 执行者可能在它结束之前投递过。
 		if status, statusErr := s.GetRunStatus(targetRunID); statusErr != nil || !history.IsTerminalStatus(status) {
 			break
-		}
-		if ev.RunID != "" {
-			err = fmt.Errorf("workflow %s run %s closed before the signal: %w", ev.WorkflowID, targetRunID, errExternalTargetClosed)
-			break
-		}
-		if attempt == externalSignalRebindAttempts {
-			return fmt.Errorf("workflow %s run %s closed before the signal, retry later: %v", ev.WorkflowID, targetRunID, err)
 		}
 	}
 	failure, permanent := externalFailure(err)
@@ -179,16 +183,15 @@ func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, in
 	}))
 }
 
-// bindExternalTarget 在调用方 Run 的事务里把这次操作绑定到目标 Run（execution.BindExternalTarget）。调用方已结束或操作
-// 已有结果时返回 false，动作不再做。
-func (s *Server) bindExternalTarget(ctx context.Context, task *execution.RunTask, targetRunID string) (bool, error) {
-	var pending bool
-	err := s.runInTx(ctx, "bind_external_workflow_target", func(tx execution.ExecutionTx) error {
+// bindExternalTarget 在调用方 Run 的事务里把这次操作的绑定从 expected 换成 targetRunID（execution.BindExternalTarget），
+// 返回换完之后的绑定；另一个执行者先绑定时返回它的绑定。调用方已结束或操作已有结果时 pending 为 false，动作不再做。
+func (s *Server) bindExternalTarget(ctx context.Context, task *execution.RunTask, expected, targetRunID string) (bound string, pending bool, err error) {
+	err = s.runInTx(ctx, "bind_external_workflow_target", func(tx execution.ExecutionTx) error {
 		var err error
-		pending, err = execution.BindExternalTarget(tx, task.RunID, task.ScheduledEventID, targetRunID)
+		bound, pending, err = execution.BindExternalTarget(tx, task.RunID, task.ScheduledEventID, expected, targetRunID)
 		return err
 	})
-	return pending, err
+	return bound, pending, err
 }
 
 // errExternalTargetClosed 表示 Signal 的目标 Run 已结束。
@@ -236,9 +239,13 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
 		return true, s.recordExternalUpdate(ctx, task, initiated, runID, result.Outcome)
 	}
-	pending, err := s.bindExternalTarget(ctx, task, runID)
+	bound, pending, err := s.bindExternalTarget(ctx, task, "", runID)
 	if err != nil || !pending {
 		return !pending && err == nil, err
+	}
+	if bound != runID {
+		// 另一个执行者已把这次 Update 绑定到接受它的 Run：只在那个 Run 上取结果，不改绑。
+		return s.resumeExternalUpdate(ctx, task, initiated, bound)
 	}
 	s.awaitExternalUpdate(task, initiated, runID, result)
 	return false, nil
