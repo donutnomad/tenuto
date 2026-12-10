@@ -82,8 +82,9 @@ func newMSEApi(wlExec *wlruntime.Executor) *runtimeWorkflowAPI {
 		shadowedMarkers: map[string]bool{},
 		mseCallCounter:  map[string]int{},
 		mseHistory:      map[string]map[int]map[string]any{},
+		activeWLExec:    wlExec,
 	}
-	return &runtimeWorkflowAPI{executor: e, wlExec: wlExec}
+	return &runtimeWorkflowAPI{executor: e}
 }
 
 // ── MSE1 Happy Path: 首见 record + Get 取值 ──

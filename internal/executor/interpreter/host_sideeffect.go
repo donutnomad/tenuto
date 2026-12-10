@@ -43,7 +43,7 @@ func (api *runtimeWorkflowAPI) SideEffect(ctx workflowContext, f any) SideEffect
 		runtime.Goexit()
 	}
 	ctxVal := types.NewValue("workflow.Context", ctx)
-	out, err := api.wlExec.InvokeClosure(cl, []types.Value{ctxVal})
+	out, err := api.executor.wlExec().InvokeClosure(cl, []types.Value{ctxVal})
 	if err != nil {
 		e.evalErr = err
 		runtime.Goexit()
@@ -159,7 +159,7 @@ func (api *runtimeWorkflowAPI) invokeMSEClosure(f any, ctx workflowContext) any 
 		api.executor.evalErr = fmt.Errorf("workflow.MutableSideEffect f must be an inline closure, got %T", f)
 		runtime.Goexit()
 	}
-	out, err := api.wlExec.InvokeClosure(cl, []types.Value{types.NewValue("workflow.Context", ctx)})
+	out, err := api.executor.wlExec().InvokeClosure(cl, []types.Value{types.NewValue("workflow.Context", ctx)})
 	if err != nil {
 		api.executor.evalErr = err
 		runtime.Goexit()
@@ -208,7 +208,7 @@ func (api *runtimeWorkflowAPI) mseEquals(equals any, old, newVal any) bool {
 		api.executor.evalErr = fmt.Errorf("workflow.MutableSideEffect equals must be an inline closure, got %T", equals)
 		runtime.Goexit()
 	}
-	out, err := api.wlExec.InvokeClosure(cl, []types.Value{
+	out, err := api.executor.wlExec().InvokeClosure(cl, []types.Value{
 		equalsArg(newVal),  // a = newVal（new 在前）
 		equalsArg(oldNorm), // b = oldNorm
 	})
