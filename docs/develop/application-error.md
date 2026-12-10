@@ -118,13 +118,13 @@ if err != nil {
 
 判定只看顶层失败：`fmt.Errorf("%w")` 包装后 Type 与 NonRetryable 取顶层（`wrapError` / `false`），内层 flag 不提升，cause 保留内层失败。message 仍是包装后的完整文本，因此显式配置的 legacy `NonRetryableErrors` 子串**可能命中** wrapper message；`NonRetryableErrorTypes` 只匹配顶层 type，命中的是 `wrapError` 而不是内层 type。这一点与 Temporal 的「只读顶层 failure_info」一致。
 
-重试是否发生只看各自显式配置的策略：Activity 与 Workflow 都按自己的 `RetryPolicy` 判定，**未配置策略时不重试**（Activity 的 `RetryState` 为 `RetryPolicyNotSet`，Workflow 的 `RetryState` 为空）。`MaxAttempts=0` 表示不限次数，但仍受截止时间约束。
+Activity 未配置 `RetryPolicy` 时使用 Server 的缺省策略，**不限次数重试**：`InitialInterval` 1 秒、`BackoffCoefficient` 2.0、`MaxInterval` 为 100 倍 `InitialInterval`、`MaxAttempts` 0；部分设置的策略按这些缺省值补齐零值字段，生效的策略写进 `ActivityScheduled`。只执行一次的 Activity 设置 `MaxAttempts: 1`，或返回不可重试的错误。Workflow 只在配置了 `RetryPolicy` 时重试，未配置时 `RetryState` 为空。`MaxAttempts=0` 表示不限次数，但仍受截止时间约束。
 
 配置了 `RetryPolicy` 的 Workflow 每次失败都在 `WorkflowFailed.retryState` 记录判定结果：重试时为 `InProgress`（同时带 `newExecutionRunId`），不再重试时为 `NonRetryableFailure`、`MaximumAttemptsReached` 或 `Timeout`（下一次退避会越过执行截止时间）。
 
 重试 Run 的首个 Workflow Task 在退避到期后调度。退避期内按 Workflow ID 发来的 Signal 照常写入重试 Run 的 History，不提前开始重试，到期后的第一个 Workflow Task 一并处理；Signal-With-Start、取消请求与 Update 落到退避中的重试 Run 上时立即调度 Workflow Task，重试 Run 提前开始，退避到期时不再多调度一次。这与 Temporal 的默认行为相同（Signal-With-Start 对应 `EnableSignalWithStartWorkflowTaskBackoff` 默认关闭）。
 
-与 Temporal 的差异：Temporal 的 Activity 在未显式配置时使用服务端默认重试策略，Workflow 需要显式设置；本项目两者都要求显式配置，不套用 Temporal 的默认值。
+与 Temporal 相同：Activity 未显式配置时使用服务端缺省重试策略，Workflow 需要显式设置才重试。
 
 ```json
 {
