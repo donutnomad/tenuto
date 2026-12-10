@@ -204,12 +204,11 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 | 预算 | 上限 |
 | --- | --- |
 | 执行步数（每个 Workflow Task 执行的语句，循环每轮都计入） | 1,000,000 |
-| 协程数 | 1,024 |
-| 调用深度 | 128 |
+| 调用深度（每条协程分别计） | 128 |
 | 数组长度 | 100,000 |
 | map / 对象 key 数 | 100,000 |
 | 单个字符串 | 16 MiB |
 
-步数在每个 Workflow Task 开始时清零，重放时每个 Workflow Task 重新计数，长期运行的 Run 不会因累计步数失败；其余上限针对单个值或同时存在的协程。生成器给每个循环体插入一条语句，循环每轮至少计一步。超出时 Workflow Task 以 `workflow_panic` 失败（reason 以 `[E_BUDGET]` 开头，带超出的预算与位置），Run 保持 Running、显示 Blocked 并退避重试，修复代码发布后继续；Workflow 代码不能捕获。字符串 `+` / `+=`，`strings.Repeat`、`Replace`、`ReplaceAll`、`Join`、`Split`、`Fields`，`fmt.Sprintf`、`Sprint`、`Sprintln`、`Errorf`，`strconv.FormatFloat` 在分配之前按参数算出结果大小，`strings.Repeat("x", 1<<34)` 立即失败；`m[k] = v` 新增 key、`append` 分别检查 key 数与长度；其余函数在返回后检查结果。上限针对单个值，构造大字符串或大数组的计算放进 Activity。
+步数在每个 Workflow Task 开始时清零，重放时每个 Workflow Task 重新计数，长期运行的 Run 不会因累计步数失败；其余上限针对单个值或单条协程；同时存在的协程（`workflow.Go`、执行中的 Update Handler）没有固定上限，有协程取得进展时所有等待中的 `workflow.Await` 条件重新求值并计步。生成器给每个循环体插入一条语句，循环每轮至少计一步。超出时 Workflow Task 以 `workflow_panic` 失败（reason 以 `[E_BUDGET]` 开头，带超出的预算与位置），Run 保持 Running、显示 Blocked 并退避重试，修复代码发布后继续；Workflow 代码不能捕获。字符串 `+` / `+=`，`strings.Repeat`、`Replace`、`ReplaceAll`、`Join`、`Split`、`Fields`，`fmt.Sprintf`、`Sprint`、`Sprintln`、`Errorf`，`strconv.FormatFloat` 在分配之前按参数算出结果大小，`strings.Repeat("x", 1<<34)` 立即失败；`m[k] = v` 新增 key、`append` 分别检查 key 数与长度；其余函数在返回后检查结果。上限针对单个值，构造大字符串或大数组的计算放进 Activity。
 
 单个 Workflow Task 另有超时，Worker 缺省 10 秒（`worker.DefaultWorkflowTaskTimeout`）。长循环在循环内等待 Activity、Timer 或 Signal，让执行跨越多个 Workflow Task，各自计步；History 接近上限前用 Continue-As-New。

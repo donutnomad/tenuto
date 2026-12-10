@@ -291,16 +291,17 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 
 ## 执行预算
 
-执行步数按 Workflow Task 计：每个 Workflow Task 开始时清零，重放时每个已完成的 Workflow Task 重新计数，同一个 Workflow Task 在 live 与重放时于同一条语句触顶。长期运行的 Run 只要每个 Workflow Task 的计算有界，就不会因为累计步数失败。其余上限针对单个值或同时存在的协程：
+执行步数按 Workflow Task 计：每个 Workflow Task 开始时清零，重放时每个已完成的 Workflow Task 重新计数，同一个 Workflow Task 在 live 与重放时于同一条语句触顶。长期运行的 Run 只要每个 Workflow Task 的计算有界，就不会因为累计步数失败。其余上限针对单个值或单条协程：
 
 | 预算 | 上限 |
 | --- | --- |
 | 执行步数（一个 Workflow Task 执行的语句，循环每轮执行的语句都计入；生成器给每个循环体插入一条语句，循环每轮至少计一步） | 1,000,000 |
-| 协程（`workflow.Go`） | 1024 |
-| 调用深度 | 128 |
+| 调用深度（主流程、每个 `workflow.Go` 协程、每个 Update Handler 分别计） | 128 |
 | 数组长度 | 100,000 |
 | map / 对象 key 数 | 100,000 |
 | 单个字符串 | 16 MiB（16,777,216 字节） |
+
+同时存在的协程（`workflow.Go` 协程、执行中的 Update Handler）没有固定上限，每条协程挂起时占用的调用深度只计在它自己身上。协程越多，每个 Workflow Task 的开销越大：有协程取得进展时，所有等待中的 `workflow.Await` 条件重新求值，计入执行步数。
 
 超出任一预算时解释器返回 `E_BUDGET` 错误，Workflow 代码不能捕获它。与 Go 运行时 panic 一样，Workflow Task 以 `workflow_panic` 失败（`WorkflowTaskFailed` 的 reason 以 `[E_BUDGET]` 开头，带超出的预算与 Program 位置），Run 保持 Running、显示 Blocked 并按退避重试，对标 Temporal Go SDK 的 deadlock detector 把单个 Workflow Task 运行过久按 panic 处理。同一段代码在重放时于同一位置触顶；修复代码（把计算拆到多个 Workflow Task 或放进 Activity）发布后，Run 从失败处继续。
 

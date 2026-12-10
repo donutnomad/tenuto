@@ -63,10 +63,11 @@ func (e *WorkflowExecutor) spawnLane(ctx workflowContext, cl *wlruntime.Closure,
 	e.spawnSeq++
 	childLane := ctx.lanePath + "/" + strconv.Itoa(seq) // 嵌套 Go 自动得 /i/j
 	laneCtxVal := types.NewValue("workflow.Context", ctx.withLanePath(childLane))
-	wlExec := e.activeWLExec // 与 lane 同 executor 的活 WLang executor（executeWLang 注入）
 	e.spawnLaneBody(childLane, func() {
 		// 非结构化：lane 的业务结果由用户经共享变量落地。闭包本身的错误（运行时错误、非确定性）
 		// 让本次 Workflow Task 失败，与 update handler、selector 回调一致。
+		wlExec, release := e.enterRoutineWLExec()
+		defer release()
 		if _, err := wlExec.InvokeClosure(cl, []types.Value{laneCtxVal}); err != nil && e.evalErr == nil {
 			e.evalErr = err
 		}
@@ -99,7 +100,7 @@ func (e *WorkflowExecutor) spawnLaneBody(childLane string, body func(), onDone f
 func (api *runtimeWorkflowAPI) Await(ctx workflowContext, cond *wlruntime.Closure) error {
 	e := api.executor
 	for {
-		out, err := api.wlExec.InvokeClosure(cond, nil)
+		out, err := e.wlExec().InvokeClosure(cond, nil)
 		if err != nil {
 			e.evalErr = err
 			runtime.Goexit()
@@ -514,7 +515,7 @@ func (st *selectorState) invokeCase(e *WorkflowExecutor, index int) {
 			return
 		}
 		futVal := types.NewValue(fc.typeName, fc.value) // 别名型名，见 executeWLang 的 BindType("workflow.ActivityFuture", ...)
-		if _, err := e.activeWLExec.InvokeClosure(cl, []types.Value{futVal}); err != nil {
+		if _, err := e.wlExec().InvokeClosure(cl, []types.Value{futVal}); err != nil {
 			e.evalErr = err
 		}
 		return
@@ -533,7 +534,7 @@ func (st *selectorState) invokeCase(e *WorkflowExecutor, index int) {
 		}
 		chVal := types.NewValue("workflow.Channel", *ch) // 别名型名，见 executeWLang 的 BindType("workflow.Channel", ...)
 		moreVal := types.NewValue(types.TBoolean, more)
-		if _, err := e.activeWLExec.InvokeClosure(cl, []types.Value{chVal, moreVal}); err != nil {
+		if _, err := e.wlExec().InvokeClosure(cl, []types.Value{chVal, moreVal}); err != nil {
 			e.evalErr = err
 		}
 		return
@@ -547,7 +548,7 @@ func (e *WorkflowExecutor) invokeSelectorClosure(cl *wlruntime.Closure, ctx work
 	if cl == nil {
 		return
 	}
-	if _, err := e.activeWLExec.InvokeClosure(cl, nil); err != nil {
+	if _, err := e.wlExec().InvokeClosure(cl, nil); err != nil {
 		e.evalErr = err
 	}
 }

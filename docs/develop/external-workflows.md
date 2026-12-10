@@ -114,6 +114,7 @@ sel.Select(ctx)
 
 - **实体先处理完 Handler 再结束**。返回或 Continue-As-New 之前 `Await` 到没有进行中的 Handler（示例里的 `pending == 0`）。已接受、Handler 没有完成的 Update 随 Run 结束以 `AcceptedUpdateCompletedWorkflow` 失败。
 - **优先让实体在空闲时结束**（idle-then-end）：没有进行中的 Handler、也没有要等的事时再返回。实体决定结束的这个 Workflow Task 进行期间到达的 Update 让这次结束作废（`unhandled_events`），重做的 Workflow Task 看得到它，Handler 照常执行，不会丢失。
+- **同时等待的调用方数没有固定上限**：每个等待中的 Handler 是一条挂起的协程，调用深度（128）按协程分别计，几百个 Handler 同时 `Await` 不会让实体的 Workflow Task 失败。每个被接受的 Update 在实体的 History 里写一条 `WorkflowUpdateAccepted` 与一条 `WorkflowUpdateCompleted`，实体长期运行时按 History 大小 Continue-As-New（先 `Await` 到没有进行中的 Handler）；有协程取得进展时所有等待中的 `Await` 条件重新求值，计入每个 Workflow Task 100 万条语句的执行预算。
 - **调用方处理 `AcceptedUpdateCompletedWorkflow`**：实体在 Handler 完成前结束（例如被终止、失败、在 Handler 完成前 Continue-As-New）时，调用方得到这个错误。再调用一次 `UpdateWithStartWorkflow` 会在当前运行或新启动的实体 Run 上再执行一次 Handler，所以 Handler 必须幂等（按业务键判断是否已经处理过）。示例 `waiter` 重试有限次数：
 
 ```go

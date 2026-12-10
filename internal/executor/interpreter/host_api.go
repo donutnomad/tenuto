@@ -181,9 +181,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		}
 		scope.LetWritable(entry.InputVar, typedInput)
 	}
-	wlExec := wlruntime.NewExecutor(e.ctx, scope, reg, reg.PackageNames(), workflowWLangBudget())
-	wlExec.SetLevel(level)
-	wlExec.OnStep = func(info wlruntime.StepInfo) error {
+	onStep := func(info wlruntime.StepInfo) error {
 		e.batchSteps++
 		if e.batchSteps > workflowMaxBatchSteps {
 			return wlerrors.Newf(wlerrors.CodeBudget, "MaxSteps exceeded (%d statements in one Workflow Task)", workflowMaxBatchSteps).WithPath(info.Node.Path())
@@ -196,9 +194,17 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		}
 		return e.stepHook(info)
 	}
-	api.wlExec = wlExec     // handler/回调闭包经同一 executor 执行（闭包捕获的外层变量随之存活）
-	e.activeWLExec = wlExec // 非结构化 lane 起协程（spawnLane / waitGroup.Go）用它 InvokeClosure 执行 lane 闭包
-	e.activeAPI = api       // update handler 协程（批间 spawn）经它读 updateHandlers 注册表
+	newWLExec := func(scope *wlruntime.Scope) *wlruntime.Executor {
+		x := wlruntime.NewExecutor(e.ctx, scope, reg, reg.PackageNames(), workflowWLangBudget())
+		x.SetLevel(level)
+		x.OnStep = onStep
+		return x
+	}
+	wlExec := newWLExec(scope)
+	e.activeWLExec = wlExec // main 协程的 executor；handler 与回调闭包捕获的外层变量在闭包作用域里，与 executor 无关
+	// lane 与 update handler 协程各用一个新 executor，起始作用域为空：闭包体在自己捕获的作用域上执行。
+	e.newRoutineWLExec = func() *wlruntime.Executor { return newWLExec(wlruntime.NewScope()) }
+	e.activeAPI = api // update handler 协程（批间 spawn）经它读 updateHandlers 注册表
 	result, err := wlExec.RunProgram(program)
 	if err != nil {
 		return err
@@ -246,7 +252,6 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 
 type runtimeWorkflowAPI struct {
 	executor       *WorkflowExecutor
-	wlExec         *wlruntime.Executor // 活的 WLang executor（executeWLang 注入，供 handler 协程用 InvokeClosure 回调闭包）
 	registry       *wlregistry.Registry
 	level          capability.Level // 程序的语义级别（capability.LevelOf(Program.Lang)）；v1 时所有 registry 调用与原来相同
 	updateHandlers map[string]registeredUpdateHandler

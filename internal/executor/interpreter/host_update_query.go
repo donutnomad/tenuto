@@ -104,7 +104,9 @@ func (e *WorkflowExecutor) updateHandlerCoroutine(rec history.WorkflowUpdateReco
 		invokeArgs := make([]types.Value, 1, len(businessArgs)+1)
 		invokeArgs[0] = ctxVal
 		invokeArgs = append(invokeArgs, businessArgs...)
-		out, err := e.activeWLExec.InvokeClosure(handler.Closure, invokeArgs)
+		wlExec, release := e.enterRoutineWLExec()
+		defer release()
+		out, err := wlExec.InvokeClosure(handler.Closure, invokeArgs)
 		if err != nil {
 			// 错误路由：非确定性与 panic（越界、nil 解引用、显式 panic，经 wlang safeCall 上浮，LangError.Cause
 			// 保留错误链）不降级为 update 失败：升级为 executor 级错误 → Execute 返回错误 → Worker 以

@@ -141,9 +141,19 @@ type WorkflowExecutor struct {
 	// childLane = parentLane(ctx) + "/" + spawnSeq。Go 调用点的程序顺序固定，
 	// 所以同一调用点在任何一次执行里得到同一个 childLane。
 	spawnSeq int
-	// activeWLExec 是当前 WLang program 的 executor（executeWLang 注入）。lane 与 update handler
-	// 协程用它 InvokeClosure；与 runtimeWorkflowAPI.wlExec 是同一个实例。
+	// activeWLExec 是 main 协程执行 WLang program 的 executor（executeWLang 注入），也是调度循环之外
+	// （query handler）求值闭包的 executor。
 	activeWLExec *wlruntime.Executor
+	// newRoutineWLExec 为一条 lane 或 update handler 协程新建 WLang executor（executeWLang 注入），
+	// 与 activeWLExec 共用 registry、预算、语义级别与 OnStep。routineWLExecs 是协程 ID → 它的 executor，
+	// 协程结束时移除。
+	//
+	// 每条协程独占一个 executor：WLang executor 的作用域与调用深度（MaxCallDepth）是可变字段，
+	// 协程 park 时栈冻结在宿主调用里，这些字段停在它的值上。协程共用一个 executor 时，所有挂起协程
+	// 的调用深度累加，几十个同时 Await 的 update handler 就会让 Workflow Task 以 E_BUDGET 失败；
+	// 独占后每条协程只计自己的调用深度，与并发协程数无关。
+	newRoutineWLExec func() *wlruntime.Executor
+	routineWLExecs   map[uint64]*wlruntime.Executor
 	// activeAPI 是当前 program 的 runtimeWorkflowAPI（executeWLang 注入）。update handler 协程
 	// 经它读 handler 注册表；协程可能早于 main 首次运行，此时为 nil。
 	activeAPI *runtimeWorkflowAPI
@@ -196,21 +206,35 @@ func (e *WorkflowExecutor) park() {
 	}
 	if e.sched != nil {
 		if yield := e.sched.CurrentYield(); yield != nil {
-			// WLang Executor 的 scope 是所有协程共享的单个可变字段。协程 park 时栈冻结在
-			// InvokeClosure 内部，scope 的恢复 defer 尚未执行；这里保存并在恢复后还原，
-			// 其他协程交错执行时才不会在本协程的作用域链上解析变量。
-			var saved *wlruntime.Scope
-			if e.activeWLExec != nil {
-				saved = e.activeWLExec.Scope()
-			}
 			yield()
-			if e.activeWLExec != nil {
-				e.activeWLExec.SetScope(saved)
-			}
 			return
 		}
 	}
 	runtime.Goexit()
+}
+
+// wlExec 返回当前协程的 WLang executor：lane 与 update handler 协程用各自的 executor，
+// main 协程与调度循环之外用 activeWLExec。宿主方法求值闭包（Await 条件、Selector 回调、SideEffect）都经它，
+// 闭包与调用它的协程计入同一个调用深度。
+func (e *WorkflowExecutor) wlExec() *wlruntime.Executor {
+	if e.sched != nil {
+		if x, ok := e.routineWLExecs[e.sched.CurrentRoutineID()]; ok {
+			return x
+		}
+	}
+	return e.activeWLExec
+}
+
+// enterRoutineWLExec 为当前协程新建它独占的 WLang executor 并登记，返回它与注销函数；
+// 协程 body 在开头调用并 defer 注销（正常返回、Goexit 与回收都会执行）。
+func (e *WorkflowExecutor) enterRoutineWLExec() (*wlruntime.Executor, func()) {
+	id := e.sched.CurrentRoutineID()
+	x := e.newRoutineWLExec()
+	if e.routineWLExecs == nil {
+		e.routineWLExecs = make(map[uint64]*wlruntime.Executor)
+	}
+	e.routineWLExecs[id] = x
+	return x, func() { delete(e.routineWLExecs, id) }
 }
 
 // progressed 由挂起原语在条件命中、即将返回时调用：清除 blocked，并告诉 Scheduler 当前协程
