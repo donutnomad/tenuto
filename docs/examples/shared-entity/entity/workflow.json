@@ -1,0 +1,518 @@
+{
+  "type": "slots.entity",
+  "name": "slots.entity",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "done": {
+            "literal": {
+              "type": "boolean",
+              "value": "false"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "result": {
+            "literal": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "pending": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "served": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "SetUpdateHandler": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "wait-result"
+                }
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "set": {
+                        "pending": {
+                          "+": [
+                            {
+                              "var": "pending"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "let": {
+                        "err": {
+                          "Await": [
+                            {
+                              "pkg": "workflow"
+                            },
+                            {
+                              "var": "ctx"
+                            },
+                            {
+                              "fn": {
+                                "do": [
+                                  {
+                                    "return": {
+                                      "var": "done"
+                                    }
+                                  }
+                                ],
+                                "params": [],
+                                "returns": [
+                                  "boolean"
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "set": {
+                        "pending": {
+                          "-": [
+                            {
+                              "var": "pending"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "if": {
+                        "cond": {
+                          "!=": [
+                            {
+                              "var": "err"
+                            },
+                            {
+                              "literal": {
+                                "type": "null",
+                                "value": null
+                              }
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "return": {
+                              "tuple": [
+                                {
+                                  "struct": [
+                                    "entity.WaitResult",
+                                    {}
+                                  ]
+                                },
+                                {
+                                  "var": "err"
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "set": {
+                        "served": {
+                          "+": [
+                            {
+                              "var": "served"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "struct": [
+                              "entity.WaitResult",
+                              {
+                                "Result": {
+                                  "var": "result"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [
+                    [
+                      "ctx",
+                      "workflow.Context"
+                    ]
+                  ],
+                  "returns": [
+                    "entity.WaitResult",
+                    "error"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "entity.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "finish": {
+            "zero": "entity.FinishSignal"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "WaitSignal": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "finish"
+                    }
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "finish"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "entity.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "set": {
+          "result": {
+            "var": "finish.Result"
+          }
+        }
+      },
+      {
+        "set": {
+          "done": {
+            "literal": {
+              "type": "boolean",
+              "value": "true"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Await": [
+              {
+                "pkg": "workflow"
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "fn": {
+                  "do": [
+                    {
+                      "return": {
+                        "==": [
+                          {
+                            "var": "pending"
+                          },
+                          {
+                            "literal": {
+                              "type": "int64",
+                              "value": "0"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "params": [],
+                  "returns": [
+                    "boolean"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "entity.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "entity.Output",
+                {
+                  "Result": {
+                    "var": "result"
+                  },
+                  "Served": {
+                    "var": "served"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal",
+        "language_name": "*entity.FinishSignal",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal",
+        "fingerprint": "2783990b89a37f442b92f1c1b728a1f6785931a30dfa4729f094d311f137d077"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal",
+        "language_name": "entity.FinishSignal",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "f2d217f448bb81b0c130fef228d3189b2bf0c4294d48d6abcdd3ed7bee150bc4"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Input": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Input",
+        "language_name": "entity.Input",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "id",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "7ea856bacd26b013efa6239d014f9809ac7aac86bc848b5c079b3083dc4fa2af"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Output": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Output",
+        "language_name": "entity.Output",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Served",
+            "json_name": "served",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "6e8c60576b1e153ebff847ce15db32feab9d886bd250f2358571b475761bc33c"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult",
+        "language_name": "entity.WaitResult",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "2746dbc7171143aeed8c900f455aebb15c392d0dfcaaa0bcf8a7017b30b3749b"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Input",
+      "output": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Output"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

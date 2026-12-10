@@ -1,0 +1,178 @@
+{
+  "type": "slots.releaser",
+  "name": "slots.releaser",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "SignalExternalWorkflow": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "var": "in.EntityID"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": ""
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "finish"
+                    }
+                  },
+                  {
+                    "struct": [
+                      "entity.FinishSignal",
+                      {
+                        "Result": {
+                          "var": "in.Result"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "releaser.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "releaser.Output",
+                {
+                  "Delivered": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "true"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "entity": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.FinishSignal",
+        "language_name": "entity.FinishSignal",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "f2d217f448bb81b0c130fef228d3189b2bf0c4294d48d6abcdd3ed7bee150bc4"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Input": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Input",
+        "language_name": "releaser.Input",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "EntityID",
+            "json_name": "entity_id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "aee1575020e3a0b236d68b7db999a710b61a2520aef3e33dfa6715fd957c3cb2"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Output": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Output",
+        "language_name": "releaser.Output",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Delivered",
+            "json_name": "delivered",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "1ff3f088f61b01074ecc55b2212b1fc0fe3d3ca389cc4a83acd619c8a80d93ba"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Input",
+      "output": "github.com/donutnomad/tenuto/docs/examples/shared-entity/releaser.Output"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

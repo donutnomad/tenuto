@@ -1,0 +1,214 @@
+{
+  "type": "slots.waiter",
+  "name": "slots.waiter",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "got": {
+            "zero": "entity.WaitResult"
+          }
+        }
+      },
+      {
+        "let": {
+          "err": {
+            "Get": [
+              {
+                "UpdateWithStartWorkflow": [
+                  {
+                    "pkg": "workflow"
+                  },
+                  {
+                    "var": "ctx"
+                  },
+                  {
+                    "struct": [
+                      "workflow.UpdateWithStartWorkflowOptions",
+                      {
+                        "Input": {
+                          "struct": [
+                            "entity.Input",
+                            {
+                              "ID": {
+                                "var": "in.EntityID"
+                              }
+                            }
+                          ]
+                        },
+                        "WorkflowID": {
+                          "var": "in.EntityID"
+                        },
+                        "WorkflowType": {
+                          "literal": {
+                            "type": "string",
+                            "value": "slots.entity"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "wait-result"
+                    }
+                  }
+                ]
+              },
+              {
+                "var": "ctx"
+              },
+              {
+                "out": "got"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "!=": [
+              {
+                "var": "err"
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "return": {
+                "tuple": [
+                  {
+                    "struct": [
+                      "waiter.Output",
+                      {}
+                    ]
+                  },
+                  {
+                    "var": "err"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "waiter.Output",
+                {
+                  "Name": {
+                    "var": "in.Name"
+                  },
+                  "Result": {
+                    "var": "got.Result"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "entity": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult",
+        "language_name": "*entity.WaitResult",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult",
+        "fingerprint": "cdbd8ace48e77448c939c309dde19747d755325704a35998a0a89ee966fe3e19"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Input": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.Input",
+        "language_name": "entity.Input",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "id",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "7ea856bacd26b013efa6239d014f9809ac7aac86bc848b5c079b3083dc4fa2af"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/entity.WaitResult",
+        "language_name": "entity.WaitResult",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "2746dbc7171143aeed8c900f455aebb15c392d0dfcaaa0bcf8a7017b30b3749b"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Input": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Input",
+        "language_name": "waiter.Input",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "EntityID",
+            "json_name": "entity_id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "112e2b9f70f982eb89aecdab98a204435b0970e6bf2f4e8028048799db5fb66a"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Output": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Output",
+        "language_name": "waiter.Output",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Name",
+            "json_name": "name",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Result",
+            "json_name": "result",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "5985a690c915fc8721f9919417829428ceeb5964e5e7b712c77b272901231aa8"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Input",
+      "output": "github.com/donutnomad/tenuto/docs/examples/shared-entity/waiter.Output"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}
