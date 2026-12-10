@@ -79,7 +79,8 @@ func isWorkflowActivationEvent(typ history.EventType) bool {
 		history.EventMarkerRecorded, history.EventWorkflowSignaled,
 		history.EventWorkflowUpdateAccepted, history.EventWorkflowUpdateCompleted,
 		history.EventChildWorkflowCompleted, history.EventChildWorkflowFailed, history.EventChildWorkflowCancelled,
-		history.EventChildWorkflowTerminated, history.EventWorkflowCancellationRequested:
+		history.EventChildWorkflowTerminated, history.EventWorkflowCancellationRequested,
+		history.EventExternalWorkflowSignaled, history.EventSignalExternalWorkflowFailed, history.EventExternalWorkflowUpdateCompleted:
 		return true
 	default:
 		return false

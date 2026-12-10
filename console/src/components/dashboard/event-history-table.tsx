@@ -112,6 +112,11 @@ const EVENT_CATEGORY: Record<EventType, string> = {
   workflowSignaled: "signal",
   workflowUpdateAccepted: "update",
   workflowUpdateCompleted: "update",
+  signalExternalWorkflowInitiated: "signal",
+  externalWorkflowSignaled: "signal",
+  signalExternalWorkflowFailed: "signal",
+  externalWorkflowUpdateInitiated: "update",
+  externalWorkflowUpdateCompleted: "update",
   markerRecorded: "other",
   searchAttributesUpserted: "other",
 }

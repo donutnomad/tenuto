@@ -35,6 +35,9 @@ func DedupeKey(event Event) (string, bool) {
 		return "workflow_update_accepted:" + event.WorkflowUpdateAccepted.UpdateID, true
 	case typ == EventWorkflowUpdateCompleted && event.WorkflowUpdateCompleted != nil && event.WorkflowUpdateCompleted.UpdateID != "":
 		return "workflow_update_completed:" + event.WorkflowUpdateCompleted.UpdateID, true
+	case IsExternalWorkflowResultEventType(typ):
+		// 每次外部 Workflow 操作只写一条结果：快路径与扫描器重复写回时第二条不落库（含缓冲区）。
+		return fmt.Sprintf("external_workflow_closed:%d", event.FlatScheduledEventID()), true
 	case typ == EventChildWorkflowStarted && event.ChildWorkflowStarted != nil:
 		return "child_workflow_started:" + event.ChildWorkflowStarted.ChildID, true
 	case typ == EventWorkflowTaskFailed && event.WorkflowTaskFailed != nil && event.WorkflowTaskFailed.RequestID != "":

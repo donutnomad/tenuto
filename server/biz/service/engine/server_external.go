@@ -1,0 +1,268 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/definition"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+)
+
+// ============================================
+// 外部 Workflow 操作的动作（种类与键见 execution/external_workflow.go）
+// ============================================
+// 动作在调用方 Run 的投递意图上执行：WFT 完成提交后由快路径在独立 goroutine 里执行（不占调用方的 keyed lock，避免
+// 两个互相发 Signal 的 Workflow 交叉持锁），没有做完时由扫描器执行。目标侧复用客户端入口：SignalWorkflow（RequestID 由调用方
+// Run 与调度事件 ID 确定）与 UpdateWithStart（UpdateID 记在 Initiated 里，按 Accepted 阶段返回），两者都按幂等键去重。
+//
+// Signal 投递后、Update 拿到结果后在调用方 Run 的事务里写回结果事件（execution.RecordExternalResult，按 OpenWaits 与
+// 去重键判重）并调度 WFT，然后删行。Update 尚未完成时本进程起一个等待 goroutine（每个行至多一个），经 runWatch 等目标 Run
+// 变化，完成即写回；行推后 externalUpdateRecheck，扫描器到期再做一次（Server 重启、换 leader 之后由它恢复等待）。
+//
+// 调用方 Run 已结束（含 continue-as-new、终止）或行已经没有事可做时直接删行：未投递的 Signal 不再投递，目标上的
+// Update 不受影响，结果不再写回。
+// ============================================
+
+// externalUpdateRecheck 是 Update 尚未完成时行推后的间隔：等待 goroutine 在本进程里随时写回，这个间隔只决定 Server 重启
+// 或等待 goroutine 所在进程退出之后多久恢复等待。
+const externalUpdateRecheck = time.Minute
+
+// externalStartConflictAttempts 是 Update-With-Start 遇到并发启动冲突时的尝试次数。
+const externalStartConflictAttempts = 3
+
+// deliverExternalTask 是快路径：在独立 goroutine 里执行动作，成功后删行；出错与等待都留给扫描器。
+func (s *Server) deliverExternalTask(task *execution.RunTask) {
+	go func() {
+		ctx := context.Background()
+		done, err := s.runExternalTask(ctx, task)
+		if err != nil {
+			s.logger.Warn("external workflow operation failed; the due scanner retries it",
+				slog.String("kind", string(task.Kind)), slog.String("run_id", task.RunID),
+				slog.Int64("scheduled_event_id", task.ScheduledEventID), slog.Any("err", err))
+			return
+		}
+		if done {
+			s.completeExternalTask(task.RunTaskKey)
+		}
+	}()
+}
+
+// scanExternalRunTask 处理一行到期的外部 Workflow 操作（扫描时的快照）：完成删行，等待推后 externalUpdateRecheck，出错按
+// RunTaskRedeliveryWait 退避（deliveries 记失败次数）。
+func (s *Server) scanExternalRunTask(ctx context.Context, task *execution.RunTask, now time.Time) (done bool, err error) {
+	done, err = s.runExternalTask(ctx, task)
+	switch {
+	case err != nil:
+		next := now.Add(execution.RunTaskRedeliveryWait(task.Deliveries + 1))
+		s.logger.Warn("external workflow operation failed; deferred",
+			slog.String("kind", string(task.Kind)), slog.String("run_id", task.RunID), slog.Int64("scheduled_event_id", task.ScheduledEventID),
+			slog.Int("failures", task.Deliveries+1), slog.Time("next", next), slog.Any("err", err))
+		if _, recordErr := s.mgr.RecordRunTaskDelivery(task, next, now); recordErr != nil {
+			err = errors.Join(err, recordErr)
+		}
+		return false, err
+	case done:
+		_, err = s.mgr.CompleteRunTask(task.RunTaskKey)
+		return err == nil, err
+	default:
+		return false, s.mgr.DeferRunTask(task.RunTaskKey, now.Add(externalUpdateRecheck), "waiting for the external update to complete")
+	}
+}
+
+func (s *Server) completeExternalTask(key execution.RunTaskKey) {
+	if _, err := s.mgr.CompleteRunTask(key); err != nil {
+		s.logger.Warn("complete external workflow task intent failed; the due scanner deletes it",
+			slog.String("run_id", key.RunID), slog.Int64("scheduled_event_id", key.ScheduledEventID), slog.Any("err", err))
+	}
+}
+
+// runExternalTask 按种类做动作。done 为 false 且 err 为 nil 表示 Update 还在等待。
+func (s *Server) runExternalTask(ctx context.Context, task *execution.RunTask) (done bool, err error) {
+	initiated, pending, err := s.pendingExternalOperation(task)
+	if err != nil || !pending {
+		return err == nil, err
+	}
+	if task.Kind == execution.RunTaskExternalSignal {
+		return true, s.signalExternal(ctx, task, initiated)
+	}
+	return s.updateExternal(ctx, task, initiated)
+}
+
+// pendingExternalOperation 读调用方 Run 的 state 与 Initiated 事件；调用方已不存在或已结束、操作已有结果时 pending 为 false。
+func (s *Server) pendingExternalOperation(task *execution.RunTask) (history.Event, bool, error) {
+	state, err := s.mgr.GetWorkflowExecutionState(task.RunID)
+	if errors.Is(err, execution.ErrRunNotFound) {
+		return history.Event{}, false, nil
+	}
+	if err != nil || !execution.ExternalOperationPending(state, task.ScheduledEventID) {
+		return history.Event{}, false, err
+	}
+	events, err := s.mgr.GetEventsRange(task.RunID, task.ScheduledEventID-1, task.ScheduledEventID)
+	if err != nil {
+		return history.Event{}, false, err
+	}
+	for _, event := range events {
+		if event.ID == task.ScheduledEventID && (event.SignalExternalWorkflowInitiated != nil || event.ExternalWorkflowUpdateInitiated != nil) {
+			return event, true, nil
+		}
+	}
+	return history.Event{}, false, nil
+}
+
+// signalExternal 向目标写 Signal 并写回结果。目标不存在、已结束或拒绝请求时写回 SignalExternalWorkflowFailed；其余错误
+// （存储故障、目标正在关闭）返回给调用方重试。
+func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, initiated history.Event) error {
+	ev := initiated.SignalExternalWorkflowInitiated
+	result := history.ExternalWorkflowSignaledEvent{ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID}
+	targetRunID, err := s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
+	if err == nil {
+		result.RunID = targetRunID
+		_, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, ev.RunID, ev.SignalName,
+			execution.ExternalRequestID(task.RunID, initiated.ID), ev.Input)
+	}
+	if err == nil {
+		return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+	}
+	failure, permanent := externalFailure(err)
+	if !permanent {
+		return err
+	}
+	return s.recordExternalResult(ctx, task, history.NewSignalExternalWorkflowFailedEvent(history.SignalExternalWorkflowFailedEvent{
+		ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, RunID: ev.RunID, Failure: failure,
+	}))
+}
+
+// errExternalTargetClosed 表示 Signal 的目标 Run 已结束。
+var errExternalTargetClosed = errors.New("external workflow is closed")
+
+// externalSignalTarget 是事务外的预检：解析目标 Run，已结束时返回 errExternalTargetClosed。写入的事务（SignalWorkflow）在
+// 目标的锁下重新判定。
+func (s *Server) externalSignalTarget(namespace, workflowID, runID string) (string, error) {
+	target, err := s.resolveRun(namespace, workflowID, runID)
+	if err != nil {
+		return "", err
+	}
+	if history.IsTerminalStatus(target.Status) {
+		return "", fmt.Errorf("workflow %s run %s is %s: %w", workflowID, target.ID, target.Status, errExternalTargetClosed)
+	}
+	return target.ID, nil
+}
+
+// updateExternal 对目标执行 Update-With-Start（只等到 Accepted）：已有结果时写回并完成，否则起等待 goroutine 并报告等待。
+func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, initiated history.Event) (bool, error) {
+	ev := initiated.ExternalWorkflowUpdateInitiated
+	var runID string
+	var result protocol.WorkflowUpdateResult
+	var err error
+	// 另一个副本同时为同一个 Workflow ID 启动 Run 时 current 指针的 CAS 失败（ErrCurrentRunConflict）：重新解析即可复用
+	// 它启动的 Run，立即重试几次，不等扫描器的退避。
+	for attempt := 1; ; attempt++ {
+		runID, result, err = s.UpdateWithStart(ctx, task.Namespace, ev.WorkflowType, ev.WorkflowID, ev.Input,
+			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted)
+		if !errors.Is(err, execution.ErrCurrentRunConflict) || attempt == externalStartConflictAttempts {
+			break
+		}
+	}
+	if err != nil {
+		failure, permanent := externalFailure(err)
+		if !permanent {
+			return false, err
+		}
+		return true, s.recordExternalUpdate(ctx, task, initiated, "", &protocol.UpdateOutcome{Failure: failure})
+	}
+	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
+		return true, s.recordExternalUpdate(ctx, task, initiated, runID, result.Outcome)
+	}
+	s.awaitExternalUpdate(task, initiated, runID, result)
+	return false, nil
+}
+
+// awaitExternalUpdate 在本进程起一个等待 goroutine（同一行至多一个）：经 awaitUpdateResult 等目标 Run 上的 Update 完成，
+// 每轮软超时之后确认调用方仍在等待；完成时写回并删行。StopLongPolls 时退出，扫描器在下一次到期时恢复等待。
+func (s *Server) awaitExternalUpdate(task *execution.RunTask, initiated history.Event, targetRunID string, accepted protocol.WorkflowUpdateResult) {
+	key := task.RunTaskKey
+	if _, running := s.externalWaiters.LoadOrStore(key, struct{}{}); running {
+		return
+	}
+	go func() {
+		defer s.externalWaiters.Delete(key)
+		ctx := s.longPolls
+		ev := initiated.ExternalWorkflowUpdateInitiated
+		result := accepted
+		for ctx.Err() == nil {
+			result = s.awaitUpdateResult(ctx, task.Namespace, targetRunID, ev.UpdateID, result)
+			if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
+				if err := s.recordExternalUpdate(context.Background(), task, initiated, targetRunID, result.Outcome); err != nil {
+					s.logger.Warn("record external update result failed; the due scanner retries it",
+						slog.String("run_id", key.RunID), slog.Int64("scheduled_event_id", key.ScheduledEventID), slog.Any("err", err))
+					return
+				}
+				s.completeExternalTask(key)
+				return
+			}
+			if _, pending, err := s.pendingExternalOperation(task); err == nil && !pending {
+				s.completeExternalTask(key)
+				return
+			}
+			// awaitUpdateResult 读目标出错时立即返回：隔一秒再试，不空转。
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+}
+
+func (s *Server) recordExternalUpdate(ctx context.Context, task *execution.RunTask, initiated history.Event, targetRunID string, outcome *protocol.UpdateOutcome) error {
+	ev := initiated.ExternalWorkflowUpdateInitiated
+	return s.recordExternalResult(ctx, task, history.NewExternalWorkflowUpdateCompletedEvent(history.ExternalWorkflowUpdateCompletedEvent{
+		ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, RunID: targetRunID, Outcome: outcome,
+	}))
+}
+
+// recordExternalResult 在调用方 Run 的事务里写回结果事件并调度 WFT（不取 keyed lock，与子 Run 关闭传播相同）。
+func (s *Server) recordExternalResult(ctx context.Context, task *execution.RunTask, event history.Event) error {
+	return s.runInTx(ctx, "record_external_workflow_result", func(tx execution.ExecutionTx) error {
+		run, err := tx.GetRunForUpdate(task.RunID)
+		if errors.Is(err, execution.ErrRunNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		treeID, branchID, err := runBranchInfoFromRun(run)
+		if err != nil {
+			return err
+		}
+		inserted, err := execution.RecordExternalResult(tx, run, treeID, branchID, event)
+		if err != nil || !inserted {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, run.ID, run)
+	})
+}
+
+// externalFailure 把目标侧的错误归类：请求本身不成立（目标不存在、已结束、类型不符、类型没有登记、输入不合法、Update 被
+// 拒绝）是永久失败，写回给调用方；其余（存储故障、目标正在关闭、资源耗尽）返回 permanent=false，由调用方重试。
+func externalFailure(err error) (*protocol.Failure, bool) {
+	failure := &protocol.Failure{Message: err.Error(), NonRetryable: true}
+	switch {
+	case errors.Is(err, execution.ErrRunNotFound), errors.Is(err, execution.ErrNoCurrentRun):
+		failure.Type = execution.ExternalFailureNotFound
+	case errors.Is(err, errExternalTargetClosed):
+		failure.Type = execution.ExternalFailureClosed
+	case errors.Is(err, protocol.ErrResourceExhausted):
+		return nil, false
+	case errors.Is(err, protocol.ErrInvalidRequest), errors.Is(err, protocol.ErrUpdateRejected),
+		errors.Is(err, definition.ErrWorkflowConfigNotFound), errors.Is(err, protocol.ErrPayloadTooLarge):
+		failure.Type = execution.ExternalFailureRejected
+	default:
+		return nil, false
+	}
+	return failure, true
+}

@@ -43,6 +43,11 @@ const EVENT_NAMES: Record<EventType, string> = {
   workflowSignaled: "Workflow Execution Signaled",
   workflowUpdateAccepted: "Workflow Update Accepted",
   workflowUpdateCompleted: "Workflow Update Completed",
+  signalExternalWorkflowInitiated: "Signal External Workflow Initiated",
+  externalWorkflowSignaled: "External Workflow Signaled",
+  signalExternalWorkflowFailed: "Signal External Workflow Failed",
+  externalWorkflowUpdateInitiated: "External Workflow Update Initiated",
+  externalWorkflowUpdateCompleted: "External Workflow Update Completed",
   markerRecorded: "Marker Recorded",
   searchAttributesUpserted: "Upsert Workflow Search Attributes",
 }

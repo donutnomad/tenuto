@@ -54,6 +54,12 @@ const (
 	EventWorkflowUpdateAccepted  EventType = "WorkflowUpdateAccepted"  // 外部 Update 请求被接受
 	EventWorkflowUpdateCompleted EventType = "WorkflowUpdateCompleted" // Update 处理完成
 
+	EventSignalExternalWorkflowInitiated EventType = "SignalExternalWorkflowInitiated" // 编排向另一个 Workflow 发 Signal
+	EventExternalWorkflowSignaled        EventType = "ExternalWorkflowSignaled"        // Signal 已写入目标 Run
+	EventSignalExternalWorkflowFailed    EventType = "SignalExternalWorkflowFailed"    // 目标不存在或已结束，Signal 没有投递
+	EventExternalWorkflowUpdateInitiated EventType = "ExternalWorkflowUpdateInitiated" // 编排对另一个 Workflow 执行 Update-With-Start
+	EventExternalWorkflowUpdateCompleted EventType = "ExternalWorkflowUpdateCompleted" // 目标 Update 的结果（成功或失败）写回调用方
+
 	EventMarkerRecorded           EventType = "MarkerRecorded"           // 固化非确定性值（SideEffect/GetVersion）
 	EventSearchAttributesUpserted EventType = "SearchAttributesUpserted" // 更新业务索引字段
 )
@@ -105,6 +111,12 @@ type Event struct {
 	WorkflowSignaled        *WorkflowSignaledEvent        `json:"workflowSignaled,omitempty"`
 	WorkflowUpdateAccepted  *WorkflowUpdateAcceptedEvent  `json:"workflowUpdateAccepted,omitempty"`
 	WorkflowUpdateCompleted *WorkflowUpdateCompletedEvent `json:"workflowUpdateCompleted,omitempty"`
+
+	SignalExternalWorkflowInitiated *SignalExternalWorkflowInitiatedEvent `json:"signalExternalWorkflowInitiated,omitempty"`
+	ExternalWorkflowSignaled        *ExternalWorkflowSignaledEvent        `json:"externalWorkflowSignaled,omitempty"`
+	SignalExternalWorkflowFailed    *SignalExternalWorkflowFailedEvent    `json:"signalExternalWorkflowFailed,omitempty"`
+	ExternalWorkflowUpdateInitiated *ExternalWorkflowUpdateInitiatedEvent `json:"externalWorkflowUpdateInitiated,omitempty"`
+	ExternalWorkflowUpdateCompleted *ExternalWorkflowUpdateCompletedEvent `json:"externalWorkflowUpdateCompleted,omitempty"`
 
 	WorkflowCancellationRequested *WorkflowCancellationRequestedEvent `json:"workflowCancellationRequested,omitempty"`
 	MarkerRecorded                *MarkerRecordedEvent                `json:"markerRecorded,omitempty"`
@@ -178,6 +190,16 @@ func (e *Event) EventType() EventType {
 		return EventWorkflowUpdateAccepted
 	case e.WorkflowUpdateCompleted != nil:
 		return EventWorkflowUpdateCompleted
+	case e.SignalExternalWorkflowInitiated != nil:
+		return EventSignalExternalWorkflowInitiated
+	case e.ExternalWorkflowSignaled != nil:
+		return EventExternalWorkflowSignaled
+	case e.SignalExternalWorkflowFailed != nil:
+		return EventSignalExternalWorkflowFailed
+	case e.ExternalWorkflowUpdateInitiated != nil:
+		return EventExternalWorkflowUpdateInitiated
+	case e.ExternalWorkflowUpdateCompleted != nil:
+		return EventExternalWorkflowUpdateCompleted
 	case e.WorkflowCancellationRequested != nil:
 		return EventWorkflowCancellationRequested
 	case e.MarkerRecorded != nil:
@@ -509,6 +531,61 @@ type WorkflowUpdateCompletedEvent struct {
 	Outcome  *UpdateOutcome `json:"outcome,omitempty"`
 }
 
+// ── 外部 Workflow（Signal 与 Update-With-Start）──
+//
+// Initiated 是 Workflow Task 的命令事件，事件 ID 是这次操作的调度事件 ID；结果事件（Signaled、Failed、
+// UpdateCompleted）由 Server 在操作完成后写回调用方，以 ScheduledEventID 指向 Initiated，每次操作只写一条。
+// ExternalID 是调用在 Workflow 代码里的确定性位置（如 "#x1"），重放时命令与 Initiated 按它配对。
+
+// SignalExternalWorkflowInitiatedEvent 记录编排向同 namespace 的另一个 Workflow 发 Signal。RunID 为空表示目标
+// Workflow ID 当前运行中的 Run。
+type SignalExternalWorkflowInitiatedEvent struct {
+	ExternalID string         `json:"externalId,omitempty"`
+	WorkflowID string         `json:"workflowId,omitempty"`
+	RunID      string         `json:"runId,omitempty"`
+	SignalName string         `json:"signalName,omitempty"`
+	Input      map[string]any `json:"input,omitempty"`
+}
+
+// ExternalWorkflowSignaledEvent 记录 Signal 已写入目标 Run（RunID 是实际收到它的 Run）。
+type ExternalWorkflowSignaledEvent struct {
+	ExternalID       string `json:"externalId,omitempty"`
+	ScheduledEventID int64  `json:"scheduledEventId,omitempty"`
+	WorkflowID       string `json:"workflowId,omitempty"`
+	RunID            string `json:"runId,omitempty"`
+}
+
+// SignalExternalWorkflowFailedEvent 记录 Signal 没有投递：目标不存在、已结束或拒绝了它。
+type SignalExternalWorkflowFailedEvent struct {
+	ExternalID       string            `json:"externalId,omitempty"`
+	ScheduledEventID int64             `json:"scheduledEventId,omitempty"`
+	WorkflowID       string            `json:"workflowId,omitempty"`
+	RunID            string            `json:"runId,omitempty"`
+	Failure          *protocol.Failure `json:"failure,omitempty"`
+}
+
+// ExternalWorkflowUpdateInitiatedEvent 记录编排对 WorkflowID 执行 Update-With-Start：有运行中的 Run 时在它上面执行
+// Update，没有时按 WorkflowType 与 Input 启动再执行。UpdateID 是 Update 的幂等键（命令没有给出时由 Server 生成）。
+type ExternalWorkflowUpdateInitiatedEvent struct {
+	ExternalID   string         `json:"externalId,omitempty"`
+	WorkflowID   string         `json:"workflowId,omitempty"`
+	WorkflowType string         `json:"workflowType,omitempty"`
+	Input        map[string]any `json:"input,omitempty"`
+	UpdateName   string         `json:"updateName,omitempty"`
+	UpdateID     string         `json:"updateId,omitempty"`
+	Args         Payloads       `json:"args,omitempty"`
+}
+
+// ExternalWorkflowUpdateCompletedEvent 是 Update 的结果：Outcome.Success 是 handler 的返回值，Outcome.Failure 是
+// 拒绝、handler 失败、目标 Run 在 Update 完成前结束或启动失败。RunID 是接受 Update 的目标 Run（启动失败时为空）。
+type ExternalWorkflowUpdateCompletedEvent struct {
+	ExternalID       string         `json:"externalId,omitempty"`
+	ScheduledEventID int64          `json:"scheduledEventId,omitempty"`
+	WorkflowID       string         `json:"workflowId,omitempty"`
+	RunID            string         `json:"runId,omitempty"`
+	Outcome          *UpdateOutcome `json:"outcome,omitempty"`
+}
+
 // ── Marker / SearchAttributes ──
 
 type MarkerRecordedEvent struct {
@@ -681,6 +758,26 @@ func NewWorkflowUpdateCompletedOutcomeEvent(name, updateID string, outcome Updat
 	return Event{WorkflowUpdateCompleted: &WorkflowUpdateCompletedEvent{Name: name, UpdateID: updateID, Outcome: &outcome}}
 }
 
+func NewSignalExternalWorkflowInitiatedEvent(e SignalExternalWorkflowInitiatedEvent) Event {
+	return Event{SignalExternalWorkflowInitiated: &e}
+}
+
+func NewExternalWorkflowSignaledEvent(e ExternalWorkflowSignaledEvent) Event {
+	return Event{ExternalWorkflowSignaled: &e}
+}
+
+func NewSignalExternalWorkflowFailedEvent(e SignalExternalWorkflowFailedEvent) Event {
+	return Event{SignalExternalWorkflowFailed: &e}
+}
+
+func NewExternalWorkflowUpdateInitiatedEvent(e ExternalWorkflowUpdateInitiatedEvent) Event {
+	return Event{ExternalWorkflowUpdateInitiated: &e}
+}
+
+func NewExternalWorkflowUpdateCompletedEvent(e ExternalWorkflowUpdateCompletedEvent) Event {
+	return Event{ExternalWorkflowUpdateCompleted: &e}
+}
+
 func NewMarkerRecordedEvent(markerName, markerID string, value map[string]any) Event {
 	return Event{MarkerRecorded: &MarkerRecordedEvent{MarkerName: markerName, MarkerID: markerID, Value: value}}
 }
@@ -718,6 +815,16 @@ func IsActivityAttemptEventType(typ EventType) bool {
 	}
 }
 
+// IsExternalWorkflowResultEventType 报告 typ 是否为外部 Workflow 操作写回调用方的结果事件。
+func IsExternalWorkflowResultEventType(typ EventType) bool {
+	switch typ {
+	case EventExternalWorkflowSignaled, EventSignalExternalWorkflowFailed, EventExternalWorkflowUpdateCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
 func IsWorkflowTaskCloseEventType(typ EventType) bool {
 	switch typ {
 	case EventWorkflowTaskCompleted, EventWorkflowTaskTimedOut, EventWorkflowTaskFailed:
@@ -737,7 +844,8 @@ func IsBufferable(typ EventType) bool {
 	case EventWorkflowStarted,
 		EventWorkflowTaskScheduled, EventWorkflowTaskStarted, EventWorkflowTaskCompleted, EventWorkflowTaskTimedOut, EventWorkflowTaskFailed,
 		EventActivityScheduled, EventActivityCancelRequested, EventTimerScheduled, EventTimerCancelled,
-		EventChildWorkflowStarted, EventChildWorkflowCancelRequested, EventMarkerRecorded, EventWorkflowUpdateCompleted:
+		EventChildWorkflowStarted, EventChildWorkflowCancelRequested, EventMarkerRecorded, EventWorkflowUpdateCompleted,
+		EventSignalExternalWorkflowInitiated, EventExternalWorkflowUpdateInitiated:
 		return false
 	default:
 		return !IsWorkflowTerminalEventType(typ)
@@ -783,6 +891,12 @@ func (e *Event) FlatScheduledEventID() int64 {
 		return e.ChildWorkflowCancelled.ScheduledEventID
 	case e.ChildWorkflowTerminated != nil:
 		return e.ChildWorkflowTerminated.ScheduledEventID
+	case e.ExternalWorkflowSignaled != nil:
+		return e.ExternalWorkflowSignaled.ScheduledEventID
+	case e.SignalExternalWorkflowFailed != nil:
+		return e.SignalExternalWorkflowFailed.ScheduledEventID
+	case e.ExternalWorkflowUpdateCompleted != nil:
+		return e.ExternalWorkflowUpdateCompleted.ScheduledEventID
 	default:
 		return 0
 	}

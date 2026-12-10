@@ -1,0 +1,386 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/donutnomad/tenuto/program"
+	"github.com/donutnomad/tenuto/program/programtest"
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/infra/memory"
+)
+
+// registerNoopType 登记一个空程序的 Workflow 类型。
+func registerNoopType(t *testing.T, srv *Server, workflowType string) {
+	t.Helper()
+	if _, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: workflowType, Program: programtest.Noop()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// completeOpenWorkflowTask 用 commands 完成 runID 当前 open 的 WFT。
+func completeWFTWithCommands(t *testing.T, srv *Server, mgr execution.ExecutionManager, runID string, commands ...history.Command) {
+	t.Helper()
+	wftID := openWorkflowTaskForTest(t, mgr, runID)
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(context.Background(), runID, wftID), runID, wftID, commands, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func signalExternalCommand(externalID, workflowID, runID, signalName string) history.Command {
+	return history.Command{Type: history.CmdSignalExternalWorkflow, ExternalID: externalID, TargetWorkflowID: workflowID,
+		TargetRunID: runID, Name: signalName, Input: map[string]any{"from": externalID}}
+}
+
+func updateWithStartCommand(externalID, workflowID, workflowType, updateName, updateID string) history.Command {
+	return history.Command{Type: history.CmdUpdateWithStartWorkflow, ExternalID: externalID, TargetWorkflowID: workflowID,
+		WorkflowType: workflowType, Name: updateName, UpdateID: updateID, Input: map[string]any{"seed": 1},
+		UpdateArgs: updateArgs(map[string]any{"n": 1})}
+}
+
+// externalResult 等 runID 的 History 出现一条 typ 的结果事件并返回它；结果事件恰好一条。
+func externalResult(t *testing.T, mgr execution.EventStore, runID string, typ history.EventType) history.Event {
+	t.Helper()
+	waitForEngineEventCount(t, mgr, runID, typ, 1, 5*time.Second)
+	events, err := mgr.GetEvents(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := countEngineEvents(events, typ); got != 1 {
+		t.Fatalf("run %s: want exactly one %s, got %d", runID, typ, got)
+	}
+	for _, event := range events {
+		if event.EventType() == typ {
+			return event
+		}
+	}
+	panic("unreachable")
+}
+
+// pendingUpdateIDs 是 runID 上已接受、尚未完成的 Update ID。
+func pendingUpdateIDs(t *testing.T, mgr execution.EventStore, runID string) []string {
+	t.Helper()
+	events, err := mgr.GetEvents(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completed := map[string]bool{}
+	for _, event := range events {
+		if event.WorkflowUpdateCompleted != nil {
+			completed[event.WorkflowUpdateCompleted.UpdateID] = true
+		}
+	}
+	var ids []string
+	for _, event := range events {
+		if ev := event.WorkflowUpdateAccepted; ev != nil && !completed[ev.UpdateID] {
+			ids = append(ids, ev.UpdateID)
+		}
+	}
+	return ids
+}
+
+// waitAcceptedUpdate 等 workflowID 的 current Run 上接受 updateID，返回 Run ID。
+func waitAcceptedUpdate(t *testing.T, mgr *memory.ExecutionManager, workflowID, updateID string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if runID, err := mgr.GetCurrentRunID(protocol.DefaultNamespace, workflowID); err == nil {
+			for _, id := range pendingUpdateIDs(t, mgr, runID) {
+				if id == updateID {
+					return runID
+				}
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("workflow %s never accepted update %s", workflowID, updateID)
+	return ""
+}
+
+// completeTargetUpdate 在目标 Run 上完成 updateID。
+func completeTargetUpdate(t *testing.T, srv *Server, mgr execution.ExecutionManager, runID, updateName, updateID string, outcome *protocol.UpdateOutcome) {
+	t.Helper()
+	completeWFTWithCommands(t, srv, mgr, runID, history.Command{
+		Type: history.CmdCompleteWorkflowUpdate, Name: updateName, UpdateID: updateID, UpdateOutcome: outcome,
+	})
+}
+
+func updateSuccessValue(t *testing.T, event history.Event) map[string]any {
+	t.Helper()
+	outcome := event.ExternalWorkflowUpdateCompleted.Outcome
+	if outcome == nil || outcome.Success == nil {
+		t.Fatalf("update outcome is not a success: %+v", outcome)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(outcome.Success.Data, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// SignalExternalWorkflow 投递到运行中的目标：目标收到一条 Signal，调用方得到 ExternalWorkflowSignaled 并调度 WFT；扫描器重做
+// 动作不重复投递。
+func TestSignalExternalWorkflowDelivers(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	targetRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-target", Program: programtest.Noop()})
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", "ext-signal-target", "", "go"))
+
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowSignaled)
+	if got := result.ExternalWorkflowSignaled; got.ExternalID != "#ext1" || got.RunID != targetRunID {
+		t.Fatalf("signaled event = %+v", got)
+	}
+	waitForEngineEventCount(t, mgr, targetRunID, history.EventWorkflowSignaled, 1, time.Second)
+	if openWorkflowTaskForTest(t, mgr, callerRunID) == 0 {
+		t.Fatal("caller has no workflow task after the result")
+	}
+	// 再做一次动作（扫描器、另一个副本）：目标与调用方都不多出事件。
+	key := execution.ExternalIntentKey(callerRunID, execution.RunTaskExternalSignal, result.ExternalWorkflowSignaled.ScheduledEventID)
+	if _, err := srv.runExternalTask(context.Background(), &execution.RunTask{RunTaskKey: key, Namespace: protocol.DefaultNamespace}); err != nil {
+		t.Fatal(err)
+	}
+	targetEvents, _ := mgr.GetEvents(targetRunID)
+	if got := countEngineEvents(targetEvents, history.EventWorkflowSignaled); got != 1 {
+		t.Fatalf("target signals = %d, want 1", got)
+	}
+	externalResult(t, mgr, callerRunID, history.EventExternalWorkflowSignaled)
+}
+
+// 目标不存在、目标已结束：调用方得到 SignalExternalWorkflowFailed，Failure.Type 区分两种情况。
+func TestSignalExternalWorkflowTargetMissingOrClosed(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	closedRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-closed", Program: programtest.Noop()})
+	if err := srv.completeWorkflow(closedRunID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, workflowID, runID, wantType string
+	}{
+		{"missing workflow", "ext-signal-nobody", "", execution.ExternalFailureNotFound},
+		{"missing run", "ext-signal-closed", "no-such-run", execution.ExternalFailureNotFound},
+		{"closed current run", "ext-signal-closed", "", execution.ExternalFailureClosed},
+		{"closed run by id", "ext-signal-closed", closedRunID, execution.ExternalFailureClosed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-caller-" + tc.name, Program: programtest.Noop()})
+			completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", tc.workflowID, tc.runID, "go"))
+			failed := externalResult(t, mgr, callerRunID, history.EventSignalExternalWorkflowFailed).SignalExternalWorkflowFailed
+			if failed.Failure == nil || failed.Failure.Type != tc.wantType || !failed.Failure.NonRetryable {
+				t.Fatalf("failure = %+v, want type %s", failed.Failure, tc.wantType)
+			}
+		})
+	}
+}
+
+// 命令属性不合法（目标为空）：这次 WFT 失败，cause 为 bad_external_workflow_attributes，不写 Initiated。
+func TestSignalExternalWorkflowBadAttributes(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-bad", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", "", "", "go"))
+	events, _ := mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventSignalExternalWorkflowInitiated) != 0 {
+		t.Fatal("bad command was recorded")
+	}
+	var cause string
+	for _, event := range events {
+		if event.WorkflowTaskFailed != nil {
+			cause = event.WorkflowTaskFailed.Cause
+		}
+	}
+	if cause != execution.WorkflowTaskFailedCauseBadExternalWorkflowAttributes {
+		t.Fatalf("workflow task failure cause = %q", cause)
+	}
+}
+
+// UpdateWithStartWorkflow 启动新 Run 并接受 Update；handler 完成后调用方得到结果。
+func TestUpdateWithStartWorkflowStartsNewRun(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	registerNoopType(t, srv, "ext-entity")
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "entity-1", "ext-entity", "acquire", ""))
+
+	updateID := execution.ExternalUpdateID(callerRunID, "#ext1")
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-1", updateID)
+	started, _ := countStartedEvents(t, srv, targetRunID)
+	if started != 1 {
+		t.Fatalf("target started events = %d", started)
+	}
+	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", updateID, updateSuccessOutcome(t, map[string]any{"slot": 7}))
+
+	event := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted)
+	if got := event.ExternalWorkflowUpdateCompleted.RunID; got != targetRunID {
+		t.Fatalf("result run = %s, want %s", got, targetRunID)
+	}
+	if out := updateSuccessValue(t, event); out["slot"] != float64(7) {
+		t.Fatalf("result = %v", out)
+	}
+}
+
+// 目标已在运行：UpdateWithStartWorkflow 复用这个 Run，不再启动。
+func TestUpdateWithStartWorkflowReusesRunningRun(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	targetRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-entity-running", Program: programtest.Noop()})
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-caller-2", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID,
+		updateWithStartCommand("#ext1", "ext-entity-running", "ext-entity-running", "acquire", "fixed-id"))
+
+	if got := waitAcceptedUpdate(t, mgr, "ext-entity-running", "fixed-id"); got != targetRunID {
+		t.Fatalf("update accepted on run %s, want running run %s", got, targetRunID)
+	}
+	if started, _ := countStartedEvents(t, srv, targetRunID); started != 1 {
+		t.Fatalf("target started events = %d", started)
+	}
+	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", "fixed-id", updateSuccessOutcome(t, map[string]any{"ok": true}))
+	externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted)
+}
+
+// 多个调用方用同一个 UpdateID：目标只接受一次 Update，完成后每个调用方都得到同一个结果。
+func TestUpdateWithStartWorkflowSharedUpdateManyCallers(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	registerNoopType(t, srv, "ext-entity-shared")
+	callers := make([]string, 3)
+	for i := range callers {
+		callers[i] = startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-shared-caller-" + string(rune('a'+i)), Program: programtest.Noop()})
+		completeWFTWithCommands(t, srv, mgr, callers[i], updateWithStartCommand("#ext1", "entity-shared", "ext-entity-shared", "acquire", "shared"))
+	}
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-shared", "shared")
+	// 等三个调用方的动作都到达目标（同一个 UpdateID 去重，只接受一次）。
+	time.Sleep(50 * time.Millisecond)
+	_, accepted := countStartedEvents(t, srv, targetRunID)
+	if accepted != 1 {
+		t.Fatalf("target accepted %d updates, want 1", accepted)
+	}
+	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", "shared", updateSuccessOutcome(t, map[string]any{"winner": "shared"}))
+	for _, caller := range callers {
+		event := externalResult(t, mgr, caller, history.EventExternalWorkflowUpdateCompleted)
+		if out := updateSuccessValue(t, event); out["winner"] != "shared" {
+			t.Fatalf("caller %s result = %v", caller, out)
+		}
+	}
+}
+
+// handler 失败：调用方得到带 Failure 的结果；validator 拒绝（目标类型不符）同样写回失败。
+func TestUpdateWithStartWorkflowFailures(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	registerNoopType(t, srv, "ext-entity-fail")
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-fail-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID,
+		updateWithStartCommand("#ext1", "entity-fail", "ext-entity-fail", "acquire", "fail-id"),
+		updateWithStartCommand("#ext2", "entity-fail", "other-type", "acquire", "mismatch-id"),
+		updateWithStartCommand("#ext3", "entity-unregistered", "no-such-type", "acquire", "unregistered-id"))
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-fail", "fail-id")
+	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", "fail-id", &protocol.UpdateOutcome{
+		Failure: &protocol.Failure{Message: "no slot", Type: "NoSlot", NonRetryable: true},
+	})
+	waitForEngineEventCount(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted, 3, 5*time.Second)
+	events, _ := mgr.GetEvents(callerRunID)
+	failures := map[string]string{}
+	for _, event := range events {
+		if ev := event.ExternalWorkflowUpdateCompleted; ev != nil {
+			if ev.Outcome == nil || ev.Outcome.Failure == nil {
+				t.Fatalf("%s: outcome %+v is not a failure", ev.ExternalID, ev.Outcome)
+			}
+			failures[ev.ExternalID] = ev.Outcome.Failure.Type
+		}
+	}
+	want := map[string]string{"#ext1": "NoSlot", "#ext2": execution.ExternalFailureRejected, "#ext3": execution.ExternalFailureRejected}
+	for id, typ := range want {
+		if failures[id] != typ {
+			t.Fatalf("failures = %v, want %v", failures, want)
+		}
+	}
+}
+
+// Server 重启：等待 goroutine 随旧 Server 退出；新 Server 的扫描器在行到期时恢复等待，Update 完成后结果仍写回调用方。
+func TestUpdateWithStartWorkflowResultAfterServerRestart(t *testing.T) {
+	ctx := context.Background()
+	mgr := memory.NewExecutionManager()
+	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	entity := &program.WorkflowConfig{Type: "ext-entity-restart", Program: programtest.Noop()}
+	caller := &program.WorkflowConfig{Type: "ext-uws-restart-caller", Program: programtest.Noop()}
+	registerNoopType(t, srv, entity.Type)
+	callerRunID := startReconcileTestRun(t, srv, caller)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "entity-restart", entity.Type, "acquire", "restart-id"))
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-restart", "restart-id")
+	srv.Stop()
+
+	restarted := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk)
+	t.Cleanup(restarted.Stop)
+	completeTargetUpdate(t, restarted, mgr, targetRunID, "acquire", "restart-id", updateSuccessOutcome(t, map[string]any{"slot": 1}))
+	events, _ := mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventExternalWorkflowUpdateCompleted) != 0 {
+		t.Fatal("result written before the restarted server picked the intent up")
+	}
+	clk.Advance(2 * time.Minute)
+	if _, err := restarted.ScanDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	event := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted)
+	if out := updateSuccessValue(t, event); out["slot"] != float64(1) {
+		t.Fatalf("result = %v", out)
+	}
+	tasks, err := mgr.ListDueRunTasks(clk.Now().Add(time.Hour), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		if execution.IsExternalRunTask(task.Kind) {
+			t.Fatalf("external intent %+v left behind", task.RunTaskKey)
+		}
+	}
+}
+
+// 调用方结束后才完成的 Update：结果不再写回，行被删除，目标不受影响。
+func TestUpdateWithStartWorkflowCallerClosedFirst(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	registerNoopType(t, srv, "ext-entity-orphan")
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-orphan-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "entity-orphan", "ext-entity-orphan", "acquire", "orphan-id"))
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-orphan", "orphan-id")
+	if err := srv.completeWorkflow(callerRunID, nil); err != nil {
+		t.Fatal(err)
+	}
+	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", "orphan-id", updateSuccessOutcome(t, map[string]any{"ok": true}))
+	time.Sleep(50 * time.Millisecond)
+	events, _ := mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventExternalWorkflowUpdateCompleted) != 0 {
+		t.Fatal("result written to a closed caller")
+	}
+	if status, _ := srv.GetRunStatus(targetRunID); status != history.StatusRunning {
+		t.Fatalf("target status = %s", status)
+	}
+}
+
+// reset 到外部操作尚未完成的位置被拒绝：新 Run 没有投递意图，结果不会写回。
+func TestResetRejectsPendingExternalOperation(t *testing.T) {
+	events := []history.Event{
+		{ID: 5, SignalExternalWorkflowInitiated: &history.SignalExternalWorkflowInitiatedEvent{ExternalID: "#ext1", WorkflowID: "w", SignalName: "s"}},
+		{ID: 8, ExternalWorkflowSignaled: &history.ExternalWorkflowSignaledEvent{ExternalID: "#ext1", ScheduledEventID: 5}},
+	}
+	if err := execution.CheckPendingExternalOperations(events, 6); err == nil {
+		t.Fatal("reset inside a pending external signal was accepted")
+	}
+	if err := execution.CheckPendingExternalOperations(events, 9); err != nil {
+		t.Fatalf("reset after the result: %v", err)
+	}
+}
+
+// Handler 完成前目标 Run 结束：调用方得到 AcceptedUpdateCompletedWorkflow。
+func TestUpdateWithStartWorkflowTargetClosedBeforeCompletion(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	registerNoopType(t, srv, "ext-entity-closing")
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-closing-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "entity-closing", "ext-entity-closing", "acquire", "closing-id"))
+	targetRunID := waitAcceptedUpdate(t, mgr, "entity-closing", "closing-id")
+	if err := srv.TerminateWorkflow(context.Background(), protocol.DefaultNamespace, "entity-closing", targetRunID, "test"); err != nil {
+		t.Fatal(err)
+	}
+	outcome := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted.Outcome
+	if outcome == nil || outcome.Failure == nil || outcome.Failure.Type != "AcceptedUpdateCompletedWorkflow" {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+}

@@ -135,6 +135,10 @@ func stackTraceSummary(status history.Status, waiting WaitingState) string {
 		return fmt.Sprintf("waiting on timer %s", waiting.TimerID)
 	case WaitingChildWorkflow:
 		return fmt.Sprintf("waiting on child workflow %s", waiting.ChildID)
+	case WaitingExternalSignal:
+		return fmt.Sprintf("waiting for a signal to workflow %s to be delivered", waiting.ChildID)
+	case WaitingExternalUpdate:
+		return fmt.Sprintf("waiting on an update of workflow %s", waiting.ChildID)
 	case WaitingWorkflowTask:
 		return "waiting for next workflow task to be processed"
 	default:

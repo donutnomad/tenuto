@@ -354,6 +354,11 @@ export interface Event {
   workflowSignaled?: { name?: string; input?: Record<string, unknown> }
   workflowUpdateAccepted?: { name?: string; updateId?: string; args?: Payload[] }
   workflowUpdateCompleted?: { name?: string; updateId?: string; outcome?: UpdateOutcome }
+  signalExternalWorkflowInitiated?: { externalId?: string; workflowId?: string; runId?: string; signalName?: string; input?: Record<string, unknown> }
+  externalWorkflowSignaled?: { externalId?: string; scheduledEventId?: number; workflowId?: string; runId?: string }
+  signalExternalWorkflowFailed?: { externalId?: string; scheduledEventId?: number; workflowId?: string; runId?: string; failure?: Failure }
+  externalWorkflowUpdateInitiated?: { externalId?: string; workflowId?: string; workflowType?: string; input?: Record<string, unknown>; updateName?: string; updateId?: string; args?: Payload[] }
+  externalWorkflowUpdateCompleted?: { externalId?: string; scheduledEventId?: number; workflowId?: string; runId?: string; outcome?: UpdateOutcome }
 
   workflowCancellationRequested?: { cause?: string }
   markerRecorded?: { markerName?: string; markerId?: string; value?: Record<string, unknown> }
