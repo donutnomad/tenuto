@@ -59,6 +59,8 @@ func BadCommandAttributesCause(err error) (string, bool) {
 		return WorkflowTaskFailedCauseBadStartChildWorkflowAttributes, true
 	case errors.Is(err, ErrBadRecordMarkerAttributes):
 		return WorkflowTaskFailedCauseBadRecordMarkerAttributes, true
+	case errors.Is(err, ErrBadExternalWorkflowAttributes):
+		return WorkflowTaskFailedCauseBadExternalWorkflowAttributes, true
 	}
 	return "", false
 }
@@ -83,6 +85,13 @@ func CheckCommandPayloadSize(command history.Command, limit int) error {
 		what, payload = "continue-as-new input", command.Input
 	case history.CmdRecordMarker:
 		what, payload = fmt.Sprintf("data of marker %q", command.MarkerName), command.Input
+	case history.CmdSignalExternalWorkflow:
+		what, payload = fmt.Sprintf("input of signal %q to workflow %q", command.Name, command.TargetWorkflowID), command.Input
+	case history.CmdUpdateWithStartWorkflow:
+		if err := protocol.CheckPayloadBytes(fmt.Sprintf("args of update %q to workflow %q", command.Name, command.TargetWorkflowID), command.UpdateArgs.DataSize(), limit); err != nil {
+			return err
+		}
+		what, payload = fmt.Sprintf("start input of workflow %q", command.TargetWorkflowID), command.Input
 	case history.CmdCompleteWorkflow:
 		what, payload = "workflow result", command.Output
 	case history.CmdCompleteWorkflowUpdate:
@@ -117,6 +126,8 @@ func ValidateWorkflowCommand(runID string, command history.Command) error {
 		); err != nil {
 			return fmt.Errorf("%w: %w", ErrBadStartChildWorkflowAttributes, err)
 		}
+	case history.CmdSignalExternalWorkflow, history.CmdUpdateWithStartWorkflow:
+		return validateExternalCommand(runID, command)
 	case history.CmdRecordMarker:
 		if err := errors.Join(
 			protocol.CheckLength("marker name", command.MarkerName, protocol.MaxMarkerNameLength),
@@ -224,6 +235,12 @@ func PrepareWorkflowTask(runID string, commands []history.Command, traceContext 
 			prepared.CommandEvents = append(prepared.CommandEvents, history.NewMarkerRecordedEvent(command.MarkerName, command.MarkerID, command.Input))
 		case history.CmdUpsertSearchAttributes:
 			prepared.CommandEvents = append(prepared.CommandEvents, history.NewSearchAttributesUpsertedEvent(command.Input))
+		case history.CmdSignalExternalWorkflow, history.CmdUpdateWithStartWorkflow:
+			event, err := externalInitiatedEvent(runID, command)
+			if err != nil {
+				return PreparedWorkflowTask{}, err
+			}
+			prepared.CommandEvents = append(prepared.CommandEvents, event)
 		case history.CmdStartChildWorkflow:
 			ref, err := resolver.ChildWorkflowRef(runID, command.WorkflowType)
 			if err != nil {

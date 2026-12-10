@@ -98,6 +98,9 @@ func PlanReset(events []history.Event, req ResetWorkflowRequest) (ResetPoint, er
 	if err := CheckPendingChildWorkflows(events, nodeID); err != nil {
 		return ResetPoint{}, err
 	}
+	if err := CheckPendingExternalOperations(events, nodeID); err != nil {
+		return ResetPoint{}, err
+	}
 	point := ResetPoint{NodeID: nodeID}
 	for _, event := range events {
 		if event.ID == nodeID {

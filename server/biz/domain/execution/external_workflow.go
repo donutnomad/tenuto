@@ -1,0 +1,191 @@
+package execution
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
+)
+
+// ============================================
+// 外部 Workflow 操作：SignalExternalWorkflow 与 UpdateWithStartWorkflow
+// ============================================
+// 命令落成调用方 History 里的 Initiated 事件（命令事件，事件 ID 即调度事件 ID），同一个 WFT 完成事务按 Initiated 写一行
+// 投递意图（L3），种类与键：
+//
+//	种类             行的 run_id  scheduled_event_id   动作
+//	external_signal  调用方 Run   Initiated 事件 ID     向目标写 Signal（RequestID 由调用方 Run 与事件 ID 确定），写回结果
+//	external_update  调用方 Run   Initiated 事件 ID     对目标执行 Update-With-Start（UpdateID 记在 Initiated 里），等 Update
+//	                                                    完成后写回结果
+//
+// Initiated 让 execution state 的 OpenWaits 记一项等待（WaitingExternalSignal / WaitingExternalUpdate），结果事件
+// （ExternalWorkflowSignaled、SignalExternalWorkflowFailed、ExternalWorkflowUpdateCompleted）删除它：动作按它判断还有没有
+// 事要做，不扫描 History。结果事件按调度事件 ID 去重（history.DedupeKey，跨 History 与缓冲区），快路径、扫描器与另一个副本
+// 重复写回只落一条。调用方 Run 结束时行随 DeleteRunTasks 删除，尚未完成的操作不再写回（目标不受影响）。
+//
+// 不另建表：动作需要的目标、名字与参数从 Initiated 事件读取（一次按事件 ID 的点读），Update 的结果从目标 Run 按
+// UpdateID 的去重键索引读取。
+// ============================================
+
+const (
+	// RunTaskExternalSignal 与 RunTaskExternalUpdate 是外部 Workflow 操作的投递意图种类。
+	RunTaskExternalSignal RunTaskKind = "external_signal"
+	RunTaskExternalUpdate RunTaskKind = "external_update"
+)
+
+// IsExternalRunTask 报告 kind 是不是外部 Workflow 操作的种类。
+func IsExternalRunTask(kind RunTaskKind) bool {
+	return kind == RunTaskExternalSignal || kind == RunTaskExternalUpdate
+}
+
+const (
+	WaitingExternalSignal WaitingType = "external_signal"
+	WaitingExternalUpdate WaitingType = "external_update"
+)
+
+// 外部 Workflow 操作失败时结果事件里 Failure.Type 的取值（Update 的 handler 失败与 AcceptedUpdateCompletedWorkflow 沿用目标
+// 给出的 outcome）。
+const (
+	// ExternalFailureNotFound：目标 Workflow ID 没有 Run，或指定的 Run 不存在。
+	ExternalFailureNotFound = "ExternalWorkflowNotFound"
+	// ExternalFailureClosed：Signal 的目标 Run 已结束。
+	ExternalFailureClosed = "ExternalWorkflowClosed"
+	// ExternalFailureRejected：目标拒绝了请求，例如 Workflow 类型不符、类型没有登记、输入不合法、Update 被 validator 拒绝。
+	ExternalFailureRejected = "ExternalWorkflowRequestRejected"
+)
+
+// ErrBadExternalWorkflowAttributes 表示 Workflow 发出的外部 Workflow 命令属性不合法（目标为空、名字为空、超长、
+// 冲突策略不支持）。
+var ErrBadExternalWorkflowAttributes = errors.New("bad external workflow attributes")
+
+// WorkflowTaskFailedCauseBadExternalWorkflowAttributes 是外部 Workflow 命令被拒绝时 WorkflowTaskFailed 的 cause。
+const WorkflowTaskFailedCauseBadExternalWorkflowAttributes = "bad_external_workflow_attributes"
+
+// ExternalRequestID 是 Signal 投递的幂等键：同一次 SignalExternalWorkflow 重复投递只记一条 WorkflowSignaled。
+func ExternalRequestID(callerRunID string, scheduledEventID int64) string {
+	return fmt.Sprintf("external:%s:%d", callerRunID, scheduledEventID)
+}
+
+// ExternalUpdateID 是命令没有给出 UpdateID 时 Server 生成的幂等键：调用方 Run 与调用位置确定一个 Update。
+func ExternalUpdateID(callerRunID, externalID string) string {
+	return callerRunID + "/" + externalID
+}
+
+// ExternalIntentKey 是调用方 Run 上一次外部 Workflow 操作的投递意图的键。
+func ExternalIntentKey(runID string, kind RunTaskKind, scheduledEventID int64) RunTaskKey {
+	return RunTaskKey{RunID: runID, Kind: kind, ScheduledEventID: scheduledEventID}
+}
+
+// validateExternalCommand 校验外部 Workflow 命令的属性。
+func validateExternalCommand(runID string, command history.Command) error {
+	if command.TargetWorkflowID == "" {
+		return fmt.Errorf("%w: %s %s has an empty workflow id", ErrBadExternalWorkflowAttributes, command.Type, command.ExternalID)
+	}
+	if command.Name == "" {
+		return fmt.Errorf("%w: %s %s has an empty signal or update name", ErrBadExternalWorkflowAttributes, command.Type, command.ExternalID)
+	}
+	errs := []error{
+		protocol.CheckLength("external id", command.ExternalID, protocol.MaxActivityIDLength),
+		protocol.CheckLength("workflow id", command.TargetWorkflowID, protocol.MaxWorkflowIDLength),
+		protocol.CheckLength("run id", command.TargetRunID, protocol.MaxWorkflowIDLength),
+	}
+	if command.Type == history.CmdUpdateWithStartWorkflow {
+		if command.WorkflowType == "" {
+			errs = append(errs, errors.New("workflow type is empty"))
+		}
+		updateID := command.UpdateID
+		if updateID == "" {
+			updateID = ExternalUpdateID(runID, command.ExternalID)
+		}
+		_, policyErr := protocol.NormalizeWorkflowIDConflictPolicy(command.WorkflowIDConflictPolicy)
+		errs = append(errs,
+			protocol.CheckLength("workflow type", command.WorkflowType, protocol.MaxWorkflowTypeLength),
+			protocol.CheckLength("update id", updateID, protocol.MaxUpdateIDLength),
+			policyErr,
+		)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("%w: %s %s: %w", ErrBadExternalWorkflowAttributes, command.Type, command.ExternalID, err)
+	}
+	return nil
+}
+
+// externalInitiatedEvent 是外部 Workflow 命令的 Initiated 事件；Update 的参数按规范形式保存，UpdateID 为空时生成。
+func externalInitiatedEvent(runID string, command history.Command) (history.Event, error) {
+	if command.Type == history.CmdSignalExternalWorkflow {
+		return history.NewSignalExternalWorkflowInitiatedEvent(history.SignalExternalWorkflowInitiatedEvent{
+			ExternalID: command.ExternalID, WorkflowID: command.TargetWorkflowID, RunID: command.TargetRunID,
+			SignalName: command.Name, Input: command.Input,
+		}), nil
+	}
+	args := command.UpdateArgs
+	if args == nil {
+		args = protocol.Payloads{}
+	}
+	args, err := protocol.NormalizePayloads(args)
+	if err != nil {
+		return history.Event{}, fmt.Errorf("%w: update %q args: %w", ErrBadExternalWorkflowAttributes, command.Name, err)
+	}
+	updateID := command.UpdateID
+	if updateID == "" {
+		updateID = ExternalUpdateID(runID, command.ExternalID)
+	}
+	return history.NewExternalWorkflowUpdateInitiatedEvent(history.ExternalWorkflowUpdateInitiatedEvent{
+		ExternalID: command.ExternalID, WorkflowID: command.TargetWorkflowID, WorkflowType: command.WorkflowType,
+		Input: command.Input, UpdateName: command.Name, UpdateID: updateID, Args: args,
+	}), nil
+}
+
+// externalRunTaskKind 是外部 Workflow 命令对应的投递意图种类。
+func externalRunTaskKind(command history.Command) RunTaskKind {
+	if command.Type == history.CmdSignalExternalWorkflow {
+		return RunTaskExternalSignal
+	}
+	return RunTaskExternalUpdate
+}
+
+// ExternalOperationPending 报告调用方 Run 上 scheduledEventID 这次外部 Workflow 操作是否还要做：Run 未结束、操作仍在
+// OpenWaits 里（结果还没写回，或写进了缓冲区尚未 flush——此时重做的写回按去重键不落库）。
+func ExternalOperationPending(state *WorkflowExecutionState, scheduledEventID int64) bool {
+	if state == nil || state.IsTerminal() {
+		return false
+	}
+	wait, ok := state.OpenWaits[scheduledEventID]
+	return ok && (wait.Type == WaitingExternalSignal || wait.Type == WaitingExternalUpdate)
+}
+
+// RecordExternalResult 在调用方 Run 的事务里写回外部 Workflow 操作的结果事件。调用方已结束、或这次操作已经有结果时不写；
+// 结果事件按调度事件 ID 去重，重复写回只落一条。返回是否写入：写入时调用方在同一事务里调度 Workflow Task。
+func RecordExternalResult(tx ExecutionTx, run *Run, treeID, branchID string, event history.Event) (bool, error) {
+	state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
+	if err != nil {
+		return false, err
+	}
+	if !ExternalOperationPending(state, event.FlatScheduledEventID()) {
+		return false, nil
+	}
+	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, event)
+	return inserted, err
+}
+
+// CheckPendingExternalOperations 拒绝分叉点上尚未完成的外部 Workflow 操作：reset 出的 Run 没有它们的投递意图，结果不会
+// 写回。与 CheckPendingChildWorkflows 一样按保留的 History 判定。
+func CheckPendingExternalOperations(events []history.Event, resetNodeID int64) error {
+	open := map[int64]bool{}
+	for _, event := range events {
+		if event.ID > resetNodeID {
+			continue
+		}
+		switch {
+		case event.SignalExternalWorkflowInitiated != nil, event.ExternalWorkflowUpdateInitiated != nil:
+			open[event.ID] = true
+		case history.IsExternalWorkflowResultEventType(event.EventType()):
+			delete(open, event.FlatScheduledEventID())
+		}
+	}
+	if len(open) > 0 {
+		return protocol.InvalidRequestf("cannot reset: pending external workflow signals or updates exist at reset point")
+	}
+	return nil
+}

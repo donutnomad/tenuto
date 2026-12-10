@@ -13,12 +13,14 @@ func TestIsBufferableCoversEveryEventType(t *testing.T) {
 		EventWorkflowTaskScheduled, EventWorkflowTaskStarted, EventWorkflowTaskCompleted, EventWorkflowTaskTimedOut, EventWorkflowTaskFailed,
 		EventActivityScheduled, EventActivityCancelRequested, EventTimerScheduled, EventTimerCancelled,
 		EventChildWorkflowStarted, EventChildWorkflowCancelRequested, EventMarkerRecorded, EventWorkflowUpdateCompleted,
+		EventSignalExternalWorkflowInitiated, EventExternalWorkflowUpdateInitiated,
 	}
 	buffered := []EventType{
 		EventWorkflowCancellationRequested, EventActivityStarted, EventActivityAttemptFailed, EventActivityTimedOut,
 		EventActivityCompleted, EventActivityFailed, EventActivityReset, EventActivityCancelled, EventTimerFired,
 		EventChildWorkflowCompleted, EventChildWorkflowFailed, EventChildWorkflowCancelled, EventChildWorkflowTerminated,
 		EventWorkflowSignaled, EventWorkflowUpdateAccepted, EventSearchAttributesUpserted,
+		EventExternalWorkflowSignaled, EventSignalExternalWorkflowFailed, EventExternalWorkflowUpdateCompleted,
 	}
 	for _, typ := range notBuffered {
 		if IsBufferable(typ) {

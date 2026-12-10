@@ -197,6 +197,12 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 			if err == nil {
 				err = enqueueChildIntent(tx, ChildStartIntentKey(run.ID, inserted.EventID), run, now)
 			}
+		case history.CmdSignalExternalWorkflow, history.CmdUpdateWithStartWorkflow:
+			// 外部 Workflow 操作的投递意图（external_workflow.go）：提交后由快路径执行，没有做完时由扫描器执行。
+			err = tx.UpsertRunTask(&RunTask{
+				RunTaskKey: ExternalIntentKey(run.ID, externalRunTaskKind(command), inserted.EventID),
+				Namespace:  run.Namespace, FireAt: now.Add(RunTaskFastPathGrace),
+			})
 		}
 		if err != nil {
 			return WorkflowTaskCompletionResult{}, err

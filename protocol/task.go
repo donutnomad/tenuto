@@ -57,6 +57,9 @@ type Task struct {
 	HeartbeatTimeout       time.Duration     `json:"heartbeat_timeout,omitempty"`
 	LastHeartbeatDetails   map[string]any    `json:"last_heartbeat_details,omitempty"`
 	TraceContext           map[string]string `json:"trace_context,omitempty"`
+	// ServerCapabilities 是派发 Workflow Task 的 Server 声明的能力（如 ServerCapabilityExternalWorkflowV1），Worker 据此
+	// 判断能否提交较新的命令。
+	ServerCapabilities []string `json:"server_capabilities,omitempty"`
 }
 
 // TaskLease 是队列交给 Worker 的一次任务租约。Token 是队列的租约凭据，Ack/Nack 时原样带回；

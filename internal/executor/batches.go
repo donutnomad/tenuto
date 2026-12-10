@@ -55,5 +55,7 @@ func IsCommandEvent(event history.Event) bool {
 		event.ChildWorkflowCancelRequested != nil ||
 		event.MarkerRecorded != nil ||
 		event.WorkflowUpdateCompleted != nil ||
+		event.SignalExternalWorkflowInitiated != nil ||
+		event.ExternalWorkflowUpdateInitiated != nil ||
 		history.IsChangeVersionUpsert(event)
 }

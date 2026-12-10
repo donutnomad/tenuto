@@ -63,7 +63,7 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 - 不兼容：删字段、改 JSON 名、改类型；数值只接受无损放宽（`int32` → `int64`、32 位以内整数 → `float64`、`float32` → `float64`），`int64` ↔ `float64` 不兼容；`*T` → `T` 不兼容，`T` → `*T` 兼容。一侧是 `any` / `map[string]any` 不判定。
 - 不兼容时不换版，内容保持当前版本，`ConfigError`：`auto upgrade to <version> refused: payloads recorded in history cannot be read by the candidate program: <位置>: <旧类型> -> <新类型>: <字段路径>: <原因>; ...`。处理：`SetRunPolicy(..., pinned)` 在当前内容上跑完；或发布能读回的版本后 `SetRunPolicy(..., auto_upgrade)`。
 - 当前内容或 History 读不到时本次不换版、不暂停；对照结果按版本对缓存。
-- 解码目标的识别：future 追溯到直接调用、变量、future 切片元素、同包函数的 future 参数、Selector `AddFuture` / `AddSignalFuture` / `AddChildFuture` 回调的参数；名字折叠常量（字面量、Go 常量、只赋同一常量的变量、常量 `+` 拼接、常量实参的 `fmt.Sprintf`、各调用处同值的函数参数）；类型取 `var v T`、`v := T{...}`、同包函数返回值（含多返回值）、变量复制、字段访问、入口参数。变量按作用域查找（每个闭包一层）。`AddReceive` 的 Channel 值与 Query 参数不进 History，不检查。
+- 解码目标的识别：future 追溯到直接调用、变量、future 切片元素、同包函数的 future 参数、Selector `AddFuture` / `AddSignalFuture` / `AddChildFuture` / `AddExternalFuture` 回调的参数（`UpdateWithStartWorkflow` 的结果按 Update 名检查）；名字折叠常量（字面量、Go 常量、只赋同一常量的变量、常量 `+` 拼接、常量实参的 `fmt.Sprintf`、各调用处同值的函数参数）；类型取 `var v T`、`v := T{...}`、同包函数返回值（含多返回值）、变量复制、字段访问、入口参数。变量按作用域查找（每个闭包一层）。`AddReceive` 的 Channel 值与 Query 参数不进 History，不检查。
 - 位置或类型无法确定的解码处（名字取自输入、类型来自宿主函数返回值等）按种类保守判定：两份 Program 里该种类未确定解码处的类型 JSON 结构不同（类型未知时类型表里任一结构不同），且 History 里有这种载荷，就不换版并暂停，`ConfigError`：`auto upgrade to <version> refused: the payload check cannot prove that payloads recorded in history stay readable: <current|candidate> program: <载荷> decoded into <类型> at <WLang 路径> (<原因>); <种类> types differ between the two versions; ...`。类型结构全部相同（只改包名）时不暂停。处理同上，或把名字改成常量、写明变量类型。规则比较类型、不比较代码：未确定解码处换成另一个结构未变的已有类型时检查不到。
 
 字段改名的三步发布（`order_id` → `orderId`）：

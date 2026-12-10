@@ -89,6 +89,7 @@ export default defineConfig({
           { text: "Query", link: "/develop/queries" },
           { text: "Typed Update", link: "/develop/updates" },
           { text: "Child Workflow", link: "/develop/child-workflows" },
+          { text: "外部 Workflow：Signal 与 Update", link: "/develop/external-workflows" },
           { text: "Continue-As-New", link: "/develop/continue-as-new" },
           { text: "Agent Skill", link: "/develop/agent-skill" },
         ],

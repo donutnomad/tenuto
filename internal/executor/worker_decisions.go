@@ -97,6 +97,9 @@ func reportIncrementalTaskResult(taskCtx, runtimeCtx context.Context, task proto
 		if errors.Is(result.Err, protocol.ErrPayloadTooLarge) {
 			return reportCommandsTooLarge(runtimeCtx, task, backend, result.Err)
 		}
+		if errors.Is(result.Err, ErrServerUnsupportedCommand) {
+			return reportServerUnsupported(runtimeCtx, task, backend, result.Err)
+		}
 		return WorkflowTaskResult{ReportErr: result.Err}
 	case IncrementalTaskCacheFailure:
 		return WorkflowTaskResult{Outcome: "error", Error: result.Err, ReportErr: result.Err}

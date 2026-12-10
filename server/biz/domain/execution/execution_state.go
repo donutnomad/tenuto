@@ -426,6 +426,12 @@ func applyWaitingEvent(state *WorkflowExecutionState, event history.Event) {
 		delete(state.OpenWaits, event.ChildWorkflowCancelled.ScheduledEventID)
 	case event.ChildWorkflowTerminated != nil:
 		delete(state.OpenWaits, event.ChildWorkflowTerminated.ScheduledEventID)
+	case event.SignalExternalWorkflowInitiated != nil:
+		state.OpenWaits[event.ID] = WaitingState{Type: WaitingExternalSignal, ChildID: event.SignalExternalWorkflowInitiated.WorkflowID, ScheduledEventID: event.ID}
+	case event.ExternalWorkflowUpdateInitiated != nil:
+		state.OpenWaits[event.ID] = WaitingState{Type: WaitingExternalUpdate, ChildID: event.ExternalWorkflowUpdateInitiated.WorkflowID, ScheduledEventID: event.ID}
+	case history.IsExternalWorkflowResultEventType(event.EventType()):
+		delete(state.OpenWaits, event.FlatScheduledEventID())
 	case history.IsWorkflowTerminalEventType(event.EventType()):
 		// 结束时仍 open 的 Workflow Task 随 Run 关闭，不再出现在 open WFT 投影里。
 		maps.DeleteFunc(state.OpenWaits, func(_ int64, waiting WaitingState) bool { return waiting.Type == WaitingWorkflowTask })

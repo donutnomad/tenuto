@@ -10,6 +10,8 @@ status: Stable
 
 Update-With-Start 在一次原子操作中完成“启动或复用 Workflow”与“发送 Update”。它适合 HTTP POST 需要同步返回初始化结果，同时 Workflow 在后台继续运行的业务。
 
+在 Workflow 里对另一个 Workflow 执行 Update-With-Start 用 `workflow.UpdateWithStartWorkflow`，语义与本页相同，见[外部 Workflow](/develop/external-workflows)。
+
 ## Workflow Handler
 
 ```go

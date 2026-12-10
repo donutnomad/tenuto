@@ -26,6 +26,8 @@ const (
 	PayloadSideEffect        PayloadPositionKind = "side effect"
 	PayloadMutableSideEffect PayloadPositionKind = "mutable side effect"
 	PayloadErrorDetail       PayloadPositionKind = "error detail"
+	// PayloadExternalUpdateResult 是 UpdateWithStartWorkflow 的 Update 结果，按 Update 名区分。
+	PayloadExternalUpdateResult PayloadPositionKind = "external update result"
 )
 
 // PayloadPosition 标识 History 里的一类载荷：Name 是 Signal 名、Activity type、子 Workflow Type、Update 名或
@@ -57,6 +59,8 @@ func (p PayloadPosition) String() string {
 		return fmt.Sprintf("mutable side effect %q", p.Name)
 	case PayloadErrorDetail:
 		return "application error detail"
+	case PayloadExternalUpdateResult:
+		return fmt.Sprintf("result of external update %q", p.Name)
 	}
 	return string(p.Kind) + " " + p.Name
 }
@@ -393,14 +397,16 @@ type payloadScan struct {
 
 var futureHostCalls = map[string]bool{
 	"ExecuteActivity": true, "ExecuteChildWorkflow": true, "WaitSignal": true, "SideEffect": true, "MutableSideEffect": true,
+	"UpdateWithStartWorkflow": true,
 }
 
 // selectorFutureCases 是 Selector 加入 future case 的方法；实参是 [selector, ctx, future, callback]。
-var selectorFutureCases = map[string]bool{"AddFuture": true, "AddSignalFuture": true, "AddChildFuture": true}
+var selectorFutureCases = map[string]bool{"AddFuture": true, "AddSignalFuture": true, "AddChildFuture": true, "AddExternalFuture": true}
 
 // futureKinds 是 future 类型对应的载荷种类；SideEffectFuture 可能是 SideEffect 或 MutableSideEffect，种类未知。
 var futureKinds = map[string]PayloadPositionKind{
 	"workflow.SignalFuture": PayloadSignal, "workflow.ActivityFuture": PayloadActivityResult, "workflow.ChildWorkflowFuture": PayloadChildResult,
+	"workflow.ExternalWorkflowFuture": PayloadExternalUpdateResult,
 }
 
 func (s *payloadScan) walk(node any, path string, scope int) {
@@ -650,6 +656,14 @@ func (s *payloadScan) resultPosition(call scopedCall) (PayloadPosition, string) 
 		return PayloadPosition{Kind: PayloadActivityResult}, "the activity is not a registered function or a constant type"
 	case "SideEffect":
 		return PayloadPosition{Kind: PayloadSideEffect}, ""
+	case "UpdateWithStartWorkflow":
+		// 实参是 [ctx, opts, updateName, args...]。
+		if len(call.args) >= 3 {
+			if name, ok := s.constString(scopedExpr{expr: call.args[2], scope: call.scope}, nil); ok {
+				return PayloadPosition{Kind: PayloadExternalUpdateResult, Name: name}, ""
+			}
+		}
+		return PayloadPosition{Kind: PayloadExternalUpdateResult}, "the update name is not a constant"
 	}
 	kind := map[string]PayloadPositionKind{
 		"ExecuteChildWorkflow": PayloadChildResult, "WaitSignal": PayloadSignal, "MutableSideEffect": PayloadMutableSideEffect,

@@ -86,6 +86,27 @@ func (e *WorkflowExecutor) applyBatch(events []history.Event) {
 			}
 			e.childFailures[ev.ChildID] = &protocol.Failure{Message: reason}
 			delete(e.childStarted, ev.ChildID)
+		} else if ev := event.SignalExternalWorkflowInitiated; ev != nil {
+			e.externalInitiated[ev.ExternalID] = true
+		} else if ev := event.ExternalWorkflowUpdateInitiated; ev != nil {
+			e.externalInitiated[ev.ExternalID] = true
+			e.externalUpdateNames[ev.ExternalID] = ev.UpdateName
+		} else if ev := event.ExternalWorkflowSignaled; ev != nil {
+			e.externalResults[ev.ExternalID] = externalResult{}
+		} else if ev := event.SignalExternalWorkflowFailed; ev != nil {
+			if ev.Failure == nil {
+				e.evalErr = fmt.Errorf("SignalExternalWorkflowFailed event %d has no failure payload", event.ID)
+				return
+			}
+			e.externalResults[ev.ExternalID] = externalResult{failure: ev.Failure}
+		} else if ev := event.ExternalWorkflowUpdateCompleted; ev != nil {
+			result, err := externalUpdateResult(ev.Outcome)
+			if err != nil {
+				e.evalErr = fmt.Errorf("ExternalWorkflowUpdateCompleted event %d: %w", event.ID, err)
+				return
+			}
+			result.out = e.normalizePayload(program.PayloadExternalUpdateResult, e.externalUpdateNames[ev.ExternalID], result.out)
+			e.externalResults[ev.ExternalID] = result
 		} else if ev := event.ActivityScheduled; ev != nil {
 			e.bindActivityScheduled(ev.ActivityID, event.ID)
 			e.activityTypes[event.ID] = ev.ActivityType

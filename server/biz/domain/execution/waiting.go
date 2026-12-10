@@ -11,6 +11,8 @@ const (
 	WaitingChildWorkflow WaitingType = "child_workflow"
 )
 
+// WaitingState 是 Run 的一项等待。ChildID 对子 Workflow 是 Child ID，对外部 Workflow 操作（WaitingExternalSignal、
+// WaitingExternalUpdate）是目标 Workflow ID。
 type WaitingState struct {
 	Type             WaitingType `json:"type,omitempty"`
 	ActivityID       string      `json:"activity_id,omitempty"`

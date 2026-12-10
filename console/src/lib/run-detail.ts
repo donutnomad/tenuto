@@ -30,8 +30,13 @@ export const RUN_DETAIL_EVENT_CATEGORIES: Record<string, EventType[]> = {
     "childWorkflowTerminated",
     "childWorkflowCancelRequested",
   ],
-  Signal: ["workflowSignaled"],
-  Update: ["workflowUpdateAccepted", "workflowUpdateCompleted"],
+  Signal: ["workflowSignaled", "signalExternalWorkflowInitiated", "externalWorkflowSignaled", "signalExternalWorkflowFailed"],
+  Update: [
+    "workflowUpdateAccepted",
+    "workflowUpdateCompleted",
+    "externalWorkflowUpdateInitiated",
+    "externalWorkflowUpdateCompleted",
+  ],
   Other: [
     "markerRecorded",
     "searchAttributesUpserted",

@@ -159,7 +159,7 @@ func (Channel) Close(ctx Context) {
 }
 
 // Selector 同时等待多个 channel 与 future：按声明顺序检查各 case，执行第一个 ready 的 case 的回调，
-// 可以带 default。future case 按 future 类型分成 AddFuture（Activity）、AddSignalFuture 与 AddChildFuture。
+// 可以带 default。future case 按 future 类型分成 AddFuture（Activity）、AddSignalFuture、AddChildFuture 与 AddExternalFuture。
 type Selector struct{}
 
 // NewSelector 创建一个空 Selector。
@@ -195,6 +195,12 @@ func (Selector) AddSignalFuture(ctx Context, f SignalFuture, cb func(f SignalFut
 // 结束（完成或失败）时回调 cb(f)。
 func (Selector) AddChildFuture(ctx Context, f ChildWorkflowFuture, cb func(f ChildWorkflowFuture)) Selector {
 	panic("workflow.Selector.AddChildFuture is a definition marker")
+}
+
+// AddExternalFuture 追加一个外部 Workflow future case：f（SignalExternalWorkflow 或 UpdateWithStartWorkflow 的返回值）
+// 结束（成功或失败）时回调 cb(f)，回调里用 f.Get 取结果。
+func (Selector) AddExternalFuture(ctx Context, f ExternalWorkflowFuture, cb func(f ExternalWorkflowFuture)) Selector {
+	panic("workflow.Selector.AddExternalFuture is a definition marker")
 }
 
 // AddDefault 注册 default 分支：Select 时没有 case ready 就立即执行 f。
@@ -404,6 +410,61 @@ func ExecuteChildWorkflow(ctx Context, workflowType string, input any, opts ...C
 // Get 等子 Workflow 结束：成功时把结果解码进 out，失败时返回它的错误。
 func (ChildWorkflowFuture) Get(ctx Context, out any) error {
 	panic("workflow.ChildWorkflowFuture.Get is a definition marker")
+}
+
+// ExternalWorkflowFuture 是 SignalExternalWorkflow 与 UpdateWithStartWorkflow 返回的结果句柄。
+type ExternalWorkflowFuture struct{}
+
+// SignalExternalWorkflow 向同 namespace 里 Workflow ID 为 workflowID 的另一个 Workflow 发名为 signalName 的 Signal，
+// arg 是 Signal 的参数（结构体或 map，与客户端 SignalWorkflow 的参数相同）。runID 为空表示目标当前运行中的 Run。
+//
+// 调用即提交命令，不等待；Future.Get(ctx, nil) 在 Signal 写入目标 Run 后返回 nil，目标不存在或已结束时返回错误。
+// 调用方的 Run 先结束（完成、失败、continue-as-new、终止）时尚未投递的 Signal 不再投递，需要确保送达时先 Get 再结束。
+// ctx 被取消时 Future 以取消错误返回，已提交的 Signal 照常投递。
+func SignalExternalWorkflow(ctx Context, workflowID, runID, signalName string, arg any) ExternalWorkflowFuture {
+	panic("workflow.SignalExternalWorkflow is a definition marker")
+}
+
+// WorkflowIDConflictPolicy 定义在 protocol，这里保留 SDK 对外路径。
+type WorkflowIDConflictPolicy = protocol.WorkflowIDConflictPolicy
+
+// WorkflowIDConflictPolicyUseExisting 在目标 Workflow ID 运行中的 Run 上执行 Update（UpdateWithStartWorkflow 的唯一策略，
+// 空值按它处理）。
+const WorkflowIDConflictPolicyUseExisting = protocol.WorkflowIDConflictPolicyUseExisting
+
+// UpdateWithStartWorkflowOptions 是 UpdateWithStartWorkflow 的目标与启动规格。
+type UpdateWithStartWorkflowOptions struct {
+	// WorkflowID 是目标 Workflow ID（必填），通常按业务键拼出，例如 "custodian.multisig-impl/<business>/<chain>"。
+	WorkflowID string
+	// WorkflowType 是没有运行中的 Run 时启动的 Workflow 类型（必填）；已有运行中的 Run 时它的类型必须相同。
+	WorkflowType string
+	// Input 是启动输入（结构体或 map），只在启动新 Run 时使用。
+	Input any
+	// WorkflowIDConflictPolicy 只能是 WorkflowIDConflictPolicyUseExisting（空值相同）。
+	WorkflowIDConflictPolicy WorkflowIDConflictPolicy
+	// UpdateID 是 Update 的幂等键：为空时由 Server 按调用方 Run 与调用位置生成，每个调用方一个 Update。几个调用方
+	// 给出同一个 UpdateID 时它们等的是同一次 Update（handler 只执行一次），都拿到它的结果。
+	UpdateID string
+}
+
+// UpdateWithStartWorkflow 对 opts.WorkflowID 执行名为 updateName 的 Update，args 是 handler 的业务参数：目标有运行中的
+// Run 时在它上面执行，没有时按 opts.WorkflowType 与 opts.Input 启动再执行，语义与客户端 UpdateWithStartWorkflow 相同。
+// 目标 Run 由 Server 启动，不是调用方的子 Workflow：调用方结束不影响它。
+//
+// 调用即提交命令，不等待；Future.Get(ctx, &out) 等 Update 完成，把 handler 的结果解码进 out（结构体或 map[string]any，
+// handler 只返回 error 时传 nil）。Update 被拒绝、handler 返回错误、目标 Run 在 Update 完成前结束或无法启动时返回
+// 对应的错误。handler 可以长时间阻塞（例如 workflow.Await 到某个事件），调用方一直等；结果写进调用方的 History，
+// Server 重启或换 Worker 之后照常送达。ctx 被取消时 Future 以取消错误返回，目标上的 Update 不受影响。
+//
+// Temporal 不支持在 Workflow 里发 Update（它用 Nexus 解决跨 Workflow 调用），这是 Tenuto 的扩展。
+func UpdateWithStartWorkflow(ctx Context, opts UpdateWithStartWorkflowOptions, updateName string, args ...any) ExternalWorkflowFuture {
+	panic("workflow.UpdateWithStartWorkflow is a definition marker")
+}
+
+// Get 等外部 Workflow 操作结束：Signal 已投递或 Update 已完成时返回 nil，Update 的结果解码进 out（Signal 传 nil）；
+// 失败时返回它的错误。
+func (ExternalWorkflowFuture) Get(ctx Context, out any) error {
+	panic("workflow.ExternalWorkflowFuture.Get is a definition marker")
 }
 
 // ContinueAsNew 声明当前 Run 关闭并创建下一代 Run。workflowType 是下一代的类型，空字符串沿用当前类型；

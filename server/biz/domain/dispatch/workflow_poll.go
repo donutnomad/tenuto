@@ -34,6 +34,7 @@ func PrepareWorkflowTask(task protocol.Task, run WorkflowTaskRun, worker Workflo
 	task.WorkflowType = run.WorkflowType
 	task.ProgramVersion = run.ProgramVersion
 	task.ExecutorABIVersion = executorABI
+	task.ServerCapabilities = []string{protocol.ServerCapabilityExternalWorkflowV1}
 	// Program 版本是内容寻址的，同一 Workflow 类型加版本就唯一确定可执行内容。
 	task.ArtifactFingerprint = run.WorkflowType + "@" + run.ProgramVersion
 	task.WorkerIdentity = worker.Identity

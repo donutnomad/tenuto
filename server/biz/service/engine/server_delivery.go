@@ -473,6 +473,8 @@ func (s *Server) deliverRunTasks(ctx context.Context, tasks []*execution.RunTask
 			s.settleRunTaskDelivery(task, s.dispatchWorkflowTask(ctx, workflowTaskOfIntent(task)))
 		case execution.RunTaskActivityTask:
 			s.deliverActivityTask(ctx, task)
+		case execution.RunTaskExternalSignal, execution.RunTaskExternalUpdate:
+			s.deliverExternalTask(task)
 		}
 	}
 }

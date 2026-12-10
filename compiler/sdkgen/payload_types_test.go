@@ -154,3 +154,50 @@ func TestPayloadTypesOnGeneratedForms(t *testing.T) {
 		t.Fatalf("PayloadTypes() unresolved = %q\nwant %q", unresolved, wantUnresolved)
 	}
 }
+
+const externalUpdateSrc = `package waiter
+
+import workflow "github.com/donutnomad/tenuto/sdk/workflow"
+
+type Slot struct {
+	Result string ` + "`json:\"result\"`" + `
+}
+
+func Waiter(ctx workflow.Context, in map[string]any) (Slot, error) {
+	var got Slot
+	err := workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOptions{WorkflowID: "e", WorkflowType: "entity"}, "wait-result").Get(ctx, &got)
+	sel := workflow.NewSelector(ctx)
+	sel.AddExternalFuture(ctx, workflow.UpdateWithStartWorkflow(ctx, workflow.UpdateWithStartWorkflowOptions{WorkflowID: "e", WorkflowType: "entity"}, "peek"), func(f workflow.ExternalWorkflowFuture) {
+		var peek Slot
+		_ = f.Get(ctx, &peek)
+	})
+	sel.Select(ctx)
+	_ = workflow.SignalExternalWorkflow(ctx, "e", "", "finish", got).Get(ctx, nil)
+	return got, err
+}
+`
+
+// UpdateWithStartWorkflow 的结果按 Update 名记为载荷位置，Selector 回调里的 Get 追溯到加入的 future。
+func TestPayloadTypesOnExternalUpdate(t *testing.T) {
+	result, err := GenerateFromSource([]byte(externalUpdateSrc), Options{WorkflowType: "waiter", FuncName: "Waiter", Filename: "waiter.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, err := programpkg.PayloadTypes(result.Workflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]string{}
+	for position, decoded := range types.Positions {
+		for _, item := range decoded {
+			got[position.String()] = append(got[position.String()], item.Name)
+		}
+	}
+	want := map[string][]string{
+		`result of external update "wait-result"`: {"waiter.Slot"},
+		`result of external update "peek"`:        {"waiter.Slot"},
+	}
+	if !reflect.DeepEqual(got, want) || len(types.Unresolved) != 0 {
+		t.Fatalf("PayloadTypes() positions = %v unresolved = %v\nwant %v", got, types.Unresolved, want)
+	}
+}

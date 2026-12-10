@@ -120,6 +120,10 @@ func Account(ctx workflow.Context, in Input) (Output, error) {
 
 调用方把 Update ID 同时作为 Handler 的参数传入（如上例的 `id`）。表随 Continue-As-New 增长，按业务需要裁剪（例如只保留最近一段时间或最近 N 个 ID）。
 
+### 从另一个 Workflow 调用
+
+Workflow 里用 `workflow.UpdateWithStartWorkflow` 对另一个 Workflow 执行 Update-With-Start，结果持久写回调用方的 History。这是 Tenuto 的扩展，Temporal 不允许从 Workflow 发送 Update。见[外部 Workflow](/develop/external-workflows#updatewithstartworkflow)。
+
 ## Await 与 Activity
 
 Handler 可以使用 `workflow.Await`、Activity Future、Timer、Channel、Selector 和 `workflow.Go`。Await 条件需要由后续 Signal、Timer、Activity 或其他 Update 推进。

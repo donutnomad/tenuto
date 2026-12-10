@@ -156,7 +156,10 @@ func RunIncrementalTask(ctx, runtimeCtx context.Context, task protocol.Task, opt
 		}
 		return IncrementalTaskResult{Failure: sessionFailureKind(err), Err: err}
 	}
-	err = protocol.CheckWorkflowTaskCommandsSize(result.Commands)
+	err = CheckServerCommands(task, result.Commands)
+	if err == nil {
+		err = protocol.CheckWorkflowTaskCommandsSize(result.Commands)
+	}
 	var ack history.WorkflowTaskCompletionAck
 	if err == nil {
 		ack, err = opts.Complete(runtimeCtx, task, result)

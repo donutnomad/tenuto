@@ -17,6 +17,10 @@ const (
 	CmdScheduleActivity   CommandType = "ScheduleActivity"   // 调度一个 activity（→ ActivityScheduled + 投 activity 队列）
 	CmdScheduleTimer      CommandType = "ScheduleTimer"      // 启动一个 durable 定时器（→ TimerScheduled）
 	CmdStartChildWorkflow CommandType = "StartChildWorkflow" // 启动子 workflow（→ ChildWorkflowStarted + 建子 Run）
+	// 向另一个 Workflow 发 Signal（→ SignalExternalWorkflowInitiated；投递后 ExternalWorkflowSignaled 或 SignalExternalWorkflowFailed）
+	CmdSignalExternalWorkflow CommandType = "SignalExternalWorkflow"
+	// 对另一个 Workflow 执行 Update-With-Start（→ ExternalWorkflowUpdateInitiated；Update 结束后 ExternalWorkflowUpdateCompleted）
+	CmdUpdateWithStartWorkflow CommandType = "UpdateWithStartWorkflow"
 
 	// ── 取消已发起的异步动作（作用域被取消时产生）────────────────
 	CmdRequestCancelActivity      CommandType = "RequestCancelActivity"      // 请求取消 activity（→ ActivityCancelRequested；未开始的立即 ActivityCancelled）
@@ -76,6 +80,15 @@ type Command struct {
 	ChildID      string // StartChildWorkflow / RequestCancelChildWorkflow 用：子工作流的稳定 ID
 	// ParentClosePolicy 是 StartChildWorkflow 的父关闭策略；空值表示 Terminate。
 	ParentClosePolicy protocol.ParentClosePolicy
+
+	// SignalExternalWorkflow / UpdateWithStartWorkflow 用：ExternalID 是调用在 Workflow 代码里的确定性位置，
+	// TargetWorkflowID 与 TargetRunID 是目标（RunID 为空表示当前运行中的 Run，只用于 Signal）。Signal 名与
+	// Update 名放在 Name，Signal 参数与启动输入放在 Input，Update 参数放在 UpdateArgs，UpdateID 为空时由 Server 生成。
+	ExternalID               string
+	TargetWorkflowID         string
+	TargetRunID              string
+	UpdateArgs               protocol.Payloads
+	WorkflowIDConflictPolicy protocol.WorkflowIDConflictPolicy
 
 	Input  map[string]any // 输入载荷（activity input / child input / marker value 等）
 	Output map[string]any // 输出载荷（CompleteWorkflow 的结果）

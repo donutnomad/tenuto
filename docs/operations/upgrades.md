@@ -155,6 +155,19 @@ SELECT COUNT(*) FROM tenuto_execution_states WHERE sticky_expires_at IS NOT NULL
 SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 ```
 
+### 外部 Workflow 操作（v1.2.0，无迁移）
+
+[`workflow.SignalExternalWorkflow` 与 `workflow.UpdateWithStartWorkflow`](/develop/external-workflows) 新增两种命令、五种事件与 `tenuto_run_tasks` 的两个种类（`external_signal`、`external_update`）。表结构不变。
+
+| 顺序 | 内容 |
+| --- | --- |
+| 1 | 全部 Server 副本（含独立 Workflow Worker 所连的副本）升级到 v1.2.0。只升级 Server 时行为不变 |
+| 2 | 发布使用这两个 API 的 Workflow 代码（Worker 与 Program） |
+
+- 新 Worker 遇到旧 Server：Server 在派发的 Workflow Task 里声明 `external-workflow-v1` 能力，旧 Server 不声明。Worker 不把这两种命令提交给不声明的 Server，Workflow Task 以 `workflow_panic` 失败，原因 `... requires a Tenuto Server that declares "external-workflow-v1"; upgrade every Server replica ...`，Run 显示 Blocked；Server 升级后按退避自动继续。旧 Server 不校验命令种类，Worker 侧的这道检查保证命令不会被无声丢弃。
+- 滚动期间：旧副本的扫描器遇到 `external_signal`、`external_update` 行只记 WARN 并推后 1 分钟，由新副本执行。
+- 回滚：只有在没有 Run 的 History 记有这些事件时才能回滚到 v1.2.0 之前的版本。旧版本不认识这些事件与投递意图：记过它们的 Run 不能在旧版本上正确重放，未完成的操作不再推进。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

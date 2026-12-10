@@ -107,6 +107,15 @@ func (s *Server) scanDeliveries(ctx context.Context, now time.Time) (DueScanResu
 			errs = append(errs, err)
 			break
 		}
+		if execution.IsExternalRunTask(task.Kind) {
+			done, err := s.scanExternalRunTask(ctx, task, now)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("scan %s intent of run %s at event %d: %w", task.Kind, task.RunID, task.ScheduledEventID, err))
+			} else if done {
+				result.ChildActions++
+			}
+			continue
+		}
 		if execution.IsChildRunTask(task.Kind) {
 			// 失败的退避由 scanChildRunTask 自己记账，不走下面的固定推后。
 			done, err := s.scanChildRunTask(ctx, task, now)

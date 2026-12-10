@@ -94,6 +94,9 @@ type Server struct {
 	dueInFlight          *dueInFlightSet
 	dueSaturatedLoggedAt atomic.Int64
 
+	// externalWaiters 是本进程里正在等外部 Update 完成的投递意图（RunTaskKey），每行至多一个等待 goroutine，见 server_external.go。
+	externalWaiters sync.Map
+
 	// mu 保护 workflowWorkers。
 	mu sync.Mutex
 
