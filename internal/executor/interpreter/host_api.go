@@ -85,11 +85,15 @@ var hostTypeBindings = []struct {
 	{alias: "workflow.ActivityFuture", value: ActivityFuture{}},
 	{alias: "workflow.SignalFuture", value: SignalFuture{}},
 	{alias: "workflow.ChildWorkflowFuture", value: ChildWorkflowFuture{}},
+	{value: ExternalWorkflowFuture{}},
+	{alias: "workflow.ExternalWorkflowFuture", value: ExternalWorkflowFuture{}},
 	{value: selectorHandle{}},
 	{value: workflow.ActivityOptions{}},
 	{alias: "workflow.ActivityOptions", value: workflow.ActivityOptions{}},
 	{value: workflow.ChildWorkflowOptions{}},
 	{alias: "workflow.ChildWorkflowOptions", value: workflow.ChildWorkflowOptions{}},
+	{value: workflow.UpdateWithStartWorkflowOptions{}},
+	{alias: "workflow.UpdateWithStartWorkflowOptions", value: workflow.UpdateWithStartWorkflowOptions{}},
 	{value: workflow.RetryPolicy{}},
 	{alias: "workflow.RetryPolicy", value: workflow.RetryPolicy{}},
 	{alias: "time.Time", value: workflowTime{}},
@@ -97,14 +101,15 @@ var hostTypeBindings = []struct {
 
 // hostSymbols 是 workflow 源码可直接引用的 SDK 常量。
 var hostSymbols = map[string]any{
-	"workflow.ParentClosePolicyTerminate":     workflow.ParentClosePolicyTerminate,
-	"workflow.ParentClosePolicyRequestCancel": workflow.ParentClosePolicyRequestCancel,
-	"workflow.ParentClosePolicyAbandon":       workflow.ParentClosePolicyAbandon,
-	"workflow.TimeoutTypeScheduleToStart":     string(workflow.TimeoutTypeScheduleToStart),
-	"workflow.TimeoutTypeStartToClose":        string(workflow.TimeoutTypeStartToClose),
-	"workflow.TimeoutTypeScheduleToClose":     string(workflow.TimeoutTypeScheduleToClose),
-	"workflow.TimeoutTypeHeartbeat":           string(workflow.TimeoutTypeHeartbeat),
-	"workflow.ErrCanceled":                    types.NewValue(types.TError, workflow.ErrCanceled),
+	"workflow.ParentClosePolicyTerminate":          workflow.ParentClosePolicyTerminate,
+	"workflow.ParentClosePolicyRequestCancel":      workflow.ParentClosePolicyRequestCancel,
+	"workflow.ParentClosePolicyAbandon":            workflow.ParentClosePolicyAbandon,
+	"workflow.WorkflowIDConflictPolicyUseExisting": workflow.WorkflowIDConflictPolicyUseExisting,
+	"workflow.TimeoutTypeScheduleToStart":          string(workflow.TimeoutTypeScheduleToStart),
+	"workflow.TimeoutTypeStartToClose":             string(workflow.TimeoutTypeStartToClose),
+	"workflow.TimeoutTypeScheduleToClose":          string(workflow.TimeoutTypeScheduleToClose),
+	"workflow.TimeoutTypeHeartbeat":                string(workflow.TimeoutTypeHeartbeat),
+	"workflow.ErrCanceled":                         types.NewValue(types.TError, workflow.ErrCanceled),
 }
 
 // executeWLang 在 main 协程上执行 Workflow 的 WLang 程序，记录 body 的返回值。

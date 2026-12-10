@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
@@ -87,6 +88,9 @@ func RunWorkflowTask(taskCtx, runtimeCtx context.Context, task protocol.Task, ba
 			}
 			return WorkflowTaskResult{Outcome: "failed", Error: result.err, ReportErr: err}
 		}
+		if err := CheckServerCommands(task, result.commands); err != nil {
+			return reportServerUnsupported(runtimeCtx, task, backend, err)
+		}
 		err = protocol.CheckWorkflowTaskCommandsSize(result.commands)
 		if err == nil {
 			err = backend.HandleWorkflowTaskCompleted(runtimeCtx, task.RunID, task.ScheduledEventID, result.commands, task.WorkerIdentity)
@@ -168,6 +172,32 @@ func ReadWorkflowEvents(ctx context.Context, backend WorkflowTaskBackend, runID 
 func reportCommandsTooLarge(runtimeCtx context.Context, task protocol.Task, backend WorkflowTaskBackend, err error) WorkflowTaskResult {
 	reportErr := backend.HandleWorkflowTaskFailed(runtimeCtx, task.RunID, task.ScheduledEventID,
 		history.WorkflowTaskFailedCausePayloadSizeLimitExceeded, err.Error())
+	return WorkflowTaskResult{Outcome: "failed", Error: err, ReportErr: reportErr}
+}
+
+// ErrServerUnsupportedCommand 表示决策里有派发这个 Workflow Task 的 Server 不认识的命令（Server 版本早于命令）。
+var ErrServerUnsupportedCommand = errors.New("server does not support the workflow command")
+
+// CheckServerCommands 拒绝提交 task 的派发方没有声明支持的命令：更早的 Server 不认识 SignalExternalWorkflow 与
+// UpdateWithStartWorkflow，会不写任何事件地丢掉它们。
+func CheckServerCommands(task protocol.Task, commands []history.Command) error {
+	for _, command := range commands {
+		switch command.Type {
+		case history.CmdSignalExternalWorkflow, history.CmdUpdateWithStartWorkflow:
+			if !task.HasServerCapability(protocol.ServerCapabilityExternalWorkflowV1) {
+				return fmt.Errorf("%w: %s requires a Tenuto Server that declares %q; upgrade every Server replica before deploying workflow code that uses it",
+					ErrServerUnsupportedCommand, command.Type, protocol.ServerCapabilityExternalWorkflowV1)
+			}
+		}
+	}
+	return nil
+}
+
+// reportServerUnsupported 以 workflow_panic 报告 Server 不支持的命令（更早的 Server 只接受 Worker 上报这几种 cause）：
+// Run 保持 Running、显示为 Blocked，原因写明需要升级 Server；升级之后按 WFT 失败退避重试即可继续。
+func reportServerUnsupported(runtimeCtx context.Context, task protocol.Task, backend WorkflowTaskBackend, err error) WorkflowTaskResult {
+	reportErr := backend.HandleWorkflowTaskFailed(runtimeCtx, task.RunID, task.ScheduledEventID,
+		history.WorkflowTaskFailedCauseWorkflowPanic, err.Error())
 	return WorkflowTaskResult{Outcome: "failed", Error: err, ReportErr: reportErr}
 }
 

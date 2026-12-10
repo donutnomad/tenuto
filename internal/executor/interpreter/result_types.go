@@ -68,7 +68,7 @@ func newPayloadNormalizer(wf *program.WorkflowConfig) *payloadNormalizer {
 
 func (n *payloadNormalizer) add(position program.PayloadPosition, typeName string) {
 	switch position.Kind {
-	case "", program.PayloadSignal, program.PayloadActivityResult, program.PayloadChildResult:
+	case "", program.PayloadSignal, program.PayloadActivityResult, program.PayloadChildResult, program.PayloadExternalUpdateResult:
 	default:
 		return
 	}

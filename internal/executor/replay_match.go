@@ -79,6 +79,14 @@ func commandMatchesEvent(command history.Command, event history.Event) bool {
 		return event.ChildWorkflowStarted != nil &&
 			event.ChildWorkflowStarted.ChildID == command.ChildID &&
 			event.ChildWorkflowStarted.Name == command.WorkflowType
+	case history.CmdSignalExternalWorkflow:
+		return event.SignalExternalWorkflowInitiated != nil &&
+			event.SignalExternalWorkflowInitiated.ExternalID == command.ExternalID &&
+			event.SignalExternalWorkflowInitiated.SignalName == command.Name
+	case history.CmdUpdateWithStartWorkflow:
+		return event.ExternalWorkflowUpdateInitiated != nil &&
+			event.ExternalWorkflowUpdateInitiated.ExternalID == command.ExternalID &&
+			event.ExternalWorkflowUpdateInitiated.UpdateName == command.Name
 	case history.CmdRecordMarker:
 		return event.MarkerRecorded != nil && event.MarkerRecorded.MarkerName == command.MarkerName
 	case history.CmdCompleteWorkflowUpdate:
@@ -142,6 +150,10 @@ func describeCommand(command history.Command) string {
 		return fmt.Sprintf("RequestCancelChildWorkflow(child=%s)", command.ChildID)
 	case history.CmdStartChildWorkflow:
 		return fmt.Sprintf("StartChildWorkflow(child=%s, workflow=%s)", command.ChildID, command.WorkflowType)
+	case history.CmdSignalExternalWorkflow:
+		return fmt.Sprintf("SignalExternalWorkflow(id=%s, workflow=%s, signal=%s)", command.ExternalID, command.TargetWorkflowID, command.Name)
+	case history.CmdUpdateWithStartWorkflow:
+		return fmt.Sprintf("UpdateWithStartWorkflow(id=%s, workflow=%s, update=%s)", command.ExternalID, command.TargetWorkflowID, command.Name)
 	case history.CmdRecordMarker:
 		return fmt.Sprintf("RecordMarker(name=%s, id=%s)", command.MarkerName, command.MarkerID)
 	case history.CmdCompleteWorkflowUpdate:
@@ -164,6 +176,12 @@ func describeEvent(event history.Event) string {
 		return fmt.Sprintf("ChildWorkflowCancelRequested(child=%s)", event.ChildWorkflowCancelRequested.ChildID)
 	case event.ChildWorkflowStarted != nil:
 		return fmt.Sprintf("ChildWorkflowStarted(child=%s, workflow=%s)", event.ChildWorkflowStarted.ChildID, event.ChildWorkflowStarted.Name)
+	case event.SignalExternalWorkflowInitiated != nil:
+		e := event.SignalExternalWorkflowInitiated
+		return fmt.Sprintf("SignalExternalWorkflowInitiated(id=%s, workflow=%s, signal=%s)", e.ExternalID, e.WorkflowID, e.SignalName)
+	case event.ExternalWorkflowUpdateInitiated != nil:
+		e := event.ExternalWorkflowUpdateInitiated
+		return fmt.Sprintf("ExternalWorkflowUpdateInitiated(id=%s, workflow=%s, update=%s)", e.ExternalID, e.WorkflowID, e.UpdateName)
 	case event.MarkerRecorded != nil:
 		return fmt.Sprintf("MarkerRecorded(name=%s, id=%s)", event.MarkerRecorded.MarkerName, event.MarkerRecorded.MarkerID)
 	case event.WorkflowUpdateCompleted != nil:

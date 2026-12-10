@@ -383,8 +383,10 @@ func (h selectorHandle) addFuture(fut any, f any) selectorHandle {
 		poll, typeName = v.poll, "workflow.SignalFuture"
 	case ChildWorkflowFuture:
 		poll, typeName = v.poll, "workflow.ChildWorkflowFuture"
+	case ExternalWorkflowFuture:
+		poll, typeName = v.poll, "workflow.ExternalWorkflowFuture"
 	default:
-		e.evalErr = fmt.Errorf("selector AddFuture: unsupported future type %T (仅支持 ActivityFuture / SignalFuture / ChildWorkflowFuture)", fut)
+		e.evalErr = fmt.Errorf("selector AddFuture: unsupported future type %T (仅支持 ActivityFuture / SignalFuture / ChildWorkflowFuture / ExternalWorkflowFuture)", fut)
 		return h
 	}
 	if out, failure, ready := poll(); ready {

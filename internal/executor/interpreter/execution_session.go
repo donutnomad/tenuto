@@ -368,7 +368,7 @@ func (s *workflowExecutionSession) estimatedSizeLocked() int64 {
 	entries := len(e.completed) + len(e.failed) + len(e.unclaimedActivities) + len(e.awaitingActivities) +
 		len(e.signals) + len(e.updateAccepted) +
 		len(e.updateCompleted) + len(e.timersScheduled) + len(e.timersFired) + len(e.markers) + len(e.changeVersions) +
-		len(e.childStarted) + len(e.childCompleted) + len(e.childFailures) + len(e.waitGroupN) + len(e.selectors)
+		len(e.childStarted) + len(e.childCompleted) + len(e.childFailures) + len(e.externalInitiated) + len(e.externalResults) + len(e.waitGroupN) + len(e.selectors)
 	routines := 0
 	if e.sched != nil {
 		routines = e.sched.RoutineCount()

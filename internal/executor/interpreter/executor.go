@@ -76,9 +76,17 @@ type WorkflowExecutor struct {
 	childStarted   map[string]history.Event
 	childCompleted map[string]map[string]any
 	childFailures  map[string]*protocol.Failure
-	currentTime    time.Time
-	input          map[string]any
-	seqCounter     int
+	// externalInitiated、externalResults 与 externalCanceled 是外部 Workflow 操作（SignalExternalWorkflow、
+	// UpdateWithStartWorkflow）的事实表，按调用位置 ExternalID 索引：Initiated 已在历史里、结果已写回、Workflow 代码一侧
+	// 已按取消结束。
+	externalInitiated map[string]bool
+	// externalUpdateNames 是 Update 操作的 Update 名，结果按它规范化（program.PayloadExternalUpdateResult）。
+	externalUpdateNames map[string]string
+	externalResults     map[string]externalResult
+	externalCanceled    map[string]bool
+	currentTime         time.Time
+	input               map[string]any
+	seqCounter          int
 
 	// commands 是当前 live 批产出、要上报给 Server 的命令。
 	commands []history.Command
@@ -247,6 +255,10 @@ func NewWorkflowExecutorWithContext(ctx context.Context, workflow *program.Workf
 		childStarted:        make(map[string]history.Event),
 		childCompleted:      make(map[string]map[string]any),
 		childFailures:       make(map[string]*protocol.Failure),
+		externalInitiated:   make(map[string]bool),
+		externalUpdateNames: make(map[string]string),
+		externalResults:     make(map[string]externalResult),
+		externalCanceled:    make(map[string]bool),
 
 		timerCanceled:        make(map[string]bool),
 		childCanceled:        make(map[string]bool),

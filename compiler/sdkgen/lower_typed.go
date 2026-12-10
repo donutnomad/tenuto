@@ -245,7 +245,7 @@ func (r *typedRewriter) checkChannelReceive(call *ast.CallExpr) {
 }
 
 // objectResultFutures 是结果按对象（map[string]any 载体）交给 Get 的 Future：Activity、Signal 与子 Workflow 的结果。
-var objectResultFutures = map[string]bool{"ActivityFuture": true, "SignalFuture": true, "ChildWorkflowFuture": true}
+var objectResultFutures = map[string]bool{"ActivityFuture": true, "SignalFuture": true, "ChildWorkflowFuture": true, "ExternalWorkflowFuture": true}
 
 // checkFutureGetTarget 拒绝 Activity、Signal、子 Workflow Future 的 Get 目标是基础类型（含具名基础类型）、slice、
 // 指向非 struct 的指针或元素是基础类型的 map：这些结果在解释器里按对象载体解进目标，上述目标在第一次执行到 Get 时报
