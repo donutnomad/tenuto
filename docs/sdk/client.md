@@ -81,7 +81,7 @@ c, err := client.Dial(client.Options{
 | 调用 | 归类 | 原因 |
 | --- | --- | --- |
 | `ExecuteWorkflow` | 可以重发 | SDK 为每次调用生成 request ID（`ID` 为空时同时生成 Workflow ID），Server 认出重发的启动，返回这次启动开启的 Run 链的 current Run（失败重试、Continue-As-New 之后是接替的 Run），链已经结束也一样 |
-| `SignalWorkflow`、`SignalWithStartWorkflow` | 可以重发 | SDK 为每次调用生成 request ID，同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
+| `SignalWorkflow`、`SignalWithStartWorkflow` 及其 `WithOptions` 版本 | 可以重发 | SDK 为每次调用生成 request ID（`WithOptions` 版本可以由调用方给出），同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
 | `UpdateWorkflow`、`UpdateWithStartWorkflow`、Update 句柄的 `Get` | 可以重发 | `UpdateID` 为空时 SDK 生成，Server 在一个 Run 内按 Update ID 去重；只带 Workflow ID 的重发在 Continue-As-New 之后落到新 Run 时会再执行一次，见 [Update ID 的去重范围](/develop/updates#update-id-的去重范围) |
 | `CancelWorkflow` | 可以重发 | 已请求过取消时返回成功 |
 | `TerminateWorkflow`、Schedule 的 `Delete` | 可以重发 | 效果相同；第一次的应答丢失时，重发报告 Run 已结束（`ErrInvalidArgument`）或 Schedule 不存在（`ErrNotFound`） |
@@ -162,6 +162,20 @@ err = value.Get(&progress)
 ```
 
 - `runID` 为空时作用于 Workflow ID 的当前 Run。Signal 参数是 JSON 对象，可以为 `nil`；向已结束的 Run 发 Signal 返回 `ErrInvalidArgument`。每次调用带一个 SDK 生成的 request ID，重试的重发在同一个 Run 上只记一条 Signal；应用代码自己再调用一次是另一个 Signal。
+- 跨调用去重（MQ 重投的消息）用 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`，在 `RequestID` 里给稳定的业务键：同一个 Run 上同一个 `RequestID` 只记一条 Signal，重复的调用返回成功。`RequestID` 至多 128 字节的合法 UTF-8，不合法时调用在发送前返回错误。去重范围（一个 Run，不跨 Continue-As-New，已结束的 Run 返回 `ErrInvalidArgument`）见 [MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)。
+
+```go
+err := c.SignalWorkflowWithOptions(ctx, client.SignalWorkflowOptions{
+    WorkflowID: "order-1001", SignalName: "approval-result",
+    Arg: map[string]any{"approved": true}, RequestID: "mq:approvals:" + msgID,
+})
+
+run, err := c.SignalWithStartWorkflowWithOptions(ctx, client.SignalWithStartWorkflowOptions{
+    WorkflowID: "order-1001", SignalName: "approval-result", SignalArg: map[string]any{"approved": true},
+    WorkflowType: "place-order", WorkflowArgs: []any{OrderInput{OrderID: "order-1001"}},
+    RequestID: "mq:approvals:" + msgID,
+})
+```
 - `SignalWithStartWorkflow` 在 Server 上原子完成：Workflow ID 有运行中的 Run 时把 Signal 投给它，否则用 `workflowType` 与参数启动新 Run 再投递。语义见 [Signal-With-Start](/sdk/signal-with-start)。
 - Query 把历史重放到最近一个已完成的 Workflow Task 再调用 handler，运行中与已结束的 Run 都可以查询。查询类型没有 handler、Run 还没有完成第一个 Workflow Task、handler 阻塞或拒绝时返回 `*client.QueryFailedError`。参数与结果都是 JSON 对象。
 

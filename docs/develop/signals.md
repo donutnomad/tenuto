@@ -171,7 +171,38 @@ Go SDK 的每次 `SignalWorkflow` / `SignalWithStartWorkflow` 带一个 SDK 生�
 
 Workflow 失败后按重试策略等待退避的重试 Run 收到 Signal 时，Signal 写入它的 History，不让重试提前开始，退避到期后的第一个 Workflow Task 一并处理（同 Temporal）。Signal-With-Start 落到退避中的重试 Run 上时立即调度 Workflow Task，重试 Run 提前开始（同 Temporal 默认的 `EnableSignalWithStartWorkflowTaskBackoff=false`）。
 
-跨越一次调用的重试仍是 at-least-once：调用超出 `ctx` 期限后应用代码再调用一次、或进程重启后重放消息，是新的 request ID，会形成第二条 Signal。在 payload 中携带稳定的 `message_id`，由处理该 Signal 的 Workflow 或 Activity 依据它去重。
+`SignalWorkflow` 的 request ID 只覆盖这一次调用。调用超出 `ctx` 期限后应用代码再调用一次、或进程重启后重放消息，是新的 request ID，会形成第二条 Signal；这类重发用下一节的 `SignalWorkflowWithOptions` 带稳定的 `RequestID`。
+
+## MQ 消费者的幂等 Signal
+
+把 MQ 消息转成 Signal 的消费者会收到重投的消息。用 `SignalWorkflowWithOptions` 把消息 ID 作为 `RequestID` 传入，重投的消息在同一个 Run 上不再记 Signal：
+
+```go
+err := c.SignalWorkflowWithOptions(ctx, client.SignalWorkflowOptions{
+    WorkflowID: msg.OrderID,
+    SignalName: "payment-received",
+    Arg:        PaymentReceived{Amount: msg.Amount},
+    RequestID:  "mq:payments:" + msg.ID, // 稳定的业务键
+})
+switch {
+case err == nil:
+    msg.Ack() // 第一次记下，或同一个 Run 已记过这个 RequestID
+case errors.Is(err, client.ErrInvalidArgument):
+    msg.Ack() // 目标 Run 已结束或请求不合法，按业务决定是否转人工
+default:
+    msg.Nack() // 瞬时错误，重投时带同一个 RequestID
+}
+```
+
+Server 的去重语义：
+
+- **范围是一个 Run**：键是 Run 与 `RequestID`。写入时解析到的 Run（给出 `RunID` 时是它，否则是 Workflow ID 的 current Run）上已有同一个 `RequestID` 的 `WorkflowSignaled`（包括 Workflow Task 进行期间缓冲、尚未写入 History 的那条）时不再记录，调用返回成功，HTTP 应答带第一次的 `event_id`。去重没有过期时间，与 Run 的 History 同存。
+- **不跨 Run**：Continue-As-New、失败重试、Reset 产生的新 Run 有自己的去重范围。Run 接续之后只带 Workflow ID 重投同一个 `RequestID`，会在新 Run 上再记一条。会 Continue-As-New 且要求恰好一次的 Workflow 把已处理的消息 ID 带进 Continue-As-New 的输入，在 Workflow 里按它跳过。
+- **已结束的 Run 不判重**：Server 先检查 Run 是否已结束，再按 `RequestID` 判重，所以向已结束的 Run 重投（即使第一次已记下）返回 `ErrInvalidArgument`，与 Temporal 一致。
+- `RequestID` 区分大小写，至多 128 字节（`protocol.MaxRequestIDLength`），Server 只检查长度。SDK 另外拒绝不是合法 UTF-8 的值：JSON 传输会把非法字节换成 U+FFFD，不同的键可能变成同一个。空值表示由 SDK 为这次调用生成。
+- `SignalWithStartWorkflowWithOptions` 的 `RequestID` 同时是启动的幂等键，判重范围更大：Workflow ID 的 current Run（运行中或已结束）或它的链首已记过这个 `RequestID` 的 Signal 时返回那个 Run，不启动、不再记 Signal，见 [Signal-With-Start](/sdk/signal-with-start#重发与去重)。
+
+HTTP 调用方在 `POST /runtime/workflow/signal` 的请求体里给 `request_id`，语义相同。
 
 ## 行为矩阵
 
@@ -181,7 +212,8 @@ Workflow 失败后按重试策略等待退避的重试 Run 收到 Signal 时，S
 | Run ID 为空 | 解析 current Run | 使用 Workflow ID 跟随 Run Chain |
 | 目标 Run 已终态 | 返回终态错误 | 查询 current Run 或停止投递 |
 | 连接中断、网关 502/503/504 | SDK 以同一 request ID 重发，只记一条 | 无需处理 |
-| 调用超出 `ctx` 期限且提交结果未知 | 事件可能已经持久化 | 使用稳定 Message ID 重试 |
+| 调用超出 `ctx` 期限且提交结果未知 | 事件可能已经持久化 | 用 `SignalWorkflowWithOptions` 带同一个 `RequestID` 重发 |
+| 同一个 `RequestID` 重发到同一个 Run | 不再记录，返回成功 | 无需处理；Run 已结束时返回 `ErrInvalidArgument` |
 | Workflow 尚未到等待点 | Signal 保存在 History | Workflow 执行到等待点时消费 |
 | 同名 Signal 多次到达 | 按 Event 顺序保存 | 按调用次序逐条消费 |
 | Workflow 不再等待该名称 | Signal 保留在 History，无人消费 | 发送前确认 Workflow 的等待契约 |

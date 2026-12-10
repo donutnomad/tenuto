@@ -73,12 +73,21 @@ type Client interface {
 	GetWorkflow(ctx context.Context, workflowID, runID string) WorkflowRun
 
 	// SignalWorkflow 向 Run 发送 Signal。runID 为空时发给 Workflow ID 的当前 Run；arg 编码成 JSON 对象，可以为 nil。
+	// 幂等键由 SDK 为这次调用生成，只覆盖传输层重试；需要跨调用去重时用 SignalWorkflowWithOptions。
 	SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg any) error
+
+	// SignalWorkflowWithOptions 同 SignalWorkflow，可以给出幂等键 options.RequestID：同一个 Run 上同一个 RequestID
+	// 只记一条 Signal，重复的调用返回 nil。去重范围是一个 Run，见 SignalWorkflowOptions.RequestID。
+	SignalWorkflowWithOptions(ctx context.Context, options SignalWorkflowOptions) error
 
 	// SignalWithStartWorkflow 向 Workflow ID 的运行中 Run 发送 Signal；没有运行中的 Run 时用 workflowType 与
 	// workflowArgs 启动一个，再把 Signal 投给它。两步在 Server 上原子完成。
 	SignalWithStartWorkflow(ctx context.Context, workflowID, signalName string, signalArg any,
 		options StartWorkflowOptions, workflowType string, workflowArgs ...any) (WorkflowRun, error)
+
+	// SignalWithStartWorkflowWithOptions 同 SignalWithStartWorkflow，可以给出启动与 Signal 共用的幂等键
+	// options.RequestID，见 SignalWithStartWorkflowOptions.RequestID。
+	SignalWithStartWorkflowWithOptions(ctx context.Context, options SignalWithStartWorkflowOptions) (WorkflowRun, error)
 
 	// CancelWorkflow 请求取消 Run。取消送达 Workflow 代码，终态由它的返回值决定（见 WorkflowRun.Get）。
 	CancelWorkflow(ctx context.Context, workflowID, runID string) error

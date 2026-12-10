@@ -88,6 +88,7 @@ run, err := c.SignalWithStartWorkflow(ctx, workflowID, "approval-requested",
 - `runID` 为空时按 Namespace + Workflow ID 解析 current Run。Signal 参数是 JSON object，可以为 nil。
 - 交付是业务层 at-least-once：调用超时可能发生在事件已提交之后，重试形成第二条 Signal。payload 带稳定的 `message_id`，由处理它的 Activity 去重。
 - 目标 Run 已终态时返回 `client.ErrInvalidArgument`；Workflow 不再等待该名称时 Signal 留在 History 无人消费。
+- 幂等 Signal（MQ 消费者）：`c.SignalWorkflowWithOptions(ctx, client.SignalWorkflowOptions{WorkflowID, RunID, SignalName, Arg, RequestID})`、`c.SignalWithStartWorkflowWithOptions(ctx, client.SignalWithStartWorkflowOptions{WorkflowID, SignalName, SignalArg, StartWorkflowOptions, WorkflowType, WorkflowArgs, RequestID})`。`RequestID` 给稳定的业务键（消息 ID），至多 128 字节合法 UTF-8（Server 只查长度，SDK 另拒非法 UTF-8），为空时 SDK 生成。去重范围是一个 Run（含 WFT 缓冲区），重复调用返回成功；不跨 Continue-As-New / 重试 / Reset（新 Run 上会再记一条，要恰好一次就把已处理 ID 带进 CAN 输入）；Run 已结束时先报 `ErrInvalidArgument`，不判重。SignalWithStart 的 `RequestID` 同时是启动幂等键，current Run（含已结束）或链首记过就返回那个 Run。
 - `SignalWithStartWorkflow`：该 Workflow ID 存在运行中的 Run 时向它写 Signal；没有 Run 或 current Run 已结束时按 Workflow Type 启动新 Run，启动与 Signal 在一个事务里提交。`workflowID` 留空时 SDK 生成，等同于每次都启动新 Run。SDK 以同一个 request ID 重发时，current Run（含已结束）或它的链首（continue-as-new、失败重试）记过这条 Signal 就返回第一次的 Run 与事件 ID，不启动第二个 Run（同 Temporal）。
 - 重试 Run 在 Workflow 重试的退避期内收到 Signal：写入 History，不提前开始，退避到期一并处理；SignalWithStart、取消请求与 Update 让它立即开始（同 Temporal 默认行为）。
 
