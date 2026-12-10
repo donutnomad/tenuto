@@ -32,11 +32,11 @@ func TestRunInteractionsCommitHistoryAndState(t *testing.T) {
 		if _, err := execution.RecordSignal(tx, current, tree, branch, "ready", "", map[string]any{"ok": true}); err != nil {
 			return err
 		}
-		acceptedID, err = execution.AcceptUpdate(tx, current, tree, branch, "rename", "update-1", nil)
+		acceptedID, err = execution.AcceptUpdate(tx, current, tree, branch, "rename", "update-1", "", nil)
 		if err != nil {
 			return err
 		}
-		duplicateID, err = execution.AcceptUpdate(tx, current, tree, branch, "rename", "update-1", nil)
+		duplicateID, err = execution.AcceptUpdate(tx, current, tree, branch, "rename", "update-1", "", nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)

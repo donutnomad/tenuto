@@ -27,6 +27,7 @@ func UpdateRecordsFromEvents(events []history.Event) []history.WorkflowUpdateRec
 				UpdateID: updateID, Name: event.WorkflowUpdateAccepted.Name,
 				Args:            event.WorkflowUpdateAccepted.Args,
 				AcceptedEventID: event.ID,
+				RequestID:       event.WorkflowUpdateAccepted.RequestID,
 			})
 		case event.WorkflowUpdateCompleted != nil:
 			updateID := event.WorkflowUpdateCompleted.UpdateID
@@ -127,11 +128,11 @@ func RecordedUpdateResult(runID, updateID string, existing history.WorkflowUpdat
 // boundary. The caller schedules a Workflow Task only when scheduled is true.
 // An update already recorded in History returns its recorded result, also
 // after the Run closed; only a new update requires an active Run.
-func AcceptOrReuseUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID string, args history.Payloads, existing history.WorkflowUpdateRecord, hasExisting bool) (result protocol.WorkflowUpdateResult, scheduled bool, err error) {
+func AcceptOrReuseUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID, requestID string, args history.Payloads, existing history.WorkflowUpdateRecord, hasExisting bool) (result protocol.WorkflowUpdateResult, scheduled bool, err error) {
 	if hasExisting {
 		return RecordedUpdateResult(current.ID, updateID, existing), false, nil
 	}
-	acceptedID, err := AcceptUpdate(tx, current, treeID, branchID, name, updateID, args)
+	acceptedID, err := AcceptUpdate(tx, current, treeID, branchID, name, updateID, requestID, args)
 	if err != nil {
 		return protocol.WorkflowUpdateResult{}, false, err
 	}

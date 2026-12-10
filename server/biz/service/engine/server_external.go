@@ -40,6 +40,9 @@ const externalUpdateRecheck = time.Minute
 // 轮数上限。
 const externalSignalRebindAttempts = 3
 
+// externalSignalClosingWait 是 Signal 的目标正在关闭（ErrWorkflowClosing）时重新解析之前的等待。
+const externalSignalClosingWait = 200 * time.Millisecond
+
 // externalStartConflictAttempts 是 Update-With-Start 遇到并发启动冲突时的尝试次数。
 const externalStartConflictAttempts = 3
 
@@ -168,6 +171,16 @@ func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, in
 			if status, statusErr := s.GetRunStatus(targetRunID); statusErr == nil && history.IsTerminalStatus(status) {
 				continue
 			}
+			// 目标正在关闭（重做的 WFT 带着结束 Run 的命令）：稍等后重新解析，按 Workflow ID 寻址时通常落到它
+			// continue-as-new 出的 Run 上，不交给扫描器的补投退避。
+			if errors.Is(err, execution.ErrWorkflowClosing) && attempt < externalSignalRebindAttempts {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(externalSignalClosingWait):
+				}
+				continue
+			}
 		}
 		failure, permanent := externalFailure(err)
 		if !permanent {
@@ -228,8 +241,24 @@ var errExternalTargetClosed = errors.New("external workflow is closed")
 
 // externalSignalTarget 是事务外的预检：解析目标 Run，已结束时返回 errExternalTargetClosed。写入的事务（SignalWorkflow）在
 // 目标的锁下重新判定。
+//
+// 按 Workflow ID 寻址时 current 指针与 Run 分两次读：读到的 Run 已结束可能只是两次读之间目标 continue-as-new 或被 Reset，
+// 此时重新解析；同一个已结束的 Run 连续两次解析都是 current 才判定已结束。至多 externalSignalRebindAttempts 次解析，
+// current 一直在换时返回可重试的错误，留给扫描器。
 func (s *Server) externalSignalTarget(namespace, workflowID, runID string) (string, error) {
 	target, err := s.resolveRun(namespace, workflowID, runID)
+	for attempt := 1; err == nil && runID == "" && history.IsTerminalStatus(target.Status); attempt++ {
+		if attempt == externalSignalRebindAttempts {
+			return "", fmt.Errorf("external signal to workflow %s: the current run kept changing within %d resolutions",
+				workflowID, externalSignalRebindAttempts)
+		}
+		var again *execution.Run
+		again, err = s.resolveRun(namespace, workflowID, runID)
+		if err == nil && again.ID == target.ID {
+			break
+		}
+		target = again
+	}
 	if err != nil {
 		return "", err
 	}
@@ -325,9 +354,9 @@ func (s *Server) resumeExternalUpdate(ctx context.Context, task *execution.RunTa
 }
 
 // followExternalUpdateReset 处理绑定的 Run 被 Reset 结束的情况：outcome 是 Run 结束带来的 AcceptedUpdateCompletedWorkflow、
-// Reset 出的新 Run 接受了同一个 updateID（resetUpdateRun）时，把绑定从 targetRunID 改到新 Run（按旧值比较后写，另一个
-// 执行者先改绑时沿用它的绑定），返回新的绑定。新 Run 又被 Reset 时由调用方在新的绑定上再跟随一次。其余情况返回
-// targetRunID，结果照常写回。调用方已结束或操作已有结果时 pending 为 false。
+// Reset 出的新 Run 带着同一次接受（resetUpdateRun）时，把绑定从 targetRunID 改到新 Run（按旧值比较后写，另一个执行者先改绑
+// 时沿用它的绑定），返回新的绑定。新 Run 又被 Reset 时由调用方在新的绑定上再跟随一次。其余情况返回 targetRunID，结果照常
+// 写回。调用方已结束或操作已有结果时 pending 为 false。
 func (s *Server) followExternalUpdateReset(ctx context.Context, task *execution.RunTask, updateID, targetRunID string, outcome *protocol.UpdateOutcome) (bound string, pending bool, err error) {
 	if outcome.Failure == nil || outcome.Failure.Type != protocol.UpdateFailureTypeWorkflowClosed {
 		return targetRunID, true, nil
@@ -342,35 +371,28 @@ func (s *Server) followExternalUpdateReset(ctx context.Context, task *execution.
 	return s.bindExternalTarget(ctx, task, targetRunID, next)
 }
 
-// resetUpdateRun 返回已结束的 runID 被 Reset 取代之后接受了 updateID 的 Run：Reset 把 WorkflowUpdateAccepted 搬到新 Run，
-// Handler 在那里执行。runID 是 Reset 的 base 时新 Run 是它的 ResetRunID；runID 是被 Reset 终止的非 base Run（例如同一个
-// base 第二次 Reset 终止了上一次 Reset 出的 Run）时，新 Run 记在它的 WorkflowTerminated 事件上（v1.2.4 起写入；之前写下的
-// 终止事件没有它，不跟随）。只认 Reset 记下的 Run，不按终止原因或 current Run 推断。候选 Run 没有接受这个 Update 时
-// 返回空串。只读预检，改绑按旧值比较后写。
+// resetUpdateRun 返回 runID 被 Reset 终止之后带着同一次 Update 接受的新 Run，一次只走一步；没有时返回空串。
+//
+// 新 Run 只取 Reset 终止 runID 时记在 WorkflowTerminated 上的 resetRunId（v1.2.4 起写入），不按终止原因、current Run 或
+// base 的 Run.ResetRunID 推断：不是被 Reset 终止的 Run（完成、失败、用户终止，之后才被 Reset 的已结束 Run）的 Update 已随
+// Run 结束，调用方得到 AcceptedUpdateCompletedWorkflow。新 Run 的 WorkflowUpdateAccepted 必须与 runID 上的那条带同一个
+// 非空 RequestID（外部操作的 request ID，Reset 原样复制这条事件）：只有这样它才是同一次接受的副本，而不是之后另一个请求
+// 复用同一个 UpdateID 的接受。v1.2.4 之前写下的接受事件没有 RequestID，不跟随。只读预检，改绑按旧值比较后写。
 func (s *Server) resetUpdateRun(runID, updateID string) (string, error) {
-	run, err := s.mgr.Get(runID)
+	events, err := s.mgr.GetEventsByDedupeKeys(runID, execution.UpdateDedupeKeys(updateID))
 	if err != nil {
 		return "", err
 	}
-	if !history.IsTerminalStatus(run.Status) {
+	record, found := execution.UpdateRecordFromEvents(updateID, events)
+	next := terminatedResetRunID(events)
+	if !found || record.RequestID == "" || next == "" || next == runID {
 		return "", nil
 	}
-	next := run.ResetRunID
-	if next == "" {
-		terminal, err := s.mgr.GetEventsByDedupeKeys(runID, execution.UpdateDedupeKeys(updateID))
-		if err != nil {
-			return "", err
-		}
-		next = terminatedResetRunID(terminal)
-	}
-	if next == "" || next == runID {
-		return "", nil
-	}
-	events, err := s.mgr.GetEventsByDedupeKeys(next, execution.UpdateDedupeKeys(updateID))
+	carried, err := s.mgr.GetEventsByDedupeKeys(next, execution.UpdateDedupeKeys(updateID))
 	if err != nil {
 		return "", err
 	}
-	if _, accepted := execution.UpdateRecordFromEvents(updateID, events); !accepted {
+	if copied, ok := execution.UpdateRecordFromEvents(updateID, carried); !ok || copied.AcceptedEventID == 0 || copied.RequestID != record.RequestID {
 		return "", nil
 	}
 	return next, nil
@@ -412,7 +434,7 @@ func (s *Server) awaitExternalUpdate(task *execution.RunTask, initiated history.
 					return
 				}
 				if bound != targetRunID {
-					// Reset 把这个 Update 搬到了新 Run：改在新 Run 上等结果。
+					// Reset 把同一次接受带进了新 Run：改在新 Run 上等结果。
 					targetRunID = bound
 					result = protocol.WorkflowUpdateResult{UpdateID: ev.UpdateID, RunID: bound, Stage: protocol.UpdateReachedStageEnums.Accepted}
 					continue

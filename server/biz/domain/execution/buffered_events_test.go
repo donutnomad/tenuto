@@ -476,7 +476,7 @@ func TestInteractionsDedupeAcrossTheBuffer(t *testing.T) {
 		t.Fatalf("buffered signal and its resend = (%d, %d), want (0, 0)", first, again)
 	}
 	if err := store.RunInTx(func(tx execution.ExecutionTx) error {
-		_, err := execution.AcceptUpdate(tx, mustGetRun(t, store, "run-1"), "run-1", "run-1", "u", "update-1", nil)
+		_, err := execution.AcceptUpdate(tx, mustGetRun(t, store, "run-1"), "run-1", "run-1", "u", "update-1", "", nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)

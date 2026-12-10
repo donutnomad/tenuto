@@ -1332,10 +1332,9 @@ func TestResetUpdateRunFollowsRecordedRunOnly(t *testing.T) {
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-late-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
-	if _, _, err := srv.UpdateWithStart(context.Background(), protocol.DefaultNamespace, "ext-late-entity", "ext-late-entity", nil,
-		"acquire", "rid", nil, protocol.UpdateWaitStageEnums.Accepted); err != nil {
-		t.Fatal(err)
-	}
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-late-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "ext-late-entity", "ext-late-entity", "acquire", "rid"))
+	waitAcceptedUpdate(t, mgr, "ext-late-entity", "rid")
 	run2 := resetRunForExternalTest(t, srv, run1)
 	run3 := resetRunForExternalTest(t, srv, run1)
 	if next, err := srv.resetUpdateRun(run2, "rid"); err != nil || next != run3 {

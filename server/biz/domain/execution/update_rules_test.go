@@ -20,7 +20,7 @@ func (tx *updateRulesTx) AppendIdempotent(string, string, string, history.Event)
 func TestAcceptOrReuseUpdate(t *testing.T) {
 	current := &Run{ID: "run-1", Status: history.StatusRunning}
 	tx := &updateRulesTx{}
-	result, scheduled, err := AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", nil, history.WorkflowUpdateRecord{}, false)
+	result, scheduled, err := AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", "", nil, history.WorkflowUpdateRecord{}, false)
 	if err != nil || !scheduled || tx.writes != 1 || result.AcceptedEventID != 42 || result.Stage != protocol.UpdateReachedStageEnums.Accepted {
 		t.Fatalf("new update: result=%+v scheduled=%t writes=%d err=%v", result, scheduled, tx.writes, err)
 	}
@@ -28,7 +28,7 @@ func TestAcceptOrReuseUpdate(t *testing.T) {
 		t.Fatalf("accepted update RunID = %q, want the run that accepted it", result.RunID)
 	}
 	existing := history.WorkflowUpdateRecord{UpdateID: "u1", AcceptedEventID: 42}
-	result, scheduled, err = AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", nil, existing, true)
+	result, scheduled, err = AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", "", nil, existing, true)
 	if err != nil || scheduled || tx.writes != 1 || result.AcceptedEventID != 42 {
 		t.Fatalf("accepted update: result=%+v scheduled=%t writes=%d err=%v", result, scheduled, tx.writes, err)
 	}
@@ -41,7 +41,7 @@ func TestAcceptOrReuseUpdate(t *testing.T) {
 		t.Fatalf("NewJSONPayload: %v", err)
 	}
 	existing.Outcome = &history.UpdateOutcome{Success: &successPayload}
-	result, scheduled, err = AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", nil, existing, true)
+	result, scheduled, err = AcceptOrReuseUpdate(tx, current, "tree", "branch", "rename", "u1", "", nil, existing, true)
 	if err != nil || scheduled || tx.writes != 1 || result.Stage != protocol.UpdateReachedStageEnums.Completed || result.Outcome == nil || result.Outcome.Success == nil || string(result.Outcome.Success.Data) != string(successPayload.Data) {
 		t.Fatalf("completed update: result=%+v scheduled=%t writes=%d err=%v", result, scheduled, tx.writes, err)
 	}

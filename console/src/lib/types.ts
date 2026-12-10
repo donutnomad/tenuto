@@ -352,7 +352,7 @@ export interface Event {
   childWorkflowCancelRequested?: { childId?: string; childRunId?: string; scheduledEventId?: number }
 
   workflowSignaled?: { name?: string; input?: Record<string, unknown> }
-  workflowUpdateAccepted?: { name?: string; updateId?: string; args?: Payload[] }
+  workflowUpdateAccepted?: { name?: string; updateId?: string; args?: Payload[]; requestId?: string }
   workflowUpdateCompleted?: { name?: string; updateId?: string; outcome?: UpdateOutcome }
   signalExternalWorkflowInitiated?: { externalId?: string; workflowId?: string; runId?: string; signalName?: string; input?: Record<string, unknown> }
   externalWorkflowSignaled?: { externalId?: string; scheduledEventId?: number; workflowId?: string; runId?: string }

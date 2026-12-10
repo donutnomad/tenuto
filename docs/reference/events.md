@@ -19,7 +19,7 @@ Event 是已经发生并提交的事实。每个 Run/Branch 的 Event ID 从 1 �
 | `WorkflowFailed` | error、timeoutType、retryState、newExecutionRunId | 失败终态或 Retry 链接；配置了 RetryPolicy 时 retryState 记录重试判定（InProgress / NonRetryableFailure / MaximumAttemptsReached / Timeout） |
 | `WorkflowCancellationRequested` | cause | 取消请求；Worker 在这条事件之后、协程推进之前取消 Workflow 的根 Context。重复请求不写第二条 |
 | `WorkflowCancelled` | details | Workflow 返回取消错误的终态；details 是该取消错误的 details |
-| `WorkflowTerminated` | reason、resetRunId | 强制终态；Reset 终止被取代的 Run 时 `resetRunId` 是取代它的新 Run（v1.2.4 起） |
+| `WorkflowTerminated` | reason、resetRunId | 强制终态；Reset 终止被取代的 Run 时 `resetRunId` 是取代它的新 Run（v1.2.4 起），外部 Update 的调用方只沿它跟随 |
 | `WorkflowContinuedAsNew` | nextRunId、input、configVersion | Continue-As-New 终态 |
 
 ## Workflow Task
@@ -57,7 +57,7 @@ Timer 使用 `TimerScheduled`、`TimerFired`、`TimerCancelled`（Workflow 取�
 | Event | 说明 |
 | --- | --- |
 | `WorkflowSignaled` | Signal Name、input 与 requestId；同一个 Run 上同一个 requestId 只记一条 |
-| `WorkflowUpdateAccepted` | Update Name、Update ID 与 Payload args |
+| `WorkflowUpdateAccepted` | Update Name、Update ID、Payload args、requestId | `requestId` 是接受它的外部 Workflow 操作（`workflow.UpdateWithStartWorkflow`）的 request ID，客户端 Update 为空（v1.2.4 起）；Reset 原样复制这条事件，外部调用方按它认出同一次接受 |
 | `WorkflowUpdateCompleted` | Success/Failure Outcome。Run 关闭时已接受、尚未完成的 Update 不写这个事件：它的结果由 Run 的终态事件确定，为 `AcceptedUpdateCompletedWorkflow` 失败 |
 | `SignalExternalWorkflowInitiated` | Workflow 向另一个 Workflow 发 Signal（命令事件）：externalId、workflowId、runId、signalName、input |
 | `ExternalWorkflowSignaled` | Signal 已写进目标 History：externalId、scheduledEventId（Initiated 的事件 ID）、workflowId、runId（实际收到的 Run） |
