@@ -921,3 +921,183 @@ func TestSignalExternalWorkflowStaleExecutorAfterDelivery(t *testing.T) {
 		})
 	}
 }
+
+// lookupRaceManager 在执行者按 UpdateID 锁外读过记录之后、解析 current 之前执行 onCurrent（只一次）；armed 之后的第一次
+// 操作记录点读之后执行 onPointRead（只一次）。模拟 current 在锁外读取与锁内判定之间换了 Run。
+type lookupRaceManager struct {
+	execution.ExecutionManager
+	updateKey              string
+	armed, read, seen, hit atomic.Bool
+	onPointRead, onCurrent func()
+}
+
+func (m *lookupRaceManager) GetExternalUpdateRunID(requestID string) (string, bool, error) {
+	runID, found, err := m.ExecutionManager.GetExternalUpdateRunID(requestID)
+	if m.armed.Load() && m.read.CompareAndSwap(false, true) && m.onPointRead != nil {
+		m.onPointRead()
+	}
+	return runID, found, err
+}
+
+func (m *lookupRaceManager) GetEventsByDedupeKeys(runID string, keys []string) ([]history.Event, error) {
+	if m.armed.Load() && len(keys) > 0 && keys[0] == m.updateKey {
+		m.seen.Store(true)
+	}
+	return m.ExecutionManager.GetEventsByDedupeKeys(runID, keys)
+}
+
+func (m *lookupRaceManager) GetCurrentRunID(namespace, workflowID string) (string, error) {
+	if m.seen.Load() && m.hit.CompareAndSwap(false, true) {
+		m.onCurrent()
+	}
+	return m.ExecutionManager.GetCurrentRunID(namespace, workflowID)
+}
+
+// newLookupRaceServers 返回带 lookupRaceManager 的 Server 与共用存储的另一个副本，两边都登记 entityType。
+func newLookupRaceServers(t *testing.T, updateID, entityType string) (*Server, *Server, *lookupRaceManager, *memory.ExecutionManager) {
+	t.Helper()
+	store := memory.NewExecutionManager()
+	mgr := &lookupRaceManager{ExecutionManager: store, updateKey: execution.UpdateDedupeKeys(updateID)[0]}
+	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	other := assembleServer(store, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(other.Stop)
+	registerNoopType(t, srv, entityType)
+	registerNoopType(t, other, entityType)
+	return srv, other, mgr, store
+}
+
+// 执行者 B 点读操作记录之后，另一个副本上的执行者 A 让 run1 接受这次 Update 并记下（随后崩溃、没有绑定）；B 锁外读到
+// run1 上的记录之后，run1 终止，客户端启动又终止 run2。B 的 current 是已结束的 run2：run1 上的记录不能当作 run2 的，
+// B 启动新 Run 接受时撞上记录、回滚，调用方得到 run1 的结果。
+func TestUpdateWithStartWorkflowRecordReadOnReplacedRun(t *testing.T) {
+	ctx := context.Background()
+	const entityType, entityID = "ext-entity-hx", "entity-hx"
+	srv, other, mgr, store := newLookupRaceServers(t, "caller-id", entityType)
+	run1, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"warmup", "warmup-id", updateArgs(map[string]any{"n": 0}), protocol.UpdateWaitStageEnums.Accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-hx-caller", Program: programtest.Noop()})
+	mgr.onPointRead = func() {
+		initiated, _ := initiatedExternalEvent(t, store, callerRunID)
+		ev := initiated.ExternalWorkflowUpdateInitiated
+		got, _, err := other.updateWithStart(ctx, protocol.DefaultNamespace, ev.WorkflowType, ev.WorkflowID, ev.Input,
+			ev.UpdateName, ev.UpdateID, ev.Args, protocol.UpdateWaitStageEnums.Accepted, execution.ExternalRequestID(callerRunID, initiated.ID))
+		if err != nil || got != run1 {
+			t.Errorf("other executor accepted on %s (err %v), want run1 %s", got, err, run1)
+		}
+	}
+	mgr.onCurrent = func() {
+		if err := other.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+			t.Error(err)
+		}
+		run2, _, err := other.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+			"other", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
+		if err != nil {
+			t.Error(err)
+		}
+		if err := other.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run2, "test"); err != nil {
+			t.Error(err)
+		}
+	}
+	mgr.armed.Store(true)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "caller-id"))
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	if !mgr.hit.Load() {
+		t.Fatal("current was not replaced between the lookup and the transaction")
+	}
+	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != "AcceptedUpdateCompletedWorkflow" {
+		t.Fatalf("result = %+v outcome=%+v, want AcceptedUpdateCompletedWorkflow from the accepting run %s", result, result.Outcome, run1)
+	}
+}
+
+// UpdateID 由用户指定、与客户端之前在 run1 上的 Update 相同；执行者锁外读到 run1 上的记录之后 run1 终止、run2 启动并
+// 运行。run1 的记录不算 run2 的：run2 接受这个 Update（UpdateID 按 Run 去重），操作记录与绑定都指向 run2，调用方等到的
+// 是 run2 上的结果（不会因为 run2 没有这个 Update 而一直等到 run2 结束）。
+func TestUpdateWithStartWorkflowSharedUpdateIDOnReplacedRun(t *testing.T) {
+	ctx := context.Background()
+	const entityType, entityID = "ext-entity-hang", "entity-hang"
+	srv, other, mgr, store := newLookupRaceServers(t, "shared-id", entityType)
+	run1, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"acquire", "shared-id", updateArgs(map[string]any{"n": 0}), protocol.UpdateWaitStageEnums.Accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-hang-caller", Program: programtest.Noop()})
+	var run2 atomic.Value
+	mgr.onCurrent = func() {
+		if err := other.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+			t.Error(err)
+		}
+		id, _, err := other.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+			"other", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted)
+		if err != nil {
+			t.Error(err)
+		}
+		run2.Store(id)
+	}
+	mgr.armed.Store(true)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "shared-id"))
+	initiated, _ := initiatedExternalEvent(t, store, callerRunID)
+	deadline := time.Now().Add(5 * time.Second)
+	var accepted []string
+	for time.Now().Before(deadline) {
+		if id, _ := run2.Load().(string); id != "" {
+			if accepted = pendingUpdateIDs(t, store, id); len(accepted) == 2 {
+				break
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	r2, _ := run2.Load().(string)
+	if len(accepted) != 2 || accepted[1] != "shared-id" {
+		t.Fatalf("run2 pending updates = %v, want client-id and shared-id", accepted)
+	}
+	if recorded, found, _ := store.GetExternalUpdateRunID(execution.ExternalRequestID(callerRunID, initiated.ID)); !found || recorded != r2 {
+		t.Fatalf("operation record = (%q, %v), want run2 %s", recorded, found, r2)
+	}
+	completeTargetUpdate(t, srv, store, r2, "acquire", "shared-id", updateSuccessOutcome(t, map[string]any{"ok": true}))
+	if got := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted; got.RunID != r2 {
+		t.Fatalf("result = %+v, want run2 %s", got, r2)
+	}
+}
+
+// 客户端的 Update-With-Start：锁外读到 run1 上的同一个 UpdateID 之后 run1 终止、run2 启动并运行。run2 接受这个 Update，
+// 应答的 Run 是 run2、AcceptedEventID 是 run2 上的事件，不把 run1 的记录当成 run2 的。
+func TestUpdateWithStartClientRecordReadOnReplacedRun(t *testing.T) {
+	ctx := context.Background()
+	const entityType, entityID = "uws-entity-replaced", "entity-replaced"
+	srv, other, mgr, store := newLookupRaceServers(t, "shared-id", entityType)
+	run1, _, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"acquire", "shared-id", updateArgs(map[string]any{"n": 0}), protocol.UpdateWaitStageEnums.Accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run2 string
+	mgr.onCurrent = func() {
+		if err := other.TerminateWorkflow(ctx, protocol.DefaultNamespace, entityID, run1, "test"); err != nil {
+			t.Error(err)
+		}
+		if run2, _, err = other.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+			"other", "client-id", updateArgs(map[string]any{"n": 2}), protocol.UpdateWaitStageEnums.Accepted); err != nil {
+			t.Error(err)
+		}
+	}
+	mgr.armed.Store(true)
+	runID, result, err := srv.UpdateWithStart(ctx, protocol.DefaultNamespace, entityType, entityID, nil,
+		"acquire", "shared-id", updateArgs(map[string]any{"n": 1}), protocol.UpdateWaitStageEnums.Accepted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.hit.Load() || run2 == "" {
+		t.Fatal("current was not replaced between the lookup and the transaction")
+	}
+	if runID != run2 || result.RunID != run2 || result.AcceptedEventID == 0 {
+		t.Fatalf("update-with-start = run %s result %+v, want accepted on run2 %s", runID, result, run2)
+	}
+	if ids := pendingUpdateIDs(t, store, run2); len(ids) != 2 || ids[1] != "shared-id" {
+		t.Fatalf("run2 pending updates = %v, want client-id and shared-id", ids)
+	}
+}

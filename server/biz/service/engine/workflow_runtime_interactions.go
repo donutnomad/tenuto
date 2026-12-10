@@ -203,12 +203,12 @@ func (s *Server) UpdateWorkflow(ctx context.Context, namespace, workflowID, runI
 	//    lease 内按这份快照判定；快照之后并发写入的 accepted 由存储层的去重键兜底。
 	//    C2 边界（诚实标注）：本引擎无 rejected 事件，被拒的 updateID 不落任何历史，因此对被拒 update
 	//    没有幂等——重复请求会被当作全新 update 重新走一遍。此处不引入"负 registry"存被拒记录（避免负债）。
-	existing, hasExisting := s.lookupUpdate(namespace, workflowID, runID, updateID)
+	existing := s.lookupUpdate(namespace, workflowID, runID, updateID)
 
 	// 已记录的 Update 在 Run 结束之后仍返回记录的结果；新的 Update 要求 Run 未结束。
 	// runID 非空：lease 外读 execution state 判终态。runID 空（按 workflowID 解析 current）：
 	// 终态判定在 lease 内用 run.Status 做。
-	if runID != "" && !hasExisting {
+	if runID != "" && !existing.found {
 		if err := s.validateInteraction(namespace, workflowID, runID, name); err != nil {
 			return protocol.WorkflowUpdateResult{}, err
 		}
@@ -225,7 +225,8 @@ func (s *Server) UpdateWorkflow(ctx context.Context, namespace, workflowID, runI
 		}
 		var scheduled bool
 		var e error
-		result, scheduled, e = execution.AcceptOrReuseUpdate(tx, current, tid, bid, name, updateID, args, existing, hasExisting)
+		record, hasRecord := existing.on(current.ID)
+		result, scheduled, e = execution.AcceptOrReuseUpdate(tx, current, tid, bid, name, updateID, args, record, hasRecord)
 		if e != nil {
 			return LeaseAction{}, e
 		}
@@ -268,7 +269,7 @@ func (s *Server) awaitUpdateResult(ctx context.Context, namespace, runID, update
 			return result
 		}
 		if first {
-			rec, ok := s.lookupUpdate(namespace, "", runID, updateID)
+			rec, ok := s.lookupUpdate(namespace, "", runID, updateID).on(runID)
 			if ok && result.AcceptedEventID == 0 {
 				result.AcceptedEventID = rec.AcceptedEventID
 			}
@@ -366,11 +367,11 @@ func (s *Server) updateWithStart(
 
 	// updateID 幂等——lease 前按去重键索引读取已有记录（锁外）。workflow 不存在时解析失败返回
 	// (_, false)，即无既有 update（首次 start 场景）；已存在则可命中已 accepted/completed 的快照。
-	existing, hasExisting := s.lookupUpdate(namespace, workflowID, "", updateID)
+	existing := s.lookupUpdate(namespace, workflowID, "", updateID)
 
 	// start + accept 在同一 keyed lock 内原子完成（ensureStartedThenAcceptUpdate）。
 	runID, err = s.ensureStartedThenAcceptUpdate(
-		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, hasExisting, &result, externalRequestID)
+		ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args, existing, &result, externalRequestID)
 	if err != nil {
 		return "", protocol.WorkflowUpdateResult{}, err
 	}
@@ -427,17 +428,34 @@ func normalizeUpdateArgs(args protocol.Payloads) (protocol.Payloads, error) {
 
 // lookupUpdate 按去重键索引一次读取这个 Update 的事件与 Run 的终态事件，不读整份 History，也不另读 execution state：
 // 同批提交的 WorkflowUpdateCompleted 与终态事件在同一次读取里要么都在、要么都不在，已接受、未完成的 Update 只在读到
-// 终态事件时按 Run 结束失败。
-func (s *Server) lookupUpdate(namespace, workflowID, runID, updateID string) (history.WorkflowUpdateRecord, bool) {
+// 终态事件时按 Run 结束失败。结果记着读它的 Run（见 recordedUpdate.on）。
+func (s *Server) lookupUpdate(namespace, workflowID, runID, updateID string) recordedUpdate {
 	run, err := s.resolveRun(namespace, workflowID, runID)
 	if err != nil {
-		return history.WorkflowUpdateRecord{}, false
+		return recordedUpdate{}
 	}
 	events, err := s.mgr.GetEventsByDedupeKeys(run.ID, execution.UpdateDedupeKeys(updateID))
 	if err != nil {
+		return recordedUpdate{}
+	}
+	record, found := execution.UpdateRecordFromEvents(updateID, events)
+	return recordedUpdate{runID: run.ID, record: record, found: found}
+}
+
+// recordedUpdate 是 lookupUpdate 在锁外读到的 Update 记录与读它的 Run。只按 Workflow ID 寻址时，current 可能在读取之后
+// 换成另一个 Run，记录只对读它的那个 Run 有效。
+type recordedUpdate struct {
+	runID  string
+	record history.WorkflowUpdateRecord
+	found  bool
+}
+
+// on 返回 runID 上的记录：读它的 Run 不是 runID 时视为没有记录，交给事务内按去重键的判定（AcceptUpdate）。
+func (r recordedUpdate) on(runID string) (history.WorkflowUpdateRecord, bool) {
+	if !r.found || r.runID != runID {
 		return history.WorkflowUpdateRecord{}, false
 	}
-	return execution.UpdateRecordFromEvents(updateID, events)
+	return r.record, true
 }
 
 // validateInteraction 要求请求寻址的 Run 存在且未结束。

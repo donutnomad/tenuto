@@ -167,7 +167,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 	startInput map[string]any,
 	updateName, updateID string,
 	args protocol.Payloads,
-	existing history.WorkflowUpdateRecord, hasExisting bool,
+	existing recordedUpdate,
 	result *protocol.WorkflowUpdateResult,
 	externalRequestID string,
 ) (runID string, err error) {
@@ -179,7 +179,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 
 	for attempt := 1; ; attempt++ {
 		runID, err = s.startOrAcceptUpdate(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args,
-			existing, hasExisting, result, externalRequestID, attempt < maxCurrentRunLeaseAttempts)
+			existing, result, externalRequestID, attempt < maxCurrentRunLeaseAttempts)
 		if !errors.Is(err, errLeasedCurrentRunClosed) {
 			return runID, err
 		}
@@ -193,7 +193,7 @@ func (s *Server) startOrAcceptUpdate(
 	startInput map[string]any,
 	updateName, updateID string,
 	args protocol.Payloads,
-	existing history.WorkflowUpdateRecord, hasExisting bool,
+	existing recordedUpdate,
 	result *protocol.WorkflowUpdateResult,
 	externalRequestID string,
 	checkCurrent bool,
@@ -203,8 +203,9 @@ func (s *Server) startOrAcceptUpdate(
 		return "", err
 	}
 	if plan != nil {
-		if hasExisting {
-			*result = execution.RecordedUpdateResult(plan.expectedCurrent, updateID, existing)
+		// 锁外读到的记录只在读它的 Run 仍是 current 时算数：current 在读取之后换成了别的 Run 时，那个 Run 上没有这个 Update。
+		if record, ok := existing.on(plan.expectedCurrent); ok {
+			*result = execution.RecordedUpdateResult(plan.expectedCurrent, updateID, record)
 			return plan.expectedCurrent, nil
 		}
 		if err := s.commitStart(ctx, plan, func(tx execution.ExecutionTx) error {
@@ -238,7 +239,8 @@ func (s *Server) startOrAcceptUpdate(
 		if e != nil {
 			return e
 		}
-		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, existing, hasExisting)
+		record, hasRecord := existing.on(currentID)
+		accepted, sched, e := execution.AcceptOrReuseUpdate(tx, current, treeID, branchID, updateName, updateID, args, record, hasRecord)
 		if e != nil {
 			return e
 		}

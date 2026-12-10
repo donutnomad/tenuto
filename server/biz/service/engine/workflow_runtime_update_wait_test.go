@@ -318,7 +318,7 @@ func TestUpdateWorkflow_WaitCompleted_SoftTimeoutFallsBackToPoll(t *testing.T) {
 
 	// lookupUpdate 直接验证等待方的数据源正确（复用 QueryWorkflow 组装逻辑）：
 	// CompletedEventID>0 的完成历史必须带 Outcome。
-	rec, ok := env.runtime.lookupUpdate("", env.run.WorkflowID, env.run.ID, updateID)
+	rec, ok := env.runtime.lookupUpdate("", env.run.WorkflowID, env.run.ID, updateID).on(env.run.ID)
 	if !ok || rec.CompletedEventID == 0 || rec.Outcome == nil || rec.Outcome.Success == nil {
 		t.Fatalf("poll fallback source wrong: ok=%v rec=%+v", ok, rec)
 	}

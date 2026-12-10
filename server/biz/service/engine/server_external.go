@@ -307,7 +307,7 @@ func (s *Server) bindAndResumeExternalUpdate(ctx context.Context, task *executio
 func (s *Server) resumeExternalUpdate(ctx context.Context, task *execution.RunTask, initiated history.Event, targetRunID string) (bool, error) {
 	updateID := initiated.ExternalWorkflowUpdateInitiated.UpdateID
 	result := protocol.WorkflowUpdateResult{UpdateID: updateID, RunID: targetRunID, Stage: protocol.UpdateReachedStageEnums.Accepted}
-	if record, ok := s.lookupUpdate(task.Namespace, "", targetRunID, updateID); ok {
+	if record, ok := s.lookupUpdate(task.Namespace, "", targetRunID, updateID).on(targetRunID); ok {
 		result = execution.RecordedUpdateResult(targetRunID, updateID, record)
 	}
 	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {

@@ -43,7 +43,7 @@ type ExecutionManager struct {
 	// externalUpdateRuns 是已提交的外部 Update 操作记录（request_id → 接受它的 Run），由 txMu 保护：事务在 commit 时写入。
 	externalUpdateRuns map[string]string
 	historyTokenKey    []byte
-	historyLimits   history.HistoryLimits
+	historyLimits      history.HistoryLimits
 	// clock 是存储的时间来源：事件时间、execution state 的时间字段与分页令牌有效期都取自它。
 	clock clock.Clock
 }
