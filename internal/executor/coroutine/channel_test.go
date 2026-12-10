@@ -87,14 +87,13 @@ func TestChannel_Buffered_FIFO(t *testing.T) {
 
 // TestChannel_Prefetch_RecValue
 // Edge Case（对应 Temporal receiveAsyncImpl 优先取 recValue :888-892）：
-// 手动设置 recValue（模拟预取），receiveAsyncImpl 必须优先返回它，而非 buffer 中的值。
+// 手动放入 recValues（模拟交付给 Selector 的值），receiveAsyncImpl 必须优先返回它，而非 buffer 中的值。
 func TestChannel_Prefetch_RecValue(t *testing.T) {
 	c := NewBufferedChannel(2)
 	// buffer 里放一个占位值，用于验证 recValue 优先级高于 buffer
 	c.SendAsync("from-buffer")
 
-	pre := any("prefetched")
-	c.recValue = &pre
+	c.recValues = []any{"prefetched"}
 
 	v, ok, more := c.receiveAsyncImpl(nil)
 	if !ok || !more {
@@ -103,8 +102,8 @@ func TestChannel_Prefetch_RecValue(t *testing.T) {
 	if v != "prefetched" {
 		t.Fatalf("recValue must take priority over buffer: want prefetched, got %v", v)
 	}
-	if c.recValue != nil {
-		t.Fatal("recValue must be cleared after being consumed")
+	if len(c.recValues) != 0 {
+		t.Fatal("recValues must be cleared after being consumed")
 	}
 	// 下一次取才轮到 buffer 里的值
 	v2, _, _ := c.receiveAsyncImpl(nil)
@@ -223,7 +222,7 @@ func TestChannel_Send_OnClosedPanics(t *testing.T) {
 
 // TestChannel_Len_CountsRecValueAndBlockedSends
 // Edge Case（对应 Temporal Len :877-883）：
-// Len = len(buffer) + len(blockedSends)，若有 recValue 再 +1。
+// Len = len(buffer) + len(blockedSends) + len(recValues)。
 func TestChannel_Len_CountsRecValueAndBlockedSends(t *testing.T) {
 	c := NewBufferedChannel(1)
 	c.SendAsync("A") // buffer: [A]
@@ -237,11 +236,10 @@ func TestChannel_Len_CountsRecValueAndBlockedSends(t *testing.T) {
 		t.Fatalf("Len with buffer+blockedSends: want 2, got %d", got)
 	}
 
-	// 加上 recValue → Len=3
-	pre := any("pre")
-	c.recValue = &pre
+	// 加上 recValues → Len=3
+	c.recValues = []any{"pre"}
 	if got := c.Len(); got != 3 {
-		t.Fatalf("Len including recValue: want 3, got %d", got)
+		t.Fatalf("Len including recValues: want 3, got %d", got)
 	}
 }
 

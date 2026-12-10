@@ -126,6 +126,8 @@ more := ch.Receive(ctx, &got)
 
 - `Receive` 按目标类型接收：目标与发送值同类型（`string`、`int`、struct、slice、map）时得到这个值；目标是 `map[string]any` 时 struct 换成 map、标量包成 `{"value": v}`；目标是接口类型（`var v any`）生成期报错。
 - 向已关闭的 Channel 发送、发送阻塞期间 Channel 被关闭，会 panic 并使当前 Workflow Task 失败。
+- 多个接收方（`Receive` 与 `AddReceive` 的 Selector）等同一个 Channel 时，每个值只交给一个接收方，按开始等待的先后；多个 Selector 被交付的值不互相覆盖。
+- `workflow.Channel` 可以存进 `[]workflow.Channel`、作为函数参数；不能作为 map 的值（`[E_TYPE] unsupported type`）。
 - Channel 的值只在内存中传递，不写入 History。
 
 ## Selector
@@ -181,7 +183,7 @@ sel.Select(ctx)
 
 - 一次 `Select` 只执行一个 case；多个同时就绪时按添加顺序取第一个。处理 N 个事件调用 N 次 `Select`。
 - 有 default 且无 case 就绪时立即执行 default 并返回；没有 default 时阻塞。
-- 在回调里对 Future 调 `Get` 取结果或错误；`AddReceive` 的回调里调 `ch.Receive` 取值。
+- 在回调里对 Future 调 `Get` 取结果或错误；`AddReceive` 的回调里调 `ch.Receive` 取值：命中时交给这个 Selector 的值排在缓冲之前，回调没有取走时留给下一个接收方。
 - `AddXxx` 返回 Selector，可以链式调用。
 - case 的添加顺序属于确定性契约，修改它需要版本保护。
 - `Select`、Signal 与 Channel 不受 Context 取消影响。要同时等待取消，加一个 `sel.AddReceive(ctx, ctx.Done(), func(ch workflow.Channel, more bool) { canceled = !more })` case，命中后返回 `ctx.Err()`。

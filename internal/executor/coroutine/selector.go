@@ -121,7 +121,9 @@ func (s *Selector) HasDefault() bool {
 // 竞争护栏：每个 callback 首先检查 s.readyIndex >= 0，已被占用时返回 false，值不被消费、留在它自己的 channel，
 // 所以只有第一个 ready 的 case 被选中。
 //
-// receive case 命中时把值预存进 c.recValue，host 稍后执行回调、回调里的 c.Receive() 优先取这个值。
+// receive case 命中时把值排进 c.recValues，host 稍后执行回调、回调里的 c.Receive() 优先取它。park 后被交付的值
+// 排在队尾（同一个 channel 上等待的多个 Selector 依次被交付时各占一项、互不覆盖）；当场命中时值刚从队首取出，
+// 放回队首。
 func (s *Selector) TrySelect() (readyIndex int, cleanups []func()) {
 	// readyIndex 从 NewSelector / Reset 设的 -1 开始；这里不重置，以免抹掉 park 之后 callback 设的值。
 	for _, pair := range s.cases {
@@ -142,7 +144,7 @@ func (s *Selector) TrySelect() (readyIndex int, cleanups []func()) {
 					// 本层不执行 WLang 回调，只预存值并记下选中的 case，由 host 层执行回调。
 					// channel 关闭唤醒时 more=false，不预存值，回调的 Receive 报告关闭。
 					if more {
-						c.recValue = &v
+						c.recValues = append(c.recValues, v)
 					}
 					s.readyIndex = idx
 					s.readyMore = more
@@ -156,7 +158,7 @@ func (s *Selector) TrySelect() (readyIndex int, cleanups []func()) {
 				s.readyMore = more
 				// 有值时预存，供 host 回调里的 Receive 取值；channel 关闭时不预存，host 按 more 处理关闭语义。
 				if more {
-					c.recValue = &v
+					c.recValues = append([]any{v}, c.recValues...)
 				}
 				return s.readyIndex, cleanups
 			}
