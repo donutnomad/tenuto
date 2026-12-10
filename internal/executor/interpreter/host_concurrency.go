@@ -189,14 +189,16 @@ type channelHandle struct {
 	ch       *coroutine2.Channel
 }
 
-// NewChannel 创建无缓冲 channel。
-func (api *runtimeWorkflowAPI) NewChannel(ctx workflowContext) channelHandle {
-	return channelHandle{executor: api.executor, ch: coroutine2.NewChannel()}
+// NewChannel 创建无缓冲 channel。返回值的型名是 SDK 型名 workflow.Channel（与 ExecuteActivity 返回
+// workflow.ActivityFuture 相同），`[]workflow.Channel`、`map[string]workflow.Channel` 与 workflow.Channel 类型的
+// 变量、字段按这个型名做名义匹配。
+func (api *runtimeWorkflowAPI) NewChannel(ctx workflowContext) types.Value {
+	return types.NewValue("workflow.Channel", channelHandle{executor: api.executor, ch: coroutine2.NewChannel()})
 }
 
-// NewBufferedChannel 创建容量为 size 的缓冲 channel。
-func (api *runtimeWorkflowAPI) NewBufferedChannel(ctx workflowContext, size any) channelHandle {
-	return channelHandle{executor: api.executor, ch: coroutine2.NewBufferedChannel(int(int64FromAny(size)))}
+// NewBufferedChannel 创建容量为 size 的缓冲 channel，返回值的型名同 NewChannel。
+func (api *runtimeWorkflowAPI) NewBufferedChannel(ctx workflowContext, size any) types.Value {
+	return types.NewValue("workflow.Channel", channelHandle{executor: api.executor, ch: coroutine2.NewBufferedChannel(int(int64FromAny(size)))})
 }
 
 // Send 发送一个值：能立即被接收或放入缓冲时直接返回；否则登记一次 send callback，
@@ -502,7 +504,7 @@ func (st *selectorState) claimCase(e *WorkflowExecutor, index int) bool {
 // invokeCase 执行第 index 个 case 的 WLang 回调（coroutine 层选 case，host 执行回调）。
 // receive 回调 2 参 `func(ch Channel, more bool)`：传该 case 的 channelHandle（型名 workflow.Channel，
 // 使 valueAssignableTo 精确匹配 + 回调内 ch.Receive 方法派发经别名命中）+ more bool。回调内可调
-// `ch.Receive(ctx, &out)`——命中时已 pre-store recValue（receiveAsyncImpl 优先级最高），故取得到值。
+// `ch.Receive(ctx, &out)`：命中时值已排进 channel 的 recValues（receiveAsyncImpl 先取它），故取得到值。
 // send/default 回调 0 参。回调 nil（sdkgen 未翻出闭包，理论不至）时静默跳过。
 func (st *selectorState) invokeCase(e *WorkflowExecutor, index int) {
 	if fc := st.caseFuts[index]; fc != nil { // future case：1 参回调 func(f ActivityFuture)

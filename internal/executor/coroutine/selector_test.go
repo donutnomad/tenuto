@@ -11,7 +11,7 @@ import "testing"
 // - 竞争护栏:   注册后多个 channel 都触发 callback → 只第一个消费值，其余 callback 返回 false
 // - default:    AddDefault 后无 case ready → TrySelect 返回 readyIndex=-1（host 走 default）
 // - cleanups:   无 case ready → callback 进 blocked 队列 → 跑 cleanups 后队列清空（无残留）
-// - recValue:   receive case 命中时 pre-store recValue，host 回调内 Receive 能取到值
+// - recValues:  receive case 命中时值排进 recValues，host 回调内 Receive 能取到值
 // ============================================
 
 // TestSelector_ReceiveHappyPath_SecondReady
@@ -34,9 +34,9 @@ func TestSelector_ReceiveHappyPath_SecondReady(t *testing.T) {
 	if readyIndex != 1 {
 		t.Fatalf("only c1 has value → want readyIndex=1, got %d", readyIndex)
 	}
-	// recValue pre-store（照 :1470）：c1 命中，值 pre-store 进 recValue，供 host 回调内 Receive 取。
-	if c1.recValue == nil || *c1.recValue != "v1" {
-		t.Fatalf("receive case hit must pre-store recValue=v1, got %v", c1.recValue)
+	// c1 命中，值排进 c1.recValues，供 host 回调内 Receive 取。
+	if v, ok := queuedValue(c1); !ok || v != "v1" {
+		t.Fatalf("receive case hit must queue v1, got %v %v", v, ok)
 	}
 	// case0 未命中 → 其 callback 进 c0.blockedReceives；cleanups 应含移除它的清理函数。
 	if len(cleanups) != 1 {
@@ -54,7 +54,7 @@ func TestSelector_ReceiveHappyPath_SecondReady(t *testing.T) {
 // TestSelector_DeclarationOrder_FirstReadyWins
 // 声明序（对应 Temporal `for _, pair := range s.cases` :1427，声明序遍历取第一个 ready）：
 // 两个 receive case 的 channel 都预存了值（都能当场命中）。必须返回声明序第一个（readyIndex=0），
-// 且第二个 channel 的值不被消费（recValue 未被设，因为 case1 命中即 return，从未试探 case2 之外的更早 return）。
+// 且第二个 channel 的值不被消费（case1 命中即 return，从未试探 case2）。
 func TestSelector_DeclarationOrder_FirstReadyWins(t *testing.T) {
 	cA := NewBufferedChannel(1)
 	cB := NewBufferedChannel(1)
@@ -70,13 +70,13 @@ func TestSelector_DeclarationOrder_FirstReadyWins(t *testing.T) {
 	if readyIndex != 0 {
 		t.Fatalf("both ready → declaration order picks first: want 0, got %d", readyIndex)
 	}
-	// cA 命中，值 pre-store 进 recValue。
-	if cA.recValue == nil || *cA.recValue != "A" {
-		t.Fatalf("cA (first ready) must be selected, recValue=A, got %v", cA.recValue)
+	// cA 命中，值排进 cA.recValues。
+	if v, ok := queuedValue(cA); !ok || v != "A" {
+		t.Fatalf("cA (first ready) must be selected and queue A, got %v %v", v, ok)
 	}
-	// cB 从未被试探（cA 命中即 return）→ 其 buffer 里的 B 原封不动，recValue 未设。
-	if cB.recValue != nil {
-		t.Fatalf("cB must not be touched (cA won), got recValue=%v", cB.recValue)
+	// cB 从未被试探（cA 命中即 return）→ 其 buffer 里的 B 原封不动。
+	if _, ok := queuedValue(cB); ok {
+		t.Fatal("cB must not be touched (cA won)")
 	}
 	if cB.Len() != 1 {
 		t.Fatalf("cB value must remain unconsumed, Len want 1, got %d", cB.Len())
@@ -86,7 +86,7 @@ func TestSelector_DeclarationOrder_FirstReadyWins(t *testing.T) {
 // TestSelector_RaceGuard_OnlyFirstConsumes
 // 竞争护栏（对应 Temporal callback fn 内 `if readyBranch != nil { return false }` :1434/:1487）：
 // 两个 receive case，注册时都无值（都进 blocked 队列）。随后手动模拟两个 channel【都】被 send 触发
-// callback（模拟并发到达）。竞争护栏保证：只有第一个触发的 callback 消费值（设 readyIndex + recValue），
+// callback（模拟并发到达）。竞争护栏保证：只有第一个触发的 callback 消费值（设 readyIndex 并把值排进 recValues），
 // 第二个 callback 看到 readyIndex 已占，返回 false → 其值不被消费，留在自己的 channel。
 func TestSelector_RaceGuard_OnlyFirstConsumes(t *testing.T) {
 	cX := NewChannel()
@@ -119,12 +119,12 @@ func TestSelector_RaceGuard_OnlyFirstConsumes(t *testing.T) {
 		t.Fatal("race guard broken: second channel's value was consumed (readyIndex already taken)")
 	}
 
-	// 最终只 cX 被选中，recValue=x；cY 未被污染。
-	if cX.recValue == nil || *cX.recValue != "x" {
-		t.Fatalf("cX (first) must consume value into recValue=x, got %v", cX.recValue)
+	// 最终只 cX 被选中，值 x 排进 cX.recValues；cY 未被污染。
+	if v, ok := queuedValue(cX); !ok || v != "x" {
+		t.Fatalf("cX (first) must consume value x, got %v %v", v, ok)
 	}
-	if cY.recValue != nil {
-		t.Fatalf("cY (second, guarded) must not consume value, got recValue=%v", cY.recValue)
+	if _, ok := queuedValue(cY); ok {
+		t.Fatal("cY (second, guarded) must not consume value")
 	}
 
 	// 跑 cleanups 清理残留 callback（cX 的已在触发时出队；cY 的仍在 blocked 队列）。
@@ -283,8 +283,8 @@ func TestSelector_CloseWakesReceiveWithMoreFalse(t *testing.T) {
 	if sel.ReadyMore() {
 		t.Fatal("关闭唤醒的 receive case 必须报告 more=false")
 	}
-	if ch.recValue != nil {
-		t.Fatalf("关闭唤醒不应预存值, got %v", *ch.recValue)
+	if v, ok := queuedValue(ch); ok {
+		t.Fatalf("关闭唤醒不应预存值, got %v", v)
 	}
 }
 
@@ -295,7 +295,49 @@ func TestSelector_ValueWakesReceiveWithMoreTrue(t *testing.T) {
 	sel.AddReceive(ch)
 	sel.TrySelect()
 	ch.sendAsyncImpl("v", nil)
-	if !sel.ReadyMore() || ch.recValue == nil || *ch.recValue != "v" {
-		t.Fatalf("值唤醒应 more=true 且预存 v, more=%v recValue=%v", sel.ReadyMore(), ch.recValue)
+	if v, ok := queuedValue(ch); !sel.ReadyMore() || !ok || v != "v" {
+		t.Fatalf("值唤醒应 more=true 且预存 v, more=%v value=%v", sel.ReadyMore(), v)
+	}
+}
+
+// queuedValue 返回 c 上交付给 Selector、排在缓冲之前的队首值。
+func queuedValue(c *Channel) (any, bool) {
+	if len(c.recValues) == 0 {
+		return nil, false
+	}
+	return c.recValues[0], true
+}
+
+// 同一个 channel 上等待的多个 Selector 依次被交付：每个值各占一项、不互相覆盖，Len 计入它们；
+// 每个 Selector 的回调各取走一个值，按交付顺序（FIFO）。
+func TestSelector_ManySelectorsOneChannelKeepEveryValue(t *testing.T) {
+	ch := NewBufferedChannel(3)
+	sels := []*Selector{NewSelector("a"), NewSelector("b"), NewSelector("c")}
+	for _, sel := range sels {
+		sel.AddReceive(ch)
+		if readyIndex, _ := sel.TrySelect(); readyIndex != -1 {
+			t.Fatalf("empty channel: readyIndex = %d", readyIndex)
+		}
+	}
+	for _, v := range []string{"v0", "v1", "v2"} {
+		if !ch.SendAsync(v) {
+			t.Fatalf("send %s not delivered", v)
+		}
+	}
+	for i, sel := range sels {
+		if sel.ReadyIndex() != 0 || !sel.ReadyMore() {
+			t.Fatalf("selector %d not woken: index=%d more=%v", i, sel.ReadyIndex(), sel.ReadyMore())
+		}
+	}
+	if got := ch.Len(); got != 3 {
+		t.Fatalf("Len counts every delivered value: want 3, got %d", got)
+	}
+	for _, want := range []string{"v0", "v1", "v2"} {
+		if v, ok, _ := ch.ReceiveAsync(); !ok || v != want {
+			t.Fatalf("received %v (ok=%v), want %s", v, ok, want)
+		}
+	}
+	if got := ch.Len(); got != 0 {
+		t.Fatalf("all values received: Len = %d", got)
 	}
 }

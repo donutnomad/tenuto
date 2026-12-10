@@ -9,8 +9,11 @@ type Channel struct {
 	blockedSends    []*sendCallback    // 缓冲满时等待的发送方
 	blockedReceives []*receiveCallback // 没有消息可取时等待的接收方
 	closed          bool               // channel 是否已关闭
-	// recValue 是接收前预取的值：Selector 命中 receive case 时预存，回调里的 Receive 优先取它。
-	recValue *any
+	// recValues 是已交付给 Selector receive case、排在缓冲之前的值，按交付顺序排队；下一次接收先取 recValues[0]，
+	// 命中的 Selector 回调里的 Receive 取到的就是它。每个交付的值各占一项：同一个 channel 上等待的多个
+	// Selector 依次被交付时值不会互相覆盖（单个预取槽位会让后交付的值覆盖先交付的，先命中的 Selector 的值丢失，
+	// 其余 Selector 的回调永远阻塞在 Receive 上）。最多一个值时与单个预取槽位的行为相同。
+	recValues []any
 }
 
 // sendCallback 是登记在 blockedSends 里的发送方。fn 返回 false 表示回调没有接受交付，值仍待交付。
@@ -34,21 +37,18 @@ func NewBufferedChannel(size int) *Channel {
 	return &Channel{size: size}
 }
 
-// Len 返回待取的消息数：缓冲里的、阻塞的发送方，以及预取的值。
+// Len 返回待取的消息数：缓冲里的、阻塞的发送方，以及交付给 Selector、尚未被取走的值。
 func (c *Channel) Len() int {
-	result := len(c.buffer) + len(c.blockedSends)
-	if c.recValue != nil {
-		result = result + 1
-	}
-	return result
+	return len(c.buffer) + len(c.blockedSends) + len(c.recValues)
 }
 
 // receiveAsyncImpl 尝试取一个值。ok=true 表示取到值；more=false 表示 channel 已关闭且没有剩余值。
-// 顺序：预取值 → 缓冲首个值（并把一个阻塞的发送方移入缓冲）→ 已关闭 → 逐个尝试阻塞的发送方 → 登记 callback。
+// 顺序：recValues 首个值 → 缓冲首个值（并把一个阻塞的发送方移入缓冲）→ 已关闭 → 逐个尝试阻塞的发送方 → 登记 callback。
 func (c *Channel) receiveAsyncImpl(callback *receiveCallback) (v any, ok bool, more bool) {
-	if c.recValue != nil {
-		r := *c.recValue
-		c.recValue = nil
+	if len(c.recValues) > 0 {
+		r := c.recValues[0]
+		c.recValues[0] = nil
+		c.recValues = c.recValues[1:]
 		return r, true, true
 	}
 	if len(c.buffer) > 0 {
