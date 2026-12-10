@@ -19,7 +19,7 @@ Event 是已经发生并提交的事实。每个 Run/Branch 的 Event ID 从 1 �
 | `WorkflowFailed` | error、timeoutType、retryState、newExecutionRunId | 失败终态或 Retry 链接；配置了 RetryPolicy 时 retryState 记录重试判定（InProgress / NonRetryableFailure / MaximumAttemptsReached / Timeout） |
 | `WorkflowCancellationRequested` | cause | 取消请求；Worker 在这条事件之后、协程推进之前取消 Workflow 的根 Context。重复请求不写第二条 |
 | `WorkflowCancelled` | details | Workflow 返回取消错误的终态；details 是该取消错误的 details |
-| `WorkflowTerminated` | reason | 强制终态 |
+| `WorkflowTerminated` | reason、resetRunId | 强制终态；Reset 终止被取代的 Run 时 `resetRunId` 是取代它的新 Run（v1.2.4 起） |
 | `WorkflowContinuedAsNew` | nextRunId、input、configVersion | Continue-As-New 终态 |
 
 ## Workflow Task

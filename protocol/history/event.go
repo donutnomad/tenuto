@@ -251,6 +251,8 @@ type WorkflowCancelledEvent struct {
 
 type WorkflowTerminatedEvent struct {
 	Reason string `json:"reason,omitempty"`
+	// ResetRunID 只出现在 Reset 终止被取代的 Run 时：取代它的新 Run（v1.2.4 起写入）。
+	ResetRunID string `json:"resetRunId,omitempty"`
 }
 
 type WorkflowContinuedAsNewEvent struct {

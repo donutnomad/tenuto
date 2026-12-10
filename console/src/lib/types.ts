@@ -197,7 +197,7 @@ export interface Event {
     retryState?: string
   }
   workflowCancelled?: { details?: Payload[] }
-  workflowTerminated?: { reason?: string }
+  workflowTerminated?: { reason?: string; resetRunId?: string }
   workflowContinuedAsNew?: {
     name?: string
     nextRunId?: string

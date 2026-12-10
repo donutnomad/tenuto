@@ -1252,7 +1252,9 @@ func TestUpdateWithStartWorkflowFollowsSecondResetOfBase(t *testing.T) {
 	}
 }
 
-// Reset 排除 update：新 Run 没有这个 Update，调用方得到 run1 结束带来的 AcceptedUpdateCompletedWorkflow。
+// Reset 排除 update、重置点在 WorkflowUpdateAccepted 之前：新 Run 没有这个 Update，调用方得到 run1 结束带来的
+// AcceptedUpdateCompletedWorkflow。重置点在接受之后时 Update 在保留的 History 里，新 Run 照样执行它，见
+// TestUpdateWithStartWorkflowResetAfterAcceptKeepsUpdate。
 func TestUpdateWithStartWorkflowResetExcludingUpdates(t *testing.T) {
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-ex-entity", Program: programtest.Noop()})
@@ -1267,4 +1269,97 @@ func TestUpdateWithStartWorkflowResetExcludingUpdates(t *testing.T) {
 	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != protocol.UpdateFailureTypeWorkflowClosed {
 		t.Fatalf("result = %+v", result)
 	}
+}
+
+// 重置点在 WorkflowUpdateAccepted 之后：排除 update 只排除重置点之后的 Update，已接受的 Update 在保留的 History 里，
+// 新 Run 照样执行它，调用方跟随到新 Run。
+func TestUpdateWithStartWorkflowResetAfterAcceptKeepsUpdate(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-keep-entity", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, run1)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-keep-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "ext-reset-keep-entity", "ext-reset-keep-entity", "acquire", "rid"))
+	waitAcceptedUpdate(t, mgr, "ext-reset-keep-entity", "rid")
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	completeWFTWithCommands(t, srv, mgr, run1) // 看到 Update 的 WFT 完成，Handler 没有完成：重置点在接受之后
+	run2 := resetRunForExternalTest(t, srv, run1, "update")
+	waitExternalTargetBound(t, mgr, callerRunID, run2)
+	completeTargetUpdate(t, srv, mgr, run2, "acquire", "rid", updateSuccessOutcome(t, map[string]any{"slot": 2}))
+	if got := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted.RunID; got != run2 {
+		t.Fatalf("result run = %s, want %s", got, run2)
+	}
+}
+
+// 用户以 reason "reset" 终止接受 Update 的 run1（不是 Reset），之后 run2 用同一个 UpdateID 接受并完成 Update：调用方
+// 不跟随到 run2，得到 run1 结束带来的 AcceptedUpdateCompletedWorkflow。
+func TestUpdateWithStartWorkflowUserTerminateReasonResetDoesNotFollow(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-term-entity", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, run1)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-term-caller", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "ext-term-entity", "ext-term-entity", "acquire", "shared"))
+	waitAcceptedUpdate(t, mgr, "ext-term-entity", "shared")
+	waitExternalTargetBound(t, mgr, callerRunID, run1)
+	// 等待 goroutine 退出（停机），之后由扫描器的那次执行观察 run1 的结束。
+	srv.StopLongPolls()
+	time.Sleep(100 * time.Millisecond)
+	if err := srv.TerminateWorkflow(context.Background(), protocol.DefaultNamespace, "ext-term-entity", run1, execution.ResetTerminationReason); err != nil {
+		t.Fatal(err)
+	}
+	run2 := startRunWithAcceptedUpdate(t, srv, "ext-term-entity", "shared")
+	completeTargetUpdate(t, srv, mgr, run2, "acquire", "shared", updateSuccessOutcome(t, map[string]any{"slot": 2}))
+
+	tasks, err := srv.mgr.ListDueRunTasks(time.Now().Add(24*time.Hour), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		if task.RunID == callerRunID && task.Kind == execution.RunTaskExternalUpdate {
+			if _, err := srv.runExternalTask(context.Background(), task); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	if result.RunID != run1 || result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != protocol.UpdateFailureTypeWorkflowClosed {
+		t.Fatalf("result = %+v (run1 %s, run2 %s)", result, run1, run2)
+	}
+}
+
+// 同一个 base 两次 Reset 终止了 run2（取代它的是 run3）。run3 完成 Update 并结束、run4 用同一个 UpdateID 接受新的 Update
+// 之后才观察 run2：只跟随到 Reset 记下的 run3，不跟随到 current Run run4。
+func TestResetUpdateRunFollowsRecordedRunOnly(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-late-entity", Program: programtest.Noop()})
+	completeWFTWithCommands(t, srv, mgr, run1)
+	if _, _, err := srv.UpdateWithStart(context.Background(), protocol.DefaultNamespace, "ext-late-entity", "ext-late-entity", nil,
+		"acquire", "rid", nil, protocol.UpdateWaitStageEnums.Accepted); err != nil {
+		t.Fatal(err)
+	}
+	run2 := resetRunForExternalTest(t, srv, run1)
+	run3 := resetRunForExternalTest(t, srv, run1)
+	if next, err := srv.resetUpdateRun(run2, "rid"); err != nil || next != run3 {
+		t.Fatalf("follow(run2) = %q, %v; want %s", next, err, run3)
+	}
+	completeTargetUpdate(t, srv, mgr, run3, "acquire", "rid", updateSuccessOutcome(t, map[string]any{"slot": 3}))
+	if err := srv.TerminateWorkflow(context.Background(), protocol.DefaultNamespace, "ext-late-entity", run3, "done"); err != nil {
+		t.Fatal(err)
+	}
+	run4 := startRunWithAcceptedUpdate(t, srv, "ext-late-entity", "rid")
+	if next, err := srv.resetUpdateRun(run2, "rid"); err != nil || next != run3 {
+		t.Fatalf("follow(run2) = %q, %v; want recorded run %s, not current run %s", next, err, run3, run4)
+	}
+}
+
+// startRunWithAcceptedUpdate 为 workflowID（类型同名）启动一个新 Run，并在它上面接受 updateID。
+func startRunWithAcceptedUpdate(t *testing.T, srv *Server, workflowID, updateID string) string {
+	t.Helper()
+	run, err := srv.StartWorkflow(context.Background(), protocol.DefaultNamespace, workflowID, workflowID, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.UpdateWorkflow(context.Background(), protocol.DefaultNamespace, workflowID, "", "acquire", updateID, protocol.UpdateWaitStageEnums.Accepted, nil); err != nil {
+		t.Fatal(err)
+	}
+	return run.ID
 }

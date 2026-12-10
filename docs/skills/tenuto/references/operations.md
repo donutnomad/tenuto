@@ -105,7 +105,7 @@ HTTP `reset`：`{"run_id":"...","reason":"...","reset_type":"last_workflow_task"
 | `reset_type` | `first_workflow_task`（从头重跑）、`last_workflow_task`（重做最后一轮决策） |
 | `reset_event_id` | 一个 Workflow Task 边界事件的 ID：`WorkflowTaskStarted` / `Completed` / `Failed` / `TimedOut`；后三种映射到同一轮的 `WorkflowTaskStarted` |
 
-`ReapplyExcludeTypes`（`reapply_exclude_types`）：Reset 缺省把重置点之后收到的 Signal 与 Update 重新应用到新 Run（含 Reset 读取原 Run History 之后、提交之前才到达的，提交事务在原 Run 的行锁下补读）；传 `client.ResetReapplyExcludeTypeSignal`（`"signal"`）、`client.ResetReapplyExcludeTypeUpdate`（`"update"`）或两者排除它们。重新应用的 Update 在新 Run 上按 Update ID 去重，同一个 Update ID 再发来时返回已接受的记录。目标是外部 Update 的 Run 被 Reset 时，`workflow.UpdateWithStartWorkflow` 的调用方跟随到新 Run 取 Handler 的结果（v1.2.3 起；排除 `update` 时为 `AcceptedUpdateCompletedWorkflow`）；外部 Signal 在新 Run 上再写一次，调用方结果不变。
+`ReapplyExcludeTypes`（`reapply_exclude_types`）：Reset 缺省把重置点之后收到的 Signal 与 Update 重新应用到新 Run（含 Reset 读取原 Run History 之后、提交之前才到达的，提交事务在原 Run 的行锁下补读）；传 `client.ResetReapplyExcludeTypeSignal`（`"signal"`）、`client.ResetReapplyExcludeTypeUpdate`（`"update"`）或两者排除它们。重新应用的 Update 在新 Run 上按 Update ID 去重，同一个 Update ID 再发来时返回已接受的记录。目标是外部 Update 的 Run 被 Reset 时，`workflow.UpdateWithStartWorkflow` 的调用方跟随到新 Run 取 Handler 的结果（v1.2.3 起；重置点在 Update 被接受之前且排除 `update` 时为 `AcceptedUpdateCompletedWorkflow`，重置点在接受之后时排除 `update` 不影响它；只沿 Reset 记下的新 Run 跟随：base 的 `reset_run_id`、被 Reset 终止的 Run 的 `WorkflowTerminated.resetRunId`（v1.2.4 起写入，之前终止的 Run 不跟随））；外部 Signal 在新 Run 上再写一次，调用方结果不变。
 
 `RequestID`（`request_id`，可选，最长 128 字节）：同一个 Run 最近一次 Reset 来自同一个 `RequestID` 时不再 fork，返回那次 Reset 出的 Run ID（对应 Temporal 的 `request_id`）；带它的 Reset 遇到 502 / 连接中断可以直接重发。批量 Reset 自动为每个 Run 生成确定性的 `request_id`（Batch ID + Run ID）。
 

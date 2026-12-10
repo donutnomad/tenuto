@@ -74,15 +74,15 @@ func ReconcileRunStatus(tx ExecutionTx, run *Run, event history.Event, status hi
 // projection then stays untouched: recovery derives it from the event that
 // actually closed the Run (ReconcileRunStatus).
 func Terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string) (bool, error) {
-	return terminate(tx, run, treeID, branchID, reason, true)
+	return terminate(tx, run, treeID, branchID, history.NewWorkflowTerminatedEvent(reason), true)
 }
 
 // terminate 是 Terminate；notifyParent 为假时（reset 终止被取代的 Run，父 Run 的子关联已改指新 Run）不写 child_close 行。
-func terminate(tx ExecutionTx, run *Run, treeID, branchID, reason string, notifyParent bool) (bool, error) {
-	if err := closeStartedWorkflowTask(tx, run.ID, treeID, branchID, "workflow terminated: "+reason); err != nil {
+func terminate(tx ExecutionTx, run *Run, treeID, branchID string, terminated history.Event, notifyParent bool) (bool, error) {
+	if err := closeStartedWorkflowTask(tx, run.ID, treeID, branchID, "workflow terminated: "+terminated.WorkflowTerminated.Reason); err != nil {
 		return false, err
 	}
-	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, history.NewWorkflowTerminatedEvent(reason))
+	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, terminated)
 	if err != nil || !inserted {
 		return false, err
 	}

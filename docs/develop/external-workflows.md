@@ -156,6 +156,6 @@ if err != nil {
 - Signal：同一次 `SignalExternalWorkflow` 在目标的各 Run 上合计只写一条 `WorkflowSignaled`，结果里的 Run ID 是实际收到它的 Run。已写进的 Signal 在目标之后结束时仍按已投递返回，不再投给接续 Run。解析到的 Run 在投递之前结束、且没有收到这个 Signal 时：`runID` 为空的 Signal 改投 current Run，没有运行中的 Run 时为 `ExternalWorkflowClosed`；指定了 `runID` 的 Signal 为 `ExternalWorkflowClosed`。
 - Update：同一次调用至多被一个 Run 接受，Handler 至多执行一次，不依赖时钟。被接受之后结果只来自接受它的 Run：这个 Run 结束而 Update 没有完成时结果是 `AcceptedUpdateCompletedWorkflow`，Handler 不会在同一 Workflow ID 的新 Run 上再执行。
 - 例外：
-  - 目标被 Reset：Reset 把重置点之后的外部输入搬到新 Run。已接受的 Update 在新 Run 上执行 Handler，调用方得到新 Run 的结果（v1.2.3 起；之前得到 `AcceptedUpdateCompletedWorkflow`）；已投递的 Signal 在新 Run 上再写一次（同一个 request ID），调用方的结果仍是第一次投递。这是操作者发起的重放，不是重复投递；`ReapplyExcludeTypes` 可以排除它们。
+  - 目标被 Reset：已接受的 Update 随 Reset 进入新 Run（在保留的 History 里，或作为重置点之后的外部输入重新应用），Handler 在新 Run 上执行，调用方得到新 Run 的结果（v1.2.3 起；之前得到 `AcceptedUpdateCompletedWorkflow`）。`ReapplyExcludeTypes` 排除 `update` 只影响重置点之后接受的 Update：这样的 Update 不进入新 Run，调用方得到 `AcceptedUpdateCompletedWorkflow`。调用方只沿 Reset 记下的新 Run 跟随；同一个 base 第二次 Reset 时被终止的上一个新 Run 由 v1.2.4 起的 Server 记下取代它的 Run，v1.2.4 之前终止的不跟随（`AcceptedUpdateCompletedWorkflow`）。已投递的 Signal 在新 Run 上再写一次（同一个 request ID），调用方的结果仍是第一次投递；这是操作者发起的重放，不是重复投递，`ReapplyExcludeTypes` 可以排除重置点之后的 Signal。
   - v1.2.2 之前的 Server 接受、调用方也没有记下目标 Run 的 Update（v1.2.0 留下的操作，v1.2.1 上接受后进程退出或记下 Run 的事务出错）：接受它的 Run 结束后，重试会在新的 current Run 上再执行一次 Handler。
   - 接受它的 Run 结束并过了保留期（`WORKFLOW_RETENTION`）被回收，而调用方一直没有记下目标 Run（记下 Run 的事务持续失败至少一个保留期）：重试会在新的 current Run 上再执行一次 Handler。

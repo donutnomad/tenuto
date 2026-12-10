@@ -222,6 +222,14 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 外部 Update 的目标被 Reset：Reset 把已接受的 Update 搬到新 Run，`workflow.UpdateWithStartWorkflow` 的调用方改在新 Run 上取 Handler 的结果。v1.2.2 及更早的版本返回旧 Run 结束带来的 `AcceptedUpdateCompletedWorkflow`，而 Handler 在新 Run 上照常执行。混跑期间由旧副本执行的等待仍是旧行为。客户端 `UpdateWorkflow` 不变：结果来自请求寻址的 Run。
 - `sdk/workflow` 导出错误类型常量 `ErrorTypeExternalWorkflowNotFound`、`ErrorTypeExternalWorkflowClosed`、`ErrorTypeExternalWorkflowRequestRejected`、`ErrorTypeAcceptedUpdateCompletedWorkflow`、`ErrorTypeUnknownUpdate`，与 `workflow.IsApplicationError` 一起使用。编译引用它们的 Workflow 代码需要 v1.2.3 的 SDK；生成器把常量折叠成字符串字面量写进 Program，生成的 Program 在旧版本 Worker 上照常运行。取值与之前的字符串相同，已有代码不用改。
 
+### v1.2.4（无迁移）
+
+没有 schema 迁移，可以与 v1.2.3 混跑、回滚到 v1.2.3。
+
+- Reset 终止被取代的 Run 时，`WorkflowTerminated` 事件多一个可选字段 `resetRunId`（取代它的新 Run）。读 History 的工具按 JSON 忽略未知字段即可；回滚到 v1.2.3 时旧版本忽略这个字段。
+- 外部 Update 的调用方跟随 Reset 时只认 Reset 记下的新 Run：base 的 `reset_run_id` 与被终止 Run 的 `resetRunId`。v1.2.3 对被 Reset 终止的非 base Run 按终止原因 `reset` 与 current Run 推断，会跟到无关的 Run：用户以 reason `reset` 终止 Run 之后，或被终止的 Run 很久之后才被观察、current 已是用同一个 UpdateID 接受了新 Update 的另一个 Run，调用方得到那个 Run 的结果。v1.2.4 去掉这个推断。
+- v1.2.4 之前终止的非 base Run 没有 `resetRunId`：等它的外部 Update 调用方得到 `AcceptedUpdateCompletedWorkflow`，与 v1.2.2 的行为相同。混跑期间由 v1.2.3 副本执行的 Reset 不写这个字段，由 v1.2.3 副本执行的等待仍按旧的推断跟随。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。
