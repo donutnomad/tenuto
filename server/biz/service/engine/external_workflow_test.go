@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -484,5 +485,90 @@ func TestSignalExternalWorkflowRetryAfterTargetClosed(t *testing.T) {
 	run2Events, _ := mgr.GetEvents(run2)
 	if got := countEngineEvents(run2Events, history.EventWorkflowSignaled); got != 0 {
 		t.Fatalf("run2 signals = %d, want 0", got)
+	}
+}
+
+// bindRaceManager 在调用方的外部操作读过 Initiated 事件之后的第一个事务（绑定目标 Run 的事务）之前执行一次 hook，模拟
+// 目标 Run 在解析与投递之间结束。
+type bindRaceManager struct {
+	execution.ExecutionManager
+	callerRunID atomic.Value // string
+	seen, armed atomic.Bool
+	hook        func()
+}
+
+func (m *bindRaceManager) GetEventsRange(runID string, after, through int64) ([]history.Event, error) {
+	if caller, _ := m.callerRunID.Load().(string); caller == runID {
+		m.seen.Store(true)
+	}
+	return m.ExecutionManager.GetEventsRange(runID, after, through)
+}
+
+func (m *bindRaceManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
+	if m.seen.Load() && m.armed.CompareAndSwap(true, false) {
+		m.hook()
+	}
+	return m.ExecutionManager.RunInTx(fn)
+}
+
+// signalAtBindRace 让调用方向 target 发一个 Signal（runID 为空时按 Workflow ID 寻址），在绑定事务之前执行 hook；返回调用方。
+func signalAtBindRace(t *testing.T, srv *Server, mgr *bindRaceManager, target *program.WorkflowConfig, runID string, hook func()) string {
+	t.Helper()
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: target.Type + "-caller", Program: programtest.Noop()})
+	mgr.hook = hook
+	mgr.callerRunID.Store(callerRunID)
+	mgr.armed.Store(true)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, runID, "go"))
+	return callerRunID
+}
+
+// 按 Workflow ID 寻址的 Signal 解析到 run1 之后、投递之前 run1 结束、run2 启动：重新解析并绑定 run2，投给 run2，调用方
+// 得到 ExternalWorkflowSignaled（RunID 为 run2）。
+func TestSignalExternalWorkflowRebindsWhenTargetClosesBeforeDelivery(t *testing.T) {
+	mgr := &bindRaceManager{ExecutionManager: memory.NewExecutionManager()}
+	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	target := &program.WorkflowConfig{Type: "ext-signal-rebind-target", Program: programtest.Noop()}
+	run1 := startReconcileTestRun(t, srv, target)
+	var run2 atomic.Value
+	callerRunID := signalAtBindRace(t, srv, mgr, target, "", func() {
+		if err := srv.completeWorkflow(run1, nil); err != nil {
+			t.Error(err)
+		}
+		run2.Store(startReconcileTestRun(t, srv, target))
+	})
+
+	got := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowSignaled).ExternalWorkflowSignaled
+	run2ID, _ := run2.Load().(string)
+	if run2ID == "" || run2ID == run1 || got.RunID != run2ID {
+		t.Fatalf("signaled event = %+v, want run2 %q (run1 %s)", got, run2ID, run1)
+	}
+	waitForEngineEventCount(t, mgr, run2ID, history.EventWorkflowSignaled, 1, time.Second)
+	events, _ := mgr.GetEvents(callerRunID)
+	if countEngineEvents(events, history.EventSignalExternalWorkflowFailed) != 0 {
+		t.Fatal("signal reported as failed although run2 is running")
+	}
+	run1Events, _ := mgr.GetEvents(run1)
+	if got := countEngineEvents(run1Events, history.EventWorkflowSignaled); got != 0 {
+		t.Fatalf("run1 signals = %d, want 0", got)
+	}
+}
+
+// 指定 Run ID 的 Signal 在投递之前目标 Run 结束：调用方得到 ExternalWorkflowClosed。
+func TestSignalExternalWorkflowExplicitRunClosesBeforeDelivery(t *testing.T) {
+	mgr := &bindRaceManager{ExecutionManager: memory.NewExecutionManager()}
+	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	target := &program.WorkflowConfig{Type: "ext-signal-explicit-target", Program: programtest.Noop()}
+	run1 := startReconcileTestRun(t, srv, target)
+	callerRunID := signalAtBindRace(t, srv, mgr, target, run1, func() {
+		if err := srv.completeWorkflow(run1, nil); err != nil {
+			t.Error(err)
+		}
+	})
+
+	failed := externalResult(t, mgr, callerRunID, history.EventSignalExternalWorkflowFailed).SignalExternalWorkflowFailed
+	if failed.Failure == nil || failed.Failure.Type != execution.ExternalFailureClosed || failed.RunID != run1 {
+		t.Fatalf("failed event = %+v failure=%+v, want %s on %s", failed, failed.Failure, execution.ExternalFailureClosed, run1)
 	}
 }

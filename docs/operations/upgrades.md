@@ -168,6 +168,20 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 滚动期间：旧副本的扫描器遇到 `external_signal`、`external_update` 行只记 WARN 并推后 1 分钟，由新副本执行。
 - 回滚：只有在没有 Run 的 History 记有这些事件时才能回滚到 v1.2.0 之前的版本。旧版本不认识这些事件与投递意图：记过它们的 Run 不能在旧版本上正确重放，未完成的操作不再推进。
 
+### v1.2.1 与 v1.2.2（无迁移）
+
+两个版本都没有 schema 迁移与存储格式变化，可以与 v1.2.0 混跑、回滚到 v1.2.0。
+
+v1.2.1：
+
+- Go Client：`client.Client` 接口新增 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`（调用方给出 `RequestID`，见[MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)）。自己实现这个接口的类型与 mock 要补上这两个方法才能编译。
+- `workflow.UpdateWithStartWorkflow` 的结果：Handler 返回标量或数组时 `Get(ctx, nil)` 在 v1.2.0 返回错误，v1.2.1 起返回 nil（忽略结果）。v1.2.0 上已经走过这个 `Get`、并按它的错误分支的 Run，升级后重放走另一条分支，可能报 non-determinism。升级前确认没有这样的 Run，或让它们在 v1.2.0 上跑完。
+- 外部 Workflow 操作把目标 Run 记在调用方 execution state 上：Signal 重试先认已投递，Update 被接受后只在接受它的 Run 上恢复等待，见[外部 Workflow 的实现](/develop/external-workflows#实现)。v1.2.0 Server 执行过、没有记下目标 Run 的操作在升级后照 v1.2.0 的方式重试。
+
+v1.2.2：
+
+- 修复 v1.2.1 的回归：`runID` 为空的 `workflow.SignalExternalWorkflow` 在解析到的 Run 投递之前结束（完成后启动新 Run、Continue-As-New）时，调用方得到 `SignalExternalWorkflowFailed`（`ExternalWorkflowRequestRejected`），而 current Run 正在运行。v1.2.2 起改投 current Run，没有运行中的 Run 时为 `ExternalWorkflowClosed`；指定 `runID` 的 Signal 遇到同样的情况为 `ExternalWorkflowClosed`。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

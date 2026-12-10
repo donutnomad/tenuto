@@ -31,8 +31,11 @@ import (
 // 的这项等待上（OpenWaits 的 ChildRunID，与子 Workflow 记子 Run 相同），之后的重试只认这个 Run。Signal 先查这个 Run 是否
 // 已按 RequestID 记下（已记下即已投递，不因它之后结束报 ExternalWorkflowClosed，也不再投给接续 Run）；Update 只在这个 Run
 // 上等结果，Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行
-// Update-With-Start（current 可能已是另一个 Run，handler 会在那里再执行一次）。Update 被接受之后、绑定提交之前进程退出时，
-// 重试照旧执行 Update-With-Start，按 current Run 上的 UpdateID 去重。
+// Update-With-Start（current 可能已是另一个 Run，handler 会在那里再执行一次）。没有绑定时重试照旧执行 Update-With-Start，
+// 按 current Run 上的 UpdateID 去重，current 已换成另一个 Run 时 handler 在那里再执行一次；没有绑定的情况：Update 被接受
+// 之后、绑定提交之前进程退出，绑定事务出错，v1.2.0 Server 执行过、没有绑定的操作。
+// Signal 绑定的 Run 在投递前结束且没有记下这个 Signal 时：按 Workflow ID 寻址的重新解析 current Run、重新绑定后投递，
+// 指定 Run ID 的写回 ExternalWorkflowClosed。
 // ============================================
 
 const (

@@ -35,6 +35,10 @@ import (
 // 或等待 goroutine 所在进程退出之后多久恢复等待。
 const externalUpdateRecheck = time.Minute
 
+// externalSignalRebindAttempts 是按 Workflow ID 寻址的 Signal 在绑定的 Run 投递前结束时，一次动作里重新解析、重新绑定的
+// 轮数上限。
+const externalSignalRebindAttempts = 3
+
 // externalStartConflictAttempts 是 Update-With-Start 遇到并发启动冲突时的尝试次数。
 const externalStartConflictAttempts = 3
 
@@ -121,33 +125,50 @@ func (s *Server) pendingExternalOperation(task *execution.RunTask) (initiated hi
 // signalExternal 向目标写 Signal 并写回结果。目标不存在、已结束或拒绝请求时写回 SignalExternalWorkflowFailed；其余错误
 // （存储故障、目标正在关闭）返回给调用方重试。投递之前把解析到的 Run 绑定到这次操作上，Signal 只投给绑定的 Run；重试先查
 // 绑定的 Run 是否已记下这个 Signal，已记下即已投递，之后才做终态检查与重新解析。
+// 绑定的 Run 在预检之后、投递之前结束时：按 Workflow ID 寻址的 Signal 重新解析 current Run、重新绑定后再投递（至多
+// externalSignalRebindAttempts 轮，之后留给扫描器重试），指定了 Run ID 的 Signal 写回 ExternalWorkflowClosed。
 func (s *Server) signalExternal(ctx context.Context, task *execution.RunTask, initiated history.Event, bound string) error {
 	ev := initiated.SignalExternalWorkflowInitiated
 	requestID := execution.ExternalRequestID(task.RunID, initiated.ID)
 	result := history.ExternalWorkflowSignaledEvent{ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID}
-	if bound != "" {
-		events, err := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
-		if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
-			return err
+	var err error
+	for attempt := 1; ; attempt++ {
+		if bound != "" {
+			events, err := s.mgr.GetEventsByDedupeKeys(bound, []string{execution.ExternalSignalDedupeKey(requestID)})
+			if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
+				return err
+			}
+			if len(events) > 0 {
+				result.RunID = bound
+				return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+			}
 		}
-		if len(events) > 0 {
-			result.RunID = bound
+		var targetRunID string
+		targetRunID, err = s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
+		if err != nil {
+			break
+		}
+		if targetRunID != bound {
+			pending, bindErr := s.bindExternalTarget(ctx, task, targetRunID)
+			if bindErr != nil || !pending {
+				return bindErr
+			}
+			bound = targetRunID
+		}
+		if _, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, targetRunID, ev.SignalName, requestID, ev.Input); err == nil {
+			result.RunID = targetRunID
 			return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
 		}
-	}
-	targetRunID, err := s.externalSignalTarget(task.Namespace, ev.WorkflowID, ev.RunID)
-	if err == nil && targetRunID != bound {
-		pending, bindErr := s.bindExternalTarget(ctx, task, targetRunID)
-		if bindErr != nil || !pending {
-			return bindErr
+		if status, statusErr := s.GetRunStatus(targetRunID); statusErr != nil || !history.IsTerminalStatus(status) {
+			break
 		}
-	}
-	if err == nil {
-		result.RunID = targetRunID
-		_, err = s.SignalWorkflow(ctx, task.Namespace, ev.WorkflowID, targetRunID, ev.SignalName, requestID, ev.Input)
-	}
-	if err == nil {
-		return s.recordExternalResult(ctx, task, history.NewExternalWorkflowSignaledEvent(result))
+		if ev.RunID != "" {
+			err = fmt.Errorf("workflow %s run %s closed before the signal: %w", ev.WorkflowID, targetRunID, errExternalTargetClosed)
+			break
+		}
+		if attempt == externalSignalRebindAttempts {
+			return fmt.Errorf("workflow %s run %s closed before the signal, retry later: %v", ev.WorkflowID, targetRunID, err)
+		}
 	}
 	failure, permanent := externalFailure(err)
 	if !permanent {
