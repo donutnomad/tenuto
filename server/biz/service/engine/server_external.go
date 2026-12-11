@@ -24,8 +24,9 @@ import (
 // Signal 投递之前、Update 被接受之后把目标 Run 绑定到调用方 execution state 的这项等待上（execution.BindExternalTarget），
 // 之后的重试只认这个 Run。
 // Signal 投递后、Update 拿到结果后在调用方 Run 的事务里写回结果事件（execution.RecordExternalResult，按 OpenWaits 与
-// 去重键判重）并调度 WFT，然后删行。Update 尚未完成时本进程起一个等待 goroutine（每个行至多一个），经 runWatch 等目标 Run
-// 变化，完成即写回；行推后 externalUpdateRecheck，扫描器到期在绑定的 Run 上再查一次（Server 重启、换 leader 之后由它恢复
+// 去重键判重）并调度 WFT，然后删行。Update-With-Start 的请求失败只在这次操作没有被任何 Run 接受时写回
+// （execution.RecordExternalUpdateFailure），已被接受时改在接受它的 Run 上取结果。Update 尚未完成时本进程起一个等待
+// goroutine（每个行至多一个），经 runWatch 等目标 Run 变化，完成即写回；行推后 externalUpdateRecheck，扫描器到期在绑定的 Run 上再查一次（Server 重启、换 leader 之后由它恢复
 // 等待）。
 //
 // 调用方 Run 已结束（含 continue-as-new、终止）或行已经没有事可做时直接删行：未投递的 Signal 不再投递，目标上的
@@ -304,7 +305,12 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 		if !permanent {
 			return false, err
 		}
-		return true, s.recordExternalUpdate(ctx, task, initiated, "", &protocol.UpdateOutcome{Failure: failure})
+		accepted, err := s.recordExternalUpdateFailure(ctx, task, initiated, requestID, failure)
+		if err != nil || accepted == "" {
+			return err == nil, err
+		}
+		// 另一个执行者的 Update-With-Start 先被接受：失败不写，改在接受它的 Run 上取结果。
+		return s.bindAndResumeExternalUpdate(ctx, task, initiated, accepted)
 	}
 	if result.Stage == protocol.UpdateReachedStageEnums.Completed && result.Outcome != nil {
 		return true, s.recordExternalUpdate(ctx, task, initiated, runID, result.Outcome)
@@ -458,6 +464,36 @@ func (s *Server) awaitExternalUpdate(task *execution.RunTask, initiated history.
 			}
 		}
 	}()
+}
+
+// recordExternalUpdateFailure 在调用方 Run 的事务里写回 Update-With-Start 的请求失败，条件是这次操作没有被任何 Run 接受
+// （execution.RecordExternalUpdateFailure）；已被接受时不写，返回接受它的 Run。
+func (s *Server) recordExternalUpdateFailure(ctx context.Context, task *execution.RunTask, initiated history.Event, requestID string, failure *protocol.Failure) (acceptedBy string, err error) {
+	ev := initiated.ExternalWorkflowUpdateInitiated
+	event := history.NewExternalWorkflowUpdateCompletedEvent(history.ExternalWorkflowUpdateCompletedEvent{
+		ExternalID: ev.ExternalID, ScheduledEventID: initiated.ID, WorkflowID: ev.WorkflowID, Outcome: &protocol.UpdateOutcome{Failure: failure},
+	})
+	err = s.runInTx(ctx, "record_external_workflow_result", func(tx execution.ExecutionTx) error {
+		acceptedBy = ""
+		run, err := tx.GetRunForUpdate(task.RunID)
+		if errors.Is(err, execution.ErrRunNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		treeID, branchID, err := runBranchInfoFromRun(run)
+		if err != nil {
+			return err
+		}
+		var inserted bool
+		acceptedBy, inserted, err = execution.RecordExternalUpdateFailure(tx, run, treeID, branchID, event, requestID)
+		if err != nil || !inserted {
+			return err
+		}
+		return s.ensureWorkflowTask(ctx, tx, run.ID, run)
+	})
+	return acceptedBy, err
 }
 
 func (s *Server) recordExternalUpdate(ctx context.Context, task *execution.RunTask, initiated history.Event, targetRunID string, outcome *protocol.UpdateOutcome) error {

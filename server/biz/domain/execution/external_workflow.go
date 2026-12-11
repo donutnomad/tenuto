@@ -21,8 +21,10 @@ import (
 //
 // Initiated 让 execution state 的 OpenWaits 记一项等待（WaitingExternalSignal / WaitingExternalUpdate），结果事件
 // （ExternalWorkflowSignaled、SignalExternalWorkflowFailed、ExternalWorkflowUpdateCompleted）删除它：动作按它判断还有没有
-// 事要做，不扫描 History。结果事件按调度事件 ID 去重（history.DedupeKey，跨 History 与缓冲区），快路径、扫描器与另一个副本
-// 重复写回只落一条。调用方 Run 结束时行随 DeleteRunTasks 删除，尚未完成的操作不再写回（目标不受影响）。
+// 事要做，不扫描 History。结果在写回它的事务里决定：写进 History 时随事件删除，调用方 WFT started、结果进缓冲区时由准入
+// 立即删除（ApplyBufferedEvent），之后各执行者读到操作已结束，绑定与写回都不再发生。结果事件按调度事件 ID 去重
+// （history.DedupeKey，跨 History 与缓冲区），快路径、扫描器与另一个副本重复写回只落一条。调用方 Run 结束时行随
+// DeleteRunTasks 删除，尚未完成的操作不再写回（目标不受影响）。
 //
 // 动作需要的目标、名字与参数从 Initiated 事件读取（一次按事件 ID 的点读），Update 的结果从目标 Run 按 UpdateID 的去重键
 // 索引读取；哪个 Run 接受了这次 Update 记在操作记录表里（见下）。
@@ -36,8 +38,10 @@ import (
 // 写回 ExternalWorkflowClosed。失败只在绑定仍是执行者读到的那个时写回（RecordExternalResultIfBound）。
 //
 // Update：接受它的事务同时按操作的 RequestID 写一行操作记录（RecordExternalUpdateRun，tenuto_external_update_runs），
-// 同一次操作至多被一个 Run 接受；执行者先点读记录，有记录就绑定并在记录的 Run 上取结果。绑定之后只在这个 Run 上等结果，
-// Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start；例外是
+// 同一次操作至多被一个 Run 接受；执行者先点读记录，有记录就绑定并在记录的 Run 上取结果。请求失败（没有被接受）的写回同样
+// 在调用方的事务里以调用方 Run 写下这行记录（RecordExternalUpdateFailure）：失败与接受争同一个主键，先写下的生效，读快照
+// 之后停顿的执行者不会在失败写回之后再让目标接受这次 Update，失败也不会写在一次已有的接受之后。绑定之后只在这个 Run 上
+// 等结果，Run 结束而 Update 没有完成时按 AcceptedUpdateCompletedWorkflow 写回，不再对 Workflow ID 执行 Update-With-Start；例外是
 // 绑定的 Run 被 Reset 终止、Reset 把同一次接受带进了新 Run：绑定按旧值比较后改到新 Run，在那里取 Handler 的结果。新 Run
 // 只取 Reset 终止绑定的 Run 时写在 WorkflowTerminated 上的 ResetRunID（v1.2.4 起写入），一次走一步；同一次接受按
 // WorkflowUpdateAccepted.RequestID 认（接受外部 Update 时写入操作的 RequestID，Reset 原样复制）：新 Run 上这条事件的
@@ -111,7 +115,7 @@ func (e *ExternalUpdateRecordedError) Error() string {
 // （tenuto_external_update_runs，主键 request_id）。另一个 Run 已记下这次操作时返回 *ExternalUpdateRecordedError，
 // 事务回滚：同一次操作至多被一个 Run 接受，与执行者是否停顿、调用方 state 上的绑定是否写成无关。
 func RecordExternalUpdateRun(tx ExecutionTx, requestID, runID string) error {
-	recorded, err := tx.InsertExternalUpdateRun(requestID, runID)
+	recorded, _, err := tx.InsertExternalUpdateRun(requestID, runID)
 	if err != nil || recorded == runID {
 		return err
 	}
@@ -205,7 +209,8 @@ func externalRunTaskKind(command history.Command) RunTaskKind {
 }
 
 // ExternalOperationPending 报告调用方 Run 上 scheduledEventID 这次外部 Workflow 操作是否还要做：Run 未结束、操作仍在
-// OpenWaits 里（结果还没写回，或写进了缓冲区尚未 flush——此时重做的写回按去重键不落库）。
+// OpenWaits 里，即结果还没有写回。结果写进 History 或缓冲区的同一个事务把这项等待移出 OpenWaits（写进缓冲区时见
+// closeExternalWait），此后各执行者读到它不再 pending，绑定（BindExternalTarget）与写回都不再发生。
 func ExternalOperationPending(state *WorkflowExecutionState, scheduledEventID int64) bool {
 	if state == nil || state.IsTerminal() {
 		return false
@@ -226,6 +231,24 @@ func RecordExternalResult(tx ExecutionTx, run *Run, treeID, branchID string, eve
 	}
 	_, inserted, err := tx.AppendIdempotent(run.ID, treeID, branchID, event)
 	return inserted, err
+}
+
+// RecordExternalUpdateFailure 在调用方 Run 的事务里写回外部 Update 的请求失败（Update-With-Start 没有被接受：类型没有
+// 登记、Update 被拒绝等）。条件是这次操作还没有被任何 Run 接受：同一个事务以调用方 Run 写下操作记录
+// （InsertExternalUpdateRun，与接受它的事务争同一个主键）。记录已存在时不写失败，返回记录里接受它的 Run，调用方改在那个
+// Run 上取结果；写下之后，晚到的执行者的 Update-With-Start 在接受它的事务里撞上这条记录（RecordExternalUpdateRun）而回滚。
+// 失败与接受因此只有一个生效。调用方已结束或这次操作已有结果时不写。
+func RecordExternalUpdateFailure(tx ExecutionTx, run *Run, treeID, branchID string, event history.Event, requestID string) (acceptedBy string, inserted bool, err error) {
+	state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
+	if err != nil || !ExternalOperationPending(state, event.FlatScheduledEventID()) {
+		return "", false, err
+	}
+	recorded, decided, err := tx.InsertExternalUpdateRun(requestID, run.ID)
+	if err != nil || !decided {
+		return recorded, false, err
+	}
+	_, inserted, err = tx.AppendIdempotent(run.ID, treeID, branchID, event)
+	return "", inserted, err
 }
 
 // RecordExternalResultIfBound 与 RecordExternalResult 相同，另要求这次操作的绑定仍是 bound（在调用方 state 的锁内核对）：

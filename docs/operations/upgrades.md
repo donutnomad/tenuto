@@ -237,6 +237,24 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 重放兼容：只有一个待取值的执行（单个 Selector、普通 `Receive`、两者混用且没有连续交付）重放结果不变。在旧 Worker 上已经丢过值、并按丢值后的结果记下命令的 Run，在 v1.2.5 Worker 上重放会走出另一组命令，报 non-determinism。用到上述写法的 Workflow，升级 Worker 前让这些 Run 在旧版本上跑完；新旧 Worker 混跑期间同样有这个风险。
 - `workflow.Channel` 可以放进 slice、作为函数参数；不能作为 map 的值。
 
+### v1.2.6：外部 Workflow 操作的结果只决定一次（无迁移）
+
+没有 schema 迁移与存储格式变化，可以与 v1.2.5 混跑、回滚到 v1.2.5。
+
+修复：`workflow.SignalExternalWorkflow` 与 `workflow.UpdateWithStartWorkflow` 的调用方可能收到失败，而目标实际收到了 Signal 或执行了 Update。
+
+- Signal：调用方的 Workflow Task 正在处理时（结果进缓冲区，Workflow Task 完成时才写进 History），v1.2.5 写回 `SignalExternalWorkflowFailed`（目标当时没有运行中的 Run）之后，这次操作在 flush 之前仍显示为未完成；目标随后有了运行中的 Run 时，另一个执行者（扫描器、进程重启后的重试、另一个副本）照常投递。调用方 History 里是失败，目标收到了 Signal。
+- Update：同样的窗口里写回请求失败（例如目标类型当时没有登记）之后，另一个执行者启动目标并让它接受这个 Update，Handler 照常执行，调用方得到 `ExternalWorkflowRequestRejected`。结果直接写进 History 时也有这个问题：执行者读完调用方 state 之后停顿，在别的执行者写回失败之后才执行 Update-With-Start。反过来，Update 已被另一个执行者接受、还没记下目标 Run 时，请求失败仍可能写回。
+- v1.2.6 起结果在写回它的事务里决定：结果进缓冲区时这次操作立即结束，之后的执行者不再绑定目标、不再投递。Update 的请求失败与目标接受 Update 在同一张操作记录表（`tenuto_external_update_runs`）里争同一个主键：写回失败的事务以调用方 Run 写下这次操作的记录，之后的 Update-With-Start 在接受它的事务里撞上这条记录而回滚；已被接受时失败不写，调用方改在接受它的 Run 上取结果。表结构不变，这些行随调用方 Run 在保留期删除。
+- 调用方 Workflow Task 处理期间写回的外部操作结果，写回时就从 Run 的等待列表（`currentWaiting`）里移除，不再等到 Workflow Task 完成。
+
+混跑：
+
+- v1.2.6 副本写回的结果对 v1.2.5 副本同样生效：v1.2.5 的执行者读到这次操作已结束，或者绑定目标的事务读到操作已结束而停止；v1.2.5 副本让目标接受 Update 的事务撞上 v1.2.6 写下的记录同样回滚。v1.2.5 把这条记录当作接受它的 Run，绑定时读到操作已结束，不再执行。
+- v1.2.5 副本写回的结果仍是旧行为：缓冲区里的结果在 flush 之前不关闭操作，Update 的请求失败不写记录。这些操作仍可能出现上面的问题，全部副本升级、v1.2.5 写进缓冲区的结果 flush 之后才完全按新规则。
+
+回滚：可以回滚到 v1.2.5。v1.2.6 写下的失败记录留在表里，v1.2.5 读到它时同样停止（操作已有结果）；保留期回收照常按调用方 Run 删除它们。回滚之后恢复 v1.2.5 的行为。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。
