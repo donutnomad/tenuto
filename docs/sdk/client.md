@@ -313,6 +313,22 @@ Server 的非 2xx 应答映射成 `*client.ServiceError{StatusCode, Message}`，
 
 重试用尽后的网络错误与 `ctx` 的错误原样返回。
 
+## 测试替身
+
+`client.Client` 只由 `client.Dial` 返回的实现实现，之后的版本可能给接口增加方法（v1.2.1 增加了 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`）。测试里的 fake 与 mock 嵌入 `client.Client`，只覆盖用到的方法；接口增加方法时它们照常编译。调用没有覆盖的方法时嵌入值是 nil，panic 指出漏掉的方法。
+
+```go
+type fakeClient struct {
+    client.Client // 没有覆盖的方法调用嵌入值，nil 时 panic
+    signals []string
+}
+
+func (f *fakeClient) SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg any) error {
+    f.signals = append(f.signals, signalName)
+    return nil
+}
+```
+
 ## 与 Temporal Go SDK 的差别
 
 | Temporal | 这里 |

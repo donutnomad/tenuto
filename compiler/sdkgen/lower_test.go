@@ -480,3 +480,20 @@ func TestLowerSliceMakeTranslatesToArrMake(t *testing.T) {
 		t.Fatalf("slice make must translate to arr.make:\n%s", program)
 	}
 }
+
+// 单文件生成里，类型是 SDK 具名类型、值不是直接取 SDK 常量的常量算不出值：生成期报错，不留到运行时。
+func TestSingleFileRejectsConstOfForeignNamedType(t *testing.T) {
+	_, err := GenerateFromSource([]byte(`package flows
+
+import workflow "github.com/donutnomad/tenuto/sdk/workflow"
+
+const policy workflow.ParentClosePolicy = "abandon"
+
+func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
+	return map[string]any{"p": policy}, nil
+}
+`), Options{WorkflowType: "w", FuncName: "W", Filename: "w.go"})
+	if err == nil || !strings.Contains(err.Error(), "常量 policy") || !strings.Contains(err.Error(), "w.go:8") {
+		t.Fatalf("err = %v, want const diagnostic at w.go:8", err)
+	}
+}

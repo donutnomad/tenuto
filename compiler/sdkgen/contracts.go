@@ -5,12 +5,16 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
+
+	"golang.org/x/tools/go/packages"
 )
 
 // Contract 是源码里一条 `@Activity` 注解解析出的 activity 契约。
@@ -51,6 +55,14 @@ func (c Contract) annotationName() string {
 		return "@RemoteActivity"
 	}
 	return "@Activity"
+}
+
+// kindName 是契约在错误信息里的称呼。
+func (c Contract) kindName() string {
+	if c.Child {
+		return "子 Workflow"
+	}
+	return "activity"
 }
 
 // markerExpr 是 marker 在 Go 源码里的写法：同包裸标识符，跨包带 import 别名。
@@ -275,7 +287,7 @@ func fileContracts(fset *token.FileSet, file *ast.File, src []byte, pkgDir, pkgN
 				Output:     sourceOf(fset, src, results[0]),
 				InputExpr:  params[1],
 				OutputExpr: results[0],
-				Imports:    fileImportAliases(file),
+				Imports:    fileImportAliases(file, pkgDir),
 				Structs:    structs,
 				MarkerName: declaration.Name.Name,
 				Pos:        annotation.Pos,
@@ -335,7 +347,7 @@ func fileContracts(fset *token.FileSet, file *ast.File, src []byte, pkgDir, pkgN
 					Output:     sourceOf(fset, src, results[0]),
 					InputExpr:  params[1],
 					OutputExpr: results[0],
-					Imports:    fileImportAliases(file),
+					Imports:    fileImportAliases(file, pkgDir),
 					Structs:    structs,
 					MarkerName: typeSpec.Name.Name + "Activity",
 					Pos:        annotation.Pos,
@@ -370,24 +382,103 @@ func fileStructs(file *ast.File) map[string]bool {
 	return structs
 }
 
-// fileImportAliases 收集文件里的 import 别名 → path；显式别名优先，否则用路径末段。
-func fileImportAliases(file *ast.File) map[string]string {
+// fileImportAliases 收集文件里的 import 名 → path：显式别名优先，否则是被导入包的真实包名（目录名与包名可以
+// 不同，如 go-dto/ 里的 package dto、/v2 结尾的模块根）。dir 是该文件所在目录，用来解析模块与 go 命令的上下文。
+// 空白导入与点导入不产生名字，跳过。
+func fileImportAliases(file *ast.File, dir string) map[string]string {
 	aliases := map[string]string{}
+	var unnamed []string
 	for _, spec := range file.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
 			continue
 		}
-		alias := path
-		if index := strings.LastIndex(alias, "/"); index >= 0 {
-			alias = alias[index+1:]
+		if spec.Name == nil {
+			unnamed = append(unnamed, path)
+			continue
 		}
-		if spec.Name != nil {
-			alias = spec.Name.Name
+		if spec.Name.Name != "_" && spec.Name.Name != "." {
+			aliases[spec.Name.Name] = path
 		}
-		aliases[alias] = path
+	}
+	names := resolvePackageNames(dir, unnamed)
+	for _, path := range unnamed {
+		aliases[names[path]] = path
 	}
 	return aliases
+}
+
+// packageNameCache 缓存 import path → 真实包名，进程内共用：一次 generate 处理多个目录时只问一次 go 命令。
+var packageNameCache = struct {
+	sync.Mutex
+	names map[string]string
+}{names: map[string]string{}}
+
+// resolvePackageNames 返回各 import path 的真实包名。模块内的包读它目录里源文件的 package 子句；
+// 模块外的包（标准库、依赖）一次 packages.Load 只取包名。go 命令也解析不了的包（包本身不存在）
+// 退回路径末段：这样的 import 本来就无法编译，名字只影响随后的报错。
+func resolvePackageNames(dir string, paths []string) map[string]string {
+	out := make(map[string]string, len(paths))
+	packageNameCache.Lock()
+	defer packageNameCache.Unlock()
+	var missing []string
+	module, moduleErr := findModule(dir)
+	for _, path := range paths {
+		if name, ok := packageNameCache.names[path]; ok {
+			out[path] = name
+			continue
+		}
+		if moduleErr == nil {
+			if pkgDir, ok := module.dirForImport(path); ok {
+				if name := dirPackageName(pkgDir); name != "" {
+					packageNameCache.names[path] = name
+					out[path] = name
+					continue
+				}
+			}
+		}
+		missing = append(missing, path)
+	}
+	if len(missing) > 0 {
+		loaded, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.NeedName}, missing...)
+		if err == nil {
+			for _, pkg := range loaded {
+				if pkg.Name != "" {
+					packageNameCache.names[pkg.PkgPath] = pkg.Name
+				}
+			}
+		}
+		for _, path := range missing {
+			name, ok := packageNameCache.names[path]
+			if !ok {
+				name = path[strings.LastIndex(path, "/")+1:]
+			}
+			out[path] = name
+		}
+	}
+	return out
+}
+
+// dirPackageName 读目录里第一个非测试 Go 源文件的 package 子句；目录不存在或没有源文件时返回空串。
+func dirPackageName(dir string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		if pkgName, err := packageClauseName(src); err == nil && pkgName != "documentation" {
+			return pkgName
+		}
+	}
+	return ""
 }
 
 // validateActivitySignature 强制 `func(ctx, In) (Out, error)` 形状。
@@ -413,28 +504,40 @@ func validateActivitySignature(pos string, params, results []ast.Expr) error {
 // childContract 从包里唯一的 @Workflow 得到子 Workflow 桥 ExecuteXxxChild 的契约。Workflow 的签名是
 // func(workflow.Context, In) (Out, error)、Workflow Type 能派生出 Go 标识符时生成；其他签名（没有输入、只返回
 // error 或只返回数据）不生成桥，ok 为 false，父 Workflow 继续用 workflow.ExecuteChildWorkflow。
-func childContract(spec workflowSpec, pkgDir, importPath string) (contract Contract, ok bool, err error) {
+//
+// 包里已经声明了同名的包级标识符（v1.2 之前写的 helper 常叫这个名字）时也不生成桥：ok 为 false，warning 说明
+// 原因。调用方引用的就是用户自己的声明，按普通 Go 处理。
+func childContract(spec workflowSpec, pkgDir, importPath string) (contract Contract, ok bool, warning string, err error) {
 	src, err := os.ReadFile(spec.File)
 	if err != nil {
-		return Contract{}, false, err
+		return Contract{}, false, "", err
 	}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, spec.File, src, 0)
 	if err != nil {
-		return Contract{}, false, err
+		return Contract{}, false, "", err
 	}
 	fn := findFuncDecl(file, spec.FuncName)
 	if fn == nil {
-		return Contract{}, false, nil
+		return Contract{}, false, "", nil
 	}
 	params := flattenFieldTypes(fn.Type.Params)
 	results := flattenFieldTypes(fn.Type.Results)
 	if len(params) != 2 || len(results) != 2 || !isErrorType(results[1]) || isErrorType(results[0]) {
-		return Contract{}, false, nil
+		return Contract{}, false, "", nil
 	}
 	base, err := exportedName(activityBaseSegment(spec.Annotation.Type))
 	if err != nil {
-		return Contract{}, false, nil
+		return Contract{}, false, "", nil
+	}
+	callName := "Execute" + base + "Child"
+	declared, err := packageTopLevelNames(pkgDir)
+	if err != nil {
+		return Contract{}, false, "", err
+	}
+	if pos, exists := declared[callName]; exists {
+		return Contract{}, false, fmt.Sprintf("%s: 包里已经声明了 %s（%s），不生成子 Workflow 桥 %s；调用 %s 的代码按普通 Go 函数处理，要用生成的桥就把自己的声明改名",
+			spec.Annotation.Pos, callName, pos, callName, callName), nil
 	}
 	return Contract{
 		PkgDir:     pkgDir,
@@ -445,12 +548,65 @@ func childContract(spec workflowSpec, pkgDir, importPath string) (contract Contr
 		Output:     sourceOf(fset, src, results[0]),
 		InputExpr:  params[1],
 		OutputExpr: results[0],
-		Imports:    fileImportAliases(file),
-		CallName:   "Execute" + base + "Child",
+		Imports:    fileImportAliases(file, pkgDir),
+		CallName:   callName,
 		Pos:        spec.Annotation.Pos,
 		Child:      true,
 		FuncName:   spec.FuncName,
-	}, true, nil
+	}, true, "", nil
+}
+
+// packageTopLevelNames 收集目录里手写源文件（跳过测试文件与生成文件）的包级标识符 → file:line。
+func packageTopLevelNames(dir string) (map[string]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	fset := token.NewFileSet()
+	names := map[string]string{}
+	add := func(ident *ast.Ident) {
+		if ident != nil && ident.Name != "_" {
+			names[ident.Name] = fset.Position(ident.Pos()).String()
+		}
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+			continue
+		}
+		filename := filepath.Join(dir, name)
+		src, err := os.ReadFile(filename)
+		if err != nil {
+			return nil, err
+		}
+		if IsGeneratedSource(src) {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range file.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					add(d.Name)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch s := spec.(type) {
+					case *ast.TypeSpec:
+						add(s.Name)
+					case *ast.ValueSpec:
+						for _, ident := range s.Names {
+							add(ident)
+						}
+					}
+				}
+			}
+		}
+	}
+	return names, nil
 }
 
 // isContextPackageType 判断是不是标准库 context.Context。
@@ -566,32 +722,35 @@ func exportedName(raw string) (string, error) {
 // renderBridge 渲染 `zz_<pkg>_contract_gen.go`：每个 Activity 契约一个 typed 桥 + 稳定 marker，
 // 包里的 @Workflow 一个子 Workflow 桥。
 func renderBridge(pkgName string, contracts []Contract) []byte {
-	var builder strings.Builder
-	builder.WriteString("// Code generated by tenuto-workflow-gen. DO NOT EDIT.\n\n")
-	builder.WriteString("package " + pkgName + "\n\n")
-	builder.WriteString("import (\n")
 	hasRemote, hasActivity := false, false
 	for _, contract := range contracts {
 		hasRemote = hasRemote || contract.Remote
 		hasActivity = hasActivity || !contract.Child
 	}
+	names := planBridgeImports(contracts)
+	ctxPkg, actPkg, wfPkg := names.context, names.activity, names.workflow
+	var builder strings.Builder
+	builder.WriteString("// Code generated by tenuto-workflow-gen. DO NOT EDIT.\n\n")
+	builder.WriteString("package " + pkgName + "\n\n")
+	builder.WriteString("import (\n")
 	if hasRemote {
-		builder.WriteString("\t\"context\"\n\n")
+		builder.WriteString("\t" + importLine(ctxPkg, "context", "context") + "\n\n")
 	}
 	if hasActivity {
-		builder.WriteString("\t\"github.com/donutnomad/tenuto/sdk/activity\"\n")
+		builder.WriteString("\t" + importLine(actPkg, "activity", activitySDKPath) + "\n")
 	}
-	builder.WriteString("\tworkflow \"github.com/donutnomad/tenuto/sdk/workflow\"\n")
-	if specs := bridgeTypeImports(contracts); len(specs) > 0 {
+	builder.WriteString("\t" + wfPkg + " " + strconv.Quote(workflowSDKPath) + "\n")
+	if len(names.specs) > 0 {
 		builder.WriteString("\n")
-		for _, spec := range specs {
+		for _, spec := range names.specs {
 			builder.WriteString("\t" + spec + "\n")
 		}
 	}
 	builder.WriteString(")\n")
-	for _, contract := range contracts {
+	for index, contract := range contracts {
+		input, output := names.types[index][0], names.types[index][1]
 		if contract.Child {
-			builder.WriteString(renderChildBridge(contract))
+			builder.WriteString(renderChildBridge(contract, wfPkg, input, output))
 			continue
 		}
 		q := contract.Queue
@@ -604,75 +763,201 @@ func renderBridge(pkgName string, contracts []Contract) []byte {
 			builder.WriteString("// 稳定 marker：" + contract.MarkerName + " 是 remote 契约的可导出标记函数。\n")
 			builder.WriteString("// runtime 只按该符号 BindSymbol 到 " + contract.Type + "，从不调用它；\n")
 			builder.WriteString("// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。\n")
-			builder.WriteString("func " + contract.MarkerName + "(_ context.Context, _ " + contract.Input + ") (" + contract.Output + ", error) {\n")
+			builder.WriteString("func " + contract.MarkerName + "(_ " + ctxPkg + ".Context, _ " + input + ") (" + output + ", error) {\n")
 			builder.WriteString("\tpanic(\"activity marker " + contract.MarkerName + " is bound by symbol only\")\n")
 			builder.WriteString("}\n\n")
 		}
-		builder.WriteString("func " + contract.CallName + "(ctx workflow.Context, in " + contract.Input +
-			", opts ...workflow.ActivityOptions) (" + contract.Output + ", error) {\n")
-		builder.WriteString("\tvar out " + contract.Output + "\n")
-		builder.WriteString("\terr := workflow.ExecuteActivity(ctx, " + contract.MarkerName + ", in, opts...).Get(ctx, &out)\n")
+		builder.WriteString("func " + contract.CallName + "(ctx " + wfPkg + ".Context, in " + input +
+			", opts ..." + wfPkg + ".ActivityOptions) (" + output + ", error) {\n")
+		builder.WriteString("\tvar out " + output + "\n")
+		builder.WriteString("\terr := " + wfPkg + ".ExecuteActivity(ctx, " + contract.MarkerName + ", in, opts...).Get(ctx, &out)\n")
 		builder.WriteString("\treturn out, err\n")
 		builder.WriteString("}\n\n")
-		builder.WriteString("var _ activity.Caller[" + contract.Input + ", " + contract.Output + "] = " + contract.CallName + "\n")
+		builder.WriteString("var _ " + actPkg + ".Caller[" + input + ", " + output + "] = " + contract.CallName + "\n")
 		if !contract.Remote {
-			builder.WriteString("var _ activity.Handler[" + contract.Input + ", " + contract.Output + "] = " + contract.MarkerName + "\n")
+			builder.WriteString("var _ " + actPkg + ".Handler[" + input + ", " + output + "] = " + contract.MarkerName + "\n")
 		}
 	}
-	builder.WriteString(renderRegisterActivities(contracts))
+	builder.WriteString(renderRegisterActivities(contracts, actPkg))
 	return []byte(builder.String())
 }
 
-// renderChildBridge 渲染 @Workflow 的子 Workflow 桥与签名断言。父 Workflow 的生成器把桥调用改写成函数体里的
-// ExecuteChildWorkflow(...).Get(...)，桥本身只供 Go 编译与类型检查。
-func renderChildBridge(contract Contract) string {
+// activitySDKPath 是 activity SDK 的 import path。
+const activitySDKPath = "github.com/donutnomad/tenuto/sdk/activity"
+
+// importLine 渲染一行 import：名字等于包名时不写别名。
+func importLine(name, pkgName, path string) string {
+	if name == pkgName {
+		return strconv.Quote(path)
+	}
+	return name + " " + strconv.Quote(path)
+}
+
+// renderChildBridge 渲染 @Workflow 的子 Workflow 桥与签名断言。父 Workflow 的生成器把调用改写成函数体里的
+// ExecuteChildWorkflow(...).Get(...)，桥本身只供 Go 编译与类型检查。wfPkg 是桥文件里 workflow SDK 的导入名，
+// input、output 是桥文件里输入输出类型的写法。
+func renderChildBridge(contract Contract, wfPkg, input, output string) string {
 	var builder strings.Builder
 	builder.WriteString("\n// " + contract.CallName + " 启动子 Workflow " + contract.Type + " 并等待它的结果。\n")
 	builder.WriteString("// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, " + strconv.Quote(contract.Type) +
 		", in, opts...).Get(ctx, &out)。\n")
-	builder.WriteString("func " + contract.CallName + "(ctx workflow.Context, in " + contract.Input +
-		", opts ...workflow.ChildWorkflowOptions) (" + contract.Output + ", error) {\n")
-	builder.WriteString("\tvar out " + contract.Output + "\n")
-	builder.WriteString("\terr := workflow.ExecuteChildWorkflow(ctx, " + strconv.Quote(contract.Type) + ", in, opts...).Get(ctx, &out)\n")
+	builder.WriteString("func " + contract.CallName + "(ctx " + wfPkg + ".Context, in " + input +
+		", opts ..." + wfPkg + ".ChildWorkflowOptions) (" + output + ", error) {\n")
+	builder.WriteString("\tvar out " + output + "\n")
+	builder.WriteString("\terr := " + wfPkg + ".ExecuteChildWorkflow(ctx, " + strconv.Quote(contract.Type) + ", in, opts...).Get(ctx, &out)\n")
 	builder.WriteString("\treturn out, err\n")
 	builder.WriteString("}\n\n")
-	builder.WriteString("var _ func(workflow.Context, " + contract.Input + ") (" + contract.Output + ", error) = " + contract.FuncName + "\n")
+	builder.WriteString("var _ func(" + wfPkg + ".Context, " + input + ") (" + output + ", error) = " + contract.FuncName + "\n")
 	return builder.String()
 }
 
-// bridgeTypeImports 返回桥文件里输入输出类型引用的其他包的 import 行（按路径排序）：类型写成 dto.In 时
-// 桥文件要导入 dto。
-func bridgeTypeImports(contracts []Contract) []string {
-	specs := map[string]string{}
+// bridgeImports 是桥文件的导入名规划：SDK 的三个导入名、输入输出类型引用的其他包的 import 行（按路径排序），
+// 以及每个契约（与 contracts 同序）在桥文件里的输入输出类型写法。
+type bridgeImports struct {
+	context, activity, workflow string
+	specs                       []string
+	types                       [][2]string
+}
+
+// bridgeLocalNames 是桥函数里的参数与局部变量名，类型引用的包不能用这些名字。
+var bridgeLocalNames = []string{"ctx", "in", "out", "err", "opts", "registry"}
+
+// planBridgeImports 给桥文件的每个导入取一个不冲突的名字。类型引用的包沿用契约文件里的名字；两个包同名、
+// 或名字与桥里的局部变量相同时，后出现的包改名为 名字2、名字3……。SDK 的 context、activity、workflow 与
+// 类型引用的包或本包的包级声明同名时改用 stdcontext、tenutoactivity、tenutoworkflow（仍冲突再加数字）。
+// 没有冲突时输出与以往逐字节相同。规划按契约顺序与路径排序进行，结果确定。
+func planBridgeImports(contracts []Contract) bridgeImports {
+	taken := map[string]bool{}
+	for _, name := range bridgeLocalNames {
+		taken[name] = true
+	}
+	for _, contract := range contracts {
+		if contract.PkgDir == "" {
+			continue
+		}
+		if declared, err := packageTopLevelNames(contract.PkgDir); err == nil {
+			for name := range declared {
+				taken[name] = true
+			}
+		}
+		break
+	}
+	// unique 返回 base 或 base2、base3……里第一个没被占用的名字并占用它。
+	unique := func(base string) string {
+		name := base
+		for n := 2; taken[name]; n++ {
+			name = base + strconv.Itoa(n)
+		}
+		taken[name] = true
+		return name
+	}
+	pathName := map[string]string{}
 	for _, contract := range contracts {
 		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
-			if expr == nil {
-				continue
+			for _, root := range typeRoots(expr) {
+				path, ok := contract.Imports[root]
+				if !ok || path == workflowSDKPath {
+					continue
+				}
+				if _, assigned := pathName[path]; !assigned {
+					pathName[path] = unique(root)
+				}
 			}
-			ast.Inspect(expr, func(node ast.Node) bool {
-				selector, ok := node.(*ast.SelectorExpr)
-				if !ok {
-					return true
-				}
-				if root, ok := selector.X.(*ast.Ident); ok {
-					if path, ok := contract.Imports[root.Name]; ok && path != workflowSDKPath {
-						specs[path] = root.Name + " " + strconv.Quote(path)
-					}
-				}
-				return false
-			})
 		}
 	}
-	paths := make([]string, 0, len(specs))
-	for path := range specs {
+	sdkName := func(name, fallback string) string {
+		if !taken[name] {
+			taken[name] = true
+			return name
+		}
+		return unique(fallback)
+	}
+	out := bridgeImports{
+		context:  sdkName("context", "stdcontext"),
+		activity: sdkName("activity", "tenutoactivity"),
+		workflow: sdkName("workflow", "tenutoworkflow"),
+	}
+	paths := make([]string, 0, len(pathName))
+	for path := range pathName {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
-	out := make([]string, 0, len(paths))
 	for _, path := range paths {
-		out = append(out, specs[path])
+		out.specs = append(out.specs, pathName[path]+" "+strconv.Quote(path))
+	}
+	for _, contract := range contracts {
+		renames := map[string]string{}
+		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+			for _, root := range typeRoots(expr) {
+				path, ok := contract.Imports[root]
+				if !ok {
+					continue
+				}
+				name := pathName[path]
+				if path == workflowSDKPath {
+					name = out.workflow
+				}
+				if name != root {
+					renames[root] = name
+				}
+			}
+		}
+		out.types = append(out.types, [2]string{
+			renameTypeRoots(contract.Input, contract.InputExpr, renames),
+			renameTypeRoots(contract.Output, contract.OutputExpr, renames),
+		})
 	}
 	return out
+}
+
+// typeRoots 返回类型表达式里 pkg.T 形式的包名（按出现顺序）。
+func typeRoots(expr ast.Expr) []string {
+	var roots []string
+	if expr == nil {
+		return nil
+	}
+	ast.Inspect(expr, func(node ast.Node) bool {
+		selector, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if root, ok := selector.X.(*ast.Ident); ok {
+			roots = append(roots, root.Name)
+		}
+		return false
+	})
+	return roots
+}
+
+// renameTypeRoots 返回把 pkg.T 的包名按 renames 换掉后的类型写法；没有要换的名字时原样返回源码文本。
+func renameTypeRoots(source string, expr ast.Expr, renames map[string]string) string {
+	if len(renames) == 0 || expr == nil {
+		return source
+	}
+	var changed []*ast.Ident
+	var original []string
+	ast.Inspect(expr, func(node ast.Node) bool {
+		selector, ok := node.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if root, ok := selector.X.(*ast.Ident); ok {
+			if name, ok := renames[root.Name]; ok {
+				changed = append(changed, root)
+				original = append(original, root.Name)
+				root.Name = name
+			}
+		}
+		return false
+	})
+	if len(changed) == 0 {
+		return source
+	}
+	text := gotypes.ExprString(expr)
+	for i, ident := range changed {
+		ident.Name = original[i]
+	}
+	return text
 }
 
 // renderRegisterActivities 渲染包级批量注册 helper：`pkg.RegisterActivities(registry)`
@@ -680,7 +965,7 @@ func bridgeTypeImports(contracts []Contract) []string {
 //
 // 没有任何本地实现（remote-only 包）时不渲染：remote 契约的实现由拥有该 activity 的
 // worker 注册，生成本包 helper 会让人误以为此处能注册。
-func renderRegisterActivities(contracts []Contract) string {
+func renderRegisterActivities(contracts []Contract, actPkg string) string {
 	local := make([]Contract, 0, len(contracts))
 	for _, contract := range contracts {
 		if !contract.Remote && !contract.Child {
@@ -695,11 +980,11 @@ func renderRegisterActivities(contracts []Contract) string {
 	builder.WriteString("// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；\n")
 	builder.WriteString("// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。\n")
 	builder.WriteString("// remote 契约的实现在别的进程，由那个进程登记。\n")
-	builder.WriteString("func RegisterActivities(registry *activity.Registry) error {\n")
+	builder.WriteString("func RegisterActivities(registry *" + actPkg + ".Registry) error {\n")
 	for _, contract := range local {
-		call := "activity.RegisterActivity(registry, "
+		call := actPkg + ".RegisterActivity(registry, "
 		if contract.Queue != "" {
-			call = "activity.RegisterActivityOnQueue(registry, " + strconv.Quote(contract.Queue) + ", "
+			call = actPkg + ".RegisterActivityOnQueue(registry, " + strconv.Quote(contract.Queue) + ", "
 		}
 		builder.WriteString("\tif err := " + call + strconv.Quote(contract.Type) + ", " +
 			contract.MarkerName + "); err != nil {\n\t\treturn err\n\t}\n")

@@ -187,13 +187,16 @@ var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 - 桥名是 `Execute` + Workflow Type 派生的名字 + `Child`，派生规则与 Activity 桥名相同（去掉末尾版本段，取最后一段转成驼峰）：`custodian.transfer` → `ExecuteTransferChild`，`custodian.risk-screen` → `ExecuteRiskScreenChild`，`orders.v2` → `ExecuteOrdersChild`。前缀与 Activity 桥的 `Call` 不同，同包的两类桥不冲突。
 - 没有输入、只返回 `error`、只返回数据的 Workflow，以及 Workflow Type 派生不出 Go 标识符的，不生成桥，用 `workflow.ExecuteChildWorkflow` 调用。
 - 签名断言让 Workflow 函数签名与桥的漂移在 Go 编译期暴露。
-- 输入输出类型来自其他包（`dto.Out`）时，桥文件导入那个包。
+- 输入输出类型来自其他包（`dto.Out`）时，桥文件按那个包的真实包名导入它：目录名与包名不同（`go-dto/` 里的 `package dto`、以 `/v2` 结尾的模块根）也一样。
+- 包里已经声明了同名的包级标识符（例如 v1.1.0 之前自己写的 `ExecuteTransferChild` helper）时不生成这个桥，生成器在 stderr 打出 `warning: ... 不生成子 Workflow 桥 ...`，其余产物照常生成。调用这个名字的代码调用的是自己的函数，按普通 Go 处理；要用生成的桥就把自己的声明改名。
+- 桥文件里的导入名不冲突：类型引用的包与 SDK 的 `context`、`activity`、`workflow` 同名（例如自己名为 `activity` 的 DTO 包），或与本包的包级声明同名时，SDK 的导入改用 `stdcontext`、`tenutoactivity`、`tenutoworkflow`；两个类型包同名时后一个加数字后缀。没有冲突时桥文件不变。
 
 父 Workflow 调用桥的写法与 Activity 桥相同（`out, err := ...`、`out, err = ...`、`return ...`、`if _, err := ...; err != nil`，协程闭包里同样可用），第三个参数起是可选的 `workflow.ChildWorkflowOptions`。生成器在翻译前把调用改写成 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`：
 
 - Workflow Type 取自被调用包的 `@Workflow(type=...)`，`out` 的类型是它的输出类型，Program 的类型表包含这个类型，输出按它解码，字段可以直接比较与分支。
+- 输出类型来自另一个包（契约包或只放类型的 DTO 包）时，父 Workflow 的文件要导入那个包，改写用这个文件里的导入名（别名或真实包名）；没有导入时报出类型的写法与包路径。
 - 改写结果与手写的这行 `ExecuteChildWorkflow` 相同：Program、命令、Child ID 与 History 都一样，子 Workflow 桥不进入 `workflow.json` 的 `activities`。Program 格式与解释器没有变化，不需要新的 Server 或 Worker 能力，新旧 Server、Worker 混跑时与手写 `ExecuteChildWorkflow` 的行为相同。
-- 被调用的包按以下方式找到，只读取以 `alias.ExecuteXxxChild` 形式被引用的包：
+- 被调用的包按以下方式找到，只读取以 `alias.ExecuteXxxChild` 形式被引用的包（`alias` 是别名，或被导入包的真实包名，目录名可以与包名不同）：
   - 同一个包：Workflow 递归调用自己的桥。
   - 同一模块的其他包：按模块内路径找到目录，生成父 Workflow 时一并写出那个包的桥文件（首次生成不依赖已有产物）。
   - 另一个 Go 模块：按 `go` 命令解析出的目录（`go.mod` 的 `require` 与 `replace`）读取它的 `@Workflow`，不写那个模块的文件；它的桥由那个模块自己生成并随源码发布。被调用模块需要用带子 Workflow 桥的生成器（v1.1.0 起）生成过。

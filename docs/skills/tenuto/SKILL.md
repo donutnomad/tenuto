@@ -152,7 +152,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 
 - Activity 签名固定为 `func(context.Context, In) (Out, error)`，`In` / `Out` 是 struct 或 `map[string]any`：线上是 JSON object，单个值包进 struct 字段。
 - Workflow 里只通过桥 `CallX` 或 `workflow.ExecuteActivity` 调度 Activity，桥只能是 `out, err := CallX(...)`、`out, err = CallX(...)`、`return CallX(...)`、`if _, err := CallX(...); err != nil` 的完整右值：直接调用 `@Activity` 实现函数、嵌在表达式里、丢弃全部返回值都被拒绝。
-- 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。
+- 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。包里已有同名声明时不生成桥（生成器打 `warning:`）；输出类型在另一个包时父 Workflow 的文件要导入那个包。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
@@ -261,6 +261,9 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 生成器：`unsupported ...: conversion from float64 to int is not supported` / `field access on a computed value is not supported` / `fallthrough is not supported` / `range over string is not supported` 等 | 翻译器无法保持与 Go 相同行为的写法 | 按 `references/go-subset.md` 的「生成期拒绝的语法」改写，诊断带 `file:line:col` |
 | 生成器：`Y.Z (Z): embedded field Z is outside json/plain-v1` / `... (chan int): channels cannot cross workflow boundaries` | Workflow 接触的类型里有嵌入字段、channel、函数等无法编码的类型 | 改成具名字段 `Z Z`，其余见 `references/go-subset.md` 的「数据类型」 |
 | 生成器：`X 直接调用了 @Activity 实现 ...；activity 只能通过生成的桥 CallX 调度` / `... 只能用作 out, err := ...` / `... 的返回值被丢弃` | 桥调用形态不对 | 改成四种支持的语句形态之一 |
+| 生成器 stderr：`warning: ... 包里已经声明了 ExecuteXxxChild ...，不生成子 Workflow 桥` | 包里自己的函数与子 Workflow 桥同名 | 继续用自己的函数，或把它改名后用生成的桥 |
+| 生成器：`子 Workflow X 的类型 dto.Out 来自 <path>，workflow 文件必须 import 该包`（Activity 桥是 `activity X ...`） | 调用子 Workflow 桥或 Activity 桥的文件没有导入输出类型所在的包 | 在父 Workflow 的文件里导入那个包 |
+| 生成器：`常量 X 的类型 ... 来自其他包，单文件生成算不出它的值` | 只给源码的生成里，常量的类型是其他包的具名类型 | 直接写 SDK 常量（`workflow.ParentClosePolicyAbandon`）或写成字面量 |
 | 生成器：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | Activity 调用没有关闭超时 | 传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}` |
 | 生成器：`@Activity type="..." 的输入类型 ... 不是 JSON object` | Activity I/O 不是 struct 或 `map[string]any` | 包进 struct 字段 |
 | 生成器：`Workflow W 的输入类型 ... 不是 JSON object` | Workflow 入参是标量、切片或 `any` | 包进 struct 字段，或用 `map[string]any` |

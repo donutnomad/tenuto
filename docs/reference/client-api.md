@@ -44,8 +44,10 @@ type Client interface {
     ExecuteWorkflow(ctx context.Context, options StartWorkflowOptions, workflowType string, args ...any) (WorkflowRun, error)
     GetWorkflow(ctx context.Context, workflowID, runID string) WorkflowRun
     SignalWorkflow(ctx context.Context, workflowID, runID, signalName string, arg any) error
+    SignalWorkflowWithOptions(ctx context.Context, options SignalWorkflowOptions) error
     SignalWithStartWorkflow(ctx context.Context, workflowID, signalName string, signalArg any,
         options StartWorkflowOptions, workflowType string, workflowArgs ...any) (WorkflowRun, error)
+    SignalWithStartWorkflowWithOptions(ctx context.Context, options SignalWithStartWorkflowOptions) (WorkflowRun, error)
     CancelWorkflow(ctx context.Context, workflowID, runID string) error
     TerminateWorkflow(ctx context.Context, workflowID, runID, reason string) error
     QueryWorkflow(ctx context.Context, workflowID, runID, queryType string, args ...any) (EncodedValue, error)
@@ -68,6 +70,8 @@ type Client interface {
 ```
 
 `runID` 为空的方法作用于 Workflow ID 的当前 Run。
+
+`Client` 只由 `Dial` 返回的实现实现，之后的版本可能增加方法；测试替身嵌入 `client.Client`，见 [Go Client](/sdk/client#测试替身)。
 
 ## 启动与结果
 
