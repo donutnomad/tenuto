@@ -1362,3 +1362,112 @@ func startRunWithAcceptedUpdate(t *testing.T, srv *Server, workflowID, updateID 
 	}
 	return run.ID
 }
+
+// bufferedExternalOperation 让 callerRunID 有一个 started 的 WFT（之后写回的结果进缓冲区），返回 WFT 与这次外部操作的
+// Initiated 事件、投递意图。
+func bufferedExternalOperation(t *testing.T, srv *Server, mgr execution.ExecutionManager, callerRunID, callerWorkflowID string, kind execution.RunTaskKind) (int64, history.Event, *execution.RunTask) {
+	t.Helper()
+	if _, err := srv.SignalWorkflow(context.Background(), protocol.DefaultNamespace, callerWorkflowID, "", "poke", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	wftID := openWorkflowTaskForTest(t, mgr, callerRunID)
+	startWorkflowTaskForTest(t, mgr, callerRunID, wftID)
+	events, err := mgr.GetEvents(callerRunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initiated history.Event
+	for _, event := range events {
+		if event.SignalExternalWorkflowInitiated != nil || event.ExternalWorkflowUpdateInitiated != nil {
+			initiated = event
+		}
+	}
+	task := &execution.RunTask{RunTaskKey: execution.ExternalIntentKey(callerRunID, kind, initiated.ID), Namespace: protocol.DefaultNamespace}
+	return wftID, initiated, task
+}
+
+// Error Case: 调用方 WFT started 期间写回的 SignalExternalWorkflowFailed 进缓冲区；之后目标 Workflow ID 有了运行中的 Run，
+// 晚到的执行者（读快照早于失败的扫描器，以及读到最新 state 的另一个副本）都不再投递：结果写进缓冲区的事务已关闭这次操作。
+func TestSignalExternalWorkflowBufferedFailureClosesOperation(t *testing.T) {
+	ctx := context.Background()
+	mgr := newFailingEventManager()
+	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	target := &program.WorkflowConfig{Type: "buffered-signal-target", Program: programtest.Noop()}
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "buffered-signal-caller", Program: programtest.Noop()})
+
+	// 快路径写不进结果，留给下面的执行者。
+	mgr.failOn(history.EventSignalExternalWorkflowFailed)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
+	time.Sleep(200 * time.Millisecond)
+	mgr.failOn("")
+	wftID, initiated, task := bufferedExternalOperation(t, srv, mgr, callerRunID, "buffered-signal-caller", execution.RunTaskExternalSignal)
+
+	// 执行者 A：目标没有 Run，失败进缓冲区。
+	if err := srv.signalExternal(ctx, task, initiated, ""); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := mgr.GetWorkflowExecutionState(callerRunID); err != nil || execution.ExternalOperationPending(state, initiated.ID) {
+		t.Fatalf("operation still pending after its buffered failure (err=%v)", err)
+	}
+	targetRunID := startReconcileTestRun(t, srv, target)
+	// 执行者 B：读快照早于 A 的写回（bound 为空）。执行者 C：完整执行一次。
+	if err := srv.signalExternal(ctx, task, initiated, ""); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := srv.runExternalTask(ctx, task); err != nil || !done {
+		t.Fatalf("fresh executor done=%v err=%v", done, err)
+	}
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, callerRunID, wftID), callerRunID, wftID, nil, "worker-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	callerEvents, _ := mgr.GetEvents(callerRunID)
+	if failed, signaled := countEngineEvents(callerEvents, history.EventSignalExternalWorkflowFailed), countEngineEvents(callerEvents, history.EventExternalWorkflowSignaled); failed != 1 || signaled != 0 {
+		t.Fatalf("caller has %d SignalExternalWorkflowFailed and %d ExternalWorkflowSignaled, want 1 and 0", failed, signaled)
+	}
+	targetEvents, _ := mgr.GetEvents(targetRunID)
+	if delivered := countEngineEvents(targetEvents, history.EventWorkflowSignaled); delivered != 0 {
+		t.Fatalf("caller was told the signal failed but target run %s received it %d time(s)", targetRunID, delivered)
+	}
+}
+
+// Error Case: Update-With-Start 的请求失败（目标类型尚未登记）在调用方 WFT started 期间写进缓冲区；类型登记之后，晚到的
+// 执行者不启动目标、不让它接受这次 Update：读到最新 state 的执行者看到操作已结束，读快照早于失败的执行者在接受它的事务里
+// 撞上失败时写下的操作记录而回滚。
+func TestUpdateWithStartWorkflowBufferedFailureClosesOperation(t *testing.T) {
+	ctx := context.Background()
+	mgr := newFailingEventManager()
+	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "buffered-uws-caller", Program: programtest.Noop()})
+
+	mgr.failOn(history.EventExternalWorkflowUpdateCompleted)
+	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", "buffered-entity", "buffered-entity-type", "acquire", ""))
+	time.Sleep(200 * time.Millisecond)
+	mgr.failOn("")
+	wftID, initiated, task := bufferedExternalOperation(t, srv, mgr, callerRunID, "buffered-uws-caller", execution.RunTaskExternalUpdate)
+
+	if done, err := srv.runExternalTask(ctx, task); err != nil || !done {
+		t.Fatalf("executor A done=%v err=%v", done, err)
+	}
+	registerNoopType(t, srv, "buffered-entity-type")
+	// 读快照早于 A 的写回的执行者，与读到最新 state 的执行者。
+	if done, err := srv.updateExternal(ctx, task, initiated, ""); err != nil || !done {
+		t.Fatalf("stale executor done=%v err=%v", done, err)
+	}
+	if done, err := srv.runExternalTask(ctx, task); err != nil || !done {
+		t.Fatalf("fresh executor done=%v err=%v", done, err)
+	}
+	if err := srv.HandleWorkflowTaskCompleted(srv.WorkflowTaskContext(ctx, callerRunID, wftID), callerRunID, wftID, nil, "worker-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
+	if result.Outcome == nil || result.Outcome.Failure == nil || result.Outcome.Failure.Type != protocol.ExternalFailureTypeRejected {
+		t.Fatalf("caller outcome = %+v, want ExternalWorkflowRequestRejected", result.Outcome)
+	}
+	if targetRunID, err := mgr.GetCurrentRunID(protocol.DefaultNamespace, "buffered-entity"); err == nil {
+		t.Fatalf("caller got the rejection but target run %s started (accepted %v)", targetRunID, pendingUpdateIDs(t, mgr, targetRunID))
+	}
+}

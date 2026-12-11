@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"sync/atomic"
 	"testing"
@@ -56,12 +57,28 @@ func (s *WorkflowExecutionState) SetBufferedEvents(count, sizeBytes int64) {
 
 // ApplyBufferedEvent 把一条进了缓冲区的事件记到 execution state 上：事件数与估算字节数各加上它；取消请求立即置位
 // CancelRequested（对标 Temporal 准入取消请求时即记下 CancelRequested），重复的取消请求（SDK 重试、子 Run 取消补发）
-// 据此不再追加。其余投影在 flush 时随事件生效。
+// 据此不再追加；外部 Workflow 操作的结果立即关闭这次操作（closeExternalWait）。其余投影在 flush 时随事件生效。
 func ApplyBufferedEvent(state *WorkflowExecutionState, event history.Event, sizeBytes int64) {
 	state.SetBufferedEvents(state.BufferedEventCount+1, state.BufferedSizeBytes+sizeBytes)
-	if event.WorkflowCancellationRequested != nil {
+	switch {
+	case event.WorkflowCancellationRequested != nil:
 		state.setCancelRequested(true)
+	case history.IsExternalWorkflowResultEventType(event.EventType()):
+		closeExternalWait(state, event.FlatScheduledEventID())
 	}
+}
+
+// closeExternalWait 在结果事件进缓冲区的事务里把外部 Workflow 操作移出 OpenWaits（对标 Temporal 记下结果时即删除
+// pending signal / update 信息）：结果在这一刻已经决定，之后的执行者按 ExternalOperationPending 读到它已结束，不再绑定、
+// 投递或写回另一个结果。flush 时结果事件照常经 ApplyEventToExecutionState 删除这一项（已不在，无变化）。
+func closeExternalWait(state *WorkflowExecutionState, scheduledEventID int64) {
+	if _, ok := state.OpenWaits[scheduledEventID]; !ok {
+		return
+	}
+	openWaits := maps.Clone(state.OpenWaits)
+	delete(openWaits, scheduledEventID)
+	state.setOpenWaits(openWaits)
+	state.setCurrentWaiting(latestWaiting(openWaits))
 }
 
 // RecordFlushedActivityStarts 在 flush 的同一事务里，把 flush 出的 ActivityStarted 的真实事件 ID 回写到仍以

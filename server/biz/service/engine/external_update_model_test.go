@@ -2,8 +2,10 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -37,6 +39,7 @@ import (
 // ============================================
 
 const (
+	modelLate   = "model-late"
 	modelEntity = "model-entity"
 	modelCaller = "model-caller"
 	modelSeeds  = 300
@@ -55,9 +58,23 @@ type modelRaceManager struct {
 	execution.ExecutionManager
 	armed atomic.Bool
 	hook  func()
+	// held 让下一次对 modelLate 的解析或外部 Update 记录的点读失败一次：发起时的快路径不做任何事，交给模型显式的执行者。
+	held atomic.Bool
+}
+
+var errModelHeld = errors.New("model: fast path held")
+
+func (m *modelRaceManager) GetExternalUpdateRunID(requestID string) (string, bool, error) {
+	if m.held.CompareAndSwap(true, false) {
+		return "", false, errModelHeld
+	}
+	return m.ExecutionManager.GetExternalUpdateRunID(requestID)
 }
 
 func (m *modelRaceManager) GetCurrentRunID(namespace, workflowID string) (string, error) {
+	if workflowID == modelLate && m.held.CompareAndSwap(true, false) {
+		return "", errModelHeld
+	}
 	id, err := m.ExecutionManager.GetCurrentRunID(namespace, workflowID)
 	if workflowID == modelEntity && m.armed.CompareAndSwap(true, false) {
 		m.hook()
@@ -77,6 +94,10 @@ type externalUpdateModel struct {
 	callers []*modelCallerOp
 	next    int
 	clients int
+	// held 是目标为 modelLate 的外部操作（见 heldStep），lateRuns 是 modelLate 的全部 Run。
+	held           []*modelHeldOp
+	lateRuns       []string
+	lateRegistered bool
 }
 
 func newExternalUpdateModel(t *testing.T, seed int64) *externalUpdateModel {
@@ -499,6 +520,10 @@ func (m *externalUpdateModel) pick(runs []string) string {
 
 func (m *externalUpdateModel) randomStep() {
 	m.t.Helper()
+	if m.rnd.Intn(5) < 2 {
+		m.heldStep()
+		return
+	}
 	switch k := m.rnd.Intn(100); {
 	case k < 22:
 		m.callerUWS(m.rnd.Intn(2) == 0)
@@ -552,6 +577,7 @@ func TestExternalUpdateModelRandom(t *testing.T) {
 				m.randomStep()
 			}
 			m.settle()
+			m.settleHeld()
 			m.check()
 		})
 	}
@@ -648,4 +674,370 @@ func TestExternalUpdateModelCases(t *testing.T) {
 			m.check()
 		})
 	}
+}
+
+// ============================================
+// 结果只决定一次：缓冲区里的结果与晚到的执行者
+// ============================================
+// held 操作（Signal 或 Update-With-Start）的目标是 modelLate：类型起初没有登记、也没有 Run，之后随机登记类型、启动与终止
+// Run、完成 Update。发起时的快路径被挡掉（modelRaceManager.held），之后只由模型显式的执行者推进：扫描器（按行完整执行一次）、
+// 读快照（pendingExternalOperation）与晚到的动作（拿之前读的快照执行，相当于读完 state 之后停顿的扫描器或另一个副本）。
+// 调用方的 Workflow Task 随机 started 与完成：started 期间写回的结果进缓冲区，完成时 flush。每一步之后核对：
+//   - 每个操作至多一个结果（History 与缓冲区合计）。
+//   - Signal：结果 SignalExternalWorkflowFailed ⇒ 没有任何 Run 记下这次投递；ExternalWorkflowSignaled ⇒ 结果 Run 记下了
+//     这次投递；投递至多一次。
+//   - Update：结果是请求失败（非 AcceptedUpdateCompletedWorkflow）⇒ 没有任何 Run 接受过它；成功 ⇒ 结果 Run 接受并由它的
+//     Handler 完成；AcceptedUpdateCompletedWorkflow ⇒ 结果 Run 接受过它且已结束；接受至多一次。
+//
+// settle 之后（类型登记、Run 运行、Update 完成、调用方 WFT 完成、扫描器跑过）每个操作恰有一个写进 History 的结果、不再
+// pending。
+// ============================================
+
+type modelHeldOp struct {
+	kind     execution.RunTaskKind
+	runID    string
+	updateID string
+	task     *execution.RunTask
+	// snapshot 是 heldRead 读到的快照，heldAct 用它执行一次后清空。
+	snapshot *modelSnapshot
+}
+
+type modelSnapshot struct {
+	initiated history.Event
+	bound     string
+}
+
+func (m *externalUpdateModel) lateCurrent() string {
+	runID, err := m.mgr.GetCurrentRunID(protocol.DefaultNamespace, modelLate)
+	if err != nil {
+		return ""
+	}
+	if !slices.Contains(m.lateRuns, runID) {
+		m.lateRuns = append(m.lateRuns, runID)
+	}
+	return runID
+}
+
+// heldOp 起一个调用方 Run 发出目标为 modelLate 的 Signal 或 Update-With-Start，等快路径被挡掉。
+func (m *externalUpdateModel) heldOp(signal bool) {
+	m.t.Helper()
+	workflowID := fmt.Sprintf("held-%d", len(m.held))
+	callerRunID, err := startedRunID(m.srv.StartWorkflow(context.Background(), "", modelCaller, workflowID, "", nil))
+	if err != nil {
+		m.fail("start held caller: %v", err)
+	}
+	op := &modelHeldOp{runID: callerRunID, kind: execution.RunTaskExternalUpdate}
+	command := updateWithStartCommand("#ext1", modelLate, modelLate, "acquire", "")
+	if signal {
+		op.kind = execution.RunTaskExternalSignal
+		command = signalExternalCommand("#ext1", modelLate, "", "ping")
+	} else {
+		op.updateID = execution.ExternalUpdateID(callerRunID, "#ext1")
+	}
+	m.race.held.Store(true)
+	completeWFTWithCommands(m.t, m.srv, m.mgr, callerRunID, command)
+	for deadline := time.Now().Add(5 * time.Second); m.race.held.Load(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			m.fail("the fast path of held%d never ran", len(m.held))
+		}
+	}
+	for _, event := range m.events(callerRunID) {
+		if event.SignalExternalWorkflowInitiated != nil || event.ExternalWorkflowUpdateInitiated != nil {
+			op.task = &execution.RunTask{RunTaskKey: execution.ExternalIntentKey(callerRunID, op.kind, event.ID), Namespace: protocol.DefaultNamespace}
+		}
+	}
+	m.held = append(m.held, op)
+	m.log = append(m.log, fmt.Sprintf("held%d %s caller=%s", len(m.held)-1, op.kind, short(callerRunID)))
+}
+
+// callerWFT 让 held 操作的调用方在 started 与完成之间切换一次：没有 started 的 WFT 时（必要时先发一个 Signal 调度它）
+// started，有时以空命令完成（flush 缓冲区）。
+func (m *externalUpdateModel) callerWFT(op *modelHeldOp, complete bool) {
+	m.t.Helper()
+	state, err := m.mgr.GetWorkflowExecutionState(op.runID)
+	if err != nil {
+		m.fail("held caller state: %v", err)
+	}
+	if state.HasStartedWorkflowTask() {
+		if !complete {
+			return
+		}
+		wftID := state.OpenWorkflowTaskEventID
+		err := m.srv.HandleWorkflowTaskCompleted(m.srv.WorkflowTaskContext(context.Background(), op.runID, wftID), op.runID, wftID, nil, "worker-1")
+		m.log = append(m.log, fmt.Sprintf("caller %s complete WFT err=%v", short(op.runID), err))
+		if err != nil {
+			m.fail("complete caller WFT: %v", err)
+		}
+		return
+	}
+	if complete {
+		return
+	}
+	wftID := openWorkflowTaskScheduledIDInEvents(m.events(op.runID))
+	if wftID == 0 {
+		if _, err := m.srv.SignalWorkflow(context.Background(), protocol.DefaultNamespace, "", op.runID, "poke", "", nil); err != nil {
+			m.fail("poke caller: %v", err)
+		}
+		wftID = openWorkflowTaskScheduledIDInEvents(m.events(op.runID))
+	}
+	startWorkflowTaskForTest(m.t, m.mgr, op.runID, wftID)
+	m.log = append(m.log, fmt.Sprintf("caller %s start WFT", short(op.runID)))
+}
+
+func (m *externalUpdateModel) lateRegister() {
+	if !m.lateRegistered {
+		registerNoopType(m.t, m.srv, modelLate)
+		m.lateRegistered = true
+		m.log = append(m.log, "register "+modelLate)
+	}
+}
+
+func (m *externalUpdateModel) lateStart() {
+	if !m.lateRegistered || m.running(m.lateCurrent()) {
+		return
+	}
+	_, err := m.srv.StartWorkflow(context.Background(), protocol.DefaultNamespace, modelLate, modelLate, "", nil)
+	m.log = append(m.log, fmt.Sprintf("start %s err=%v → %s", modelLate, err, short(m.lateCurrent())))
+}
+
+func (m *externalUpdateModel) lateEnd() {
+	current := m.lateCurrent()
+	if !m.running(current) {
+		return
+	}
+	err := m.srv.TerminateWorkflow(context.Background(), protocol.DefaultNamespace, modelLate, current, "model")
+	m.log = append(m.log, fmt.Sprintf("terminate %s %s err=%v", modelLate, short(current), err))
+}
+
+// lateComplete 在 modelLate 当前 Run 的 open WFT 上完成全部未完成的 Update，载荷记下 Run。
+func (m *externalUpdateModel) lateComplete() {
+	m.t.Helper()
+	runID := m.lateCurrent()
+	if !m.running(runID) {
+		return
+	}
+	wftID := openWorkflowTaskScheduledIDInEvents(m.events(runID))
+	pending := pendingUpdateIDs(m.t, m.mgr, runID)
+	if wftID == 0 || len(pending) == 0 {
+		return
+	}
+	var commands []history.Command
+	for _, updateID := range pending {
+		commands = append(commands, history.Command{Type: history.CmdCompleteWorkflowUpdate, Name: "acquire", UpdateID: updateID,
+			UpdateOutcome: updateSuccessOutcome(m.t, map[string]any{"run": runID, "update": updateID})})
+	}
+	err := m.srv.HandleWorkflowTaskCompleted(m.srv.WorkflowTaskContext(context.Background(), runID, wftID), runID, wftID, commands, "")
+	m.log = append(m.log, fmt.Sprintf("%s %s complete %v err=%v", modelLate, short(runID), pending, err))
+	if err != nil {
+		m.fail("late complete: %v", err)
+	}
+}
+
+// heldScan 是扫描器对 held 操作的一次执行（行还在时）。
+func (m *externalUpdateModel) heldScan(i int) {
+	m.t.Helper()
+	op := m.held[i]
+	tasks, err := m.mgr.ListDueRunTasks(time.Now().Add(24*time.Hour), 1000)
+	if err != nil {
+		m.fail("list tasks: %v", err)
+	}
+	for _, task := range tasks {
+		if task.RunTaskKey == op.task.RunTaskKey {
+			_, err := m.srv.scanExternalRunTask(context.Background(), task, time.Now())
+			m.log = append(m.log, fmt.Sprintf("scan held%d err=%v", i, err))
+			if err != nil {
+				m.fail("scan held%d: %v", i, err)
+			}
+		}
+	}
+}
+
+// heldRead 读 held 操作的快照（扫描器或另一个副本读到 state 之后停顿）。
+func (m *externalUpdateModel) heldRead(i int) {
+	m.t.Helper()
+	op := m.held[i]
+	initiated, bound, pending, err := m.srv.pendingExternalOperation(op.task)
+	if err != nil {
+		m.fail("read held%d: %v", i, err)
+	}
+	if pending {
+		op.snapshot = &modelSnapshot{initiated: initiated, bound: bound}
+	}
+	m.log = append(m.log, fmt.Sprintf("read held%d pending=%v bound=%s", i, pending, short(bound)))
+}
+
+// heldAct 拿 heldRead 的快照执行一次动作（晚到的执行者）。
+func (m *externalUpdateModel) heldAct(i int) {
+	m.t.Helper()
+	op := m.held[i]
+	snapshot := op.snapshot
+	if snapshot == nil {
+		return
+	}
+	op.snapshot = nil
+	var err error
+	if op.kind == execution.RunTaskExternalSignal {
+		err = m.srv.signalExternal(context.Background(), op.task, snapshot.initiated, snapshot.bound)
+	} else {
+		_, err = m.srv.updateExternal(context.Background(), op.task, snapshot.initiated, snapshot.bound)
+	}
+	m.log = append(m.log, fmt.Sprintf("act held%d (snapshot bound=%s) err=%v", i, short(snapshot.bound), err))
+	if err != nil {
+		m.fail("act held%d: %v", i, err)
+	}
+}
+
+func (m *externalUpdateModel) heldStep() {
+	m.t.Helper()
+	pick := func() int { return m.rnd.Intn(len(m.held)) }
+	switch k := m.rnd.Intn(100); {
+	case k < 14 || len(m.held) == 0:
+		m.heldOp(m.rnd.Intn(2) == 0)
+	case k < 32:
+		m.callerWFT(m.held[pick()], m.rnd.Intn(3) == 0)
+	case k < 38:
+		m.lateRegister()
+	case k < 50:
+		m.lateStart()
+	case k < 58:
+		m.lateEnd()
+	case k < 66:
+		m.lateComplete()
+	case k < 80:
+		m.heldScan(pick())
+	case k < 90:
+		m.heldRead(pick())
+	default:
+		m.heldAct(pick())
+	}
+	m.checkHeld(false)
+}
+
+// heldOutcomes 是 held 操作的结果事件（History 与缓冲区；缓冲中的 ID 为 0）。
+func (m *externalUpdateModel) heldOutcomes(op *modelHeldOp) []history.Event {
+	m.t.Helper()
+	key, _ := history.DedupeKey(history.NewSignalExternalWorkflowFailedEvent(history.SignalExternalWorkflowFailedEvent{ScheduledEventID: op.task.ScheduledEventID}))
+	events, err := m.mgr.GetEventsByDedupeKeys(op.runID, []string{key})
+	if err != nil {
+		m.fail("outcomes of %s: %v", op.runID, err)
+	}
+	return events
+}
+
+// checkHeld 核对 held 操作的结果与目标观察到的一致；settled 时另要求结果已写进 History、操作不再 pending。
+func (m *externalUpdateModel) checkHeld(settled bool) {
+	m.t.Helper()
+	m.lateCurrent()
+	for i, op := range m.held {
+		outcomes := m.heldOutcomes(op)
+		if len(outcomes) > 1 {
+			m.fail("held%d has %d outcomes", i, len(outcomes))
+		}
+		var outcome *history.Event
+		if len(outcomes) == 1 {
+			outcome = &outcomes[0]
+		}
+		if settled {
+			state, err := m.mgr.GetWorkflowExecutionState(op.runID)
+			if err != nil {
+				m.fail("held%d caller state: %v", i, err)
+			}
+			if outcome == nil || outcome.ID <= 0 || execution.ExternalOperationPending(state, op.task.ScheduledEventID) {
+				m.fail("held%d is not decided after settling (outcome %+v)", i, outcome)
+			}
+		}
+		if op.kind == execution.RunTaskExternalSignal {
+			m.checkHeldSignal(i, op, outcome)
+		} else {
+			m.checkHeldUpdate(i, op, outcome)
+		}
+	}
+}
+
+func (m *externalUpdateModel) checkHeldSignal(i int, op *modelHeldOp, outcome *history.Event) {
+	m.t.Helper()
+	requestID := execution.ExternalRequestID(op.runID, op.task.ScheduledEventID)
+	var delivered []string
+	for _, runID := range m.lateRuns {
+		for _, event := range m.events(runID) {
+			if event.WorkflowSignaled != nil && event.WorkflowSignaled.RequestID == requestID {
+				delivered = append(delivered, runID)
+			}
+		}
+	}
+	if len(delivered) > 1 {
+		m.fail("held%d signal delivered %d times: %v", i, len(delivered), delivered)
+	}
+	switch {
+	case outcome == nil:
+	case outcome.SignalExternalWorkflowFailed != nil:
+		if len(delivered) > 0 {
+			m.fail("held%d: caller recorded SignalExternalWorkflowFailed but run %s received the signal", i, short(delivered[0]))
+		}
+	case outcome.ExternalWorkflowSignaled != nil:
+		if len(delivered) != 1 || delivered[0] != outcome.ExternalWorkflowSignaled.RunID {
+			m.fail("held%d: caller recorded delivery to %s but the signal is on %v", i, short(outcome.ExternalWorkflowSignaled.RunID), delivered)
+		}
+	default:
+		m.fail("held%d: unexpected outcome %s", i, outcome.EventType())
+	}
+}
+
+func (m *externalUpdateModel) checkHeldUpdate(i int, op *modelHeldOp, outcome *history.Event) {
+	m.t.Helper()
+	var accepted []string
+	handled := map[string]bool{}
+	for _, runID := range m.lateRuns {
+		for _, event := range m.events(runID) {
+			if event.WorkflowUpdateAccepted != nil && event.WorkflowUpdateAccepted.UpdateID == op.updateID {
+				accepted = append(accepted, runID)
+			}
+			if event.WorkflowUpdateCompleted != nil && event.WorkflowUpdateCompleted.UpdateID == op.updateID {
+				handled[runID] = true
+			}
+		}
+	}
+	if len(accepted) > 1 {
+		m.fail("held%d update accepted %d times: %v", i, len(accepted), accepted)
+	}
+	if outcome == nil {
+		return
+	}
+	result := outcome.ExternalWorkflowUpdateCompleted
+	if result == nil || result.Outcome == nil {
+		m.fail("held%d: unexpected outcome %+v", i, outcome)
+	}
+	switch failure := result.Outcome.Failure; {
+	case result.Outcome.Success != nil:
+		out := updateSuccessValue(m.t, *outcome)
+		if len(accepted) != 1 || accepted[0] != result.RunID || !handled[result.RunID] || out["run"] != result.RunID {
+			m.fail("held%d: caller recorded success from %s (%v) but accepted=%v handled=%v", i, short(result.RunID), out, accepted, handled)
+		}
+	case failure != nil && failure.Type == protocol.UpdateFailureTypeWorkflowClosed:
+		if len(accepted) != 1 || accepted[0] != result.RunID || m.running(result.RunID) {
+			m.fail("held%d: caller recorded AcceptedUpdateCompletedWorkflow from %s but accepted=%v", i, short(result.RunID), accepted)
+		}
+	default:
+		if len(accepted) > 0 {
+			m.fail("held%d: caller recorded failure %+v but run %s accepted the update", i, failure, short(accepted[0]))
+		}
+	}
+}
+
+// settleHeld 登记类型、启动 modelLate、完成 Update、完成调用方的 WFT 并让扫描器跑每个 held 操作，然后核对每个操作都有
+// 写进 History 的结果。
+func (m *externalUpdateModel) settleHeld() {
+	m.t.Helper()
+	m.lateRegister()
+	for round := 0; round < 4; round++ {
+		m.lateStart()
+		for i, op := range m.held {
+			m.heldAct(i)
+			m.heldScan(i)
+			m.lateComplete()
+			m.callerWFT(op, true)
+			m.checkHeld(false)
+		}
+	}
+	m.checkHeld(true)
 }

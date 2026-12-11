@@ -1444,19 +1444,19 @@ func (t *memExecutionTx) commit() error {
 }
 
 // InsertExternalUpdateRun 与 MySQL 后端相同：已有记录（已提交或本事务写入）时返回它，否则在提交时写入。
-func (t *memExecutionTx) InsertExternalUpdateRun(requestID, runID string) (string, error) {
+func (t *memExecutionTx) InsertExternalUpdateRun(requestID, runID string) (string, bool, error) {
 	t.locks.Leaf()
 	if recorded, ok := t.pendingExternalUpdates[requestID]; ok {
-		return recorded, nil
+		return recorded, false, nil
 	}
 	if recorded, ok := t.externalUpdates[requestID]; ok {
-		return recorded, nil
+		return recorded, false, nil
 	}
 	if t.pendingExternalUpdates == nil {
 		t.pendingExternalUpdates = make(map[string]string)
 	}
 	t.pendingExternalUpdates[requestID] = runID
-	return runID, nil
+	return runID, true, nil
 }
 
 // GetExternalUpdateRunID 读已提交的外部 Update 操作记录。

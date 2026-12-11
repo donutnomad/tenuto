@@ -92,8 +92,8 @@ func (t *workflowTaskTestTx) GetStickySessionForUpdate(runID string) (sticky.Ses
 func (t *workflowTaskTestTx) UpdateStickySession(sticky.Session) error           { return nil }
 func (t *workflowTaskTestTx) SetWorkflowTaskRetryAt(string, *time.Time) error    { return nil }
 func (t *workflowTaskTestTx) SetExternalTargetRunID(string, int64, string) error { return nil }
-func (t *workflowTaskTestTx) InsertExternalUpdateRun(_, runID string) (string, error) {
-	return runID, nil
+func (t *workflowTaskTestTx) InsertExternalUpdateRun(_, runID string) (string, bool, error) {
+	return runID, true, nil
 }
 func (t *workflowTaskTestTx) HistoryLimits() history.HistoryLimits {
 	return history.DefaultHistoryLimits()
