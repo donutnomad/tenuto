@@ -63,6 +63,9 @@ type RetryOptions struct {
 
 // Client 是应用代码启动、交互与管理 Workflow 的入口，对应 Temporal Go SDK 的 client.Client。
 // 全部方法可以并发调用，并在 ctx 取消或到期时返回。
+//
+// Client 只由 Dial 返回的实现实现，之后的版本可能给接口增加方法。测试里的 fake 嵌入 Client、只覆盖用到的
+// 方法，接口增加方法时照常编译。
 type Client interface {
 	// ExecuteWorkflow 启动一个 Workflow 并返回它的 WorkflowRun。workflowType 是 `@Workflow(type=...)` 声明的
 	// Workflow Type；args 至多一个，编码成 JSON 对象（结构体或 map）作为 Workflow 的输入。

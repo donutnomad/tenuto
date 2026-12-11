@@ -244,6 +244,6 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
 
-v1.2.6 修复外部 Workflow 操作的结果与目标不一致（调用方得到 `SignalExternalWorkflowFailed` / `ExternalWorkflowRequestRejected`，目标却收到了 Signal 或执行了 Update）：结果在写回它的事务里决定，Update 的请求失败与接受在 `tenuto_external_update_runs` 里争同一个主键。无迁移，可与 v1.2.5 混跑、回滚；v1.2.5 副本写回的结果仍是旧行为（`docs/operations/upgrades.md`「v1.2.6：外部 Workflow 操作的结果只决定一次」）。
+v1.2.6 修复外部 Workflow 操作的结果与目标不一致（调用方得到 `SignalExternalWorkflowFailed` / `ExternalWorkflowRequestRejected`，目标却收到了 Signal 或执行了 Update）：结果在写回它的事务里决定，Update 的请求失败与接受在 `tenuto_external_update_runs` 里争同一个主键。无迁移，可与 v1.2.5 混跑、回滚；v1.2.5 副本写回的结果仍是旧行为（`docs/operations/upgrades.md`「v1.2.6」）。
 
-v1.2.5 修复多个接收方等同一个 Channel 时的丢值：在旧 Worker 上已经丢过值并按此记下命令的 Run，在 v1.2.5 Worker 上重放会报 non-determinism；升级 Worker 前让用到“多个 Selector 等同一个 Channel”写法的 Run 在旧版本上跑完（`docs/operations/upgrades.md`「v1.2.5」）。
+v1.2.5 修复多个接收方等同一个 Channel 时的丢值：在旧 Worker 上已经丢过值、且丢值改变了之后记下的命令的 Run，在 v1.2.5 Worker 上重放会报 non-determinism；升级 Worker 前让用到“多个 Selector 等同一个 Channel”写法的 Run 在旧版本上跑完（`docs/operations/upgrades.md`「v1.2.5」）。

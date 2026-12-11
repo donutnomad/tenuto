@@ -44,7 +44,7 @@ v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m =
 
 - `time` 包常量：`time.Nanosecond` 到 `time.Hour`，以及 `time.RFC3339`、`time.DateTime`、`time.DateOnly` 等布局常量。
 - `time.Duration` 类型与它的整数运算，例如 `30 * time.Second`、`time.Duration(n) * time.Minute`。`time.Duration` 在 WLang 里是 `int64` 纳秒。
-- 常量：包级与函数内的 `const`（包括 `iota` 和同包其他文件里的常量）、常量运算 `1 << 10`，按 Go 推定的类型折叠，`var x int32 = 5` 得到 `int32`。
+- 常量：包级与函数内的 `const`（包括 `iota` 和同包其他文件里的常量）、常量运算 `1 << 10`，按 Go 推定的类型折叠，`var x int32 = 5` 得到 `int32`。取 SDK 常量的常量（`const notFound = workflow.ErrorTypeExternalWorkflowNotFound`）同样可用。只给源码、不给包目录的生成（`sdkgen.GenerateFromSource` 不设 `Dir`）里，类型是其他包具名类型、值又不是直接取 SDK 常量的常量（`const p workflow.ParentClosePolicy = "abandon"`）算不出值，生成期报 `file:line`，改成直接写 SDK 常量。
 - `workflow.DefaultVersion`。
 
 ```go

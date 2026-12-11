@@ -234,12 +234,14 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 ### v1.2.5（无迁移）
 
 - 多个接收方同时等待同一个 Channel 时（例如多个协程各自 `NewSelector` → `AddReceive(ch)` → `Select` 的 worker 池，生产者连续 `Send` 几个值），v1.2.4 及更早的 Worker 会让后交付的值覆盖先交付的：被覆盖的值丢失，等它的接收方永远阻塞，或者 Workflow 在丢值后照常完成。v1.2.5 把交付的值按顺序排队，每个值恰好被一个接收方取走。
-- 重放兼容：只有一个待取值的执行（单个 Selector、普通 `Receive`、两者混用且没有连续交付）重放结果不变。在旧 Worker 上已经丢过值、并按丢值后的结果记下命令的 Run，在 v1.2.5 Worker 上重放会走出另一组命令，报 non-determinism。用到上述写法的 Workflow，升级 Worker 前让这些 Run 在旧版本上跑完；新旧 Worker 混跑期间同样有这个风险。
+- 重放兼容：只有一个待取值的执行（单个 Selector、普通 `Receive`、两者混用且没有连续交付）重放结果不变。在旧 Worker 上已经丢过值的 Run，在 v1.2.5 Worker 上重放时：丢值改变了之后记下的命令的，报 non-determinism；已经完成的 Run 重放不报错（完成结果不参与重放比对）；因丢值卡住、之后没有再记命令的 Run 可能直接继续执行。用到上述写法的 Workflow，升级 Worker 前让这些 Run 在旧版本上跑完；新旧 Worker 混跑期间同样有这个风险。
 - `workflow.Channel` 可以放进 slice、作为函数参数；不能作为 map 的值。
 
-### v1.2.6：外部 Workflow 操作的结果只决定一次（无迁移）
+### v1.2.6（无迁移）
 
 没有 schema 迁移与存储格式变化，可以与 v1.2.5 混跑、回滚到 v1.2.5。
+
+#### 外部 Workflow 操作的结果只决定一次
 
 修复：`workflow.SignalExternalWorkflow` 与 `workflow.UpdateWithStartWorkflow` 的调用方可能收到失败，而目标实际收到了 Signal 或执行了 Update。
 
@@ -254,6 +256,17 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - v1.2.5 副本写回的结果仍是旧行为：缓冲区里的结果在 flush 之前不关闭操作，Update 的请求失败不写记录。这些操作仍可能出现上面的问题，全部副本升级、v1.2.5 写进缓冲区的结果 flush 之后才完全按新规则。
 
 回滚：可以回滚到 v1.2.5。v1.2.6 写下的失败记录留在表里，v1.2.5 读到它时同样停止（操作已有结果）；保留期回收照常按调用方 Run 删除它们。回滚之后恢复 v1.2.5 的行为。
+
+#### 生成器
+
+生成器的修复不改变 Program 格式与 History。下面几种 v1.0.0 写法的包在 v1.1.0 起用生成器重新生成后不能编译或生成失败（v1.1.0 开始给每个 `@Workflow` 生成子 Workflow 桥），v1.2.6 修复；重新生成后已经能编译的包，产物与 Program 不变。
+
+- 输入输出类型来自目录名与包名不同的包（`go-dto/` 里的 `package dto`、以 `/v2` 结尾的模块根）：桥文件缺少这个导入，报 `undefined: dto`。v1.2.6 按真实包名导入。父 Workflow 用 `pkg.ExecuteXxxChild` 调用这样的包（不写别名导入）时调用没有被改写，报 `the package is not bound by the host`，同样修复。
+- 包里已有与子 Workflow 桥同名的函数（自己写的 `ExecuteXxxChild` helper）：桥重复声明。v1.2.6 不生成这个桥，生成器打出 `warning:` 说明原因，调用这个名字的代码使用自己的函数。
+- 类型来自自己名为 `activity`、`workflow`、`context` 的包：桥文件里的导入名与 SDK 冲突。v1.2.6 给 SDK 的导入换名（`tenutoactivity`、`tenutoworkflow`、`stdcontext`）。
+- 子 Workflow 的输入输出类型在没有契约的 DTO 包里：父 Workflow 调用桥时生成失败，报错文本错乱。v1.2.6 按父 Workflow 文件自己的导入解析类型；没有导入时报出类型写法与包路径。
+- 只给源码、不给包目录的生成（`sdkgen.GenerateFromSource` 不设 `Dir`，demo 与 console 的在线生成走这条路）：取 SDK 常量的常量（`const notFound = workflow.ErrorTypeExternalWorkflowNotFound`、`const p = workflow.ParentClosePolicyAbandon`，包级或函数内）生成成功，运行时报 `E_SYMBOL variable path "notFound" not found`。v1.2.6 在生成期折叠它们；算不出值的常量（类型是其他包的具名类型、值不是直接取 SDK 常量）在生成期报 `file:line`。按包目录生成（`tenuto-workflow-gen generate`）一直按值折叠，不受影响。
+- Go Client：v1.2.1 给 `client.Client` 增加的 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions` 保留。`client.Client` 只由 `client.Dial` 返回的实现实现，之后的版本可能再增加方法；测试里的 fake 与 mock 嵌入 `client.Client`、只覆盖用到的方法，见 [Go Client](/sdk/client#测试替身)。
 
 ## Capability 握手
 

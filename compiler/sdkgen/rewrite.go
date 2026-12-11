@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	gotypes "go/types"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -504,7 +505,8 @@ func isPredeclaredTypeName(name string) bool {
 }
 
 // qualifyType 把契约包里的类型表达式渲染到 workflow 包里：
-// 裸标识符补上契约包别名，已带包限定的类型要求 workflow 文件已 import 同一路径。
+// 裸标识符补上契约包别名，已带包限定的类型要求 workflow 文件已 import 同一路径（契约包或普通的类型包，
+// 如只放输入输出类型的 dto 包），用 workflow 文件里的导入名。expr 属于契约文件，报错时按 AST 复原写法。
 func (w *rewriter) qualifyType(expr ast.Expr, contract Contract, qualifier string) (string, error) {
 	render := func(node ast.Expr) (string, error) { return w.qualifyType(node, contract, qualifier) }
 	switch x := expr.(type) {
@@ -522,9 +524,9 @@ func (w *rewriter) qualifyType(expr ast.Expr, contract Contract, qualifier strin
 			return "", err
 		}
 		if x.Len != nil {
-			length, err := strconv.Atoi(sourceOf(w.fset, w.src, x.Len))
+			length, err := strconv.Atoi(gotypes.ExprString(x.Len))
 			if err != nil {
-				return "", fmt.Errorf("%s: activity %s 的类型 %s 使用了非常量长度", contract.Pos, contract.Type, sourceOf(w.fset, w.src, expr))
+				return "", fmt.Errorf("%s: %s %s 的类型 %s 使用了非常量长度", contract.Pos, contract.kindName(), contract.Type, gotypes.ExprString(expr))
 			}
 			return fmt.Sprintf("[%d]%s", length, elem), nil
 		}
@@ -539,19 +541,40 @@ func (w *rewriter) qualifyType(expr ast.Expr, contract Contract, qualifier strin
 	case *ast.SelectorExpr:
 		prefix, ok := x.X.(*ast.Ident)
 		if !ok {
-			return "", fmt.Errorf("%s: activity %s 的类型 %s 形态不支持，请在契约包里使用裸类型名", contract.Pos, contract.Type, sourceOf(w.fset, w.src, expr))
+			return "", fmt.Errorf("%s: %s %s 的类型 %s 形态不支持，请在契约包里使用裸类型名", contract.Pos, contract.kindName(), contract.Type, gotypes.ExprString(expr))
 		}
 		path, ok := contract.Imports[prefix.Name]
 		if !ok {
-			return "", fmt.Errorf("%s: activity %s 的类型 %s 引用了未知包 %s", contract.Pos, contract.Type, sourceOf(w.fset, w.src, expr), prefix.Name)
+			return "", fmt.Errorf("%s: %s %s 的类型 %s 引用了未知包 %s", contract.Pos, contract.kindName(), contract.Type, gotypes.ExprString(expr), prefix.Name)
 		}
 		alias, ok := w.pathAlias[path]
 		if !ok {
-			return "", fmt.Errorf("%s: activity %s 的类型 %s 来自 %s，workflow 文件必须 import 该包", contract.Pos, contract.Type, sourceOf(w.fset, w.src, expr), path)
+			alias, ok = w.fileImportName(path)
+		}
+		if !ok {
+			return "", fmt.Errorf("%s: %s %s 的类型 %s 来自 %s，workflow 文件必须 import 该包", contract.Pos, contract.kindName(), contract.Type, gotypes.ExprString(expr), path)
 		}
 		return alias + "." + x.Sel.Name, nil
 	}
-	return "", fmt.Errorf("%s: activity %s 的类型 %s 形态不支持", contract.Pos, contract.Type, sourceOf(w.fset, w.src, expr))
+	return "", fmt.Errorf("%s: %s %s 的类型 %s 形态不支持", contract.Pos, contract.kindName(), contract.Type, gotypes.ExprString(expr))
+}
+
+// fileImportName 返回 workflow 文件导入 path 时用的名字：显式别名，或被导入包的真实包名。
+func (w *rewriter) fileImportName(path string) (string, bool) {
+	for _, spec := range w.file.Imports {
+		specPath, err := strconv.Unquote(spec.Path.Value)
+		if err != nil || specPath != path {
+			continue
+		}
+		if spec.Name != nil {
+			if spec.Name.Name == "_" || spec.Name.Name == "." {
+				return "", false
+			}
+			return spec.Name.Name, true
+		}
+		return resolvePackageNames(filepath.Dir(w.filename), []string{path})[path], true
+	}
+	return "", false
 }
 
 // matchBridge 判断调用是不是生成的桥：同包不加限定符，跨包按 import 别名。

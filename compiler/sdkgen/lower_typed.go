@@ -3,9 +3,11 @@ package sdkgen
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	gotypes "go/types"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/donutnomad/wlang/capability"
@@ -41,7 +43,7 @@ func lowerTyped(sources workflowSources, workflowFile, dir string, level capabil
 			if file == nil {
 				return fmt.Errorf("%s: 类型检查没有包含这个文件", fn.file)
 			}
-			rewriter = &typedRewriter{level: level, fset: fset, info: info, file: file, src: sources.files[fn.file], filename: fn.file, pkgPath: pkgPath, imports: importTable(file)}
+			rewriter = &typedRewriter{level: level, fset: fset, info: info, file: file, src: sources.files[fn.file], filename: fn.file, pkgPath: pkgPath, imports: importTable(file), singleFile: dir == ""}
 			rewriters[fn.file] = rewriter
 		}
 		decl := findFuncDecl(rewriter.file, fn.key)
@@ -99,6 +101,9 @@ type typedRewriter struct {
 	edits               []sourceEdit
 	needsWorkflowImport bool
 	err                 error
+	// singleFile 表示没有包目录、只检查这一个文件（GenerateFromSource 不给 Dir）。这时 go2wlang 的类型检查
+	// 解析不了 SDK 等非标准库包，值依赖它们的常量要在这里折叠，见 rewriteOpaqueConst。
+	singleFile bool
 }
 
 // rewrite 后序遍历函数体：子节点的改写先于父节点登记。
@@ -125,6 +130,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 		var parent ast.Node
 		if len(stack) > 0 {
 			parent = stack[len(stack)-1]
+		}
+		if ident, ok := current.(*ast.Ident); ok {
+			r.rewriteOpaqueConst(ident)
 		}
 		if r.level == capability.V2 {
 			return true
@@ -503,11 +511,26 @@ func isSliceOrMap(t gotypes.Type) bool {
 	return false
 }
 
-// typeText 是 t 在本文件里的写法：本包类型不带包名，其他包的类型用本文件的 import 别名。
+// typeText 是 t 在本文件里的写法：本包类型不带包名，其他包的类型用本文件的 import 名（显式别名，或被导入
+// 包的真实包名：目录名与包名可以不同）。
 func (r *typedRewriter) typeText(t gotypes.Type) (string, bool) {
 	aliases := map[string]string{}
-	for alias, path := range r.imports {
-		aliases[path] = alias
+	for _, spec := range r.file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		if spec.Name != nil {
+			aliases[path] = spec.Name.Name
+		} else if pkg, ok := r.info.Implicits[spec].(*gotypes.PkgName); ok {
+			aliases[path] = pkg.Name()
+		} else {
+			for alias, imported := range r.imports {
+				if imported == path {
+					aliases[path] = alias
+				}
+			}
+		}
 	}
 	missing := false
 	text := gotypes.TypeString(t, func(pkg *gotypes.Package) string {
@@ -585,4 +608,183 @@ func (r *typedRewriter) replace(from, to token.Pos, text string) {
 func (r *typedRewriter) insert(at token.Pos, text string) {
 	offset := r.offset(at)
 	r.edits = append(r.edits, sourceEdit{start: offset, end: offset, text: text})
+}
+
+// rewriteOpaqueConst 处理单文件生成里本包常量的使用：常量的类型或值依赖非标准库的包（如
+// const notFound = workflow.ErrorTypeExternalWorkflowNotFound）时，go2wlang 的单文件类型检查算不出它的值，
+// 会把它译成运行时不存在的变量引用。这里按本包的类型检查结果改写使用处：
+//
+//   - 值就是一个 SDK 常量（经本包常量链）、声明不带类型或类型相同：改成那个 SDK 常量，与直接写 workflow.X 相同；
+//   - 类型是基础类型或本包的具名类型：改成字面量（带类型时写成 T(字面量)）；
+//   - 其余形态（类型是其他包的具名类型、复数）：报错，不留到运行时。
+//
+// 给出包目录时 go2wlang 自己加载整个包，能折叠任何常量，这里不改。
+func (r *typedRewriter) rewriteOpaqueConst(ident *ast.Ident) {
+	if !r.singleFile {
+		return
+	}
+	obj, ok := r.info.Uses[ident].(*gotypes.Const)
+	if !ok || obj.Pkg() == nil || obj.Pkg().Path() != r.pkgPath || !r.constNeedsImports(obj, map[*gotypes.Const]bool{}) {
+		return
+	}
+	if name := r.constSDKSelector(obj); name != "" {
+		if alias := r.importAlias(workflowSDKPath); alias != "" {
+			r.replace(ident.Pos(), ident.End(), alias+"."+name)
+			return
+		}
+	}
+	if text, ok := r.constLiteralText(obj); ok {
+		r.replace(ident.Pos(), ident.End(), text)
+		return
+	}
+	r.fail(ident, "常量 %s 的类型 %s 来自其他包，单文件生成算不出它的值；直接写 SDK 常量（如 workflow.ErrorTypeUnknownUpdate）或写成字面量", ident.Name, obj.Type())
+}
+
+// constSpec 返回声明常量 obj 的类型与值表达式（iota 组里省略的值沿用上一项）。
+func (r *typedRewriter) constSpec(obj *gotypes.Const) (typ, value ast.Expr, found bool) {
+	ast.Inspect(r.file, func(node ast.Node) bool {
+		if found {
+			return false
+		}
+		decl, ok := node.(*ast.GenDecl)
+		if !ok || decl.Tok != token.CONST {
+			return true
+		}
+		var lastType ast.Expr
+		var lastValues []ast.Expr
+		for _, raw := range decl.Specs {
+			spec := raw.(*ast.ValueSpec)
+			if len(spec.Values) > 0 {
+				lastType, lastValues = spec.Type, spec.Values
+			}
+			for index, name := range spec.Names {
+				if r.info.Defs[name] == obj {
+					typ, found = lastType, true
+					if index < len(lastValues) {
+						value = lastValues[index]
+					}
+					return false
+				}
+			}
+		}
+		return false
+	})
+	return typ, value, found
+}
+
+// constNeedsImports 判断常量的类型或值是否（经本包其他常量）引用了非标准库的包。
+func (r *typedRewriter) constNeedsImports(obj *gotypes.Const, seen map[*gotypes.Const]bool) bool {
+	if seen[obj] {
+		return false
+	}
+	seen[obj] = true
+	typ, value, found := r.constSpec(obj)
+	if !found {
+		return false
+	}
+	needs := false
+	for _, expr := range []ast.Expr{typ, value} {
+		if expr == nil {
+			continue
+		}
+		ast.Inspect(expr, func(node ast.Node) bool {
+			ident, ok := node.(*ast.Ident)
+			if !ok || needs {
+				return !needs
+			}
+			switch used := r.info.Uses[ident].(type) {
+			case *gotypes.PkgName:
+				needs = !isStdImportPath(used.Imported().Path())
+			case *gotypes.Const:
+				if used.Pkg() != nil && used.Pkg().Path() == r.pkgPath {
+					needs = r.constNeedsImports(used, seen)
+				}
+			}
+			return true
+		})
+	}
+	return needs
+}
+
+// constSDKSelector 返回常量（经本包常量链）原样取的 SDK 常量名：值就是 SDK 常量，声明不带类型或类型与它相同。
+// 其他情况返回空串。
+func (r *typedRewriter) constSDKSelector(obj *gotypes.Const) string {
+	for range 64 {
+		typ, value, found := r.constSpec(obj)
+		if !found || value == nil || typ != nil && !gotypes.Identical(r.info.TypeOf(value), obj.Type()) {
+			return ""
+		}
+		switch x := unparen(value).(type) {
+		case *ast.SelectorExpr:
+			root, ok := x.X.(*ast.Ident)
+			if !ok {
+				return ""
+			}
+			pkg, ok := r.info.Uses[root].(*gotypes.PkgName)
+			if !ok || pkg.Imported().Path() != workflowSDKPath {
+				return ""
+			}
+			return x.Sel.Name
+		case *ast.Ident:
+			next, ok := r.info.Uses[x].(*gotypes.Const)
+			if !ok || next.Pkg() == nil || next.Pkg().Path() != r.pkgPath {
+				return ""
+			}
+			obj = next
+		default:
+			return ""
+		}
+	}
+	return ""
+}
+
+// constLiteralText 把常量写成字面量：类型是基础类型时写值本身（带类型时写成 T(值)），本包的具名类型写成
+// Name(值)。其他包的具名类型与复数常量返回 false。
+func (r *typedRewriter) constLiteralText(obj *gotypes.Const) (string, bool) {
+	value := obj.Val()
+	var literal string
+	switch value.Kind() {
+	case constant.String:
+		literal = strconv.Quote(constant.StringVal(value))
+	case constant.Int:
+		literal = value.ExactString()
+	case constant.Float:
+		f, _ := constant.Float64Val(value)
+		literal = strconv.FormatFloat(f, 'g', -1, 64)
+		if !strings.ContainsAny(literal, ".eEn") {
+			literal += ".0"
+		}
+	case constant.Bool:
+		literal = strconv.FormatBool(constant.BoolVal(value))
+	default:
+		return "", false
+	}
+	switch typ := obj.Type().(type) {
+	case *gotypes.Basic:
+		if typ.Info()&gotypes.IsUntyped != 0 {
+			return literal, true
+		}
+		return typ.Name() + "(" + literal + ")", true
+	case *gotypes.Named:
+		if typ.Obj().Pkg() != nil && typ.Obj().Pkg().Path() == r.pkgPath {
+			return typ.Obj().Name() + "(" + literal + ")", true
+		}
+	}
+	return "", false
+}
+
+// importAlias 返回本文件导入 path 用的名字；没有导入时返回空串。
+func (r *typedRewriter) importAlias(path string) string {
+	for alias, imported := range r.imports {
+		if imported == path {
+			return alias
+		}
+	}
+	return ""
+}
+
+// isStdImportPath 判断是不是标准库的 import path：首段不含点。
+func isStdImportPath(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return !strings.Contains(first, ".")
 }

@@ -64,6 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		publish:   *publish,
 		authToken: strings.TrimSpace(os.Getenv("TENUTO_AUTH_TOKEN")),
 		stdout:    stdout,
+		stderr:    stderr,
 		lang:      *lang,
 	}
 	// 短写法 v1、v2 规范化成 Program 里的 wflang/v1、wflang/v2。
@@ -110,6 +111,8 @@ type generateOptions struct {
 	// authToken 来自环境变量 TENUTO_AUTH_TOKEN，不走命令行参数（参数会出现在进程列表里）。
 	authToken string
 	stdout    io.Writer
+	// stderr 收 Plan.Warnings；为 nil 时不输出。
+	stderr io.Writer
 	// lang 是程序的语义级别；空串等价 wflang/v1。
 	lang string
 }
@@ -121,6 +124,11 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 		return sdkgen.PackageResult{}, err
 	}
 	plan.Lang = options.lang
+	if options.stderr != nil {
+		for _, warning := range plan.Warnings {
+			fmt.Fprintf(options.stderr, "warning: %s\n", warning)
+		}
+	}
 	for _, bridge := range plan.Bridges {
 		if err := writeIfChanged(bridge.Path, bridge.Content, options.stdout); err != nil {
 			return sdkgen.PackageResult{}, err

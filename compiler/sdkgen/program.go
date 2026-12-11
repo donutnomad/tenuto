@@ -35,6 +35,8 @@ type Plan struct {
 	WatchFiles []string
 	// Source 是工作流源码原文。
 	Source []byte
+	// Warnings 是不影响生成、但需要告诉使用者的情况（例如同名声明让子 Workflow 桥没有生成），CLI 打到 stderr。
+	Warnings []string
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
 	Lang string
 }
@@ -89,13 +91,17 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	var warnings []string
 	if spec.File != "" {
-		child, ok, err := childContract(spec, absolute, importPath)
+		child, ok, warning, err := childContract(spec, absolute, importPath)
 		if err != nil {
 			return Plan{}, err
 		}
 		if ok {
 			ownContracts = append(ownContracts, child)
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
 		}
 	}
 	contracts := map[string][]Contract{importPath: ownContracts}
@@ -115,7 +121,7 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	childCalls := childBridgeImports(source)
+	childCalls := childBridgeImports(source, absolute)
 	var external []string
 	for _, importedPath := range importPathsOf(source) {
 		importedDir, inModule := module.dirForImport(importedPath)
@@ -167,6 +173,7 @@ func Scan(dir string) (Plan, error) {
 		Bridges:     bridgeFiles(allContractsInOrder(contracts)),
 		WatchFiles:  sortedUnique(watchFiles),
 		Source:      source,
+		Warnings:    warnings,
 	}, nil
 }
 
@@ -480,13 +487,12 @@ func declarationDocs(declaration ast.Decl) []*ast.CommentGroup {
 
 // childBridgeImports 返回源码里以 alias.ExecuteXxxChild 形式引用的包的 import path：只有这些包需要读取 @Workflow，
 // 其他导入不受影响。
-func childBridgeImports(src []byte) map[string]bool {
+func childBridgeImports(src []byte, dir string) map[string]bool {
 	file, err := parser.ParseFile(token.NewFileSet(), "source.go", src, 0)
 	if err != nil {
 		return nil
 	}
-	aliases := fileImportAliases(file)
-	out := map[string]bool{}
+	roots := map[string]bool{}
 	ast.Inspect(file, func(node ast.Node) bool {
 		selector, ok := node.(*ast.SelectorExpr)
 		if !ok {
@@ -495,12 +501,19 @@ func childBridgeImports(src []byte) map[string]bool {
 		root, ok := selector.X.(*ast.Ident)
 		name := selector.Sel.Name
 		if ok && root.Obj == nil && strings.HasPrefix(name, "Execute") && strings.HasSuffix(name, "Child") && len(name) > len("ExecuteChild") {
-			if path, ok := aliases[root.Name]; ok {
-				out[path] = true
-			}
+			roots[root.Name] = true
 		}
 		return true
 	})
+	out := map[string]bool{}
+	if len(roots) == 0 {
+		return out
+	}
+	for name, path := range fileImportAliases(file, dir) {
+		if roots[name] {
+			out[path] = true
+		}
+	}
 	return out
 }
 
@@ -511,7 +524,7 @@ func scanChildContract(dir, importPath string) ([]Contract, []string, error) {
 	if err != nil || spec.File == "" {
 		return nil, sources, err
 	}
-	child, ok, err := childContract(spec, dir, importPath)
+	child, ok, _, err := childContract(spec, dir, importPath)
 	if err != nil || !ok {
 		return nil, sources, err
 	}
