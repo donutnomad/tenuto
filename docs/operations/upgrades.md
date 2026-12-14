@@ -268,6 +268,16 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 只给源码、不给包目录的生成（`sdkgen.GenerateFromSource` 不设 `Dir`，demo 与 console 的在线生成走这条路）：取 SDK 常量的常量（`const notFound = workflow.ErrorTypeExternalWorkflowNotFound`、`const p = workflow.ParentClosePolicyAbandon`，包级或函数内）生成成功，运行时报 `E_SYMBOL variable path "notFound" not found`。v1.2.6 在生成期折叠它们；算不出值的常量（类型是其他包的具名类型、值不是直接取 SDK 常量）在生成期报 `file:line`。按包目录生成（`tenuto-workflow-gen generate`）一直按值折叠，不受影响。
 - Go Client：v1.2.1 给 `client.Client` 增加的 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions` 保留。`client.Client` 只由 `client.Dial` 返回的实现实现，之后的版本可能再增加方法；测试里的 fake 与 mock 嵌入 `client.Client`、只覆盖用到的方法，见 [Go Client](/sdk/client#测试替身)。
 
+### v1.2.7（无迁移）
+
+没有 schema 迁移与存储格式变化，可以与 v1.2.6 混跑、回滚到 v1.2.6。
+
+只改变日志：Server 自己打开的 gorm 句柄（Workflow 库、TaskQ 库、`migrate`）的日志改写入 `telemetry.Providers.Logger`（v1.2.6 及更早由 gorm 缺省 logger 直接打到 stdout，绕过 OpenTelemetry）。
+
+- `record not found` 不再记录。v1.2.6 在 TaskQ 分区配置行不存在时每 10 s 打一条。
+- SQL 错误记 `ERROR`、超过 200 ms 的查询记 `WARN`，消息都是 `SQL executed`，SQL 在 `trace.sql` 字段，只带占位符、不带参数值。按 gorm 原文本格式（`[200.123ms] [rows:1] SELECT ...`）匹配的日志告警需要改为匹配这条 JSON 记录。
+- 经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄不变，仍用调用方的 gorm Logger。嵌入服务传入 Logger 的写法见[部署 Tenuto Server](/deploy/server#嵌入其他-go-服务)。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

@@ -32,7 +32,7 @@ func migrate(ctx context.Context, lookup envLookup, logger *slog.Logger) error {
 }
 
 func migrateDatabase(ctx context.Context, dsn string, migrations tenutosql.Migrations, logger *slog.Logger) error {
-	database, sqlDB, err := openMySQL(ctx, dsn, DatabaseConfig{MaxOpenConns: 2, MaxIdleConns: 1})
+	database, sqlDB, err := openMySQL(ctx, dsn, DatabaseConfig{MaxOpenConns: 2, MaxIdleConns: 1}, logger)
 	if err != nil {
 		return fmt.Errorf("open %s database: %w", migrations.Component, err)
 	}

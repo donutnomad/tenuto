@@ -47,6 +47,8 @@ task_token_hash
 
 Task Token 本身包含签名材料，日志使用哈希或截断值，避免泄露完整 Token。
 
+Server 的日志（含 gorm 的 SQL 错误与慢查询，不含 `record not found` 与普通 SQL）都写入 `telemetry.Providers.Logger`。嵌入其他服务时用 `app.WithTelemetry` 传入写到进程 OpenTelemetry 的 Logger，见[部署 Tenuto Server](/deploy/server#嵌入其他-go-服务)。
+
 ## 指标
 
 核心指标包括：

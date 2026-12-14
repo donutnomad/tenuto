@@ -90,6 +90,51 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
 
 Collector 使用 TLS 或认证 headers 时，通过标准 `OTEL_EXPORTER_OTLP_*` 变量配置。Server 退出时会在 `TENUTO_OTEL_SHUTDOWN_TIMEOUT` 内 flush traces、metrics 和 logs。
 
+### 日志与 SQL 日志
+
+Server 的日志（含 gorm 的 SQL 日志，v1.2.7 起）都写入 `telemetry.Providers.Logger`（`*slog.Logger`）。`tenuto-server` 进程里它把 JSON 写到 stdout，`TENUTO_OTEL_ENABLED=true` 时同时经 OTLP 导出。Server 自己打开的 gorm 句柄（Workflow 库、TaskQ 库、`tenuto-server migrate`）按下面的规则记 SQL：
+
+| 情况 | 级别 |
+| --- | --- |
+| SQL 返回错误 | `ERROR`，消息 `SQL executed`，`trace` 组里有 `sql`、`duration`、`rows`、`error` |
+| 耗时超过 200 ms | `WARN`，同上，没有 `error` |
+| `record not found` | 不记（调用方按正常分支处理，如 TaskQ 每 10 s 读一次不存在的分区配置） |
+| 其他 SQL | 不记 |
+
+SQL 只记占位符形式（`WHERE id = ?`），不记参数值。`migrate` 子命令在 OpenTelemetry 初始化之前执行，它的日志写到进程缺省的 `slog` Logger（stderr）。
+
+### 嵌入其他 Go 服务
+
+在自己的进程里调用 `app.Run` 时，用 `app.WithTelemetry` 传入进程的 Provider。Tenuto 的日志只经 `Logger` 输出：要把它们送到 OpenTelemetry，`Logger` 的 handler 必须写入进程的 `LoggerProvider`（下面用 `otelslog` bridge），只设置 `LoggerProvider` 字段不会转发日志。
+
+```go
+import (
+	"log/slog"
+
+	"github.com/donutnomad/tenuto/server/app"
+	"github.com/donutnomad/tenuto/telemetry"
+	"go.opentelemetry.io/contrib/bridges/otelslog"
+	"go.opentelemetry.io/otel"
+)
+
+// tp、mp、lp 是进程已有的 TracerProvider、MeterProvider 与 *sdklog.LoggerProvider。
+providers := telemetry.Providers{
+	TracerProvider: tp,
+	MeterProvider:  mp,
+	LoggerProvider: lp,
+	Propagator:     otel.GetTextMapPropagator(),
+	Logger: slog.New(otelslog.NewHandler(telemetry.InstrumentationName(),
+		otelslog.WithLoggerProvider(lp))),
+}
+err := app.Run(ctx, cfg,
+	app.WithTelemetry(providers),
+	app.WithDatabase(workflowDB),    // 可选
+	app.WithTaskQDatabase(taskQDB), // 可选
+)
+```
+
+`Logger` 可以是进程已有的 `*slog.Logger`（例如同时写 stdout 与 OpenTelemetry 的 fan-out handler），级别过滤由它的 handler 决定。未设置的字段用 no-op 实现：不设 `Logger` 时 Tenuto 的日志被丢弃。经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的 gorm 句柄保留调用方自己配置的 gorm Logger，Tenuto 不替换；希望它们同样走这个 `Logger` 时，打开句柄时设置 `gorm.Config{TranslateError: true, Logger: logger.NewSlogLogger(...)}`。
+
 ## 可选 CPU Profile
 
 ```bash

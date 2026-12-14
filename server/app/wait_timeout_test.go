@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -85,7 +86,7 @@ func TestOpenMySQLSetsSessionWaitTimeout(t *testing.T) {
 		dsn  string
 		want int
 	}{{base, 120}, {base + sep + "wait_timeout=900", 900}} {
-		_, sqlDB, err := openMySQL(ctx, tt.dsn, defaultPool())
+		_, sqlDB, err := openMySQL(ctx, tt.dsn, defaultPool(), slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatal(err)
 		}
