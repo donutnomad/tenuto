@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -50,6 +51,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 type application struct {
@@ -292,7 +294,7 @@ func (a *application) configureMySQLTaskQ(ctx context.Context, taskTokens *dispa
 		}
 	} else {
 		var workflowSQL *sql.DB
-		workflowDB, workflowSQL, err = openMySQL(ctx, a.cfg.Database.DSN, a.cfg.Database)
+		workflowDB, workflowSQL, err = openMySQL(ctx, a.cfg.Database.DSN, a.cfg.Database, a.telemetry.Logger)
 		if err != nil {
 			return fmt.Errorf("open workflow database: %w", err)
 		}
@@ -323,7 +325,7 @@ func (a *application) configureMySQLTaskQ(ctx context.Context, taskTokens *dispa
 		}
 	} else {
 		var taskQSQL *sql.DB
-		taskQDB, taskQSQL, err = openMySQL(ctx, a.cfg.TaskQ.DSN, a.cfg.Database)
+		taskQDB, taskQSQL, err = openMySQL(ctx, a.cfg.TaskQ.DSN, a.cfg.Database, a.telemetry.Logger)
 		if err != nil {
 			return fmt.Errorf("open TaskQ database: %w", err)
 		}
@@ -890,12 +892,28 @@ func applyWaitTimeout(cfg *mysqldriver.Config, idle time.Duration) error {
 	return nil
 }
 
-func openMySQL(ctx context.Context, dsn string, pool DatabaseConfig) (*gorm.DB, *sql.DB, error) {
+// gormSlowThreshold 是 gorm 记慢查询（Warn）的阈值，与 gorm 默认 logger 相同。
+const gormSlowThreshold = 200 * time.Millisecond
+
+// newGormLogger 把 Tenuto 自己打开的 gorm 句柄的日志写入应用的 slog Logger（telemetry.Providers.Logger），
+// 随它进入 stdout 或 OpenTelemetry：SQL 错误记 Error，超过 gormSlowThreshold 的查询记 Warn，
+// 普通 SQL 不记。gorm.ErrRecordNotFound 是调用方处理的正常分支（如 TaskQ 轮询不存在的分区配置），不记。
+// SQL 只记占位符形式，不带参数值（参数里有 Workflow payload）。
+func newGormLogger(logger *slog.Logger) gormlogger.Interface {
+	return gormlogger.NewSlogLogger(logger, gormlogger.Config{
+		SlowThreshold:             gormSlowThreshold,
+		LogLevel:                  gormlogger.Warn,
+		IgnoreRecordNotFoundError: true,
+		ParameterizedQueries:      true,
+	})
+}
+
+func openMySQL(ctx context.Context, dsn string, pool DatabaseConfig, logger *slog.Logger) (*gorm.DB, *sql.DB, error) {
 	parsed, err := mysqlConfig(dsn, pool)
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err := gorm.Open(gormmysql.Open(parsed.FormatDSN()), &gorm.Config{TranslateError: true})
+	db, err := gorm.Open(gormmysql.Open(parsed.FormatDSN()), &gorm.Config{TranslateError: true, Logger: newGormLogger(logger)})
 	if err != nil {
 		return nil, nil, err
 	}

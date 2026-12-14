@@ -244,6 +244,8 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
 
+v1.2.7 起 Server 自己打开的 gorm 句柄（Workflow 库、TaskQ 库、`migrate`）的日志写入 `telemetry.Providers.Logger`：SQL 错误 `ERROR`、超过 200 ms `WARN`（消息 `SQL executed`，`trace.sql` 只带占位符），`record not found` 与普通 SQL 不记；`app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄保留调用方的 gorm Logger。嵌入其他服务时 `app.Run(ctx, cfg, app.WithTelemetry(telemetry.Providers{TracerProvider: tp, MeterProvider: mp, LoggerProvider: lp, Propagator: otel.GetTextMapPropagator(), Logger: slog.New(otelslog.NewHandler(telemetry.InstrumentationName(), otelslog.WithLoggerProvider(lp)))}))`：Tenuto 的日志只经 `Logger` 输出，只设 `LoggerProvider` 不转发日志，不设 `Logger` 时日志被丢弃（`docs/deploy/server.md`「嵌入其他 Go 服务」、`docs/operations/upgrades.md`「v1.2.7」）。无迁移，可与 v1.2.6 混跑、回滚。
+
 v1.2.6 修复外部 Workflow 操作的结果与目标不一致（调用方得到 `SignalExternalWorkflowFailed` / `ExternalWorkflowRequestRejected`，目标却收到了 Signal 或执行了 Update）：结果在写回它的事务里决定，Update 的请求失败与接受在 `tenuto_external_update_runs` 里争同一个主键。无迁移，可与 v1.2.5 混跑、回滚；v1.2.5 副本写回的结果仍是旧行为（`docs/operations/upgrades.md`「v1.2.6」）。
 
 v1.2.5 修复多个接收方等同一个 Channel 时的丢值：在旧 Worker 上已经丢过值、且丢值改变了之后记下的命令的 Run，在 v1.2.5 Worker 上重放会报 non-determinism；升级 Worker 前让用到“多个 Selector 等同一个 Channel”写法的 Run 在旧版本上跑完（`docs/operations/upgrades.md`「v1.2.5」）。
