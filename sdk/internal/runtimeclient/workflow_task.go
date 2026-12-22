@@ -32,17 +32,17 @@ func NewWorkflowTaskRuntimeHTTPClient(baseURL string, client *http.Client, optio
 
 func (c *WorkflowTaskRuntimeHTTPClient) PollWorkflowTask(ctx context.Context) (protocol.TaskLease, error) {
 	var lease protocol.TaskLease
-	err := runtimePoll(ctx, c.retry, c.client, c.baseURL, runtimeapi.WorkflowTaskRuntimePollPath, "workflow task runtime api", workerInfoHeaders(ctx),
+	err := runtimePoll(ctx, c.pollTimeout, c.retry, c.client, c.baseURL, runtimeapi.WorkflowTaskRuntimePollPath, "workflow task runtime api", workerInfoHeaders(ctx),
 		runtimeapi.WorkflowTaskRuntimePollRequest{TimeoutMillis: c.pollTimeout.Milliseconds()}, &lease)
 	return lease, err
 }
 
 func (c *WorkflowTaskRuntimeHTTPClient) AckWorkflowTask(ctx context.Context, lease protocol.TaskLease) error {
-	return c.post(ctx, runtimeapi.WorkflowTaskRuntimeAckPath, runtimeapi.WorkflowTaskRuntimeLeaseRequest{Lease: lease}, nil)
+	return c.post(ctx, runtimeapi.WorkflowTaskRuntimeAckPath, runtimeapi.WorkflowTaskRuntimeLeaseRequest{Lease: withoutPayload(lease)}, nil)
 }
 
 func (c *WorkflowTaskRuntimeHTTPClient) NackWorkflowTask(ctx context.Context, lease protocol.TaskLease) error {
-	return c.post(ctx, runtimeapi.WorkflowTaskRuntimeNackPath, runtimeapi.WorkflowTaskRuntimeLeaseRequest{Lease: lease}, nil)
+	return c.post(ctx, runtimeapi.WorkflowTaskRuntimeNackPath, runtimeapi.WorkflowTaskRuntimeLeaseRequest{Lease: withoutPayload(lease)}, nil)
 }
 
 // GetWorkflowConfig、GetEventsContext 与 GetRunStatusContext 读取 ctx 里 Workflow Task 所属的 Run：服务端按

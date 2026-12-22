@@ -88,6 +88,7 @@ Workflow ID、Run ID 和 Scheduled Event ID 记录在 spans 与 logs 中。metri
 | Schedule-To-Start 超阈值 | 队列拥塞、Worker 不在线或 Namespace 配置错误 |
 | Replay 耗时增长 | History 过大、Program 复杂度增加或 Cache 命中率下降 |
 | stale task 增长 | Worker 版本、网络或重复投递异常 |
+| `tenuto.workflow.task.executions` 的 `outcome=failed` 持续出现 | 有 Run 处于 Blocked（非确定性错误、路由不可用、载荷超限等），按退避重试而不前进。日志 `workflow task finished` 的 `outcome=failed` 带 `run_id`；`POST /runtime/workflow/list` 加 `"blocked_only":true` 或 Console 的 Blocked 筛选列出它们 |
 | Run 长时间无进展 | Workflow 等待 Signal、Activity 或 Timer |
 | `tenuto.retention.gc.backlog.oldest_age` 超过两个 `WORKFLOW_GC_SCAN_INTERVAL` | 保留期回收跟不上到期速度，或删除持续失败（看 `tenuto.retention.gc.failures` 与 leader 的 WARN `retention gc: deletion backlog is growing`） |
 | `tenuto.persistence.pool.wait.count` 持续增长 | 连接池已是瓶颈；调整前按 [数据库连接数](/deploy/production#数据库连接数) 核对 MySQL 的 `max_connections` |

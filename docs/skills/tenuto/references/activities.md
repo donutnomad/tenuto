@@ -107,7 +107,7 @@ type RetryPolicy struct {
 - `ActivityID` 对标 Temporal：写进 `ActivityScheduled`，Activity 里是 `activity.GetInfo(ctx).ActivityID`，`reset-activity` 与异步完成按它寻址。可以运行期计算（`fmt.Sprintf("charge-%d", i)`），值必须确定，重放时变了是 `non_deterministic_error`。给某个调用指定 ID 不改变其他调用的缺省 ID。与同一 Run 里仍未关闭的 Activity 重复时 Workflow Task 以 `schedule_activity_duplicate_id` 失败、按退避重试；前一个关闭后同一 ID 可以再用。不能为空，最长 191 个字符。缺省 ID 超过 191 字符时（Update Handler 里 UpdateID 很长），协程路径部分换成它的哈希。
 - 选项只作用于这一次调用：另一处不带选项的调用走 Activity 的缺省路由（`@Activity` 的 `queue`，没有注解时为 `default`）。
 - `StartToCloseTimeout` 与 `ScheduleToCloseTimeout` 至少设置一个。生成器拒绝两者都缺少的调用点（`... 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout`）；选项来自变量时 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败、按退避重试。
-- Server 记录 Attempt started 后 Worker 立即确认队列租约：已开始的 Attempt 不会因队列重投再执行（重投的副本被丢弃），Worker 消失后由 StartToClose 或 Heartbeat 超时重试；Worker 优雅停止时交还的 Attempt 立即以同一序号重新派发。
+- Server 记录 Attempt started 后 Worker 同时确认队列租约、运行函数（确认不通不影响执行）：已开始的 Attempt 不会因队列重投再执行（重投的副本被丢弃），Worker 消失后由 StartToClose 或 Heartbeat 超时重试；Worker 优雅停止时交还的 Attempt 立即以同一序号重新派发。
 - **Activity 默认重试。** 缺省策略与 Temporal 相同，由 Server 补齐：零值 `RetryPolicy` 不限次数重试，部分设置的策略其余字段取缺省值；`ActivityScheduled` 事件记录补齐后的生效策略。只执行一次写 `RetryPolicy{MaxAttempts: 1}`。没有 `ScheduleToCloseTimeout` 也没有 `MaxAttempts` 的 Call 一直重试到成功或遇到不可重试的错误。
 - 退避：`interval(n) = min(InitialInterval × BackoffCoefficient^(n-1), MaxInterval)`。
 - `ScheduleToCloseTimeout` 到期，或下一次 Attempt 会落在它之后时，Call 直接失败（`retryState` 为 `Timeout`）；`ScheduleToStartTimeout` 到期同样直接失败；`StartToCloseTimeout` 与 `HeartbeatTimeout` 按 RetryPolicy 决定下一次 Attempt。

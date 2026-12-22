@@ -142,7 +142,7 @@ func (e *transportError) connection() bool {
 	if errors.As(err, &netErr) || errors.As(err, &streamErr) {
 		return true
 	}
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, errUnanswered) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) ||
 		strings.Contains(err.Error(), "server closed idle connection") || strings.Contains(err.Error(), h2GoAwayClosed)
 }

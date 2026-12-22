@@ -42,7 +42,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 | matching 地址 | 副本之间可达 matching 端口（默认 7235）；经 NAT、代理或 Kubernetes Service 才能到达时设 `TASKQ_MATCHING_ADVERTISE_ADDR` | [Server 副本](/deploy/production#server-副本) |
 | 保留期 | 设置 `WORKFLOW_RETENTION`（至少 `1h`），并对 `tenuto.retention.gc.backlog.oldest_age` 告警 | [Retention GC](/reference/configuration#retention-gc) |
 | 遥测 | `TENUTO_OTEL_ENABLED=true` 与 OTLP endpoint；按告警建议配置连接池、503、GC backlog 告警 | [可观测性](/operations/observability) |
-| 优雅退出 | 网关在 `SIGTERM` 前摘除副本；`terminationGracePeriodSeconds` 大于 `WORKFLOW_HTTP_SHUTDOWN_TIMEOUT`（缺省 20s）加 `TENUTO_OTEL_SHUTDOWN_TIMEOUT`（缺省 5s），例如 30s | [优雅退出](/deploy/server#优雅退出) |
+| 优雅退出 | 网关在 `SIGTERM` 前摘除副本；`terminationGracePeriodSeconds` 大于 `WORKFLOW_HTTP_SHUTDOWN_TIMEOUT`（缺省 20s）加组件停止的上限 15s 与 `TENUTO_OTEL_SHUTDOWN_TIMEOUT`（缺省 5s），例如 45s | [优雅退出](/deploy/server#优雅退出) |
 | pprof | `WORKFLOW_PPROF_ADDR` 保持空（缺省关闭），排查时只绑定本机或运维网段 | [可选 CPU Profile](/deploy/server#可选-cpu-profile) |
 | 构建 | Go ≥ 1.27.4（`go.mod` 的 `toolchain`）；`GOTOOLCHAIN=local` 的环境自备 | [构建](/deploy/server#构建) |
 

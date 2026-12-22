@@ -737,89 +737,107 @@ func (a *application) startReconciler(ctx context.Context) error {
 	return nil
 }
 
+// closeTimeout 是 close 的上限：内嵌 Workflow Worker 的宽限期（缺省 10 秒）加后台任务与连接的收尾时间。
+const closeTimeout = 15 * time.Second
+
+// close 按依赖顺序停止全部组件，最多等 closeTimeout。数据库连接还在但不再应答时，各组件要等自己的查询到驱动的读超时
+// （注入的连接可能没有设），逐个等待会超过部署平台的终止宽限期；到期后返回，进程随之退出，未提交的事务随连接断开回滚。
 func (a *application) close() {
 	a.closeOnce.Do(func() {
-		if a.health != nil {
-			a.health.ready.Store(false)
-		}
-		if a.pprofServer != nil {
-			_ = a.pprofServer.Close()
-		}
-		if a.healthServer != nil {
-			_ = a.healthServer.Close()
-		}
-		if a.recoveryCancel != nil {
-			a.recoveryCancel()
-		}
-		a.recoveryWG.Wait()
-		if a.reconcilerCancel != nil {
-			a.reconcilerCancel()
-		}
-		a.reconcilerWG.Wait()
-		if a.reconciler != nil {
-			a.reconciler.Stop()
-		}
-		if a.dueScanner != nil {
-			a.dueScanner.Stop()
-		}
-		// 内嵌 workflow worker 的 ack/nack 依赖 TaskQ 与存储，先于它们停止。
-		if a.workflowWorker != nil {
-			a.workflowWorker.Stop()
-		}
-		// schedule 驱动、批量操作驱动与 GC 扫描器先于 Server 停止：进行中的 schedule 触发与批量操作可能启动 Run
-		// 并挂上定时器，GC 扫描器会写库；它们停下后 Server 再停定时器，连接池最后关闭。
-		if a.scheduleDriver != nil {
-			a.scheduleDriver.Stop()
-		}
-		if a.batchDriver != nil {
-			a.batchDriver.Stop()
-		}
-		if a.retentionGC != nil {
-			a.retentionGC.Stop()
-		}
-		if a.server != nil {
-			a.server.Stop()
-		}
-		// lazy-dial 的 activity frontend 由 router 自管，先停它（停 GC + Close 缓存
-		// frontend）；workflow frontend 仍走 a.frontends 路径，两者互不重叠、不会 double-close。
-		if a.activityRouter != nil {
-			a.activityRouter.Close()
-		}
-		for i := len(a.frontends) - 1; i >= 0; i-- {
-			a.frontends[i].Close()
-		}
-		// frontend 已断开后停内嵌 matching：它先 cancel 解开长轮询，再优雅停止 gRPC 并释放监听端口。
-		if a.matching != nil {
-			a.matching.Stop()
-			a.matchingReady.Store(false)
-		}
-		if a.monitor != nil {
-			a.monitor.Stop()
-		}
-		// 注销池指标回调必须早于关闭连接池：回调闭包持有 *sql.DB，
-		// 池关掉后若采集线程仍回调进来就会读到已关闭的池。
-		for _, unregister := range a.poolMetricUnregisters {
-			if err := unregister(); err != nil {
-				a.telemetry.Logger.Error("unregister database pool metrics failed", "err", err)
-			}
-		}
-		for _, probe := range a.dbProbes {
-			probe.close()
-		}
-		// 注入的连接归调用方所有，本进程只关自己拨号建立的那些。
-		// 两个 store 的 Close 都会无条件关闭底层连接池，故一律不经由它们，
-		// 直接关本进程持有的 *sql.DB——所有权信息（owns*）只在这里齐备。
-		if a.ownsTaskQDB && a.taskQDB != nil {
-			if err := a.taskQDB.Close(); err != nil {
-				a.telemetry.Logger.Error("close TaskQ database failed", "err", err)
-			}
-		}
-		if a.ownsWorkflowDB && a.workflowDB != nil {
-			if err := a.workflowDB.Close(); err != nil {
-				a.telemetry.Logger.Error("close workflow database failed", "err", err)
-			}
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			a.stop()
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(closeTimeout):
+			a.telemetry.Logger.Error("server components are still stopping; giving up", "timeout", closeTimeout)
 		}
 	})
+}
+
+func (a *application) stop() {
+	if a.health != nil {
+		a.health.ready.Store(false)
+	}
+	if a.pprofServer != nil {
+		_ = a.pprofServer.Close()
+	}
+	if a.healthServer != nil {
+		_ = a.healthServer.Close()
+	}
+	if a.recoveryCancel != nil {
+		a.recoveryCancel()
+	}
+	a.recoveryWG.Wait()
+	if a.reconcilerCancel != nil {
+		a.reconcilerCancel()
+	}
+	a.reconcilerWG.Wait()
+	if a.reconciler != nil {
+		a.reconciler.Stop()
+	}
+	if a.dueScanner != nil {
+		a.dueScanner.Stop()
+	}
+	// 内嵌 workflow worker 的 ack/nack 依赖 TaskQ 与存储，先于它们停止。
+	if a.workflowWorker != nil {
+		a.workflowWorker.Stop()
+	}
+	// schedule 驱动、批量操作驱动与 GC 扫描器先于 Server 停止：进行中的 schedule 触发与批量操作可能启动 Run
+	// 并挂上定时器，GC 扫描器会写库；它们停下后 Server 再停定时器，连接池最后关闭。
+	if a.scheduleDriver != nil {
+		a.scheduleDriver.Stop()
+	}
+	if a.batchDriver != nil {
+		a.batchDriver.Stop()
+	}
+	if a.retentionGC != nil {
+		a.retentionGC.Stop()
+	}
+	if a.server != nil {
+		a.server.Stop()
+	}
+	// lazy-dial 的 activity frontend 由 router 自管，先停它（停 GC + Close 缓存
+	// frontend）；workflow frontend 仍走 a.frontends 路径，两者互不重叠、不会 double-close。
+	if a.activityRouter != nil {
+		a.activityRouter.Close()
+	}
+	for i := len(a.frontends) - 1; i >= 0; i-- {
+		a.frontends[i].Close()
+	}
+	// frontend 已断开后停内嵌 matching：它先 cancel 解开长轮询，再优雅停止 gRPC 并释放监听端口。
+	if a.matching != nil {
+		a.matching.Stop()
+		a.matchingReady.Store(false)
+	}
+	if a.monitor != nil {
+		a.monitor.Stop()
+	}
+	// 注销池指标回调必须早于关闭连接池：回调闭包持有 *sql.DB，
+	// 池关掉后若采集线程仍回调进来就会读到已关闭的池。
+	for _, unregister := range a.poolMetricUnregisters {
+		if err := unregister(); err != nil {
+			a.telemetry.Logger.Error("unregister database pool metrics failed", "err", err)
+		}
+	}
+	for _, probe := range a.dbProbes {
+		probe.close()
+	}
+	// 注入的连接归调用方所有，本进程只关自己拨号建立的那些。
+	// 两个 store 的 Close 都会无条件关闭底层连接池，故一律不经由它们，
+	// 直接关本进程持有的 *sql.DB——所有权信息（owns*）只在这里齐备。
+	if a.ownsTaskQDB && a.taskQDB != nil {
+		if err := a.taskQDB.Close(); err != nil {
+			a.telemetry.Logger.Error("close TaskQ database failed", "err", err)
+		}
+	}
+	if a.ownsWorkflowDB && a.workflowDB != nil {
+		if err := a.workflowDB.Close(); err != nil {
+			a.telemetry.Logger.Error("close workflow database failed", "err", err)
+		}
+	}
 }
 
 // checkSchema 确认库已执行完本二进制的全部迁移，库落后时启动失败并提示运行 tenuto-server migrate。

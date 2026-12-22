@@ -474,6 +474,7 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 	// Run the wlang program through the same workflow host API as the worker.
 	var lastPath string
 	var lastVars map[string]types.Value
+	input := h.startInput()
 	currentLine := 0
 
 	var condResults []condResult
@@ -517,6 +518,7 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 			}
 
 			lastPath = path
+			input.observe(info.Scope)
 			lastVars = info.Scope.AllVars()
 			return nil
 		},
@@ -546,6 +548,10 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 	if lastVars != nil {
 		for name, val := range lastVars {
 			if name == "ctx" {
+				continue
+			}
+			if name == startInputVar && input.is(val) {
+				varsOut[name] = input.raw
 				continue
 			}
 			varsOut[name] = valueToAny(val)

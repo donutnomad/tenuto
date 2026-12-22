@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -94,4 +95,35 @@ func TestActivityWorkerVersionRegistryRegistersAgainWhenHeartbeatFindsNoRegistra
 	if registry.registers != 4 {
 		t.Fatalf("registers = %d, want 4", registry.registers)
 	}
+}
+
+// silentHeartbeats 的第一次心跳停在失效的连接上，直到 ctx 结束才返回；记录每次心跳开始的时刻。
+type silentHeartbeats struct {
+	registryStub
+	began []time.Time
+}
+
+func (r *silentHeartbeats) HeartbeatActivityWorkerVersionInNamespace(ctx context.Context, _, _, _ string) error {
+	r.began = append(r.began, time.Now())
+	if len(r.began) > 1 {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// 一次心跳没有应答时，下一个间隔照常发出下一次心跳。
+func TestActivityWorkerVersionRegistryHeartbeatsAgainWhenOneStaysUnanswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 15 * time.Second
+		registry := &silentHeartbeats{}
+		ctx, cancel := context.WithTimeout(t.Context(), 4*interval)
+		defer cancel()
+		started := time.Now()
+		RunActivityWorkerVersionRegistry(ctx, slog.New(slog.DiscardHandler), protocol.ActivityWorkerVersion{Identity: "pod-1", BuildID: "v1"},
+			registry, interval, func(error) {})
+		if len(registry.began) < 2 || registry.began[1].Sub(started) != 2*interval {
+			t.Fatalf("heartbeats began at %v after %v, want the second one after %s", registry.began, started, 2*interval)
+		}
+	})
 }

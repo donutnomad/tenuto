@@ -100,37 +100,69 @@ func workerInfoHeaders(ctx context.Context) func(*http.Request) {
 	}
 }
 
-// runtimePoll 发起长轮询，瞬时错误按 retry 重试（长轮询可以重发：连接断开时 Server 交还已领取的任务）。
+// withoutPayload 去掉任务的输入与心跳详情。Server 按租约 token 与签名的 task token 处理 Ack、Nack，不读这些载荷；带上它们时
+// 大载荷的任务超过请求体上限，永远确认不了。
+func withoutPayload(lease protocol.TaskLease) protocol.TaskLease {
+	lease.Task.Input = nil
+	lease.Task.LastHeartbeatDetails = nil
+	return lease
+}
+
+// pollResponseGrace 是长轮询的应答在 Server 等待时长之外最多还能晚到多久。
+const pollResponseGrace = 15 * time.Second
+
+// responseTimeout 是其余可以重发的请求等应答的上限：大于 Server 单条数据库查询的缺省上限（60 秒）与 Update 等结果的 20 秒。
+const responseTimeout = 75 * time.Second
+
+// errUnanswered 表示请求超过上限仍没有应答。连接可能已经失效而没有关闭（负载均衡后面的副本断电、防火墙丢掉连接表项），
+// 操作系统要十几分钟才报告它断开：中止请求，重发时换一条连接。
+var errUnanswered = errors.New("the request was not answered in time; the connection may be dead")
+
+// unanswered 把 ctx 因上限到期而中止的请求的错误换成可以重试的 errUnanswered。
+func unanswered(ctx context.Context, err error) error {
+	if err != nil && context.Cause(ctx) == errUnanswered {
+		return &transportError{err: errUnanswered}
+	}
+	return err
+}
+
+// runtimePoll 发起长轮询，wait 是 Server 端的等待时长，瞬时错误按 retry 重试（长轮询可以重发：连接断开时 Server 交还已领取的任务）。
 // ctx 在应答到达之前取消（Worker 停止）时中止请求：Server 看到连接断开，把这次 poll
 // 已领取的任务立即交还。应答的首个字节到达之后任务已经交出，ctx 取消不再中止读取，lease 照常返回给 Worker 处理。
-func runtimePoll(ctx context.Context, retry RetryPolicy, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
+func runtimePoll(ctx context.Context, wait time.Duration, retry RetryPolicy, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
 	return retry.do(ctx, retryIdempotent, func() error {
-		return runtimePollOnce(ctx, client, baseURL, path, apiName, applyHeaders, req, resp)
+		return runtimePollOnce(ctx, wait+pollResponseGrace, client, baseURL, path, apiName, applyHeaders, req, resp)
 	})
 }
 
-func runtimePollOnce(ctx context.Context, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
+func runtimePollOnce(ctx context.Context, limit time.Duration, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	requestCtx, abort := context.WithCancel(context.WithoutCancel(ctx))
+	requestCtx, abort := context.WithTimeoutCause(context.WithoutCancel(ctx), limit, errUnanswered)
 	defer abort()
 	stopAbort := context.AfterFunc(ctx, abort)
 	defer stopAbort()
 	requestCtx = httptrace.WithClientTrace(requestCtx, &httptrace.ClientTrace{
 		GotFirstResponseByte: func() { stopAbort() },
 	})
-	err := runtimePost(requestCtx, client, baseURL, path, apiName, applyHeaders, req, resp)
+	err := unanswered(requestCtx, runtimePost(requestCtx, client, baseURL, path, apiName, applyHeaders, req, resp))
 	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
 		return ctx.Err()
 	}
 	return err
 }
 
-// runtimePostRetrying 是全部 runtime 调用的唯一出口：按 mode 与 retry 重试 runtimePost 的瞬时错误。
+// runtimePostRetrying 是长轮询之外全部 runtime 调用的唯一出口：按 mode 与 retry 重试 runtimePost 的瞬时错误。可以重发的
+// 请求每次最多等 responseTimeout；重发会再执行一次的请求一直等到 ctx 结束。
 func runtimePostRetrying(ctx context.Context, retry RetryPolicy, mode retryMode, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
 	return retry.do(ctx, mode, func() error {
-		return runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, resp)
+		if mode != retryIdempotent {
+			return runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, resp)
+		}
+		attemptCtx, cancel := context.WithTimeoutCause(ctx, responseTimeout, errUnanswered)
+		defer cancel()
+		return unanswered(attemptCtx, runtimePost(attemptCtx, client, baseURL, path, apiName, applyHeaders, req, resp))
 	})
 }
 

@@ -75,6 +75,30 @@ func TestBuildTraceKeepsInt64Precision(t *testing.T) {
 	}
 }
 
+// 入参有类型时，Trace 与单步状态里的 input 也按 History 的原文显示，不经 float64。
+func TestStartInputKeepsIntegerText(t *testing.T) {
+	const events = `[{"id":1,"timestamp":"2026-01-01T00:00:00Z","workflowStarted":{"input":{"amount":9007199254740993}}}]`
+	const want = `"input":{"amount":9007199254740993}`
+	trace, err := json.Marshal(mustTrace(t, progInt64Branch, events).Steps[0].Vars)
+	if err != nil || !strings.Contains(string(trace), want) {
+		t.Errorf("trace vars = %s, %v; want %s", trace, err, want)
+	}
+	h, err := newReplayHandle([]byte(progInt64Branch), []byte(events))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := json.Marshal(h.stepTo(1))
+	if err != nil || !strings.Contains(string(state), want) {
+		t.Errorf("state = %s, %v; want %s", state, err, want)
+	}
+	// 入参是 map[string]any 时 Workflow 代码读到的就是 float64，照实显示。
+	untyped := strings.Replace(progInt64Branch, `"input":"flows.Input"`, `"input":""`, 1)
+	vars, err := json.Marshal(mustTrace(t, untyped, events).Steps[0].Vars)
+	if err != nil || !strings.Contains(string(vars), `"input":{"amount":9007199254740992}`) {
+		t.Errorf("untyped trace vars = %s, %v", vars, err)
+	}
+}
+
 // 事件载荷里超过 2^53 的整数在单步状态与变量快照里保持原文。
 func TestReplayStateKeepsIntegerText(t *testing.T) {
 	const events = `[{"id":1,"timestamp":"2026-01-01T00:00:00Z","workflowStarted":{"input":{"amount":9007199254740993}}},` +

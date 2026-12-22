@@ -141,7 +141,9 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 	lastStepByLane := map[string]int{}
 	effectInvocations := map[string]*traceEffectInvocation{}
 
+	input := h.startInput()
 	onStep := func(info runtime.StepInfo) error {
+		input.observe(info.Scope)
 		node := info.Node
 		path := node.Path()
 		line := h.pathToLine(path)
@@ -153,10 +155,10 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 				Name: frame.Name,
 				Line: h.pathToLine(frame.Path),
 				Path: frame.Path,
-				Vars: snapshotScope(frame.Scope),
+				Vars: snapshotScope(frame.Scope, input),
 			})
 		}
-		vars := snapshotScope(info.Scope)
+		vars := snapshotScope(info.Scope, input)
 		if len(frames) > 0 {
 			vars = frames[0].Vars
 		}
@@ -407,11 +409,15 @@ func assembleLanes(
 
 // snapshotScope renders the active call frame into an independent,
 // marshal-safe snapshot for a single step.
-func snapshotScope(scope *runtime.Scope) map[string]any {
+func snapshotScope(scope *runtime.Scope, input *startInput) map[string]any {
 	all := scope.FrameVars()
 	out := make(map[string]any, len(all))
 	for name, val := range all {
 		if name == "ctx" {
+			continue
+		}
+		if name == startInputVar && input.is(val) {
+			out[name] = snapshotAny(input.raw, nil)
 			continue
 		}
 		out[name] = snapshotValue(val)

@@ -40,17 +40,17 @@ func (c *ActivityRuntimeHTTPClient) BeginActivityTask(ctx context.Context, task 
 
 func (c *ActivityRuntimeHTTPClient) PollActivityTask(ctx context.Context, taskQueue string) (protocol.TaskLease, error) {
 	var lease protocol.TaskLease
-	err := runtimePoll(ctx, c.retry, c.client, c.baseURL, runtimeapi.ActivityRuntimePollPath, "activity runtime api", workerInfoHeaders(ctx),
+	err := runtimePoll(ctx, c.pollTimeout, c.retry, c.client, c.baseURL, runtimeapi.ActivityRuntimePollPath, "activity runtime api", workerInfoHeaders(ctx),
 		runtimeapi.ActivityRuntimePollRequest{TaskQueue: taskQueue, TimeoutMillis: c.pollTimeout.Milliseconds()}, &lease)
 	return lease, err
 }
 
 func (c *ActivityRuntimeHTTPClient) AckActivityTask(ctx context.Context, lease protocol.TaskLease) error {
-	return c.post(ctx, runtimeapi.ActivityRuntimeAckPath, runtimeapi.ActivityRuntimeLeaseRequest{Lease: lease}, nil)
+	return c.post(ctx, runtimeapi.ActivityRuntimeAckPath, runtimeapi.ActivityRuntimeLeaseRequest{Lease: withoutPayload(lease)}, nil)
 }
 
 func (c *ActivityRuntimeHTTPClient) NackActivityTask(ctx context.Context, lease protocol.TaskLease) error {
-	return c.post(ctx, runtimeapi.ActivityRuntimeNackPath, runtimeapi.ActivityRuntimeLeaseRequest{Lease: lease}, nil)
+	return c.post(ctx, runtimeapi.ActivityRuntimeNackPath, runtimeapi.ActivityRuntimeLeaseRequest{Lease: withoutPayload(lease)}, nil)
 }
 
 func (c *ActivityRuntimeHTTPClient) RecordActivityHeartbeat(ctx context.Context, task protocol.Task, details map[string]any) (protocol.ActivityHeartbeatResult, error) {

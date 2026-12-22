@@ -58,7 +58,7 @@ paid, err := CallChargePayment(ctx, in, workflow.ActivityOptions{
 
 ## 投递与执行次数
 
-Server 记录 Attempt started 之后，Worker 立即确认队列租约，然后才运行 Activity 函数。从这一刻起 Attempt 的存活只由 Start-To-Close、Schedule-To-Close 与 Heartbeat 超时判定：
+Server 记录 Attempt started 之后，Worker 同时确认队列租约、运行 Activity 函数。从这一刻起 Attempt 的存活只由 Start-To-Close、Schedule-To-Close 与 Heartbeat 超时判定：
 
 - Attempt 正常运行时不会因为队列租约的可见性超时被重投；已开始的 Attempt 在队列里多出的副本被 Worker 领到时，Server 答复不执行，Worker 确认丢弃。
 - Activity 结束后 Worker 在 min(Attempt 剩余时间, 60s)（至少 5s）内重试上报结果，Server 滚动重启期间结果仍能送达。

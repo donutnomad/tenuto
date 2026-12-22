@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
@@ -66,7 +67,8 @@ func (c *WorkflowRuntimeHTTPClient) GetRun(ctx context.Context, req runtimeapi.W
 // 调用方再发一次。ctx 取消时中止请求。
 func (c *WorkflowRuntimeHTTPClient) WaitRunClosed(ctx context.Context, req runtimeapi.WorkflowRuntimeWaitClosedRequest) (runtimeapi.WorkflowRuntimeWaitClosedResponse, error) {
 	var resp runtimeapi.WorkflowRuntimeWaitClosedResponse
-	err := c.post(ctx, runtimeapi.WorkflowRuntimeWaitClosedPath, req, &resp)
+	wait := normalizeRuntimeHTTPClientOptions(RuntimeHTTPClientOptions{PollTimeout: time.Duration(req.TimeoutMillis) * time.Millisecond}).PollTimeout
+	err := runtimePoll(ctx, wait, c.retry, c.client, c.baseURL, runtimeapi.WorkflowRuntimeWaitClosedPath, "workflow runtime api", nil, req, &resp)
 	if err == nil && resp.Run == nil {
 		err = fmt.Errorf("workflow runtime api: wait-closed returned no run")
 	}

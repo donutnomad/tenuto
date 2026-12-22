@@ -4,13 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/runtimeapi"
 )
 
 // Worker 停止时取消长轮询。应答已经开始到达时 Server 已交出任务（Workflow Task 已 started），取消不能丢弃它：
@@ -73,4 +78,95 @@ func TestPollCancelledBeforeResponseAbortsRequest(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	<-requestGone
+}
+
+// silentThenAnswering 的第一个请求一直没有应答（连接失效而没有关闭），之后的请求应答 body。
+type silentThenAnswering struct {
+	requests int
+	body     string
+}
+
+func (s *silentThenAnswering) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.requests++
+	if s.requests == 1 {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(s.body)), Request: r}, nil
+}
+
+// 连接失效而没有关闭时，长轮询与其他可以重发的请求等到各自的上限就中止并重发；重发会再执行一次的请求一直等到 ctx 结束。
+func TestUnansweredRequestIsSentAgain(t *testing.T) {
+	for name, test := range map[string]struct {
+		call     func(context.Context, *http.Client) error
+		requests int
+		after    time.Duration
+	}{
+		"poll": {func(ctx context.Context, client *http.Client) error {
+			lease, err := NewActivityRuntimeHTTPClient("http://server", client, RuntimeHTTPClientOptions{PollTimeout: 30 * time.Second}).PollActivityTask(ctx, "orders")
+			if err == nil && lease.Token != "lease-2" {
+				return fmt.Errorf("lease = %+v", lease)
+			}
+			return err
+		}, 2, 30*time.Second + pollResponseGrace},
+		"task report": {func(ctx context.Context, client *http.Client) error {
+			return NewActivityRuntimeHTTPClient("http://server", client, RuntimeHTTPClientOptions{}).AckActivityTask(ctx, protocol.TaskLease{})
+		}, 2, responseTimeout},
+		"schedule trigger": {func(ctx context.Context, client *http.Client) error {
+			_, err := NewWorkflowRuntimeHTTPClient("http://server", client, RuntimeHTTPClientOptions{}).TriggerSchedule(ctx, runtimeapi.WorkflowRuntimeScheduleRequest{})
+			if !errors.Is(err, context.DeadlineExceeded) {
+				return fmt.Errorf("err = %w, want the ctx deadline", err)
+			}
+			return nil
+		}, 1, 10 * time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+				defer cancel()
+				transport := &silentThenAnswering{body: `{"token":"lease-2"}`}
+				began := time.Now()
+				if err := test.call(ctx, &http.Client{Transport: transport}); err != nil {
+					t.Fatal(err)
+				}
+				// 重发之前有一次最长 240ms 的退避。
+				if took := time.Since(began); transport.requests != test.requests || took < test.after || took > test.after+time.Second {
+					t.Fatalf("%d requests in %s, want %d in about %s", transport.requests, took, test.requests, test.after)
+				}
+			})
+		})
+	}
+}
+
+// Ack 与 Nack 不带任务的输入与心跳详情：两者各自在上限之内、合计超过 Server 的请求体上限时，任务照样能确认。
+func TestLeaseReportsLeaveOutThePayload(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(body))
+		_, _ = io.WriteString(w, "{}")
+	}))
+	defer server.Close()
+	lease := protocol.TaskLease{Token: "lease-1", Task: protocol.Task{RunID: "run-1", TaskToken: "signed",
+		Input: map[string]any{"doc": "PAYLOAD"}, LastHeartbeatDetails: map[string]any{"cursor": "PAYLOAD"}}}
+	activities := NewActivityRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{})
+	workflows := NewWorkflowTaskRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{})
+	for _, report := range []func(context.Context, protocol.TaskLease) error{
+		activities.AckActivityTask, activities.NackActivityTask, workflows.AckWorkflowTask, workflows.NackWorkflowTask,
+	} {
+		if err := report(t.Context(), lease); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 4 {
+		t.Fatalf("requests = %d, want 4", len(bodies))
+	}
+	for _, body := range bodies {
+		if strings.Contains(body, "PAYLOAD") || !strings.Contains(body, "lease-1") || !strings.Contains(body, "signed") {
+			t.Errorf("body = %s, want the tokens without the payload", body)
+		}
+	}
+	if lease.Task.Input == nil {
+		t.Error("the caller's lease was changed")
+	}
 }

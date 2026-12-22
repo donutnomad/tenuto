@@ -156,6 +156,9 @@ type Client interface {
 	Close()
 }
 
+// maxIdleConnsPerHost 是 Dial 自建的 HTTP 客户端保留的空闲连接数，覆盖一个 Worker 进程的并发长轮询与上报。空闲 90 秒的连接照常关闭。
+const maxIdleConnsPerHost = 256
+
 // Dial 按 options 创建 Client。它不访问 Server：地址错误或 Server 不可达在第一次调用时报告。
 func Dial(options Options) (Client, error) {
 	if options.TLS != nil && options.HTTPClient != nil {
@@ -174,6 +177,10 @@ func Dial(options Options) (Client, error) {
 	if httpClient == nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.TLSClientConfig = options.TLS.Clone()
+		// 只访问一个 Server：缺省每主机 2 条空闲连接时，并发的 Worker 几乎每个请求都新建连接。
+		transport.MaxIdleConns, transport.MaxIdleConnsPerHost = 0, maxIdleConnsPerHost
+		// HTTP/2 的全部请求共用一条连接；它静默失效时由 ping 发现并关闭。
+		transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 15 * time.Second}
 		httpClient = &http.Client{Transport: transport}
 		owned = true
 	}
