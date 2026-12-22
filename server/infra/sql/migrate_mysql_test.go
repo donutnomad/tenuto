@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 	tenutosql "github.com/donutnomad/tenuto/server/infra/sql"
@@ -259,6 +260,53 @@ func TestMigrateResumesAfterTheFirstStatementFailed(t *testing.T) {
 	}
 	if _, err := migrations.Check(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMigrateInterruptedWhileWaitingForTheTableLock：长事务读过 tenuto_schedules，0009 的 ALTER 排队等元数据锁时 migrate 退出。
+// ALTER 留在 MySQL 里，长事务结束后生效，进度没有记录；再次执行 migrate 接着完成。
+func TestMigrateInterruptedWhileWaitingForTheTableLock(t *testing.T) {
+	all := tenutosql.TenutoMigrations
+	db := mysqltest.NewEmptyDB(t)
+	if _, _, err := (tenutosql.Migrations{Component: all.Component, List: all.List[:8]}).Migrate(t.Context(), db, discard); err != nil {
+		t.Fatal(err)
+	}
+	reader := db.Begin()
+	defer reader.Rollback()
+	if err := reader.Exec("SELECT COUNT(*) FROM tenuto_schedules").Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, _, err := all.Migrate(ctx, db, discard); err == nil {
+		t.Fatal("migrate finished while another transaction held the table")
+	}
+	if err := reader.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	applied, _, err := all.Migrate(t.Context(), db, discard)
+	if err != nil || !slices.Equal(applied, []string{"0009_schedule_last_workflow_id"}) {
+		t.Fatalf("resumed migrate: applied = %v, err = %v", applied, err)
+	}
+	if _, err := all.Check(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMigrateReportsAnExistingColumnOnTheFirstRun：没有中断过的迁移遇到同名列时报错。
+func TestMigrateReportsAnExistingColumnOnTheFirstRun(t *testing.T) {
+	migrations, err := tenutosql.LoadMigrations("existing_column_test", fstest.MapFS{
+		"m/0001_add_column.sql": {Data: []byte("ALTER TABLE existing ADD COLUMN extra INT;\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := mysqltest.NewEmptyDB(t)
+	if err := db.Exec("CREATE TABLE existing (id INT, extra INT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := migrations.Migrate(t.Context(), db, discard); err == nil || !strings.Contains(err.Error(), "Duplicate column name") {
+		t.Fatalf("migrate: %v, want the duplicate column error", err)
 	}
 }
 

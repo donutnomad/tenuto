@@ -357,12 +357,13 @@ func TestSchedule_AllowsStart(t *testing.T) {
 		previous    history.Status
 		previousErr error
 		want        bool
+		wantErr     error
 	}{
 		{name: "Happy Path: SKIP starts after the chain finished", policy: "SKIP", lastRunID: "run-1", previous: history.StatusCompleted, want: true},
 		{name: "Happy Path: SKIP skips while the chain is running", policy: "SKIP", lastRunID: "run-1", previous: history.StatusRunning},
 		{name: "Edge Case: SKIP starts when the chain ended by continue-as-new into a failed run", policy: "SKIP", lastRunID: "run-1", previous: history.StatusFailed, want: true},
 		{name: "Edge Case: SKIP starts when the last run no longer exists", policy: "SKIP", lastRunID: "run-1", previousErr: execution.ErrRunNotFound, want: true},
-		{name: "Error Case: SKIP skips when the chain cannot be read", policy: "SKIP", lastRunID: "run-1", previousErr: storageErr},
+		{name: "Error Case: SKIP reports that the chain cannot be read", policy: "SKIP", lastRunID: "run-1", previousErr: storageErr, wantErr: storageErr},
 		{name: "Edge Case: SKIP starts the first fire", policy: "SKIP", want: true},
 		{name: "Happy Path: ALLOW_ALL starts while the chain is running", policy: "ALLOW_ALL", lastRunID: "run-1", previous: history.StatusRunning, want: true},
 		{name: "Edge Case: ALLOW_ALL ignores read errors", policy: "ALLOW_ALL", lastRunID: "run-1", previousErr: storageErr, want: true},
@@ -373,7 +374,9 @@ func TestSchedule_AllowsStart(t *testing.T) {
 			entity.LastRunID = tt.lastRunID
 
 			assert.Equal(t, tt.lastRunID != "" && tt.policy == "SKIP", entity.ChecksPreviousRun())
-			assert.Equal(t, tt.want, entity.AllowsStart(tt.previous, tt.previousErr))
+			got, err := entity.AllowsStart(tt.previous, tt.previousErr)
+			assert.Equal(t, tt.want, got)
+			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }

@@ -2,7 +2,6 @@ package schedules_test
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"testing"
@@ -400,31 +399,6 @@ func TestScheduleDriverTask_SKIP_NotFoundTriggers(t *testing.T) {
 
 	if firer.startCallCount() != 1 {
 		t.Fatalf("expected 1 start call when run not found, got %d", firer.startCallCount())
-	}
-}
-
-// TestScheduleDriverTask_SKIP_OtherErrorSkips tests other error → conservative skip
-func TestScheduleDriverTask_SKIP_OtherErrorSkips(t *testing.T) {
-	// OverlapPolicy SKIP: CurrentRunStatus 返回其他 error → 保守 skip
-	store := memory.NewScheduleRepository()
-	firer := newFakeFirer(store)
-	firer.runStatusErr = errors.New("database connection error")
-
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
-	sch := newTestSchedule("sch-err", "wf-err", "* * * * *", string(schedule.OverlapPolicyEnums.Skip), &past)
-	sch.LastRunID = "run-old"
-	if err := store.CreateSchedule(sch); err != nil {
-		t.Fatal(err)
-	}
-
-	uc := newTestUseCase(firer)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	uc.FireDue(ctx)
-
-	if firer.startCallCount() != 0 {
-		t.Fatalf("expected 0 start calls when CurrentRunStatus returns other error, got %d", firer.startCallCount())
 	}
 }
 

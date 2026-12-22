@@ -79,7 +79,7 @@ Overlap Policy 决定上一次触发的 Run 仍在运行时这次触发怎么处
 
 - 取值区分大小写。创建或更新时给出其他值（包括小写的 `skip`、Temporal 的 `BUFFER_ONE`、`CANCEL_OTHER`、`TERMINATE_OTHER`）返回 `invalid overlap_policy`（HTTP 400），Schedule 保持原值。
 - 「仍在运行」按上一次触发的 Run 所在 Workflow ID 的 current Run 判定：那个 Run 经 [Continue-As-New](/develop/continue-as-new)、失败重试或 Reset 接续时，看的是接续的那一代。整条链结束之后下一个到期点才启动新 Run。
-- 读取上一次 Run 的状态失败时跳过本次触发；上一次的 Run 已被清理（不存在）时视为已结束。
+- 读取上一次 Run 的状态失败时保留这个到期点，与[启动失败](#触发流程与错过触发)一样退避重试；手动触发返回这个错误。上一次的 Run 已被清理（不存在）时视为已结束。
 - 一次触发从不接替仍在运行的 Run：每次触发都有自己的 Workflow ID（见下一节）。
 
 执行时间可能超过周期的任务使用 `SKIP`，保证同一 Schedule 同一时刻只有一条执行链。

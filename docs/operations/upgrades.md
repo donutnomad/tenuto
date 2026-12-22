@@ -287,9 +287,10 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 `tenuto_schedules` 增加 `last_workflow_id`，并从 `last_run_id` 与仍在运行的 Run 回填。`SKIP` 的 Schedule 用它找上一次启动的执行链，保留期回收了那条链较早的几代之后仍然找得到。
 
 - 耗时：加列只涉及 `tenuto_schedules`（每个 Schedule 一行），MySQL 8.0.29 起不重建表。回填读取 `tenuto_runs` 里运行中的 Run，执行期间短暂锁住这些行。5000 个 Schedule、10 万个 Run（其中 5 万个运行中）实测约 0.1 秒。
+- 等锁：有事务或备份正在读 `tenuto_schedules` 时加列要等它结束，最多等 10 秒，期间 Schedule 的读写排队；超时后重新执行 `migrate`，见[数据库 Schema](/deploy/server#数据库-schema)。
 - 混跑：v1.2.7 副本不读写这一列，迁移之后照常运行。它启动 Run 时没有新的互斥，`SKIP` 的保证在全部副本升级之后成立。
 - 回滚：可以回滚到 v1.2.7，它启动时对迁移 0009 只记警告；回滚期间失去这项保证。
-- 滚动期间（或回滚期间）由 v1.2.7 副本启动、运行时间超过保留期的执行链，在全部副本升级之后执行一次下面的语句即可纳入保证，可以重复执行：
+- 滚动期间（或回滚期间）由 v1.2.7 副本启动的执行链，运行时间超过保留期，或者启动之后副本退出、没有写成记录时，v1.2.8 找不到它，会并行启动第二条。在全部副本升级之后执行一次下面的语句即可纳入保证，可以重复执行：
 
   ```sql
   UPDATE tenuto_schedules s
@@ -390,6 +391,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - `workflow.GetInfo(ctx)` 的 `GetContinueAsNewSuggested()`、`GetCurrentHistoryLength()`、`GetCurrentHistorySize()` 在 `tenuto-workflow-gen` 里报 `not bound by the host`，只能读字段。现在按文档的写法生成，`workflow.Info` 也可以传给同包函数。读取 `ContinueAsNewReasons` 之前能生成、执行时 Workflow Task 失败，现在生成时报错。
 - Program 引用 `workflow.ErrCanceled` 时 Console 的 Trace 报 `already registered`，整个回放失败；Worker 执行不受影响。
 - `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
+- `SKIP` 的 Schedule 到期时读取上一次 Run 的状态失败一次（例如数据库连接断开），这个到期点就被跳过，没有计数。现在退避重试；手动触发返回读取错误，之前返回 409。
 - 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
 - `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
 - 对已请求过取消的 Run 只按 Workflow ID 重复取消时，History 多记 `WorkflowCancellationRequested`。

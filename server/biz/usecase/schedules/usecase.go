@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
-	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
@@ -121,7 +120,11 @@ func (u *UseCase) Trigger(ctx context.Context, namespace, scheduleID string) (wo
 		if err != nil {
 			return "", "", err
 		}
-		if !u.overlapAllowsStart(entity) {
+		allows, readErr := u.overlapAllowsStart(entity)
+		if readErr != nil {
+			return "", "", readErr
+		}
+		if !allows {
 			return "", "", fmt.Errorf("%w: schedule %s/%s last run %s", schedule.ErrOverlapSkipped, namespace, scheduleID, entity.LastRunID)
 		}
 		now := u.clock.Now()
@@ -208,8 +211,13 @@ func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now tim
 	if attempts > 0 && now.Before(nextAttempt) {
 		return false
 	}
-	if !u.overlapAllowsStart(entity) {
-		u.logger.Info("schedule driver: last run is still running or its status is unknown, skipping", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339), "last_run_id", entity.LastRunID, "overlap_policy", entity.OverlapPolicy)
+	allows, err := u.overlapAllowsStart(entity)
+	if err != nil {
+		// 这个到期点能否启动还不知道，与启动失败一样保留到期点、退避重试。
+		return u.startFailed(entity, attempts, now, err)
+	}
+	if !allows {
+		u.logger.Info("schedule driver: last run is still running, skipping", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339), "last_run_id", entity.LastRunID, "overlap_policy", entity.OverlapPolicy)
 		return u.casNextRunAt(entity, entity.AdvanceNextRunAt(fireTime, now))
 	}
 
@@ -310,20 +318,28 @@ func (u *UseCase) startFailed(entity *schedule.Schedule, attempts int, now time.
 // overlapAllowsStart 按 Overlap Policy 判定能否启动：需要时读取上一次启动的执行链，按 LastWorkflowID 与 LastRunID
 // 各读一次，规则见 schedule.(*Schedule).AllowsStart。按 Workflow ID 读不受保留期回收较早几代的影响；按 Run ID 读覆盖
 // LastWorkflowID 为空或落后于 LastRunID 的记录（升级前写下的行）。
-func (u *UseCase) overlapAllowsStart(entity *schedule.Schedule) bool {
+// 状态读取失败时返回错误，这次触发留给重试。
+func (u *UseCase) overlapAllowsStart(entity *schedule.Schedule) (bool, error) {
 	if !entity.ChecksPreviousRun() {
-		return true
+		return true, nil
 	}
-	allows := func(status history.Status, err error) bool {
-		if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
-			u.logger.Warn("schedule driver: read last run failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
+	if entity.LastWorkflowID != "" {
+		if allows, err := entity.AllowsStart(u.firer.WorkflowRunStatus(entity.Namespace, entity.LastWorkflowID)); err != nil || !allows {
+			return false, wrapReadLastRun(err)
 		}
-		return entity.AllowsStart(status, err)
 	}
-	if entity.LastWorkflowID != "" && !allows(u.firer.WorkflowRunStatus(entity.Namespace, entity.LastWorkflowID)) {
-		return false
+	if entity.LastRunID == "" {
+		return true, nil
 	}
-	return entity.LastRunID == "" || allows(u.firer.CurrentRunStatus(entity.LastRunID))
+	allows, err := entity.AllowsStart(u.firer.CurrentRunStatus(entity.LastRunID))
+	return allows, wrapReadLastRun(err)
+}
+
+func wrapReadLastRun(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("read the status of the last run: %w", err)
 }
 
 // casNextRunAt 以 previous 为比较值落库 entity 已推进的 NextRunAt，返回 false 表示被抢占或出错。

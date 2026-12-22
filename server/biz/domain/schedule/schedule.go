@@ -365,15 +365,16 @@ func (s *Schedule) ChecksPreviousRun() bool {
 // 或 reset 接续的那一代）的状态，previousErr 是读取它的错误：按 LastWorkflowID 与按 LastRunID 各读一次，两次都允许
 // 才启动。
 //   - ALLOW_ALL 总是启动；
-//   - SKIP 在那一代仍在运行时跳过；要读的 Run 已不存在（execution.ErrRunNotFound）视为已结束；其他读取错误无法判定，跳过。
-func (s *Schedule) AllowsStart(previous history.Status, previousErr error) bool {
-	if !s.ChecksPreviousRun() {
-		return true
+//   - SKIP 在那一代仍在运行时跳过；要读的 Run 已不存在（execution.ErrRunNotFound）视为已结束；其他读取错误无法判定，
+//     原样返回。
+func (s *Schedule) AllowsStart(previous history.Status, previousErr error) (bool, error) {
+	if !s.ChecksPreviousRun() || errors.Is(previousErr, execution.ErrRunNotFound) {
+		return true, nil
 	}
 	if previousErr != nil {
-		return errors.Is(previousErr, execution.ErrRunNotFound)
+		return false, previousErr
 	}
-	return history.IsTerminalStatus(previous)
+	return history.IsTerminalStatus(previous), nil
 }
 
 // NewStart 返回在当前记录之上启动 workflowID 时要写入的内容；Run ID 由启动方填入。
