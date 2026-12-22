@@ -216,16 +216,20 @@ func TestWorkerDiscardsStartedActivityAttemptRedelivery(t *testing.T) {
 }
 
 func TestWorkerAcksActivityLeaseOnceAttemptStarts(t *testing.T) {
-	// Happy Path：Server 记录 started 后、Activity 函数运行前确认租约；结果上报失败时不再退回租约，
-	// 由 attempt 的超时负责重试。
+	// Server 记录 started 后就确认租约，不等 Activity 函数结束；结果上报失败时不再退回租约，由 attempt 的超时负责重试。
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		state:  &execution.ActivityState{RunID: "run-ack", ScheduledEventID: 10, ActivityID: "step", Attempt: 1, StartedEventID: execution.EmptyEventID, Status: execution.ActivityStatusEnums.Scheduled},
+		acked:  make(chan struct{}),
 	}
 	registry := wfsdk.NewRegistry()
-	acksInBody := -1
+	ackedInBody := false
 	registry.Register("long_running", func(ctx context.Context, input map[string]any) (map[string]any, error) {
-		acksInBody = api.activityAcks
+		select {
+		case <-api.acked:
+			ackedInBody = true
+		case <-time.After(5 * time.Second):
+		}
 		return map[string]any{"ok": true}, nil
 	})
 
@@ -235,8 +239,8 @@ func TestWorkerAcksActivityLeaseOnceAttemptStarts(t *testing.T) {
 		Token: "activity-token",
 	})
 
-	if acksInBody != 1 {
-		t.Fatalf("lease must be acked before the activity body runs, acks seen in body = %d", acksInBody)
+	if !ackedInBody {
+		t.Fatal("lease must be acked while the activity body is still running")
 	}
 	if api.activityStarted != 1 || api.activityAcks != 1 || api.activityCompleted != 1 {
 		t.Fatalf("unexpected lifecycle: started=%d acks=%d completed=%d", api.activityStarted, api.activityAcks, api.activityCompleted)
@@ -388,6 +392,7 @@ type activityStatusAPI struct {
 	workflowConfigLoads int
 	workflowCompletions int
 	activityAcks        int
+	acked               chan struct{} // 非 nil 时在 AckActivityTask 里关闭
 	activityStarted     int
 	activityCompleted   int
 	activityFailed      int
@@ -412,6 +417,9 @@ func (a *activityStatusAPI) NackWorkflowTask(ctx context.Context, lease protocol
 
 func (a *activityStatusAPI) AckActivityTask(ctx context.Context, lease protocol.TaskLease) error {
 	a.activityAcks++
+	if a.acked != nil {
+		close(a.acked)
+	}
 	return nil
 }
 
