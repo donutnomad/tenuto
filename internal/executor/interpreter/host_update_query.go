@@ -173,7 +173,13 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 	api.updateHandlers[name] = registeredUpdateHandler{
 		Closure: handler, Signature: signature, ABI: abi, Registry: api.registry, Level: api.level,
 	}
+	queued := len(api.executor.queuedUpdates)
 	api.executor.startQueuedUpdates(name)
+	if len(api.executor.queuedUpdates) < queued {
+		// 让排队的 Update 先执行到阻塞，主流程才继续（对标 Temporal SDK 的 HandleQueuedUpdates 之后 yield）。
+		api.executor.park()
+		api.executor.progressed()
+	}
 	return nil
 }
 

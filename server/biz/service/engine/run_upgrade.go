@@ -257,3 +257,9 @@ func (s *Server) pauseRun(runID, message string) error {
 		return execution.PauseRun(tx, run, message)
 	})
 }
+
+// CheckRunAddress 校验 runID 属于 namespace 下的 workflowID，不满足时返回 execution.ErrRunNotFound。
+func (s *Server) CheckRunAddress(namespace, workflowID, runID string) error {
+	_, err := s.resolveRunRef(namespace, workflowID, runID)
+	return err
+}

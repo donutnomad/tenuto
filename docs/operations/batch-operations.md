@@ -15,14 +15,15 @@ Batch Operation 对 Run List Filter 选中的全部 Run 逐个执行 `cancel`、
 ## 选择哪些 Run
 
 - 目标是 Filter 匹配的全部 Run，Filter 里的 `page_token`、`limit` 与 `order_desc` 不参与；提供 `run_ids` 时目标就是这些 Run，已结束的也在内。
+- `start-batch` 用来选择 Run 的过滤字段是 `run_ids`、`workflow_id`、`statuses`、`search_attributes`、`include_terminal`、`blocked_only`。没有按 Workflow Type 或时间窗口过滤的字段：需要按它们选择时，启动时把它们写进 Search Attributes。请求体里有不认识的字段返回 400。
 - **只处理 Batch 创建之前创建的 Run**（精确到创建时刻所在的那一毫秒）。Reset 产生的新 Run、Batch 运行期间新启动的 Run 都不在目标之内，Batch 一定会结束。
 - 选择在翻页时按条件实时求值：驱动按 Run 的 `(created_at, id)` 顺序用游标翻页，每页读取当时仍匹配 Filter 的 Run。处理到之前就离开 Filter 的 Run（例如在别处被终止、不再是 running）不再处理。
 - `total_count` 在处理第一页时取当时的匹配数；Batch 结束时改为实际处理的 Run 数。
 
 ## 执行前
 
-1. 在 Run List 使用同一 Filter 预览目标集合。
-2. 固定 Namespace、Workflow Type、状态和业务时间窗口。
+1. 在 Run List 使用同一 Filter 预览目标集合。`list` 忽略不认识的过滤字段，核对 `total` 与预期一致。
+2. 固定 Namespace、状态和 Search Attributes。
 3. 为 Reset 选择 Reset Type（`first_workflow_task` 或 `last_workflow_task`）；缺少 Reset Type 的 Batch Reset 在创建时被拒绝（400），不产生记录。
 4. 填写可审计 Reason。
 5. 对少量 Run 先执行 canary 操作。

@@ -180,7 +180,7 @@ func (s *Server) ensureStartedThenAcceptUpdate(
 	for attempt := 1; ; attempt++ {
 		runID, err = s.startOrAcceptUpdate(ctx, namespace, workflowType, workflowID, startInput, updateName, updateID, args,
 			existing, result, externalRequestID, attempt < maxCurrentRunLeaseAttempts)
-		if !errors.Is(err, errLeasedCurrentRunClosed) {
+		if !retryWithStart(err, attempt) {
 			return runID, err
 		}
 	}
@@ -204,6 +204,10 @@ func (s *Server) startOrAcceptUpdate(
 	}
 	if plan != nil {
 		// 锁外读到的记录只在读它的 Run 仍是 current 时算数：current 在读取之后换成了别的 Run 时，那个 Run 上没有这个 Update。
+		if existing.runID != plan.expectedCurrent && plan.expectedCurrent != "" {
+			// 读取记录之后 current 换过：在将被接替的 Run 上重新查，它可能就是同一个 updateID 启动的。
+			existing = s.lookupUpdate(namespace, "", plan.expectedCurrent, updateID)
+		}
 		if record, ok := existing.on(plan.expectedCurrent); ok {
 			*result = execution.RecordedUpdateResult(plan.expectedCurrent, updateID, record)
 			return plan.expectedCurrent, nil
@@ -279,16 +283,20 @@ func (s *Server) ensureStartedThenSignal(
 	}
 	defer release()
 
-	if runID, eventID, err := s.signalWithStartByRequest(namespace, workflowID, requestID); err != nil || runID != "" {
-		return runID, eventID, err
-	}
 	for attempt := 1; ; attempt++ {
 		runID, eventID, err = s.startOrSignal(ctx, namespace, workflowType, workflowID, startInput, signalName, requestID, signalInput,
 			attempt < maxCurrentRunLeaseAttempts)
-		if !errors.Is(err, errLeasedCurrentRunClosed) {
+		if !retryWithStart(err, attempt) {
 			return runID, eventID, err
 		}
 	}
+}
+
+// retryWithStart 报告 WithStart 的这次尝试是否输给了并发的启动或关闭：复用的 Run 在事务内已经结束，或 current 指针的
+// CAS 输给另一个启动（不持有同一把 keyed lock 的 StartWorkflow 或另一个副本）。重新解析 current 即可复用胜出的 Run。
+func retryWithStart(err error, attempt int) bool {
+	return attempt < maxCurrentRunLeaseAttempts &&
+		(errors.Is(err, errLeasedCurrentRunClosed) || errors.Is(err, execution.ErrCurrentRunConflict))
 }
 
 // startOrSignal 是 ensureStartedThenSignal 的一次尝试，checkCurrent 的含义同 startOrAcceptUpdate。
@@ -301,6 +309,14 @@ func (s *Server) startOrSignal(
 	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return "", 0, err
+	}
+	// 幂等判断读这次尝试要接替或复用的 current：提交时的 current CAS 与行锁保证它没有再换过。
+	resolved := currentID
+	if plan != nil {
+		resolved = plan.expectedCurrent
+	}
+	if runID, eventID, err := s.signalWithStartByRequest(resolved, requestID); err != nil || runID != "" {
+		return runID, eventID, err
 	}
 	if plan != nil {
 		plan.started.WorkflowStarted.RequestID = requestID

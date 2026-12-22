@@ -107,6 +107,8 @@ HTTP `reset`：`{"run_id":"...","reason":"...","reset_type":"last_workflow_task"
 
 `ReapplyExcludeTypes`（`reapply_exclude_types`）：Reset 缺省把重置点之后收到的 Signal 与 Update 重新应用到新 Run（含 Reset 读取原 Run History 之后、提交之前才到达的，提交事务在原 Run 的行锁下补读）；传 `client.ResetReapplyExcludeTypeSignal`（`"signal"`）、`client.ResetReapplyExcludeTypeUpdate`（`"update"`）或两者排除它们。重新应用的 Update 在新 Run 上按 Update ID 去重，同一个 Update ID 再发来时返回已接受的记录。目标是外部 Update 的 Run 被 Reset 时，Update 进入新 Run（重置点在接受之后时在保留的 History 里，排除 `update` 不影响它；重置点在接受之前且排除 `update` 时不进入），`workflow.UpdateWithStartWorkflow` 的调用方取新 Run 上 Handler 的结果。调用方只跟随同一次接受（v1.2.4 起）：绑定的 Run 被 Reset 终止时，调用方取这个 Run 的 `WorkflowTerminated.resetRunId`（取代它的新 Run）走一步，新 Run 上这个 Update ID 的 `WorkflowUpdateAccepted` 与绑定 Run 上的那条带同一个非空 `requestId`（外部操作的 request ID，Reset 原样复制这条事件）时改绑到新 Run、在它上面取结果；新 Run 又被 Reset 时同样再走一步。其余情况调用方得到绑定 Run 的 `AcceptedUpdateCompletedWorkflow`，不会拿到另一次接受的结果：绑定的 Run 不是被 Reset 终止的（完成、失败、Continue-As-New、用户终止——reason 写成 `reset` 也一样——或结束之后才被 Reset）；Reset 没有把这次接受带进新 Run（重置点在接受之前且排除 `update`，或新 Run 从不含这次接受的 base 分叉），之后在新 Run 上用同一个 Update ID 接受的请求不算；接受事件没有 `requestId`（调用方用同一个 Update ID 加入了客户端 Update 的接受，或接受写于 v1.2.4 之前）。多个调用方用同一个 Update ID 加入另一个外部调用方的接受时，随这次接受一起跟随。外部 Signal 在新 Run 上再写一次，调用方结果不变。
 
+HTTP 的 `reset` 与 `reset-activity` 可以带 `workflow_id`，与 `run_id` 不匹配时返回 404。
+
 `RequestID`（`request_id`，可选，最长 128 字节）：同一个 Run 最近一次 Reset 来自同一个 `RequestID` 时不再 fork，返回那次 Reset 出的 Run ID（对应 Temporal 的 `request_id`）；带它的 Reset 遇到 502 / 连接中断可以直接重发。批量 Reset 自动为每个 Run 生成确定性的 `request_id`（Batch ID + Run ID）。
 
 校验在终止原 Run 之前完成，失败返回 400，原 Run 不变：
@@ -165,6 +167,7 @@ stopped, err := c.StopBatchOperation(ctx, op.ID) // 已结束的 Batch 返回 cl
 
 HTTP：`start-batch` 的 body 是 `{"req":{"namespace","type","filter","reason","reset_type"}}`，应答 202；`get-batch`、`cancel-batch` 是 `{namespace, operation_id}`；`list-batches` 是 `{namespace, offset, limit}`，从新到旧。
 
+- 过滤字段：`run_ids`、`workflow_id`、`statuses`、`search_attributes`、`include_terminal`、`blocked_only`。没有 Workflow Type 与时间窗口字段（要按它们选就写进 Search Attributes）。`start-batch` 请求体里有不认识的字段返回 400；`list` 忽略它们，预览时核对 `total`。
 - 选择：过滤器匹配的 Run，`page_token`、`limit`、`order_desc` 不参与；给了 `run_ids` 时目标就是这些 Run（含已结束的）。只处理 Batch 创建时（那一毫秒）及之前创建的 Run，Reset 产生的新 Run 与之后启动的 Run 不在内，Batch 必然结束。驱动按 `(created_at, id)` 游标翻页，每页读取当时仍匹配的 Run：处理到之前离开过滤器的 Run 不处理。先用同一个过滤器 `c.ListWorkflow` 预览（Batch 的 `Statuses` 为空时只选运行中的 Run，`ListWorkflow` 为空时不过滤状态）。
 - 状态：`pending` → `running` → `completed` / `failed`（有失败且没有成功），`pending` / `running` → `cancelled`。计数 `succeeded_count`、`failed_count`、`skipped_count`；`total_count` 首页时取匹配数，结束时改为实际处理数；`errors` 最多 20 条 `{run_id, message}` 样本。时间 `created_at`、`started_at`、`finished_at`、`updated_at`。
 - `cancel` 的 succeeded 是「已请求取消」：Batch 在全部请求发出后就是 `completed`，Run 可能仍在运行。已结束的 Run 对 cancel / terminate 计为 skipped；Run 在 Batch 创建后已被别的请求 Reset 过对 reset 计为 skipped（本 Batch 自己的 Reset，例如崩溃前这一页已做完的，重做时计为 succeeded）。
@@ -243,6 +246,10 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 - sticky 不参与 Workflow Task 完成的 fence：本版本不再记 `workflow task sticky owner fence is stale`，`workflow task token generation fence is stale` 只在 Execution Generation 变化（reset、Activity reset）后出现。滚动升级期间上一版本副本校验本版本签发的 token，结果与升级前相同（本版本照旧维护 `sticky_generation` 与 `sticky_worker_identity`），这两条日志可能来自上一版本副本。升级后每个有 sticky 绑定的 Run 冷恢复一次（迁移 `0003` 不保留已有绑定）。
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
+
+v1.2.8 没有迁移。几项修复改变重放结果、没有兼容开关：(a) Update 在 Handler 登记之前到达（UpdateWithStart 启动的 Run），主流程与 Handler 同一个 Workflow Task 都发命令；(b) `cancel()` 后另一条协程在 `Selector` 上等被取消的 Future；(c) Activity / 子 Workflow / 外部操作结果与取消请求同一个 Workflow Task、用 `Selector` 同时等它与 `ctx.Done()`。命中的未结束 Run 重放报非确定性错误：让它们在旧版本跑完再升级，新旧 Workflow Worker 不混跑（内嵌部署一次性替换全部副本）；已停住的用 Reset 到 `first_workflow_task`（Activity 等会重新执行，须幂等）或终止后重新启动。对外行为变化与处理动作见 `docs/operations/upgrades.md`「v1.2.8」。
+
+开启 `WORKFLOW_RETENTION` 之前已经关闭的 Run 不会被回收。TaskQ 单条消息上限 16 MiB，外置 matching 要配置相同的 gRPC 收发上限；Activity 失败上报超过 4 MiB 或 detail 不能编码成 JSON 时，去掉 details 与 cause 后上报（保留 `Type`、`NonRetryable`）。
 
 v1.2.7 起 Server 自己打开的 gorm 句柄（Workflow 库、TaskQ 库、`migrate`）的日志写入 `telemetry.Providers.Logger`：SQL 错误 `ERROR`、超过 200 ms `WARN`（消息 `SQL executed`，`trace.sql` 只带占位符），`record not found` 与普通 SQL 不记；`app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄保留调用方的 gorm Logger。嵌入其他服务时 `app.Run(ctx, cfg, app.WithTelemetry(telemetry.Providers{TracerProvider: tp, MeterProvider: mp, LoggerProvider: lp, Propagator: otel.GetTextMapPropagator(), Logger: slog.New(otelslog.NewHandler(telemetry.InstrumentationName(), otelslog.WithLoggerProvider(lp)))}))`：Tenuto 的日志只经 `Logger` 输出，只设 `LoggerProvider` 不转发日志，不设 `Logger` 时日志被丢弃（`docs/deploy/server.md`「嵌入其他 Go 服务」、`docs/operations/upgrades.md`「v1.2.7」）。无迁移，可与 v1.2.6 混跑、回滚。
 

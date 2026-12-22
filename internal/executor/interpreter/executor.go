@@ -405,10 +405,6 @@ func (e *WorkflowExecutor) restore(committed [][]history.Event) error {
 		if err := e.executionError(); err != nil {
 			return err
 		}
-		// 重放中执行到 ContinueAsNew 的 Run 已经结束，本批及之后的命令不参与比对。
-		if e.canInReplay() {
-			return nil
-		}
 		var historyCommands []history.Event
 		for _, event := range batch {
 			if executor.IsCommandEvent(event) {
@@ -482,6 +478,7 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 	}
 	e.applyBatch(batch[:cut])
 	if e.cancellationRequested && (replay || !e.terminated) {
+		e.flushFutureBridges() // 取消请求之前已完成的 Future 先送达
 		e.rootScope.cancel()
 	}
 	e.applyBatch(batch[cut:])

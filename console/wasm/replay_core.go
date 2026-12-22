@@ -189,9 +189,17 @@ func newReplayHandle(programJSON, eventsJSON []byte) (*replayHandle, error) {
 	if err := json.Unmarshal(eventsJSON, &events); err != nil {
 		return nil, fmt.Errorf("parse events: %w", err)
 	}
-	var engineEvents []history.Event
-	if err := json.Unmarshal(eventsJSON, &engineEvents); err != nil {
+	var rawEvents []json.RawMessage
+	if err := json.Unmarshal(eventsJSON, &rawEvents); err != nil {
 		return nil, fmt.Errorf("parse engine events: %w", err)
+	}
+	engineEvents := make([]history.Event, len(rawEvents))
+	for i, raw := range rawEvents {
+		event, err := history.DecodeEventJSON(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parse engine events: %w", err)
+		}
+		engineEvents[i] = event
 	}
 	normalizeDebugEventLinks(engineEvents)
 

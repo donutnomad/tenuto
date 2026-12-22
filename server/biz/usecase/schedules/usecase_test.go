@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -608,6 +609,31 @@ func TestListSchedules_Pagination(t *testing.T) {
 	}
 	if len(result4.Items) != 0 {
 		t.Fatalf("expected 0 items beyond range, got %d", len(result4.Items))
+	}
+}
+
+// 负 offset、超大 limit 与超过总数的 offset 返回合理的分页。
+func TestListSchedules_OutOfRangePaging(t *testing.T) {
+	uc := newTestUseCase(newFakeFirer(memory.NewScheduleRepository()))
+	for range 3 {
+		if _, err := uc.Create(schedules.CreateRequest{WorkflowType: "wf", CronExpression: "* * * * *"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ offset, limit, want int }{
+		{-1, 2, 2},
+		{math.MinInt, math.MaxInt, 3},
+		{1, math.MaxInt, 2},
+		{3, 2, 0},
+		{math.MaxInt, math.MaxInt, 0},
+	} {
+		result, err := uc.List(schedules.ListFilter{Offset: tc.offset, Limit: tc.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Items) != tc.want || result.Total != 3 {
+			t.Errorf("offset=%d limit=%d: items=%d total=%d, want %d of 3", tc.offset, tc.limit, len(result.Items), result.Total, tc.want)
+		}
 	}
 }
 

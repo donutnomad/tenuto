@@ -167,7 +167,7 @@ run, err := c.SignalWithStartWorkflow(
 
 ## 交付模型
 
-Go SDK 的每次 `SignalWorkflow` / `SignalWithStartWorkflow` 带一个 SDK 生成的 request ID：连接中断、网关 502/504 等瞬时错误由 SDK 重发，同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`（HTTP 调用方在请求体里给 `request_id` 得到同样的去重）。`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已经结束时同样返回那个 Run 与第一次的事件 ID，不启动第二个 Run，见 [Signal-With-Start](/sdk/signal-with-start#重发与去重)。
+Go SDK 的每次 `SignalWorkflow` / `SignalWithStartWorkflow` 带一个 SDK 生成的 request ID：连接中断、网关 502/504 等瞬时错误由 SDK 重发，同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`（HTTP 调用方在请求体里给 `request_id` 得到同样的去重）。`SignalWorkflow` 重发到达时 Run 已经结束（例如这条 Signal 让 Workflow 完成、应答在途中丢失）返回 `ErrInvalidArgument`。`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已经结束时同样返回那个 Run 与第一次的事件 ID，不启动第二个 Run，见 [Signal-With-Start](/sdk/signal-with-start#重发与去重)。
 
 Workflow 失败后按重试策略等待退避的重试 Run 收到 Signal 时，Signal 写入它的 History，不让重试提前开始，退避到期后的第一个 Workflow Task 一并处理（同 Temporal）。Signal-With-Start 落到退避中的重试 Run 上时立即调度 Workflow Task，重试 Run 提前开始（同 Temporal 默认的 `EnableSignalWithStartWorkflowTaskBackoff=false`）。
 

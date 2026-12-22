@@ -190,16 +190,9 @@ func (s *Server) startedByRequest(runID, requestID string) (bool, error) {
 //   - workflowID 的 current Run（运行中或已结束）记过这个 requestID 的 Signal；
 //   - current Run 的链由这个 requestID 启动（continue-as-new 与失败重试的后续代继承 WorkflowStarted.RequestID），
 //     Signal 记在链首的 Run 上。
-func (s *Server) signalWithStartByRequest(namespace, workflowID, requestID string) (runID string, eventID int64, err error) {
-	if requestID == "" {
+func (s *Server) signalWithStartByRequest(currentID, requestID string) (runID string, eventID int64, err error) {
+	if requestID == "" || currentID == "" {
 		return "", 0, nil
-	}
-	currentID, err := s.mgr.GetCurrentRunID(namespace, workflowID)
-	if errors.Is(err, execution.ErrNoCurrentRun) {
-		return "", 0, nil
-	}
-	if err != nil {
-		return "", 0, err
 	}
 	current, err := s.mgr.Get(currentID)
 	if err != nil {

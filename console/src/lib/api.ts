@@ -60,13 +60,27 @@ export const UNAUTHENTICATED_MESSAGE = API_BASE
   ? 'Tenuto Server rejected the request (HTTP 401): it requires a token, and NEXT_PUBLIC_API_URL sends requests without one. Remove NEXT_PUBLIC_API_URL and set TENUTO_SERVER_AUTH_TOKEN on the Console server.'
   : "Tenuto Server rejected the Console's credentials (HTTP 401). Set TENUTO_SERVER_AUTH_TOKEN on the Console server to one of the Server's WORKFLOW_HTTP_AUTH_TOKEN values and restart the Console."
 
+// RawJSON 是用户输入的 JSON 原文，已用 JSON.parse 校验过语法。直接写进请求体：经过 JS number 会改掉超过 2^53 的整数。
+export class RawJSON {
+  constructor(readonly text: string) {}
+}
+
+export function encodeBody(value: unknown): string {
+  if (value instanceof RawJSON) return value.text
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const fields = Object.entries(value).filter(([, item]) => item !== undefined)
+    return `{${fields.map(([key, item]) => `${JSON.stringify(key)}:${encodeBody(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 async function post<T>(path: string, body: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${API_BASE}/runtime/workflow${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: encodeBody(body),
       signal,
     })
   } catch (error) {
@@ -135,7 +149,7 @@ export const api = {
   terminateWorkflow: (namespace: string, runID: string, reason: string) =>
     post<void>('/terminate', { namespace, run_id: runID, reason }),
 
-  signalWorkflow: (namespace: string, runID: string, name: string, input: Record<string, unknown>) =>
+  signalWorkflow: (namespace: string, runID: string, name: string, input: RawJSON | Record<string, unknown>) =>
     post<{ event_id: number }>('/signal', { namespace, run_id: runID, name, input }),
 
   listWorkflowConfigs: (namespace: string) =>
@@ -148,7 +162,7 @@ export const api = {
     post<WorkerListResult>('/list-workers', { filter: { namespace } }),
 
   // Schedules
-  createSchedule: (req: CreateScheduleRequest) =>
+  createSchedule: (req: Omit<CreateScheduleRequest, 'input'> & { input?: RawJSON | Record<string, unknown> }) =>
     post<Schedule>('/create-schedule', { ...req }),
 
   deleteSchedule: (namespace: string, scheduleID: string) =>
@@ -207,7 +221,7 @@ export const api = {
     }),
 
   // Query
-  queryWorkflow: (namespace: string, runID: string, name: string, input: Record<string, unknown>) =>
+  queryWorkflow: (namespace: string, runID: string, name: string, input: RawJSON | Record<string, unknown>) =>
     post<WorkflowQueryResult>('/query', { namespace, run_id: runID, name, input }),
 
   // Task Queues
@@ -220,7 +234,7 @@ export const api = {
 
   // Start Workflow
   // workflowID 标识这次执行；留空时服务端生成并在应答里返回。
-  startWorkflow: (namespace: string, workflowType: string, workflowID: string, input: Record<string, unknown>) =>
+  startWorkflow: (namespace: string, workflowType: string, workflowID: string, input: RawJSON | Record<string, unknown>) =>
     post<{ run_id: string; workflow_id: string }>('/start', {
       namespace,
       workflow_type: workflowType,

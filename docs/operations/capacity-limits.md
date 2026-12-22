@@ -38,6 +38,10 @@ if info.GetContinueAsNewSuggested() {
 
 单个载荷 JSON 编码后不超过 `WORKFLOW_PAYLOAD_SIZE_LIMIT_BYTES`（默认 2 MiB，与 Temporal `limit.blobSize.error` 的缺省值相同，最大 3 MiB）。每个 Runtime HTTP 请求体不超过 4 MiB，超过时应答 413。Task Token 不含载荷，一次 Activity 调用只发送 token、Worker 身份和这次上报的载荷，所以一个不超过上限的载荷总能放进请求体。
 
+Activity 的失败上报超过 4 MiB（413）时，Worker 保留 `Type` 与 `NonRetryable`，message 截到 4 KiB，去掉 details 与 cause 后再报一次。单个 detail 超过 4 MiB 或不能编码成 JSON 时同样去掉 details 与 cause，保留 message、`Type` 与 `NonRetryable`。
+
+MySQL + TaskQ 下，一个 Activity 重试任务同时带输入与心跳详情，Server 与 matching 之间单条 gRPC 消息的收发上限是 16 MiB。自己部署外置 matching（`TASKQ_MATCHING_ENABLED=false`）时，matching 的 gRPC 服务端要配置同样的收发上限（TaskQ `matching.Config.GRPCOptions` 里的 `grpc.MaxRecvMsgSize` 与 `grpc.MaxSendMsgSize`），缺省接收上限是 4 MiB。
+
 | 载荷 | 检查位置 | 超限时 |
 | --- | --- | --- |
 | Workflow 输入（Start、SignalWithStart、UpdateWithStart） | Server 受理请求 | 400，不创建 Run |

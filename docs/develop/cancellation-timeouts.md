@@ -32,7 +32,7 @@ if err := c.GetWorkflow(ctx, workflowID, runID).Get(ctx, nil); workflow.IsCancel
 ### 取消送达 Workflow 代码
 
 1. Server 在 History 写入 `WorkflowCancellationRequested` 并调度 Workflow Task。
-2. Worker 处理这个 Workflow Task 时，在协程推进之前取消 Workflow 的根 Context。送达点是这条事件，重放时在同一位置送达。同一个 Workflow Task 看到的事件里，取消请求之前已有结果的 Activity、timer、子 Workflow 照常返回结果；取消请求之后才到的结果不改变已按取消返回的 Future（与 Temporal 按事件顺序处理相同）。
+2. Worker 处理这个 Workflow Task 时，在协程推进之前取消 Workflow 的根 Context。送达点是这条事件，重放时在同一位置送达。同一个 Workflow Task 看到的事件里，取消请求之前已有结果的 Activity、timer、子 Workflow 照常返回结果；取消请求之后才到的结果不改变已按取消返回的 Future（与 Temporal 按事件顺序处理相同）。同时等这个 Future 与 `ctx.Done()` 的 `Selector` 选中已经有结果的 Future。
 3. Workflow 代码继续运行。在已取消的 Context 上：
    - `ExecuteActivity` 的 Activity 被请求取消（`RequestCancelActivity`），Future 返回取消错误；
    - `Sleep` 的 timer 被取消（`CancelTimer` → `TimerCancelled`），`Sleep` 返回取消错误；
@@ -74,7 +74,7 @@ if workflow.IsCanceledError(err) {
 
 ### 取消作用域
 
-`workflow.WithCancel(ctx)` 返回 ctx 的可取消副本与它的 `cancel`。调用 `cancel` 或父 Context 被取消时，这个作用域里发起、尚未结束的 Activity、timer 与子 Workflow 依次被取消：先按发起顺序取消本作用域的操作，再按创建顺序取消派生的作用域。只取消一部分工作不影响 Workflow 其余部分：
+`workflow.WithCancel(ctx)` 返回 ctx 的可取消副本与它的 `cancel`。调用 `cancel` 或父 Context 被取消时，这个作用域里发起、尚未结束的 Activity、timer 与子 Workflow 依次被取消：先按发起顺序取消本作用域的操作，再按创建顺序取消派生的作用域。协程调用 `cancel` 时，在 `Selector` 上等这些 Future 的其他协程在同一个 Workflow Task 里醒来（`WaitForCancellation: true` 的 Future 等操作结束后就绪）。只取消一部分工作不影响 Workflow 其余部分：
 
 ```go
 cctx, cancel := workflow.WithCancel(ctx)
@@ -94,7 +94,7 @@ cancel() // 只取消 Search
 | 操作 | 取消时的状态 | 写入的事件 | Workflow 看到 |
 | --- | --- | --- | --- |
 | Activity | 调度命令还没提交（同一个 Workflow Task 里发起又取消） | 无，命令被撤回 | 取消错误 |
-| Activity | 尚未开始（排队中或重试退避中） | `ActivityCancelRequested`，同事务 `ActivityCancelled` | `WaitForCancellation: false`：取消请求发出即返回取消错误；`true`：`ActivityCancelled` 之后返回取消错误 |
+| Activity | 尚未开始（排队中或重试退避中） | `ActivityCancelRequested`，同事务 `ActivityCancelled`；同一个 Workflow Task 以完成、取消或 Continue-As-New 结束 Run 时只有 `ActivityCancelRequested` | `WaitForCancellation: false`：取消请求发出即返回取消错误；`true`：`ActivityCancelled` 之后返回取消错误 |
 | Activity | 已开始 | `ActivityCancelRequested`；Worker 确认后 `ActivityCancelled`（带 details） | `false`：立即返回取消错误；`true`：等 Activity 结束，返回取消错误、结果或失败 |
 | Timer | 未触发 | `TimerCancelled`（命令还没提交时不写） | `Sleep` 立即返回取消错误 |
 | 子 Workflow | 已发起 | `ChildWorkflowCancelRequested`，子 Run 写入 `WorkflowCancellationRequested` | `ChildWorkflowOptions.WaitForCancellation: false`：立即返回取消错误；`true`：等子 Workflow 结束，子 Run 以 cancelled 结束时返回取消错误 |

@@ -185,6 +185,7 @@ sel.Select(ctx)
 - 有 default 且无 case 就绪时立即执行 default 并返回；没有 default 时阻塞。
 - 在回调里对 Future 调 `Get` 取结果或错误；`AddReceive` 的回调里调 `ch.Receive` 取值：命中时交给这个 Selector 的值排在缓冲之前，回调没有取走时留给下一个接收方。
 - `AddXxx` 返回 Selector，可以链式调用。
+- 一条协程调用 `cancel()` 时，被取消作用域里进入取消结果的 Future 立即就绪，在 `Select` 上等它的协程在同一个 Workflow Task 里醒来（v1.2.8 起；重放影响见 `docs/operations/upgrades.md`「v1.2.8」）。
 - case 的添加顺序属于确定性契约，修改它需要版本保护。
 - `Select`、Signal 与 Channel 不受 Context 取消影响。要同时等待取消，加一个 `sel.AddReceive(ctx, ctx.Done(), func(ch workflow.Channel, more bool) { canceled = !more })` case，命中后返回 `ctx.Err()`。
 

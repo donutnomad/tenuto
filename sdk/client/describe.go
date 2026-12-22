@@ -265,7 +265,7 @@ func (c *workflowClient) ResetWorkflowExecution(ctx context.Context, options Res
 		exclude[i] = string(typ)
 	}
 	newRunID, err := c.workflows().ResetWorkflow(ctx, runtimeapi.WorkflowRuntimeResetRequest{
-		Namespace: c.namespace, RunID: runID, Reason: options.Reason, ResetType: string(options.ResetType),
+		Namespace: c.namespace, WorkflowID: options.WorkflowID, RunID: runID, Reason: options.Reason, ResetType: string(options.ResetType),
 		ResetEventID: options.EventID, ReapplyExcludeTypes: exclude, RequestID: options.RequestID,
 	})
 	return newRunID, mapError(callOther, err)
@@ -296,7 +296,7 @@ func (c *workflowClient) UpdateWorkflowExecutionOptions(ctx context.Context, opt
 		return err
 	}
 	_, err = c.workflows().SetRunPolicy(ctx, runtimeapi.WorkflowRuntimeSetRunPolicyRequest{
-		Namespace: c.namespace, RunID: runID, Policy: string(options.Policy),
+		Namespace: c.namespace, WorkflowID: options.WorkflowID, RunID: runID, Policy: string(options.Policy),
 	})
 	return mapError(callOther, err)
 }

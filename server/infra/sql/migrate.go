@@ -309,7 +309,7 @@ func (m Migrations) apply(ctx context.Context, conn *sql.Conn, migration Migrati
 		return fmt.Errorf("%s migration %s records %d applied statements but has %d", m.Component, migration.Name, skip, len(statements))
 	}
 	if skip == 0 {
-		_, err := conn.ExecContext(ctx, "INSERT INTO `"+MigrationTable+"` (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, 0)",
+		_, err := conn.ExecContext(ctx, "INSERT INTO `"+MigrationTable+"` (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, 0) ON DUPLICATE KEY UPDATE statements_applied = 0",
 			m.Component, migration.Version, migration.Name, migration.Checksum)
 		if err != nil {
 			return fmt.Errorf("record %s migration %s: %w", m.Component, migration.Name, err)

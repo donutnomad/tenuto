@@ -4,7 +4,7 @@ import { useState, useMemo } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
-import { api } from "@/lib/api"
+import { api, RawJSON } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import {
@@ -56,9 +56,9 @@ export default function StartWorkflowPage() {
       return
     }
 
-    let parsed: Record<string, unknown>
+    const input = new RawJSON(inputJSON.trim() || "{}")
     try {
-      parsed = inputJSON.trim() ? JSON.parse(inputJSON) : {}
+      JSON.parse(input.text)
     } catch {
       setError("Invalid JSON input")
       return
@@ -66,7 +66,7 @@ export default function StartWorkflowPage() {
 
     setLoading(true)
     try {
-      const result = await api.startWorkflow(namespace, workflowType, workflowID.trim(), parsed)
+      const result = await api.startWorkflow(namespace, workflowType, workflowID.trim(), input)
       router.push(`/${namespace}/runs/${result.run_id}`)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start workflow")

@@ -19,7 +19,9 @@ import (
 // snapshot. Handles/closures/futures become opaque placeholders so marshaling
 // never panics and later mutations of the underlying value cannot pollute an
 // already-captured snapshot.
-func snapshotValue(v types.Value) any {
+func snapshotValue(v types.Value) any { return snapshotValueIn(v, map[*types.Record]bool{}) }
+
+func snapshotValueIn(v types.Value, active map[*types.Record]bool) any {
 	if v.IsNull() {
 		return nil
 	}
@@ -31,12 +33,12 @@ func snapshotValue(v types.Value) any {
 	case strings.HasPrefix(v.TypeName(), "func<"):
 		return map[string]any{"__type": "closure", "sig": v.TypeName()}
 	}
-	return snapshotAny(v.Go())
+	return snapshotAny(v.Go(), active)
 }
 
 // snapshotAny renders a raw Go value (which may itself be a types.Value nested
 // inside a container) into a marshal-safe, deep-copied snapshot.
-func snapshotAny(raw any) any {
+func snapshotAny(raw any, active map[*types.Record]bool) any {
 	switch val := raw.(type) {
 	case nil:
 		return nil
@@ -44,7 +46,7 @@ func snapshotAny(raw any) any {
 	// A nested types.Value inside a container: recurse through snapshotValue so
 	// handles/closures nested in maps/slices are also placeholdered.
 	case types.Value:
-		return snapshotValue(val)
+		return snapshotValueIn(val, active)
 
 	// Non-serializable runtime carriers → opaque placeholders.
 	case types.OutArg:
@@ -58,18 +60,32 @@ func snapshotAny(raw any) any {
 		uint, uint8, uint16, uint32, uint64:
 		return val
 
+	case *types.Record:
+		// 指针字段可以让结构体引用到自己：当前路径上已经出现过的结构体只写占位。
+		if active[val] {
+			return map[string]any{"__type": "cycle", "typeName": val.TypeName()}
+		}
+		active[val] = true
+		defer delete(active, val)
+		out := map[string]any{}
+		for _, k := range val.SortedFieldNames() {
+			item, _ := val.Field(k)
+			out[k] = snapshotValueIn(item, active)
+		}
+		return out
+
 	// Containers: deep-copy and recurse so nested handles are placeholdered and
 	// later in-place mutations cannot pollute this snapshot.
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {
-			out[k] = snapshotAny(item)
+			out[k] = snapshotAny(item, active)
 		}
 		return out
 	case []any:
 		out := make([]any, len(val))
 		for i, item := range val {
-			out[i] = snapshotAny(item)
+			out[i] = snapshotAny(item, active)
 		}
 		return out
 	}

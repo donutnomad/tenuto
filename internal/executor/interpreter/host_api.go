@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -283,14 +284,30 @@ func (api *runtimeWorkflowAPI) GetInfo(workflowContext) workflow.Info {
 // 每类原语独立命名空间（同 lanePath 下按 kind 分桶），与旧 seq/timerSeq/childSeq 分开编号语义一致：
 // 条件分支下不同类原语交错也不互相挤动（A 恒为该 lane 第 1 个 activity，与前面有无 timer 无关）。
 func (api *runtimeWorkflowAPI) laneKey(ctx workflowContext, kind string) string {
+	// ActivityID、TimerID、MarkerID、ExternalID 的上限相同。
+	return api.laneKeyWithin(ctx, kind, protocol.MaxActivityIDLength)
+}
+
+// laneKeyWithin 同 laneKey，limit 是这类 ID 的长度上限。lanePath 含调用方给的 UpdateID，拼出的 ID 可能超限；Server 一直
+// 拒绝超限的 ID，History 里没有它们，所以只对它们改用 lanePath 的哈希，其余 ID 保持原样。
+func (api *runtimeWorkflowAPI) laneKeyWithin(ctx workflowContext, kind string, limit int) string {
 	if api.laneCounters == nil {
 		api.laneCounters = make(map[string]int)
 	}
 	lanePath := ctx.lanePath
 	bucket := lanePath + "\x00" + kind // map 内部分桶键（\x00 不出现在返回的键里）
 	api.laneCounters[bucket]++
-	return fmt.Sprintf("%s#%s%d", lanePath, kind, api.laneCounters[bucket])
+	key := fmt.Sprintf("%s#%s%d", lanePath, kind, api.laneCounters[bucket])
+	if utf8.RuneCountInString(key) <= limit {
+		return key
+	}
+	sum := sha256.Sum256([]byte(lanePath))
+	return fmt.Sprintf("%x#%s%d", sum[:16], kind, api.laneCounters[bucket])
 }
+
+// maxRunScopedIDLength 是会接在 "<RunID>/" 之后的 ID 的上限：子 Workflow ID 与外部 Update 的缺省 UpdateID 都这样拼出，
+// 总长受 191 限制，RunID 是 36 个字符的 UUID。
+const maxRunScopedIDLength = protocol.MaxWorkflowIDLength - 37
 
 func (api *runtimeWorkflowAPI) registerActivityRoute(ref programpkg.ActivityRef) {
 	if api.activityQueue == nil {
@@ -421,6 +438,11 @@ func (api *runtimeWorkflowAPI) registerActivityCancel(ctx workflowContext, call 
 				return command.Type == history.CmdScheduleActivity && command.ActivityID == call.id
 			}) {
 				call.canceled = true
+				if call.scheduledEventID != 0 {
+					// 撤回的调用在重放中认领过同名的调度事件：那是之后复用这个 ActivityID 的调用的事件，还回队首。
+					e.unclaimedActivities[call.id] = append([]int64{call.scheduledEventID}, e.unclaimedActivities[call.id]...)
+					call.scheduledEventID = 0
+				}
 				if e.awaitingActivities[call.id] == call {
 					delete(e.awaitingActivities, call.id)
 				}
@@ -589,7 +611,7 @@ func (w workflowTime) String() string { return w.t.UTC().Format(time.RFC3339Nano
 
 // ExecuteChildWorkflow 的 args 是可选的 workflow.ChildWorkflowOptions；父关闭策略原样放进命令，由服务端校验。
 func (api *runtimeWorkflowAPI) ExecuteChildWorkflow(ctx workflowContext, workflowType string, input any, args ...any) types.Value {
-	childID := api.laneKey(ctx, "c")
+	childID := api.laneKeyWithin(ctx, "c", maxRunScopedIDLength)
 	e := api.executor
 	e.emitDebugEffect(executor.DebugEffect{
 		Kind:              "child-workflow",
@@ -662,8 +684,6 @@ func (api *runtimeWorkflowAPI) registerChildCancel(ctx workflowContext, childID 
 }
 
 func (api *runtimeWorkflowAPI) ContinueAsNew(ctx workflowContext, workflowType string, input any) error {
-	// replay 批产生的 CAN 进 replayCommands → canInReplay() 豁免比对（CAN 是唯一真实可达的
-	// 「replay 中跑到终态」形态）。
 	api.executor.emitCommand(history.Command{
 		Type:         history.CmdContinueAsNew,
 		WorkflowType: workflowType,

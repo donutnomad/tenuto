@@ -48,6 +48,7 @@ Trace 使用浏览器 WASM 对 Workflow Program 和 Event History 进行安全�
 - map、struct、slice 和 array 可以逐级展开。
 - 空 map、空 slice、nil 和基础类型保持叶子节点。
 - 闭包帧展示当前闭包内部变量。
+- 经指针引用到自身的结构体在再次出现处显示占位。
 - 字符串、数字、nil、变量名和类型使用不同语义颜色。
 
 ## Activity Calls 与 Attempts

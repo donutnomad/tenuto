@@ -175,7 +175,7 @@ return workflow.ContinueAsNew(ctx, "", state)
 
 ## Handler 缺失
 
-Update 到达时同名 Handler 还没有注册，这个 Update 排队等待：主流程在同一个 Workflow Task 里调用 `SetUpdateHandler` 注册它时，排队的 Update 立即执行（排在注册它的协程这次推进之后）。这个 Workflow Task 的所有协程都阻塞（或主流程返回）后仍没有注册时，Worker 用 `Failure{Type: "UnknownUpdate", Message: "no update handler registered for \"<name>\""}` 完成这个 Update，History 写入 `WorkflowUpdateCompleted`（failure）。调用端的 `handle.Get` 或 `WaitForStage=Completed` 得到 `*apperror.Error`，`Type()` 为 `UnknownUpdate`。
+Update 到达时同名 Handler 还没有注册，这个 Update 排队等待：主流程在同一个 Workflow Task 里调用 `SetUpdateHandler` 注册它时，注册的协程在这里让出，排队 Update 的 Handler 先运行到第一个阻塞点（或返回），注册的协程再继续，与 Temporal Go SDK 相同。这个 Workflow Task 的所有协程都阻塞（或主流程返回）后仍没有注册时，Worker 用 `Failure{Type: "UnknownUpdate", Message: "no update handler registered for \"<name>\""}` 完成这个 Update，History 写入 `WorkflowUpdateCompleted`（failure）。调用端的 `handle.Get` 或 `WaitForStage=Completed` 得到 `*apperror.Error`，`Type()` 为 `UnknownUpdate`。
 
 Handler 在主流程第一次阻塞之前注册，才能接到 Run 启动时就已到达的 Update。调用端和 Workflow 共享稳定的 Update Name。
 

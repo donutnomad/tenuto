@@ -156,6 +156,8 @@ export const COMMAND_EVENT_TYPES = new Set<string>([
   "markerRecorded",
   "childWorkflowStarted",
   "childWorkflowCancelRequested",
+  "signalExternalWorkflowInitiated",
+  "externalWorkflowUpdateInitiated",
   "workflowContinuedAsNew",
   "workflowCompleted",
   "workflowFailed",

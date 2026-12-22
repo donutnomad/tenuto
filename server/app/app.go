@@ -938,7 +938,7 @@ func taskQDialOptions(cfg TaskQTLSConfig, providers telemetry.Providers) ([]grpc
 		otelgrpc.WithTracerProvider(providers.TracerProvider),
 		otelgrpc.WithMeterProvider(providers.MeterProvider),
 		otelgrpc.WithPropagators(providers.Propagator),
-	))}
+	)), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(taskQMaxMessageBytes), grpc.MaxCallSendMsgSize(taskQMaxMessageBytes))}
 	if !cfg.Enabled {
 		return append(options, grpc.WithTransportCredentials(insecure.NewCredentials())), nil
 	}

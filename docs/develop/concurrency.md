@@ -201,6 +201,7 @@ sel.Select(ctx)
 规则：
 
 - `Select` 每次只执行一个 case。多个 case 同时就绪时按添加顺序取第一个。
+- 一条协程调用 `cancel()` 时，被取消的作用域里进入取消结果的 Future 立即就绪，在 `Select` 上等它的协程在同一个 Workflow Task 里醒来。
 - 有 `AddDefault` 且没有 case 就绪时，`Select` 立即执行 default 并返回；没有 default 时阻塞到某个 case 就绪。
 - `AddXxxFuture` 的第二个参数是对应原语返回的 Future 变量或其内联调用，种类与方法匹配。
 - 在回调里对 Future 调用 `Get` 取得结果或错误；`AddReceive` 的回调里调用 `ch.Receive` 取出值。`AddReceive` 命中时值已交给这个 Selector，排在 Channel 缓冲之前，回调里的 `Receive` 先取到它；回调没有取走时它留给下一个接收方。多个 Selector 等同一个 Channel 时每个被交付的值各排一项，每个值恰好被一个接收方取走。

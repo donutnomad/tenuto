@@ -17,7 +17,7 @@
 | `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
 | 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、同包函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
 
-v2 下「比较」一节的改写与「与 Go 的差异」表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
+v2 下「比较」一节的改写与「与 Go 的差异」的编号项（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
 
 v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m == nil` 按 Go 判定（`[]int{}`、`make([]int, 0)` 不等于 nil）；赋值、变量声明、`return`、实参、复合字面量元素与字段（含按位置的 struct 字面量 `Pair{nil, 2}`）、括号包裹的 `(nil)` 里的 `nil` 得到目标类型的 nil slice / nil map：`len` 为 0、可以 `append`、读 nil map 得到零值。nil 经 `any` 容器保持类型：装着 nil slice 的 `any` 不等于 nil。v1 保持原行为（该写法在 v1 下多数在运行期报 `[E_TYPE]`）。
 
@@ -197,6 +197,10 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
   - GD-6 指针放进 `any` 后比较、含指针字段的结构体比较按内容（Go 按地址）；`any` 里的指针指向含 slice、map 字段的结构体时 panic（Run Blocked）。直接比较指向 struct 的指针 `p == q`。
   - GD-7 解引用指向基础类型的指针 `*p`（来自载荷、字段或 map 的 `*int`）报 `[E_TYPE] ptr.deref expects pointer`，Run Blocked；改用值字段。
   - GD-8 指向基础类型的指针放进 `any` 后按指向的值处理：`x == 3`、`x.(int)` 成立，type switch 命中 `case int`（Go 命中 `case *int`）；不把这类指针放进 `any`。
+  - v1：struct 直接放进 `[]any`、`map[string]any` 后丢类型（`case Line` 不命中）；用 `[]Line`、`map[string]Line` 或 v2。
+  - v1：两个内容相同的 error 用 `==` 比较为 `true`。
+  - v1、v2：nil error 装进 `any` 后 `a.(error)` 成立（v1 的 `a == nil` 也为 `false`）；typed nil 指针装进 `any` 后 type switch 命中 `case nil`（Go 命中 `case *T`）。装进 `any` 之前先判 nil。
+  - v1、v2：Workflow 输入的 JSON 键区分大小写，不匹配的字段静默取零值（Go 的 `encoding/json` 不区分）。
 - Side Effect 与 Marker 的值经过 JSON 持久化，超过 2^53 的整数用字符串表示。
 
 ## 执行预算

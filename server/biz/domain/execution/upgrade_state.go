@@ -2,6 +2,7 @@ package execution
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -16,6 +17,7 @@ func (r *Run) RecordUpgradeFailure(candidate string, scheduledEventID int64, cau
 		return false
 	}
 	message := fmt.Sprintf("auto upgrade to %s failed at workflow task %d: %s: %s; retrying with backoff", candidate, scheduledEventID, cause, reason)
+	message = truncateRunError(message)
 	if r.UpgradeError == message {
 		return false
 	}
@@ -25,11 +27,23 @@ func (r *Run) RecordUpgradeFailure(candidate string, scheduledEventID int64, cau
 
 // MarkConfigError 记录确定性配置/契约/target 冲突并暂停该 Run，返回 Run 是否有改动。
 func (r *Run) MarkConfigError(message string) bool {
+	message = truncateRunError(message)
 	if r.ConfigError == message {
 		return false
 	}
 	r.setConfigError(message)
 	return true
+}
+
+// maxRunErrorChars 是 tenuto_runs.upgrade_error 与 config_error 的列宽（VARCHAR(1024)，按字符计）。
+const maxRunErrorChars = 1024
+
+func truncateRunError(message string) string {
+	message = strings.ToValidUTF8(message, "\uFFFD")
+	if chars := []rune(message); len(chars) > maxRunErrorChars {
+		return string(chars[:maxRunErrorChars-3]) + "..."
+	}
+	return message
 }
 
 // PauseRun 把确定性配置/契约/target 冲突写到 Run 上：任务不再派发，人工修复后由 set-policy 恢复。

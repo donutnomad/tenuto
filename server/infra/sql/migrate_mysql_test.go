@@ -214,3 +214,48 @@ func TestMigrateResumesAfterAFailedStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestMigrateResumesAfterTheFirstStatementFailed：第 1 条语句失败时迁移记录是 statements_applied=0；排除原因后再次
+// 执行沿用这条记录，从第 1 条续跑并记下应用的语句数。
+func TestMigrateResumesAfterTheFirstStatementFailed(t *testing.T) {
+	ctx := context.Background()
+	migrations, err := tenutosql.LoadMigrations("resume_first_test", fstest.MapFS{
+		"m/0001_two_steps.sql": {Data: []byte("INSERT INTO missing_table VALUES (1);\nCREATE TABLE second_table (id INT);\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := mysqltest.NewEmptyDB(t)
+	applied := func() (n int) {
+		t.Helper()
+		if err := db.Raw("SELECT statements_applied FROM "+tenutosql.MigrationTable+" WHERE component = ? AND version = 1", migrations.Component).Scan(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// 原因排除之前再次执行，仍然报第 1 条语句的错误。
+	for range 2 {
+		if _, _, err := migrations.Migrate(ctx, db, discard); err == nil || !strings.Contains(err.Error(), "statement 1 of 2") {
+			t.Fatalf("migrate with a failing first statement: %v", err)
+		}
+	}
+	if n := applied(); n != 0 {
+		t.Fatalf("statements_applied after the failure = %d, want 0", n)
+	}
+	if err := db.Exec("CREATE TABLE missing_table (id INT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	names, _, err := migrations.Migrate(ctx, db, discard)
+	if err != nil || !slices.Equal(names, []string{"0001_two_steps"}) {
+		t.Fatalf("resumed migrate: applied = %v, err = %v", names, err)
+	}
+	if n := applied(); n != 2 {
+		t.Fatalf("statements_applied = %d, want 2", n)
+	}
+	if !db.Migrator().HasTable("second_table") {
+		t.Fatal("second_table was not created")
+	}
+	if _, err := migrations.Check(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+}

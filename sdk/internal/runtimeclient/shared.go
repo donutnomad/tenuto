@@ -157,6 +157,10 @@ func runtimePost(ctx context.Context, client *http.Client, baseURL, path, apiNam
 		return &transportError{err: err}
 	}
 	defer httpResp.Body.Close()
+	if final := httpResp.Request; final != nil && final.Method != http.MethodPost {
+		// 301/302/303 重定向把 POST 换成 GET，请求体没有送到 Server；307/308 保留方法与请求体，照常处理。
+		return fmt.Errorf("%s: request was redirected to %s as %s, so its body never reached the server; check the gateway in front of it", apiName, final.URL.Redacted(), final.Method)
+	}
 	if httpResp.StatusCode == http.StatusNoContent {
 		return protocol.ErrTaskPollTimeout
 	}
@@ -182,6 +186,9 @@ func runtimePost(ctx context.Context, client *http.Client, baseURL, path, apiNam
 		return &transportError{err: fmt.Errorf("%s: HTTP %d with empty body: %w", apiName, httpResp.StatusCode, io.ErrUnexpectedEOF)}
 	}
 	if resp == nil {
+		if !json.Valid(data) {
+			return fmt.Errorf("%s: HTTP %d with a non-JSON body; check the gateway in front of the server", apiName, httpResp.StatusCode)
+		}
 		return nil
 	}
 	// 应答里的用户载荷（Activity 输入、心跳详情、Query 结果、Update 结果、History）保留数字的精确值。

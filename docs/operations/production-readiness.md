@@ -15,7 +15,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 | Workflow 状态转换 | 每次转换恰好提交一次：History 追加与 mutable state 在同一个事务提交；写事务先以 `SELECT ... FOR UPDATE` 锁住 Run 的 execution state 行再判定，多个副本处理同一个 Run 时由行锁互斥；Workflow Task、Activity、Timer、Child 的关闭按 first-wins 生效，旧 Attempt 与旧任务由 generation stamp 拦下 | [原子边界](/reference/data-model#原子边界)、[幂等](/reference/data-model#幂等)、[Server 副本](/deploy/production#server-副本) |
 | 确定性重放 | Workflow 代码由 History 重放得到同一命令序列；改变命令序列的修改由 `GetVersion` 或 `pinned` 保护，失配时 Run 进入 Blocked State，修复后继续 | [确定性约束](/develop/determinism)、[Event History 与重放](/concepts/event-history) |
 | 升级兼容 | `pinned` 的 Run 固定启动时的 Program；`auto_upgrade` 的 Run 在 Workflow Task 边界换到 latest，换版前检查 History 里已有的载荷能否被 latest 的类型读回，读不回时以 `ConfigError` 暂停而不换版。Schema 迁移只向前，每个迁移保持上一个版本的 Server 可用 | [Run 版本策略](/develop/versioning#run-版本策略)、[换版前的载荷检查](/develop/versioning#换版前的载荷检查)、[数据库 Schema](/deploy/server#数据库-schema) |
-| 保留期回收 | 开启 `WORKFLOW_RETENTION` 后，GC leader 回收终态满保留期的整棵 History tree，孤儿兜底扫描回收主路径够不到的残留 | [Retention GC](/reference/configuration#retention-gc)、[保留期回收](/operations/capacity-limits#保留期回收) |
+| 保留期回收 | 开启 `WORKFLOW_RETENTION` 后，GC leader 回收终态满保留期的整棵 History tree，孤儿兜底扫描回收主路径够不到的残留。开启之前已经关闭的 Run 不会被回收 | [Retention GC](/reference/configuration#retention-gc)、[保留期回收](/operations/capacity-limits#保留期回收) |
 
 ### 故障时的行为
 
@@ -69,7 +69,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 | ID | 场景 | 结果 |
 | --- | --- | --- |
 | B1 | `tenuto-cluster bench` 闭环并发 10，Workflow = 3 个零耗时 Activity + 100 ms Timer，`dc4a3e45`，3 副本、2 Worker，远程 MySQL 8.0.43（只有 Tenuto 在连） | 856 个 Workflow 全部完成，无错误；集群合计约 14 Workflow/s（约 113 task/s）；完成延迟 p50 0.58 s、p95 1.0 s、p99 1.6 s、最大 3.1 s；副本 CPU 平均 72–78%（峰值约 100–108%），RSS 峰值 61 MiB；MySQL 全局计数约 430 条语句/Workflow（计数器是服务端全局的，包含工具自己的核对与采样查询）。早先版本在另一套 MySQL 环境里测得约 25 Workflow/s、每个 Workflow 约 256 条语句，两次的 MySQL 与网络环境不同，不能直接比较吞吐 |
-| B2 | 保留期回收吞吐（MySQL 门控的 `TestRetentionGCThroughput`） | 约每分钟 10 600 棵 tree，每棵 16 条语句 |
+| B2 | 保留期回收吞吐（MySQL 门控的 `TestRetentionGCThroughput`） | 约每分钟 10 600 棵 tree，每棵 19 条语句 |
 
 ### 浸泡
 

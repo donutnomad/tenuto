@@ -55,7 +55,7 @@ HTTP：`list` / `start-batch` 的 `filter.search_attributes` 写 `{"TemporalSche
 | `handle.Update(ctx, client.ScheduleUpdateOptions{...})` | 修改；字段是指针，只改非 nil 的：`Description`、`CronExpression`、`TimeZone`、`Args`、`OverlapPolicy`、`CatchupWindow` |
 | `handle.Pause(ctx)` | 暂停：清空下一次触发时间，已启动的 Run 继续 |
 | `handle.Unpause(ctx)` | 恢复：从当前时间重新计算下一次触发 |
-| `handle.Trigger(ctx) (client.WorkflowRun, error)` | 立即触发一次；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 `client.ErrConflict`（`previous scheduled run is still running`，HTTP 409）；不改变 `next_run_at`，同一秒内重复触发返回同一个 Run |
+| `handle.Trigger(ctx) (client.WorkflowRun, error)` | 立即触发一次；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 `client.ErrConflict`（`previous scheduled run is still running`，HTTP 409）；不改变 `next_run_at`，同一秒内重复触发返回同一个 Run；`SKIP` 下与到期触发恰好同时发生时可能各启动一个 Run |
 | `handle.Delete(ctx)` | 删除；已有 Run 保留 |
 | `c.ScheduleClient().List(ctx, client.ScheduleListOptions{WorkflowType, Paused, Offset, Limit})` | 列表；`Paused` 是 `*bool` |
 

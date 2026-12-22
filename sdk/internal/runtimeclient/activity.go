@@ -2,6 +2,7 @@ package runtimeclient
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -86,7 +87,15 @@ func (c *ActivityRuntimeHTTPClient) FailActivityTask(ctx context.Context, task p
 	if err != nil {
 		return err
 	}
-	return c.post(ctx, runtimeapi.ActivityRuntimeFailPath, runtimeapi.ActivityRuntimeFailRequest{ActivityRuntimeTaskRequest: activityTaskRequest(token, task), Failure: &failure}, nil)
+	report := func(failure protocol.Failure) error {
+		return c.post(ctx, runtimeapi.ActivityRuntimeFailPath, runtimeapi.ActivityRuntimeFailRequest{ActivityRuntimeTaskRequest: activityTaskRequest(token, task), Failure: &failure}, nil)
+	}
+	err = report(failure)
+	if errors.Is(err, protocol.ErrPayloadTooLarge) {
+		// 失败本身超过请求体上限：保留决定重试的 Type 与 NonRetryable，去掉 details 与 cause，截短 message 后再报一次。
+		return report(protocol.Failure{Message: truncateFailureMessage(failure.Message), Type: failure.Type, NonRetryable: failure.NonRetryable})
+	}
+	return err
 }
 
 // ReleaseActivityTask 交还因 Worker 停止而没有结果的 attempt，Server 以同一个 attempt 重新派发。
@@ -106,4 +115,13 @@ func (c *ActivityRuntimeHTTPClient) post(ctx context.Context, path string, req a
 // activityTaskRequest 是 Activity 调用的寻址部分：token 与 Worker 身份，不附带任务载荷。
 func activityTaskRequest(token protocol.TaskToken, task protocol.Task) runtimeapi.ActivityRuntimeTaskRequest {
 	return runtimeapi.ActivityRuntimeTaskRequest{TaskToken: token, WorkerIdentity: task.WorkerIdentity, WorkerBuildID: task.WorkerBuildID}
+}
+
+const maxTruncatedFailureMessage = 4 << 10
+
+func truncateFailureMessage(message string) string {
+	if len(message) <= maxTruncatedFailureMessage {
+		return message
+	}
+	return strings.ToValidUTF8(message[:maxTruncatedFailureMessage], "") + "... (truncated)"
 }

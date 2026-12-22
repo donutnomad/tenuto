@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/gsql"
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
@@ -45,7 +46,7 @@ func scheduleToRow(sch *schedule.Schedule) (*SchedulePO, error) {
 func rowToSchedule(row *SchedulePO) (*schedule.Schedule, error) {
 	var input map[string]any
 	if len(row.InputJSON) > 0 {
-		if err := json.Unmarshal(row.InputJSON, &input); err != nil {
+		if err := jsonvalue.Unmarshal(row.InputJSON, &input); err != nil {
 			return nil, fmt.Errorf("schedule unmarshal input: %w", err)
 		}
 	}

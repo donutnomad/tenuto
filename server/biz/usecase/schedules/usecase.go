@@ -101,15 +101,8 @@ func (u *UseCase) List(filter ListFilter) (ListResult, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	offset := filter.Offset
-	if offset > total {
-		offset = total
-	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	return ListResult{Items: items[offset:end], Total: total}, nil
+	offset := min(max(filter.Offset, 0), total)
+	return ListResult{Items: items[offset : offset+min(limit, total-offset)], Total: total}, nil
 }
 
 // Trigger 立即触发一次，同样遵守 Overlap Policy：SKIP 下上一次触发的 Run 仍在运行时返回 schedule.ErrOverlapSkipped。

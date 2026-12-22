@@ -193,6 +193,14 @@ describe("buildCausalMaps", () => {
     expect(buildCausalMaps(history).sourceWft).toEqual({ 8: 7, 9: 7, 15: 13 })
   })
 
+  it.each(["signalExternalWorkflowInitiated", "externalWorkflowUpdateInitiated"])("links %s to the preceding workflowTaskCompleted", (type) => {
+    const events = [
+      { id: 4, timestamp: "", workflowTaskCompleted: {} },
+      { id: 5, timestamp: "", [type]: {} },
+    ] as unknown as Event[]
+    expect(buildCausalMaps(events).sourceWft[5]).toBe(4)
+  })
+
   it("links update completion to its accepted event", () => {
     expect(buildCausalMaps(history).updateAccepted).toEqual({ 14: 10 })
   })

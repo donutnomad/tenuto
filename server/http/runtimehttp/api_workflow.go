@@ -220,6 +220,7 @@ type workflowEngine interface {
 	ResetWorkflow(ctx context.Context, req execution.ResetWorkflowRequest) (string, error)
 	ResetActivity(namespace, runID, activityID string, opts execution.ResetActivityOptions) error
 	SetRunPolicy(ctx context.Context, namespace, runID, policy string) (*execution.Run, error)
+	CheckRunAddress(namespace, workflowID, runID string) error
 	DispatchPendingTasks(ctx context.Context) (dispatch.WorkflowDispatchResult, error)
 	RegisterActivityWorkerVersion(ctx context.Context, worker protocol.ActivityWorkerVersion) error
 	HeartbeatActivityWorkerVersionInNamespace(ctx context.Context, namespace, identity, buildID string) error
@@ -339,6 +340,9 @@ func (a *workflowRuntimeHTTPAPI) SetWorkerTarget(ctx *gin.Context, req runtimeap
 }
 
 func (a *workflowRuntimeHTTPAPI) SetRunPolicy(ctx *gin.Context, req runtimeapi.WorkflowRuntimeSetRunPolicyRequest) (*runtimeapi.Run, error) {
+	if err := a.checkRunAddress(req.Namespace, req.WorkflowID, req.RunID); err != nil {
+		return nil, err
+	}
 	return runWithErrToWire(a.engine.SetRunPolicy(ctx.Request.Context(), req.Namespace, req.RunID, req.Policy))
 }
 
@@ -386,6 +390,9 @@ func (a *workflowRuntimeHTTPAPI) WaitClosed(ctx *gin.Context, req runtimeapi.Wor
 }
 
 func (a *workflowRuntimeHTTPAPI) GetConfig(ctx *gin.Context, req runtimeapi.WorkflowRuntimeRunRequest) (*program.WorkflowConfig, error) {
+	if err := a.checkRunAddress(req.Namespace, req.WorkflowID, req.RunID); err != nil {
+		return nil, err
+	}
 	return a.runs.GetWorkflowConfig(req.Namespace, req.RunID, req.ProgramVersion)
 }
 
@@ -600,11 +607,17 @@ func (a *workflowRuntimeHTTPAPI) Reset(ctx *gin.Context, req runtimeapi.Workflow
 	if err := reset.Validate(); err != nil {
 		return runtimeapi.WorkflowRuntimeResetResponse{}, err
 	}
+	if err := a.checkRunAddress(req.Namespace, req.WorkflowID, req.RunID); err != nil {
+		return runtimeapi.WorkflowRuntimeResetResponse{}, err
+	}
 	runID, err := a.engine.ResetWorkflow(ctx.Request.Context(), reset)
 	return runtimeapi.WorkflowRuntimeResetResponse{RunID: runID}, err
 }
 
 func (a *workflowRuntimeHTTPAPI) ResetActivity(ctx *gin.Context, req runtimeapi.WorkflowRuntimeResetActivityRequest) (runtimeapi.RuntimeOKResponse, error) {
+	if err := a.checkRunAddress(req.Namespace, req.WorkflowID, req.RunID); err != nil {
+		return runtimeOK(err)
+	}
 	return runtimeOK(a.engine.ResetActivity(req.Namespace, req.RunID, req.ActivityID, execution.ResetActivityOptions{
 		ResetHeartbeat: req.ResetHeartbeat,
 		Reason:         req.Reason,
@@ -632,6 +645,18 @@ func (a *workflowRuntimeHTTPAPI) ListNamespaces(ctx *gin.Context) (runtimeapi.Na
 }
 
 func (a *workflowRuntimeHTTPAPI) ActivityStates(ctx *gin.Context, req runtimeapi.WorkflowRuntimeRunRequest) ([]*runtimeapi.ActivityState, error) {
+	if err := a.checkRunAddress(req.Namespace, req.WorkflowID, req.RunID); err != nil {
+		return nil, err
+	}
 	states, err := a.runs.GetActivityStates(req.Namespace, req.RunID)
 	return mapSlice(states, activityStateToWire), err
+}
+
+// checkRunAddress 校验同时给了 workflow_id 与 run_id 的请求：Run 不属于这个 Workflow ID 时返回 run not found。
+// Run 的 Workflow ID 建好后不变，校验不需要与后续操作在同一把锁里。
+func (a *workflowRuntimeHTTPAPI) checkRunAddress(namespace, workflowID, runID string) error {
+	if workflowID == "" || runID == "" {
+		return nil
+	}
+	return a.engine.CheckRunAddress(namespace, workflowID, runID)
 }

@@ -8,7 +8,7 @@ status: Stable
 
 <FeatureStatus status="Stable" />
 
-Run 列表是生产诊断的第一入口。建议先按 Namespace、Workflow Type、状态和 Search Attributes 缩小范围，再进入 Run Detail。
+Run 列表是生产诊断的第一入口。建议先按 Namespace、状态、Workflow ID 和 Schedule 缩小范围，再进入 Run Detail。
 
 ## 启动 Run
 

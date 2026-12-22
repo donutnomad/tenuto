@@ -4,7 +4,7 @@ import { useState, useCallback, type ReactNode } from "react"
 import { useParams } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
-import { api, errorMessage } from "@/lib/api"
+import { api, errorMessage, RawJSON } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { Schedule, CreateScheduleRequest } from "@/lib/types"
 import { REFRESH_INTERVAL_LIST } from "@/lib/constants"
@@ -182,10 +182,11 @@ export default function SchedulesPage() {
       return
     }
 
-    let parsedInput: Record<string, unknown> | undefined
+    let input: RawJSON | undefined
     if (inputJson.trim()) {
       try {
-        parsedInput = JSON.parse(inputJson)
+        JSON.parse(inputJson)
+        input = new RawJSON(inputJson)
       } catch {
         setCreateError("Input must be valid JSON")
         return
@@ -205,7 +206,7 @@ export default function SchedulesPage() {
       const created = await api.createSchedule({
         ...form,
         namespace,
-        input: parsedInput,
+        input,
         catchup_window: catchupWindowNs,
       })
       setActionError(null)

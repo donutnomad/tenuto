@@ -72,7 +72,11 @@ func (api *runtimeWorkflowAPI) SignalExternalWorkflow(ctx workflowContext, workf
 
 // UpdateWithStartWorkflow 产 CmdUpdateWithStartWorkflow：args 按 handler 的业务参数顺序各编成一个 payload。
 func (api *runtimeWorkflowAPI) UpdateWithStartWorkflow(ctx workflowContext, opts workflow.UpdateWithStartWorkflowOptions, updateName string, args ...any) types.Value {
-	id := api.laneKey(ctx, "x")
+	limit := protocol.MaxActivityIDLength
+	if opts.UpdateID == "" {
+		limit = maxRunScopedIDLength // Server 用 "<RunID>/<ExternalID>" 作 UpdateID
+	}
+	id := api.laneKeyWithin(ctx, "x", limit)
 	command := history.Command{
 		Type: history.CmdUpdateWithStartWorkflow, ExternalID: id, Name: updateName,
 		TargetWorkflowID: opts.WorkflowID, WorkflowType: opts.WorkflowType,

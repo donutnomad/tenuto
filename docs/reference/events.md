@@ -44,7 +44,7 @@ Event 是已经发生并提交的事实。每个 Run/Branch 的 Event ID 从 1 �
 | `ActivityFailed` | Call 重试耗尽终态 |
 | `ActivityReset` | 人工 Reset 审计与 Heartbeat 策略 |
 | `ActivityCancelRequested` | Workflow 请求取消这个 Activity（`RequestCancelActivity` 命令事件）：activityId、scheduledEventId |
-| `ActivityCancelled` | Activity 按取消结束的终态：取消时尚未开始（与请求同事务写入），或 Worker 确认取消；包含 cancelRequestedEventId、attempt 与 Activity 确认取消时的 details |
+| `ActivityCancelled` | Activity 按取消结束的终态：取消时尚未开始（与请求同事务写入；同一个 Workflow Task 以完成、取消或 Continue-As-New 结束 Run 时不写），或 Worker 确认取消；包含 cancelRequestedEventId、attempt 与 Activity 确认取消时的 details |
 
 Heartbeat 不写 History（与 Temporal 相同）：最后一次心跳的详情与时间记在 Activity 状态里（`activity-states` 的 `lastHeartbeat`、`lastHeartbeatAt`），Heartbeat 超时从这个时间起算；Attempt 超时时详情随 `ActivityTimedOut` 写入 History。
 

@@ -256,10 +256,9 @@ func W(ctx workflow.Context, input map[string]any) error {
 	}
 }
 
-// Edge Case (T12): ContinueAsNew 在 replay 批产生 → CAN 豁免触发、比对整体跳过、不误报。
-// （「重放已完成 run」的 Complete/Fail/Cancel 形态在 Execute 入口被 terminated 短路到不了
-// matcher；CAN 不置 terminated，是唯一真实可达的豁免路径。）
-func TestReplayMatch_CANInReplay_Exempt(t *testing.T) {
+// 已提交的 Workflow Task 没有以 ContinueAsNew 结束（那样的 Run 不会再有 Workflow Task），代码却在重放中执行到它：
+// 按非确定性报错。
+func TestReplayMatch_CANInCommittedTask(t *testing.T) {
 	const srcCAN = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -270,12 +269,8 @@ func W(ctx workflow.Context, input map[string]any) error {
 }
 `
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
-	// 历史含 WFTC 分界 → 批1 replay。replay 批中代码即跑到 CAN（进 replayCommands）——
-	// 历史命令事件与 replayCommands 天然不对称（CAN 命令无对应命令事件），若无豁免必误报 extra。
 	_, err := probeExecFix(t, srcCAN, []history.Event{started, wftc(2)})
-	if err != nil {
-		t.Fatalf("CAN-in-replay 应豁免比对, got %v", err)
-	}
+	assertNonDeterministic(t, err, "ContinueAsNew")
 }
 
 // Happy Path (T7，取代旧 T14 整体豁免): update 命令纳入比对后不误报——handler 协程在 replay 批

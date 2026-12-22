@@ -110,6 +110,11 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 	if err != nil {
 		return WorkflowTaskCompletionResult{}, err
 	}
+	// 完成、取消与 continue-as-new 的关闭事件已经随命令事件写入，之后不能再追加 ActivityCancelled：同批请求取消的
+	// Activity 由关闭 Run 时的清理收掉。FailWorkflow 的关闭事件由调用方随后追加，不在此列。
+	closedByCommands := slices.ContainsFunc(commit.Commands, func(command history.Command) bool {
+		return command.Type.ClosesWorkflow() && command.Type != history.CmdFailWorkflow
+	})
 	for _, action := range actions {
 		i, command := action.Index, action.Command
 		if command.Type == history.CmdFailWorkflow {
@@ -166,6 +171,9 @@ func CommitWorkflowTask(tx ExecutionTx, commit WorkflowTaskCommit) (WorkflowTask
 				UpdatedAt:        now,
 			})
 		case history.CmdRequestCancelActivity:
+			if closedByCommands {
+				continue
+			}
 			var cancelled bool
 			scheduledEventID := commit.CommandEvents[action.EventIndex].ActivityCancelRequested.ScheduledEventID
 			cancelled, err = requestActivityCancellation(tx, commit, scheduledEventID, inserted.EventID)

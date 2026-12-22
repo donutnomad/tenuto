@@ -23,7 +23,7 @@ Workflow 函数体由翻译器 go2wlang 转成 WLang，再由 Worker 里的解�
 | `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
 | 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、同包函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
 
-v2 下「比较」一节的改写与「与 Go 的差异」表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
+v2 下「比较」一节的改写与「与 Go 的差异」的编号表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。编号表之后另列的几项按各自的「级别」列。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
 
 v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m == nil` 按 Go 判定（`[]int{}`、`make([]int, 0)` 不等于 nil）；赋值、变量声明、`return`、实参、复合字面量元素与字段（含按位置的 struct 字面量 `Pair{nil, 2}`）、括号包裹的 `(nil)` 里的 `nil` 得到目标类型的 nil slice / nil map：`len` 为 0、可以 `append`、读 nil map 得到零值。nil 经 `any` 容器保持类型：装着 nil slice 的 `any` 不等于 nil。v1 保持原行为（该写法在 v1 下多数在运行期报 `[E_TYPE]`）。
 
@@ -288,6 +288,16 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | GD-6 | 指针放进 `any` 后比较，或比较含指针字段的结构体 | 按地址 | 按指向的内容；`any` 里的指针指向含 slice、map 字段的结构体时 panic（`workflow_panic`，Run Blocked） | 直接比较指向 struct 的指针 `p == q` |
 | GD-7 | 解引用指向基础类型的指针：`*p`（`p` 来自载荷、结构体字段或 map 的值，例如字段 `Count *int`） | 得到指向的值 | `[E_TYPE] ptr.deref expects pointer`，Workflow Task 以 `workflow_panic` 失败，Run Blocked | 改用值字段；需要区分「未设置」时用指向 struct 的指针，或另加一个 `bool` 字段 |
 | GD-8 | 指向基础类型的指针放进 `any`：`var x any = in.Count`（`Count *int`） | `x.(*int)` 成立，`x == 3`、`x.(int)` 不成立，type switch 命中 `case *int` | 按指向的值处理：`x == 3`、`x.(int)`、`x.(int64)` 成立，type switch 命中 `case int`；存进 `map[string]any`、`[]any` 后 `x.(*int)` 不成立 | 不把这类指针放进 `any` |
+
+下面几种写法的结果同样与 Go 不同，生成期不报错：
+
+| 写法 | Go | 解释器 | 级别 | 改写 |
+| --- | --- | --- | --- | --- |
+| struct 直接放进 `[]any`、`map[string]any`：`[]any{Line{}}`、`append(items, l)`、`m["a"] = l`，之后断言或 type switch | 保留类型，`case Line` 命中 | 丢失类型名，`case Line` 不命中；comma-ok 断言失败后读结果的字段报 `[E_SYMBOL]`，Run Blocked | v1 | 用 `[]Line`、`map[string]Line`，或改用 v2 |
+| 两个内容相同的 error 比较：`fmt.Errorf("timeout") == fmt.Errorf("timeout")` | `false` | `true` | v1 | 比较 `Error()` 文本或错误类型，或改用 v2 |
+| nil error 装进 `any`：`var a any = f()`（`f` 返回 nil `error`） | `a == nil` 为 `true`，`a.(error)` 不成立 | v1：`a == nil` 为 `false`，`a.(error)` 成立；v2：`a == nil` 为 `true`，`a.(error)` 成立 | v1、v2 | 在装进 `any` 之前判断 `err == nil` |
+| typed nil 指针装进 `any` 后做 type switch：`var p *Line; var a any = p` | 命中 `case *Line` | 命中 `case nil` | v1、v2 | 在装进 `any` 之前判断 `p == nil` |
+| Workflow 输入的 JSON 键与字段名大小写不同：`{"name":"a","ID":7}` 解进字段 `Name` 与 `json:"id"` | 匹配（键不区分大小写） | 不匹配，字段静默取零值 | v1、v2 | 调用方按字段名或 `json` tag 原样给键 |
 
 ## 执行预算
 

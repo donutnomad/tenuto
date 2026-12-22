@@ -278,6 +278,67 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - SQL 错误记 `ERROR`、超过 200 ms 的查询记 `WARN`，消息都是 `SQL executed`，SQL 在 `trace.sql` 字段，只带占位符、不带参数值。按 gorm 原文本格式（`[200.123ms] [rows:1] SELECT ...`）匹配的日志告警需要改为匹配这条 JSON 记录。
 - 经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄不变，仍用调用方的 gorm Logger。嵌入服务传入 Logger 的写法见[部署 Tenuto Server](/deploy/server#嵌入其他-go-服务)。
 
+### v1.2.8（无迁移）
+
+没有 schema 迁移。升级顺序同上文：先全部 Server，再独立部署的 Workflow Worker，然后是使用 Client 的业务服务与 Activity Worker，最后是配套的 Console 与 replay WASM。下面几项修复改变了 Workflow 代码的重放结果，升级 Workflow Worker 之前先处理存量 Run。
+
+#### 改变重放结果的修复
+
+没有兼容开关。升级时还没结束、History 里已经走过下面写法的 Run，在 v1.2.8 上重放时报非确定性错误：Workflow Task 失败，Run 显示 Blocked 并按退避重试，不再前进。内嵌部署里 Workflow Worker 就是 Server 副本。已经结束的 Run 不受影响。
+
+| 写法 | 修复后的行为 |
+| --- | --- |
+| Update 在 Workflow 登记它的 Handler 之前到达（`UpdateWithStart` 启动的 Run，或启动后第一个 Workflow Task 之前发来的 Update），主流程与 Handler 在同一个 Workflow Task 里都发出命令（Activity、Timer、子 Workflow 等） | `SetUpdateHandler` 处先运行排队的 Handler 到第一个阻塞点，主流程再继续，命令顺序改变 |
+| 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
+| Activity（或子 Workflow、外部操作）的结果与 Run 的取消请求落在同一个 Workflow Task、结果在前，代码用 `Selector` 同时等这个 Future 与 `ctx.Done()` | 选中已完成的 Future |
+
+处理办法：
+
+- **升级前**：按源码找出命中上表的 Workflow，让它们运行中的 Run 在旧版本上结束后再升级。Tenuto 没有对存量 History 做命令比对的现成命令，Query 与 Console Trace 的重放不做这项比对。
+- **新旧 Worker 不混跑**：滚动升级期间同一个 Run 的 Workflow Task 会在两种 Worker 之间切换，新启动的 Run 也可能命中。先停掉全部旧 Workflow Worker 再启动新的（内嵌部署是一次性替换全部 Server 副本），或在低峰一次性替换。停机期间 Workflow Task 留在队列里。
+- **已经停住的 Run**：用 [Reset](/operations/reset) 回到第一个 Workflow Task，或终止后重新启动。
+
+  ```go
+  newRunID, err := c.ResetWorkflowExecution(ctx, client.ResetWorkflowExecutionOptions{
+      WorkflowID: workflowID,
+      RunID:      runID,
+      Reason:     "v1.2.8 replay mismatch",
+      ResetType:  client.ResetTypeFirstWorkflowTask,
+      RequestID:  "v128-" + runID,
+  })
+  ```
+
+  Reset 创建新 Run 并终止原 Run，第一个 Workflow Task 之后的步骤全部重新执行：Activity、子 Workflow、发往其他 Workflow 的 Signal 与 Update 都会再发生一次，执行前确认它们幂等。外部发来的 Signal 与 Update 缺省重新应用到新 Run。
+
+回滚到 v1.2.7 有同样的问题：在 v1.2.8 上走过上表写法的 Run，以及用过超长缺省 ID（见下文修复列表）的 Run，在 v1.2.7 上重放失败。
+
+#### 对外行为变化
+
+| 变化 | 生效于 | 要做的动作 |
+| --- | --- | --- |
+| Update 结果与应用错误 details 解进 `any`、`map[string]any`、嵌套 map、命名 map 类型时，整数是 `int64`（超过 `int64` 的是 `uint64`），之前是 `float64` 或 `json.Number` | 业务服务升级 SDK | 把 `.(float64)`、`.(json.Number)` 断言改为 `.(int64)` |
+| `reset`、`reset-activity`、`set-policy`、`activity-states`、`get-config` 同时给出 `workflow_id` 与 `run_id` 而两者不匹配时返回 404，不再对 `run_id` 执行 | Server；Go SDK 调用方同时要升级 SDK（旧 SDK 在给了 `RunID` 时不发送 `workflow_id`） | 修正配错 ID 的调用方 |
+| `start-batch` 请求体里有不认识的字段（例如 `filter.workflow_type`）时返回 400，之前忽略该字段、按其余条件执行 | Server | 去掉多余字段；过滤条件见 [Batch Operation](/operations/batch-operations#选择哪些-run) |
+| 网关用 301 / 302 / 303 把 SDK 的请求重定向成 GET 时，SDK 返回错误；不带返回体的调用收到非 JSON 的 2xx 应答时也返回错误。之前 `Signal`、`Cancel`、`Terminate` 等返回成功而请求没有送达 | 业务服务与 Worker 升级 SDK | 检查网关的认证配置 |
+| 取消排队中或退避中的 Activity、并在同一个 Workflow Task 里以完成、取消或 Continue-As-New 结束 Run 时，History 有 `ActivityCancelRequested`，没有 `ActivityCancelled` | Server | 依赖这个事件的读取方改看 Run 的终态 |
+| 原来无提示卡住的 Run（代码改动后重放走到 `ContinueAsNew`）显示非确定性错误 | Workflow Worker | 按[确定性约束](/develop/determinism)修复代码 |
+| 排队或退避中的 Activity 让取消无法生效的 Run，升级后自动以 canceled 结束 | Server | 无 |
+
+#### 其他修复
+
+- `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
+- 对已请求过取消的 Run 只按 Workflow ID 重复取消时，History 多记 `WorkflowCancellationRequested`。
+- MySQL 后端的 Schedule 输入里超过 2^53 的整数在触发时变成别的值；Console 的 Start、Signal、Schedule、Query 表单提交时改掉这类整数。已经启动的 Run 保留原来的输入。
+- 超出 64 位整数范围、绝对值小于 1e21 的整数值 `float64`（例如 Activity 结果里的 `1e20`）编码失败，Activity 反复执行。
+- UpdateID 接近 191 字符时，Handler 里 Activity、Timer、子 Workflow 等的缺省 ID 超长，Workflow Task 反复失败。超长的缺省 ID 现在用协程路径的哈希代替路径部分。
+- 用显式 `ActivityID` 调度、撤回后在同一个 Workflow Task 里复用这个 ID 时，冷重放卡住。
+- MySQL + TaskQ 下 Activity 输入加心跳详情超过 4 MiB 时重试任务投不出去，Run 一直 running。TaskQ 单条消息上限现在是 16 MiB；外置 matching 要做同样配置，见[容量限制](/operations/capacity-limits#载荷大小)。
+- 超过 4 MiB 的 Activity 失败上报被丢弃，或 detail 不能编码成 JSON 时丢失 `Type` 与 `NonRetryable`，不可重试的失败因此重跑。现在去掉 details 与 cause 后上报，见[容量限制](/operations/capacity-limits#载荷大小)。
+- 超过 1024 字符的换版失败原因与配置错误写不进数据库，现在截短保存。
+- 迁移的第一条语句失败后 `tenuto-server migrate` 无法续跑。
+- `list-schedules` 给负的 `offset` 或超大的 `limit` 时应答 500。
+- Console Trace 里结构体变量显示 `{}`、超过 2^53 的整数走错分支；Event History 里外部 Signal / Update 事件缺少来源 Workflow Task 链接。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

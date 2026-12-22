@@ -199,7 +199,7 @@ if err != nil {
 - Handler 属于 Workflow 代码，遵守全部确定性规则；可以用 `Await`、桥、Activity Future、Timer、Channel、Selector、`workflow.Go`。
 - Handler 在 `update:<UpdateID>` 协程里执行。调度同 Temporal Go SDK 的 `SDKPriorityUpdateHandling`：同一个 Workflow Task 里到达的 Update，Handler 先于主流程与 `workflow.Go` 协程运行（到第一个阻塞点）；多个 Update 按 Accepted 事件顺序执行；Signal 没有 Handler 协程，同批 Signal 由等待它的协程之后取走。冷重放、sticky 与 Query 顺序相同。
 - 所以“Handler 里 `inflight++`、主流程 `Await(inflight == 0)` 后 Continue-As-New / 返回”成立：同批到达的 Update 在主流程检查条件前已计入。
-- Update 到达时 Handler 未注册：排队，主流程在同一个 Workflow Task 里注册时立即执行；这个 Workflow Task 结束仍未注册则以 `UnknownUpdate` 失败。
+- Update 到达时 Handler 未注册：排队，主流程在同一个 Workflow Task 里注册时，注册的协程让出，排队的 Handler 先运行到第一个阻塞点，注册的协程再继续（v1.2.8 起）；这个 Workflow Task 结束仍未注册则以 `UnknownUpdate` 失败。
 - `SetUpdateHandler` 是处理 Update 的唯一方式。
 
 等待主流程推进后再返回（Update-With-Start 的典型用法）：

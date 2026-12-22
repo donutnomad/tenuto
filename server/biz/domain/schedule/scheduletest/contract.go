@@ -2,6 +2,7 @@
 package scheduletest
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 // RunRepositoryContract 对 newRepo 返回的实现运行仓储契约；每个子测试拿到一个空仓储。
 func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) schedule.Repository) {
 	t.Run("RoundTrip", func(t *testing.T) { testRoundTrip(t, newRepo(t)) })
+	t.Run("LargeIntegerInput", func(t *testing.T) { testLargeIntegerInput(t, newRepo(t)) })
 	t.Run("GetAndDeleteMissing", func(t *testing.T) { testGetAndDeleteMissing(t, newRepo(t)) })
 	t.Run("CreateDuplicate", func(t *testing.T) { testCreateDuplicate(t, newRepo(t)) })
 	t.Run("ListSchedulesByNamespace", func(t *testing.T) { testListSchedulesByNamespace(t, newRepo(t)) })
@@ -46,6 +48,27 @@ func newTestSchedule(id, namespace, workflowType, cron string) *schedule.Schedul
 		NextRunAt:      &nextRunAt,
 		CreatedAt:      now,
 		UpdatedAt:      now,
+	}
+}
+
+func testLargeIntegerInput(t *testing.T, store schedule.Repository) {
+	// Edge Case: 超过 2^53 的整数读回后不变
+	sch := newTestSchedule("sch-bigint", "default", "wf", "* * * * *")
+	sch.Input = map[string]any{"a": int64(9007199254740993), "b": int64(1234567890123456789), "nested": []any{int64(9007199254740993)}}
+	if err := store.CreateSchedule(sch); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSchedule("default", sch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(got.Input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"a":9007199254740993,"b":1234567890123456789,"nested":[9007199254740993]}`
+	if string(data) != want {
+		t.Errorf("input = %s, want %s", data, want)
 	}
 }
 

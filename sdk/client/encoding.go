@@ -95,7 +95,13 @@ func decodePayload(payload protocol.Payload, valuePtr any) error {
 	if err := checkDecodeTarget(valuePtr); err != nil {
 		return err
 	}
-	return payload.Decode(valuePtr)
+	if payload.Encoding != protocol.PayloadEncodingJSONPlainV1 || len(payload.Data) == 0 {
+		return payload.Decode(valuePtr)
+	}
+	if err := jsonvalue.Unmarshal(payload.Data, valuePtr); err != nil {
+		return protocol.InvalidRequestf("decode JSON payload: %w", err)
+	}
+	return nil
 }
 
 func checkDecodeTarget(valuePtr any) error {

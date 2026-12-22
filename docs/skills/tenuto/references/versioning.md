@@ -249,6 +249,8 @@ Worker `Start` 内部的顺序是「上报路由与契约 → 登记定义（新
 
 ## 升级失败的两种状态
 
+`config_error` 与 `upgrade_error` 超过 1024 字符时截短保存。
+
 ### UpgradeError（不阻塞，自动重试）
 
 `auto_upgrade` 的 Run 换到新 Program 后重放失配：

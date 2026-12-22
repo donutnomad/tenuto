@@ -58,6 +58,8 @@ c, err := client.Dial(client.Options{
 
 Server 副本滚动重启、网关切换时，请求会遇到连接被拒绝、连接中断或网关的 502/503/504；Server 依赖的 MySQL 或任务队列暂时不可用（连接数打满、锁等待超时、死锁、连接中断、分区换主）时，Server 对可以重发的调用应答 503（带 `Retry-After`），对重发会再执行一次的调用应答 502。SDK 在传输层的同一个位置重试这些瞬时错误，与 Temporal Go SDK 的 gRPC 重试一致：指数退避（200ms 起，每次翻倍，最长 10s）加 ±20% 抖动；`ctx` 有 deadline 时重试到 deadline 为止，没有 deadline 时从第一次失败起重试 1 分钟，之后返回最后一次的错误。429 以外的 4xx 与 500 是确定的结果，不重试。
 
+SDK 的请求都是 POST。网关用 301 / 302 / 303 重定向（例如认证代理跳到登录页）时请求体丢失，SDK 返回错误 `request was redirected to ... so its body never reached the server`；307 / 308 保留方法与请求体，照常处理。不带返回体的调用（Signal、Cancel、Terminate 等）收到非 JSON 的 2xx 应答时同样返回错误。
+
 ```go
 c, err := client.Dial(client.Options{
     HostPort: "tenuto-server:7400",
@@ -81,7 +83,7 @@ c, err := client.Dial(client.Options{
 | 调用 | 归类 | 原因 |
 | --- | --- | --- |
 | `ExecuteWorkflow` | 可以重发 | SDK 为每次调用生成 request ID（`ID` 为空时同时生成 Workflow ID），Server 认出重发的启动，返回这次启动开启的 Run 链的 current Run（失败重试、Continue-As-New 之后是接替的 Run），链已经结束也一样 |
-| `SignalWorkflow`、`SignalWithStartWorkflow` 及其 `WithOptions` 版本 | 可以重发 | SDK 为每次调用生成 request ID（`WithOptions` 版本可以由调用方给出），同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
+| `SignalWorkflow`、`SignalWithStartWorkflow` 及其 `WithOptions` 版本 | 可以重发 | SDK 为每次调用生成 request ID（`WithOptions` 版本可以由调用方给出），同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWorkflow` 的重发到达时 Run 已结束则返回 `ErrInvalidArgument`；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
 | `UpdateWorkflow`、`UpdateWithStartWorkflow`、Update 句柄的 `Get` | 可以重发 | `UpdateID` 为空时 SDK 生成，Server 在一个 Run 内按 Update ID 去重；只带 Workflow ID 的重发在 Continue-As-New 之后落到新 Run 时会再执行一次，见 [Update ID 的去重范围](/develop/updates#update-id-的去重范围) |
 | `CancelWorkflow` | 可以重发 | 已请求过取消时返回成功 |
 | `TerminateWorkflow`、Schedule 的 `Delete` | 可以重发 | 效果相同；第一次的应答丢失时，重发报告 Run 已结束（`ErrInvalidArgument`）或 Schedule 不存在（`ErrNotFound`） |

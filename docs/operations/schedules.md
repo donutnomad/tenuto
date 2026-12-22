@@ -25,7 +25,7 @@ Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/U
 - Update：修改描述、Cron、时区、输入、Overlap Policy 和 catch-up window。
 - Pause：清空 `next_run_at`，已启动 Run 继续执行。
 - Resume：从当前时间重新计算下一次触发。
-- Trigger：人工立即触发，Workflow ID 取触发时刻（同一秒内重复触发得到同一个 Run）；同 Temporal 的 TriggerImmediately，不改变 `next_run_at`，积压的到期点照常补触发；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 409。
+- Trigger：人工立即触发，Workflow ID 取触发时刻（同一秒内重复触发得到同一个 Run）；同 Temporal 的 TriggerImmediately，不改变 `next_run_at`，积压的到期点照常补触发；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 409。手动触发与到期触发恰好同时发生时两者可能各启动一个 Run（`run_count` 只加 1）。
 - Delete：删除后续触发配置，已有 Run 继续保留。
 
 ## Catch-up

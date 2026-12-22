@@ -3,9 +3,9 @@ package definitions
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
@@ -96,7 +96,7 @@ func (u *UseCase) RegisterWorkflowJSON(ctx context.Context, namespace string, wo
 		return "", err
 	}
 	var workflow programpkg.WorkflowConfig
-	if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
+	if err := jsonvalue.Unmarshal(workflowJSON, &workflow); err != nil {
 		return "", protocol.InvalidRequestf("decode workflow artifact: %w", err)
 	}
 	ref, err := u.EnrollWorkflowInNamespace(namespace, &workflow)

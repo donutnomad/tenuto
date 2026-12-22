@@ -43,7 +43,7 @@ Update validator 的拒绝是 400，响应体是 `protocol.Failure` 的 JSON。�
 | 启动与 Signal 的 `request_id` | 128 字节 |
 | Batch Operation 的 `reason` | 1024 |
 
-子 Workflow 的 Workflow ID 是 `<父 Run ID>/<ChildID>`，整体不超过 191。Workflow 代码发出的命令（Timer ID、子 Workflow ID 与 Type、Activity ID、Activity Type、Task Queue、marker 名与 ID）超长时，Workflow Task 以 `bad_start_timer_attributes`、`bad_start_child_workflow_attributes`、`bad_schedule_activity_attributes` 或 `bad_record_marker_attributes` 失败，Run 显示 Blocked，修复代码后恢复。
+子 Workflow 的 Workflow ID 是 `<父 Run ID>/<ChildID>`，整体不超过 191。Workflow 代码发出的命令（Timer ID、子 Workflow ID 与 Type、Activity ID、Activity Type、Task Queue、marker 名与 ID）超长时，Workflow Task 以 `bad_start_timer_attributes`、`bad_start_child_workflow_attributes`、`bad_schedule_activity_attributes` 或 `bad_record_marker_attributes` 失败，Run 显示 Blocked，修复代码后恢复。缺省 ID 由协程路径拼出，Update Handler 的路径含 Update ID：拼出的缺省 ID 超过上限时，路径部分换成它的哈希。子 Workflow 的缺省 ChildID、没给 `UpdateID` 的 `workflow.UpdateWithStartWorkflow` 的缺省 ID 要接在 `<Run ID>/` 之后，上限按 154 计。
 
 MySQL 表（含 TaskQ 的表）的排序规则是 `utf8mb4_0900_bin`：标识按字节比较，区分大小写、重音与尾随空格，`order-ab12` 与 `order-AB12`、`Prod` 与 `prod`、`t` 与 `t ` 是不同的标识，与内存后端一致。
 
@@ -105,12 +105,13 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 ```json
 {
   "namespace": "orders",
+  "workflow_id": "order-1001",
   "run_id": "01a1...",
   "policy": "pinned"
 }
 ```
 
-`policy` 取 `auto_upgrade` 或 `pinned`，其他取值返回 400（`unknown workflow policy ...`）；目标 Run 已结束时返回 400，body 为 `cannot set policy: workflow <run_id> is <status>`。调用清除该 Run 的 `config_error` 并重新调度 Workflow Task，响应是更新后的 Run。
+`workflow_id` 可省略，给出时按[寻址规则](#namespace-与寻址)校验。`policy` 取 `auto_upgrade` 或 `pinned`，其他取值返回 400（`unknown workflow policy ...`）；目标 Run 已结束时返回 400，body 为 `cannot set policy: workflow <run_id> is <status>`。调用清除该 Run 的 `config_error` 并重新调度 Workflow Task，响应是更新后的 Run。
 
 ## Visibility 与管理
 
@@ -127,7 +128,7 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 | POST | `/runtime/workflow/heartbeat-activity-worker-version` | 刷新 Activity Worker Build ID TTL；登记不存在（从未登记，或到期超过一天后被清理）时应答 404，Worker 应重新调用 `register-activity-worker-version` |
 | POST | `/runtime/workflow/deregister-activity-worker-version` | 注销 Activity Worker 的路由，`{namespace, identity, build_id}`；`Worker.Stop()` 调用 |
 | POST | `/runtime/workflow/shutdown-worker` | 结束一个 Worker 实例在本副本上在途的领取长轮询（Workflow Task 与 Activity Task，应答 204），`{namespace, identity, session}`，`session` 即该实例请求头 `X-Workflow-Worker-Session` 的值；之后 2 分钟内这个 session 的新 poll 立即应答 204。`Worker.Stop()` 在断开连接之前调用；缺少 `identity` 或 `session` 时 400 |
-| POST | `/runtime/workflow/start-batch` | 受理批量操作：`{"req":{namespace,type,filter,reason,reset_type}}`，返回 202 与 `pending` 记录，后台异步处理；`type` 未知或 Reset 缺 `reset_type` 时返回 400，不产生记录 |
+| POST | `/runtime/workflow/start-batch` | 受理批量操作：`{"req":{namespace,type,filter,reason,reset_type}}`，返回 202 与 `pending` 记录，后台异步处理；请求体里有不认识的字段（包括 `filter` 里的，例如 `workflow_type`）、`type` 未知或 Reset 缺 `reset_type` 时返回 400，不产生记录 |
 | POST | `/runtime/workflow/get-batch` | `{namespace, operation_id}`，返回记录的状态与进度；不存在时 404 |
 | POST | `/runtime/workflow/list-batches` | `{namespace, offset, limit}`，按创建时间从新到旧分页，`{items, total}`；`limit` 缺省 50 |
 | POST | `/runtime/workflow/cancel-batch` | `{namespace, operation_id}`，取消 `pending` / `running` 的批量操作并返回最新记录；已取消时原样返回，已结束时 409 |
@@ -166,13 +167,13 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 
 `start` 在该 Workflow ID 已有进行中的 Run 时返回 `current run conflict`；`signal-with-start` 与 `update-with-start` 复用进行中的 Run。三者在 current Run 已结束时都启动新 Run，新 Run 使用该 Workflow Type 当前 active 的 Program。
 
-`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答这条 Signal 的 `event_id`。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答这条 Signal 的 `event_id`。`signal` 寻址的 Run 已结束时返回 400，即使这个 `request_id` 第一次已经记下。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
 
 `signal` 的应答是 `{event_id}`。`event_id`（`signal` 与 `signal-with-start`）是这条 `WorkflowSignaled` 的事件 ID；Signal 在 Workflow Task 进行期间（已被 Worker 领取、尚未关闭）到达时为 0：它已经持久化、在缓冲区里，这个 Workflow Task 关闭时才写入 History、分配事件 ID，见 [Event History](/concepts/event-history#执行期间到达的事实)。同一个 `request_id` 的重发在写入 History 之前应答 0，之后应答真实的事件 ID。
 
 ## 载荷中的数字
 
-请求体里的用户载荷（`input`、`start_input`、`signal_input`、Schedule 的 `input`、Activity 的 `output` 与心跳 `details`、Workflow 命令的输入输出）按数值原样进入 History：整数解码为 int64，超出 int64 范围的正整数为 uint64，带小数点或指数的为 float64。超过 2^53 的整数不经过浮点数，精度不丢失；超出 uint64 或 int64 下限的整数返回 400。
+请求体里的用户载荷（`input`、`start_input`、`signal_input`、Schedule 的 `input`、Activity 的 `output` 与心跳 `details`、Workflow 命令的输入输出）按数值原样进入 History：整数解码为 int64，超出 int64 范围的正整数为 uint64，带小数点或指数的为 float64。超过 2^53 的整数不经过浮点数，精度不丢失。超出 64 位范围、又写成不带指数的整数：文本与 Go `encoding/json` 编码某个 `float64` 的结果一致时（例如 `100000000000000000000`）按 float64 接收，其余返回 400。
 
 ## Workflow Task Runtime
 
@@ -293,7 +294,7 @@ The saved version applies to new runs, including future schedule starts. Existin
 
 ### Reset 边界
 
-`reset` 与 `reset-activity` 的请求体带 `namespace`（省略为 `default`），按「Namespace 与寻址」的规则定位 Run。`reset-activity` 的请求体是 `{namespace, run_id, activity_id, reset_heartbeat, reason}`：`activity_id` 指定 Run 里一个尚未关闭的 Activity（同一 Run 里未关闭的 Activity 的 ID 互不相同），没有时返回 400。
+`reset` 与 `reset-activity` 的请求体带 `namespace`（省略为 `default`），按「Namespace 与寻址」的规则定位 Run。`reset` 的请求体是 `{namespace, workflow_id?, run_id, reason, reset_type, reset_event_id, reapply_exclude_types, request_id}`，`reset-activity` 的请求体是 `{namespace, workflow_id?, run_id, activity_id, reset_heartbeat, reason}`：`activity_id` 指定 Run 里一个尚未关闭的 Activity（同一 Run 里未关闭的 Activity 的 ID 互不相同），没有时返回 400。
 
 `reset_event_id` 接受 WorkflowTaskStarted、Completed、Failed、TimedOut。Started 保留至该事件；关闭事件映射到同轮 Started。新运行保留此前已提交轮次的历史，重新执行所选轮次及后续步骤，沿用原运行配置版本与目标 worker。首次/末次 WorkflowTask 选择遵循相同映射。
 
