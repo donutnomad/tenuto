@@ -234,6 +234,16 @@ func canceledFailure(details protocol.Payloads) *protocol.Failure {
 	return &protocol.Failure{Message: "canceled", Type: apperror.CanceledType, NonRetryable: true, Details: details}
 }
 
+// failureError 把失败事实还原成 error；同一条事实得到同一个 error，代码可以用 == 比较。
+func (e *WorkflowExecutor) failureError(failure *protocol.Failure) error {
+	err, ok := e.failureErrors[failure]
+	if !ok {
+		err = apperror.FromFailure(*failure, apperror.JSONDecoder)
+		e.failureErrors[failure] = err
+	}
+	return err
+}
+
 func markerKey(name, id string) string {
 	return name + ":" + id
 }

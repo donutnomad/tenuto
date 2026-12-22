@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -29,10 +30,15 @@ func TestScheduleRepositoryContract(t *testing.T) {
 }
 
 // startFunc 把启动函数适配成 schedule.Firer。
-type startFunc func(context.Context, string, string, map[string]any) (string, error)
+type startFunc func(execution.ScheduleStart) (string, error)
 
-func (f startFunc) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, _ map[string]string) (string, error) {
-	return f(ctx, namespace, workflowType, input)
+func (f startFunc) StartWorkflowForCron(_ context.Context, _, _, workflowID string, _ map[string]any, _ map[string]string, record execution.ScheduleStart) (string, error) {
+	record.WorkflowID = workflowID
+	return f(record)
+}
+
+func (startFunc) WorkflowRunStatus(string, string) (history.Status, error) {
+	return "", execution.ErrRunNotFound
 }
 
 func (startFunc) CurrentRunStatus(string) (history.Status, error) {
@@ -81,9 +87,10 @@ func TestScheduleTriggerKeepsPause(t *testing.T) {
 	store := newTestStore(t)
 	var service *schedules.UseCase
 	var entity *schedule.Schedule
-	service = schedules.NewUseCase(store.Schedules, startFunc(func(context.Context, string, string, map[string]any) (string, error) {
-		err := service.Pause(entity.Namespace, entity.ID)
-		return "triggered-run", err
+	service = schedules.NewUseCase(store.Schedules, startFunc(func(record execution.ScheduleStart) (string, error) {
+		record.RunID = "triggered-run"
+		err := errors.Join(service.Pause(entity.Namespace, entity.ID), store.Schedules.RecordStart(record))
+		return record.RunID, err
 	}), systemclock.Clock{}, slog.New(slog.DiscardHandler))
 	var err error
 	entity, err = service.Create(schedules.CreateRequest{

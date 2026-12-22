@@ -268,11 +268,12 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | 两侧都是指向 struct 的指针（`p == q`，都不是 `nil` 字面量） | `workflow.SamePointer(p, q)` | 指向同一个对象时为 `true`；内容相同的两个对象不相等。其他指针按内容比较，见「与 Go 的差异」 |
 
 - 常量按 Go 的默认类型参与比较：`d["n"] == 3` 比较的是 `int`。
+- 载荷解进结构体时，键与字段的对应规则与 `encoding/json` 相同：先找名字完全相同的字段，再忽略大小写匹配；多个键对应同一字段时按出现顺序依次写入。
 - 载荷解进结构体时，`any` 字段、`map[string]any` 字段、`[]any` 字段里的 JSON 数字与 Go 的 `encoding/json` 一样是 `float64`：`{"V": 1}` 里 `in.V == 1` 是 `false`，`in.V == 1.0` 是 `true`，`in.V.(float64)` 成立，再编码成 JSON 仍是 `1`。
 - 载荷本身是 `map[string]any`（Workflow 输入、Signal、Update 参数、Query 输入，以及 `Get` 进 `map[string]any` 的 Activity 结果与子 Workflow 结果；后三者要求同名载荷的各处 `Get` 都进 `map[string]any`，见下文）时，其中各层的数字与 Go 的 `encoding/json` 一样是 `float64`：`{"amount": 3}` 里 `d["amount"].(float64)` 成立，`d["amount"] == 3` 是 `false`，`d["amount"] == 3.0` 是 `true`，再编码成 JSON 仍是 `3`。
 - 存储与 HTTP 两侧保留整数的精确值；交给 Workflow 代码时按 `float64` 表示，超过 2^53 的整数（如 `9007199254740993`）在 `map[string]any` 与 `any` 里丢失精度，Go 解码进 `map[string]any` 时同样如此。需要精确的大整数时声明结构体字段 `int64`，或用字符串传递。
 - nil slice 与空 slice 可以区分：`var xs []T`、载荷里省略或为 `null` 的字段是 nil；`[]T{}`、`make([]T, 0)`、载荷里的 `[]` 不是 nil。map 同理。只关心有没有元素时写 `len(xs) == 0`。
-- 载荷里为 `null` 的 slice、map 字段（Go 的 `encoding/json` 把 nil slice、nil map 编码成 `null`）与 Go 一样是 nil：`len` 为 0、`range` 不执行、读 map 得到元素零值。Workflow 输入、Update 参数按声明类型解码；Activity 结果与子 Workflow 结果按 Program 里 `Get` 的目标类型解码。Worker 在 `Get` 时不知道 out 的类型（解进结构体的转换在 WLang 内部完成），只能在结果进入解释器时按 Program 里全部 `Get` 的目标类型决定，所以同一个 Signal 名、Activity type 或子 Workflow Type 的载荷在几处 `Get` 进不同的类型（例如一处结构体、一处 `map[string]any`），或有一处目标类型无法静态确定时，载荷原样交给解释器：解进结构体时 `int64` 字段（例如雪花 ID）保持精确；与 Go 不同的是，`null` 集合字段在 `len`、`range` 之前先判断 `out.Tags != nil`，结构体 `any` 字段与 `map[string]any` 里的整数是 `int64`（`d["n"].(float64)` 不成立）。
+- 载荷里为 `null` 的 slice、map 字段（Go 的 `encoding/json` 把 nil slice、nil map 编码成 `null`）与 Go 一样是 nil：`len` 为 0、`range` 不执行、读 map 得到元素零值。Workflow 输入、Update 参数按声明类型解码；Activity 结果与子 Workflow 结果按 Program 里 `Get` 的目标类型解码。Worker 在 `Get` 时不知道 out 的类型（解进结构体的转换在 WLang 内部完成），只能在结果进入解释器时按 Program 里全部 `Get` 的目标类型决定，所以同一个 Signal 名、Activity type 或子 Workflow Type 的载荷在几处 `Get` 进不同的类型（例如一处结构体、一处 `map[string]any`），或有一处目标类型无法静态确定时，载荷原样交给解释器：解进结构体时 `int64` 字段（例如雪花 ID）保持精确、键要与字段的 JSON 名完全相同；与 Go 不同的是，`null` 集合字段在 `len`、`range` 之前先判断 `out.Tags != nil`，结构体 `any` 字段与 `map[string]any` 里的整数是 `int64`（`d["n"].(float64)` 不成立）。
 
 ### 与 Go 的差异
 
@@ -297,7 +298,6 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | 两个内容相同的 error 比较：`fmt.Errorf("timeout") == fmt.Errorf("timeout")` | `false` | `true` | v1 | 比较 `Error()` 文本或错误类型，或改用 v2 |
 | nil error 装进 `any`：`var a any = f()`（`f` 返回 nil `error`） | `a == nil` 为 `true`，`a.(error)` 不成立 | v1：`a == nil` 为 `false`，`a.(error)` 成立；v2：`a == nil` 为 `true`，`a.(error)` 成立 | v1、v2 | 在装进 `any` 之前判断 `err == nil` |
 | typed nil 指针装进 `any` 后做 type switch：`var p *Line; var a any = p` | 命中 `case *Line` | 命中 `case nil` | v1、v2 | 在装进 `any` 之前判断 `p == nil` |
-| Workflow 输入的 JSON 键与字段名大小写不同：`{"name":"a","ID":7}` 解进字段 `Name` 与 `json:"id"` | 匹配（键不区分大小写） | 不匹配，字段静默取零值 | v1、v2 | 调用方按字段名或 `json` tag 原样给键 |
 
 ## 执行预算
 

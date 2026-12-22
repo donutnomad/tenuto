@@ -2,7 +2,9 @@ package sql_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -257,5 +259,76 @@ func TestMigrateResumesAfterTheFirstStatementFailed(t *testing.T) {
 	}
 	if _, err := migrations.Check(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMigrateBackfillsScheduleLastWorkflowID：0009 按 last_run_id 的 Run 回填 last_workflow_id，Run 已回收与从未启动过的
+// 行留空；加列之后回填之前中断时，续跑只执行回填，已经有值的行保持不变。
+func TestMigrateBackfillsScheduleLastWorkflowID(t *testing.T) {
+	ctx := context.Background()
+	all := tenutosql.TenutoMigrations
+	before := tenutosql.Migrations{Component: all.Component, List: all.List[:8]}
+	// interrupted 是中断前已执行的语句数。
+	for _, interrupted := range []int{0, 1, 2} {
+		t.Run(fmt.Sprintf("interrupted=%d", interrupted), func(t *testing.T) {
+			db := mysqltest.NewEmptyDB(t)
+			if _, _, err := before.Migrate(ctx, db, discard); err != nil {
+				t.Fatal(err)
+			}
+			exec := func(statement string, args ...any) {
+				t.Helper()
+				if err := db.Exec(statement, args...).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, run := range []struct{ id, namespace, workflowID, status string }{
+				{"run-kept", "default", "schedule-kept-2026-11-10T09:00:00Z", "completed"},
+				// 第一代已回收、执行链还在运行：两条链重叠时取最晚启动的一条。
+				{"run-chain-1", "default", "schedule-chain-9-2026-11-10T09:00:00Z", "running"},
+				{"run-chain-2", "default", "schedule-chain-9-2026-11-11T09:00:00Z", "running"},
+				// 启动后没有记下 last_run_id 的链。
+				{"run-unrecorded", "default", "schedule-unrecorded-2026-11-11T09:00:00Z", "running"},
+				{"run-first", "default", "schedule-first-2026-11-11T09:00:00Z", "running"},
+				{"run-before", "default", "schedule-unrecorded-2026-11-10T09:00:00Z", "completed"},
+				// 同名的其他 Schedule、已结束的链与用户自己的 Workflow ID 不取。
+				{"run-other-ns", "tenant-a", "schedule-reclaimed-2026-11-10T09:00:00Z", "running"},
+				{"run-prefix", "default", "schedule-chain-2026-11-12T09:00:00Z", "running"},
+				{"run-ended", "default", "schedule-reclaimed-2026-11-10T09:00:00Z", "completed"},
+				{"run-user", "default", "schedule-Z", "running"},
+			} {
+				exec("INSERT INTO tenuto_runs (id, namespace, workflow_id, is_current, workflow_type, status, workflow_config_version, created_at) VALUES (?, ?, ?, 1, 'wf', ?, 'v1', NOW(3))", run.id, run.namespace, run.workflowID, run.status)
+			}
+			for id, lastRunID := range map[string]string{"kept": "run-kept", "chain-9": "run-gone", "unrecorded": "run-before", "first": "", "reclaimed": "run-gone", "never": ""} {
+				exec("INSERT INTO tenuto_schedules (id, namespace, workflow_type, cron_expression, last_run_id, catchup_window_ns, created_at, updated_at) VALUES (?, 'default', 'wf', '* * * * *', ?, 1, NOW(3), NOW(3))", id, lastRunID)
+			}
+			if interrupted > 0 {
+				step := all.List[8]
+				for _, statement := range tenutosql.Statements(step.Script)[:interrupted] {
+					exec(statement)
+				}
+				exec("INSERT INTO "+tenutosql.MigrationTable+" (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, ?)",
+					all.Component, step.Version, step.Name, step.Checksum, interrupted)
+			}
+			through9 := tenutosql.Migrations{Component: all.Component, List: all.List[:9]}
+			for _, want := range [][]string{{"0009_schedule_last_workflow_id"}, nil} {
+				applied, _, err := through9.Migrate(ctx, db, discard)
+				if err != nil || !slices.Equal(applied, want) {
+					t.Fatalf("migrate: applied = %v, want %v, err = %v", applied, want, err)
+				}
+			}
+			var rows []struct{ ID, LastWorkflowID string }
+			if err := db.Raw("SELECT id, last_workflow_id FROM tenuto_schedules ORDER BY id").Scan(&rows).Error; err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, row := range rows {
+				got[row.ID] = row.LastWorkflowID
+			}
+			want := map[string]string{"kept": "schedule-kept-2026-11-10T09:00:00Z", "chain-9": "schedule-chain-9-2026-11-11T09:00:00Z",
+				"unrecorded": "schedule-unrecorded-2026-11-11T09:00:00Z", "first": "schedule-first-2026-11-11T09:00:00Z", "reclaimed": "", "never": ""}
+			if !maps.Equal(got, want) {
+				t.Fatalf("last_workflow_id = %v, want %v", got, want)
+			}
+		})
 	}
 }

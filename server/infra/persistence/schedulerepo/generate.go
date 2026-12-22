@@ -24,6 +24,7 @@ type ScheduleSchemaType struct {
 	LastRunAt           gsql.DateTimeField // *time.Time
 	NextRunAt           gsql.DateTimeField // *time.Time
 	LastRunID           gsql.StringField   // string
+	LastWorkflowID      gsql.StringField   // string
 	RunCount            gsql.IntField      // int
 	CatchupWindow       gsql.ScalarField   // time.Duration
 	MissedCatchupWindow gsql.IntField      // int64
@@ -63,6 +64,7 @@ func (t *ScheduleSchemaType) WithTable(tableName string) {
 	t.LastRunAt = t.LastRunAt.WithTable(&tn)
 	t.NextRunAt = t.NextRunAt.WithTable(&tn)
 	t.LastRunID = t.LastRunID.WithTable(&tn)
+	t.LastWorkflowID = t.LastWorkflowID.WithTable(&tn)
 	t.RunCount = t.RunCount.WithTable(&tn)
 	t.CatchupWindow = t.CatchupWindow.WithTable(&tn)
 	t.MissedCatchupWindow = t.MissedCatchupWindow.WithTable(&tn)
@@ -106,6 +108,7 @@ func (t ScheduleSchemaType) AllFields() field.BaseFields {
 		t.LastRunAt,
 		t.NextRunAt,
 		t.LastRunID,
+		t.LastWorkflowID,
 		t.RunCount,
 		t.CatchupWindow,
 		t.MissedCatchupWindow,
@@ -142,6 +145,7 @@ var ScheduleSchema = ScheduleSchemaType{
 	LastRunAt:           gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "last_run_at"),
 	NextRunAt:           gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "next_run_at"),
 	LastRunID:           gsql.StringFieldOf[string]("tenuto_schedules", "last_run_id"),
+	LastWorkflowID:      gsql.StringFieldOf[string]("tenuto_schedules", "last_workflow_id"),
 	RunCount:            gsql.IntFieldOf[int]("tenuto_schedules", "run_count"),
 	CatchupWindow:       gsql.ScalarFieldOf[time.Duration]("tenuto_schedules", "catchup_window_ns"),
 	MissedCatchupWindow: gsql.IntFieldOf[int64]("tenuto_schedules", "missed_catchup_window"),
@@ -163,7 +167,7 @@ var ScheduleSchema = ScheduleSchemaType{
 func (s *SchedulePO) ToPatch(input *schedule.Schedule) map[string]any {
 	b := s.ToPO(input)
 	fields := input.ExportPatch()
-	values := make(map[string]any, 23)
+	values := make(map[string]any, 24)
 	if fields.ID.IsPresent() {
 		values["id"] = b.ID
 	}
@@ -196,6 +200,9 @@ func (s *SchedulePO) ToPatch(input *schedule.Schedule) map[string]any {
 	}
 	if fields.LastRunID.IsPresent() {
 		values["last_run_id"] = b.LastRunID
+	}
+	if fields.LastWorkflowID.IsPresent() {
+		values["last_workflow_id"] = b.LastWorkflowID
 	}
 	if fields.RunCount.IsPresent() {
 		values["run_count"] = b.RunCount

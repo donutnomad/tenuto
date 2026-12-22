@@ -18,6 +18,7 @@ func (p *SchedulePO) ToPO(entity *schedule.Schedule) *SchedulePO {
 		LastRunAt:           entity.LastRunAt,
 		NextRunAt:           entity.NextRunAt,
 		LastRunID:           entity.LastRunID,
+		LastWorkflowID:      entity.LastWorkflowID,
 		RunCount:            entity.RunCount,
 		CatchupWindow:       entity.CatchupWindow,
 		MissedCatchupWindow: entity.MissedCatchupWindow,

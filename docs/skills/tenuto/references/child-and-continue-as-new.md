@@ -155,7 +155,7 @@ func Processor(ctx workflow.Context, state LoopState) error {
 - `workflowType` 是下一代 Run 使用的 Workflow Type，通常与当前 Workflow 相同。
 - `input` 成为下一代 Run 的输入。
 - 调用后当前协程立即结束，后面的语句不再执行。当前 Run 状态变为 `continued_as_new`，新 Run 从 `WorkflowStarted` 开始，有新的 Run ID 与独立的 History；Workflow ID 不变。
-- 按 Workflow ID 发送的 Signal、Query、Update 解析到 current Run，即最新一段。上一段的终态事件、关闭状态与下一段 Run 同事务提交，按 Workflow ID 的请求不会落到已关闭的上一段（另一个副本正在提交 Continue-As-New 时，Server 读到上一段已关闭后重新解析 current Run 并重试，最多 3 次）；发给已结束 Run 的 Signal、Update、取消返回 `ErrInvalidArgument`。
+- 按 Workflow ID 发送的 Signal、Query、Update 解析到 current Run，即最新一段。上一段的终态事件、关闭状态与下一段 Run 同事务提交，按 Workflow ID 的请求不会落到已关闭的上一段（另一个副本正在提交 Continue-As-New 时，Server 读到上一段已关闭后重新解析 current Run 并重试，最多 3 次）；发给已结束 Run 的 Signal、Update、取消返回 `ErrInvalidArgument`（这个 Run 已经记下的同一个 Signal `RequestID` 或 Update ID 重发时返回第一次的结果）。
 
 ### 按 History 建议切换
 
@@ -195,3 +195,5 @@ History 缺省限制：
 ### 继承
 
 新 Run 继承上一段的当前搜索属性，包括 `GetVersion` 写入的 `TemporalChangeVersion`。新 Run 的 History 从头开始，旧 History 里的 `GetVersion` Marker 不带过来：新一段首次经过各个 change ID 时记录 `maxSupported`。
+
+新类型与当前类型相同时，新 Run 沿用版本策略、目标 Worker 与首次执行版本。换成另一个 Workflow Type 时，这三项按新类型当前的定义取值；`set-policy` 显式设置的策略（`policy_source=run_override`）沿用到新 Run。

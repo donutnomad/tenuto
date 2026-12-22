@@ -136,7 +136,7 @@ func (f ExternalWorkflowFuture) poll() (out map[string]any, failure error, ready
 		return nil, nil, false
 	}
 	if result.failure != nil {
-		return nil, apperror.FromFailure(*result.failure, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(result.failure), true
 	}
 	return result.out, nil, true
 }

@@ -51,10 +51,11 @@ func newReopenableWorkflowStores(t *testing.T) func() assembly.Stores {
 			return assembly.Persistent(openWorkflowStore(t, db, persistence.Config{}))
 		}
 	}
+	executions := memory.NewExecutionManager()
 	stores := assembly.Stores{
-		Executions:     memory.NewExecutionManager(),
+		Executions:     executions,
 		WorkerVersions: memory.NewWorkerVersionRepository(),
-		Schedules:      memory.NewScheduleRepository(),
+		Schedules:      executions.Schedules(),
 		Batches:        memory.NewBatchRepository(),
 	}
 	return func() assembly.Stores { return stores }

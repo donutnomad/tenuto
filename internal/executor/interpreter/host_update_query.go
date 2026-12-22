@@ -364,14 +364,16 @@ func (api *runtimeWorkflowAPI) NewNonRetryableApplicationError(message, errorTyp
 	return api.newApplicationError(message, errorType, cause, true, details)
 }
 
-// newApplicationError 是三个 workflow 侧构造器的唯一实现：details 经 registry 编码，
+// newApplicationError 是 workflow 侧应用错误与取消错误构造器的唯一实现：details 经 registry 编码，
 // 错误值本身是共享的 *apperror.Error，因此 Update / Workflow 终态 / 客户端读取用同一份载荷。
+// 有 detail 编码不了（超过单个载荷上限，或 JSON 不能表示）时去掉 details 与 cause，保留 message、决定重试的
+// Type 与 NonRetryable，与 Activity 侧相同。
 func (api *runtimeWorkflowAPI) newApplicationError(message, errorType string, cause error, nonRetryable bool, details []any) error {
 	payloads := make(protocol.Payloads, len(details))
 	for i, detail := range details {
 		payload, err := encodeUpdatePayloadAny(api.level, api.registry, detail)
 		if err != nil {
-			return apperror.NewEncoded(err.Error(), "DataConversionError", nil, apperror.Options{})
+			return apperror.NewEncoded(message, errorType, nil, apperror.Options{NonRetryable: nonRetryable})
 		}
 		payloads[i] = payload
 	}
