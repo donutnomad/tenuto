@@ -247,7 +247,7 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
 
-v1.2.8 没有迁移。几项修复改变重放结果、没有兼容开关：(a) Update 在 Handler 登记之前到达（UpdateWithStart 启动的 Run），主流程与 Handler 同一个 Workflow Task 都发命令；(b) `cancel()` 后另一条协程在 `Selector` 上等被取消的 Future；(c) Activity / 子 Workflow / 外部操作结果与取消请求同一个 Workflow Task、用 `Selector` 同时等它与 `ctx.Done()`。命中的未结束 Run 重放报非确定性错误：让它们在旧版本跑完再升级，新旧 Workflow Worker 不混跑（内嵌部署一次性替换全部副本）；已停住的用 Reset 到 `first_workflow_task`（Activity 等会重新执行，须幂等）或终止后重新启动。对外行为变化与处理动作见 `docs/operations/upgrades.md`「v1.2.8」。
+v1.2.8 没有迁移。几项修复改变重放结果、没有兼容开关：(a) Update 在 Handler 登记之前到达（UpdateWithStart 启动的 Run），主流程与 Handler 同一个 Workflow Task 都发命令；(b) `cancel()` 后另一条协程在 `Selector` 上等被取消的 Future；(c) Activity / 子 Workflow / 外部操作结果与取消请求同一个 Workflow Task、用 `Selector` 同时等它与 `ctx.Done()`；(d) Update 返回值里带 `omitempty` 的指针 / `any` 零值或空 slice、空 map。命中的未结束 Run 重放报非确定性错误：让它们在旧版本跑完再升级，新旧 Workflow Worker 不混跑（内嵌部署一次性替换全部副本）；已停住的用 Reset 到 `first_workflow_task`（Activity 等会重新执行，须幂等）或终止后重新启动。对外行为变化与处理动作见 `docs/operations/upgrades.md`「v1.2.8」。
 
 开启 `WORKFLOW_RETENTION` 之前已经关闭的 Run 不会被回收。TaskQ 单条消息上限 16 MiB，外置 matching 要配置相同的 gRPC 收发上限；Activity 失败上报超过 4 MiB 或 detail 不能编码成 JSON 时，去掉 details 与 cause 后上报（保留 `Type`、`NonRetryable`）。
 

@@ -291,6 +291,9 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | Update 在 Workflow 登记它的 Handler 之前到达（`UpdateWithStart` 启动的 Run，或启动后第一个 Workflow Task 之前发来的 Update），主流程与 Handler 在同一个 Workflow Task 里都发出命令（Activity、Timer、子 Workflow 等） | `SetUpdateHandler` 处先运行排队的 Handler 到第一个阻塞点，主流程再继续，命令顺序改变 |
 | 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
 | Activity（或子 Workflow、外部操作）的结果与 Run 的取消请求落在同一个 Workflow Task、结果在前，代码用 `Selector` 同时等这个 Future 与 `ctx.Done()` | 选中已完成的 Future |
+| Update 的返回值里有带 `omitempty` 的字段，值是指向 `false`、`0`、`""` 的指针（`v1`）、装着这类零值的 `any`（`v1`、`v2`），或非 nil 的空 slice、空 map | 按 `encoding/json` 的规则编码：指针与 `any` 只有 nil 才省略（`false`、`0`、`""` 保留），空 slice 与空 map 省略 |
+
+最后一行的编码规则同样作用于 Activity 输入、子 Workflow 输入与 Workflow 结果：升级后下游收到的 JSON 按上表变化。
 
 处理办法：
 
