@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 )
@@ -28,12 +29,12 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 }`)
 	s.update("u", "u1")
 	commands := s.wft()
-	want := []string{"CompleteWorkflowUpdate(u1)", "CompleteWorkflow()"}
+	want := []string{"RecordMarker()", "CompleteWorkflowUpdate(u1)", "CompleteWorkflow()"}
 	if got := commandIDs(commands); !slices.Equal(got, want) {
 		t.Fatalf("commands = %v, want %v", got, want)
 	}
 	var out string
-	if outcome := commands[0].UpdateOutcome; outcome == nil || outcome.Success == nil {
+	if outcome := commands[1].UpdateOutcome; outcome == nil || outcome.Success == nil {
 		t.Fatalf("outcome = %+v", outcome)
 	} else if err := outcome.Success.Decode(&out); err != nil || out != "handled" {
 		t.Fatalf("update result = %q, %v", out, err)
@@ -59,7 +60,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	return map[string]any{}, nil
 }`)
 	s.update("u", "u1")
-	if got := commandIDs(s.wft()); !slices.Equal(got, []string{"ScheduleTimer(update:u1#t1)"}) {
+	if got := commandIDs(s.wft()); !slices.Equal(got, []string{"RecordMarker()", "ScheduleTimer(update:u1#t1)"}) {
 		t.Fatalf("first task = %v", got)
 	}
 	s.add(history.Event{TimerFired: &history.TimerFiredEvent{TimerID: "update:u1#t1"}})
@@ -87,10 +88,10 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := commandIDs(commands); len(got) != 2 || got[0] != "CompleteWorkflowUpdate(u1)" || commands[1].Type != history.CmdContinueAsNew {
+	if got := commandIDs(commands); len(got) != 3 || got[1] != "CompleteWorkflowUpdate(u1)" || commands[2].Type != history.CmdContinueAsNew {
 		t.Fatalf("commands = %v", got)
 	}
-	if got := commands[1].Input["total"]; got != int64(1) {
+	if got := commands[2].Input["total"]; got != int64(1) {
 		t.Fatalf("next run input total = %#v, want 1", got)
 	}
 }
@@ -126,39 +127,83 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	}
 }
 
-// 主流程按随机值决定立即返回还是继续阻塞：冷重放得到与首次执行相同的次序。
-func TestUpdateBeforeFirstTaskOrderSurvivesRandomBranch(t *testing.T) {
-	ended := 0
-	const runs = 40
-	for range runs {
-		s := newHistorySim(t, `
+// handler 改写了主流程的条件，Run 没有结束：主流程缺省会走的分支没有进入 History。冷重放按首次执行记下的次序，不依赖那条分支，
+// 其中的 GetVersion、随机值、SideEffect 与之后的代码修改都不影响结论。
+func TestUpdateBeforeFirstTaskOrderIsReadFromHistory(t *testing.T) {
+	const wait = `
+	var m map[string]any
+	_ = workflow.WaitSignal(ctx, "go").Get(ctx, &m)
+	return map[string]any{}, nil
+}`
+	withMain := func(main string) string {
+		return `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
-	opts := workflow.ActivityOptions{StartToCloseTimeout: time.Hour}
-	_ = workflow.SetUpdateHandler(ctx, "u", func(ctx workflow.Context) error {
-		var out map[string]any
-		return workflow.ExecuteActivity(ctx, "H", input, opts).Get(ctx, &out)
-	})
-	if workflow.RandomInt(ctx, 2) == 0 {
-		return map[string]any{"main": "ended"}, nil
+	total := 0
+	_ = workflow.SetUpdateHandler(ctx, "u", func(ctx workflow.Context) error { total++; return nil })
+	` + main + wait
 	}
-	var out map[string]any
-	if err := workflow.ExecuteActivity(ctx, "M", input, opts).Get(ctx, &out); err != nil {
-		return nil, err
-	}
-	return map[string]any{"main": out["v"]}, nil
-}`)
-		s.update("u", "u1")
-		if _, completed := findCompleteCmd(s.wft(true)); completed {
-			ended++
-			continue
+	const idle = `return map[string]any{"idle": true}, nil`
+	cases := []struct {
+		name, body, later string
+		runs              int
+	}{
+		{name: "GetVersion", runs: 2, body: withMain(`if total == 0 {
+		if workflow.GetVersion(ctx, "skip-wait", workflow.DefaultVersion, 1) == workflow.DefaultVersion {
+			_ = workflow.Sleep(ctx, time.Hour)
 		}
-		s.completeActivity("#a1")
-		if out := workflowOutput(t, s.wft(true)); out["main"] != "#a1" {
-			t.Fatalf("output = %v", out)
+		` + idle + `
+	}`)},
+		{name: "SideEffect", runs: 2, body: withMain(`var n int
+	_ = workflow.SideEffect(ctx, func(ctx workflow.Context) any { return total }).Get(ctx, &n)
+	if n == 0 {
+		` + idle + `
+	}`)},
+		{name: "MutableSideEffect", runs: 2, body: withMain(`var n int
+	_ = workflow.MutableSideEffect(ctx, "n", func(ctx workflow.Context) any { return total }, func(a, b any) bool { return a == b }).Get(ctx, &n)
+	if n == 0 {
+		` + idle + `
+	}`)},
+		{name: "RandomInt", runs: 40, body: withMain(`if total == 0 {
+		if workflow.RandomInt(ctx, 2) == 0 {
+			` + idle + `
 		}
+		_ = workflow.Sleep(ctx, time.Hour)
+		return map[string]any{}, nil
 	}
-	if ended == 0 || ended == runs {
-		t.Fatalf("ended %d of %d runs, want both branches covered", ended, runs)
+	_ = workflow.Sleep(ctx, time.Duration(workflow.RandomInt(ctx, 1000)+1)*time.Second)`)},
+		{name: "branch edited after the first task", runs: 2,
+			body: withMain(`if total == 0 {
+		` + idle + `
+	}`),
+			later: withMain(`if total == 0 {
+		_ = workflow.Sleep(ctx, time.Hour)
+		` + idle + `
+	}`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wf, later := compileSimWorkflow(t, tc.body), (*program.WorkflowConfig)(nil)
+			if tc.later != "" {
+				later = compileSimWorkflow(t, tc.later)
+			}
+			continued := 0
+			for range tc.runs {
+				s := newHistorySimOf(t, wf)
+				s.update("u", "u1")
+				if _, done := findCompleteCmd(s.wft(true)); done {
+					continue
+				}
+				continued++
+				if later != nil {
+					s.wf = later
+				}
+				s.signal("other")
+				s.wft(true) // 冷重放首个批，不一致时 Fatal
+			}
+			if continued == 0 {
+				t.Fatal("no run continued past its first task")
+			}
+		})
 	}
 }
 

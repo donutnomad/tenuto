@@ -2,7 +2,6 @@ package interpreter
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"runtime"
 	"slices"
@@ -104,14 +103,12 @@ type WorkflowExecutor struct {
 	// DrainUnhandledUpdates）。
 	queuedUpdates []history.WorkflowUpdateRecord
 	// startingUpdates 是已由 SetUpdateHandler 起协程、还没有开始运行的排队 update 数；mainOutranUpdates 表示 main 结束时
-	// 它不为 0。updatesFirst 与 ranBatch 见 runDecisionBatch。
+	// 它不为 0。updatesFirst 与 ranBatch 见 decideUpdateOrder。
 	startingUpdates   int
 	mainOutranUpdates bool
 	updatesFirst      bool
 	ranBatch          bool
-	// randomSeed 是 RandomUUID 与 RandomInt 的种子，见 randomSource。
-	randomSeed [32]byte
-	evalErr    error
+	evalErr           error
 	// workflowReturnErr 是 main body 返回非 nil error 时的错误消息。
 	workflowReturnErr string
 	// workflowReturnFailed 标记 body 返回了非 nil error。失败判定用它，
@@ -317,7 +314,6 @@ func NewWorkflowExecutorWithContext(ctx context.Context, workflow *program.Workf
 		childCanceled:        make(map[string]bool),
 		childCancelRequested: make(map[string]bool),
 	}
-	rand.Read(executor.randomSeed[:])
 	executor.rootScope = executor.newCancelScope(nil)
 	executor.events = events
 	// 终态是 run 级事实：构造时扫描全量历史，Execute 入口据此短路。
@@ -498,15 +494,7 @@ func (e *WorkflowExecutor) activate(batch []history.Event) error {
 // 取消按事件顺序送达（对标 Temporal 按序处理事件）：本批先灌入取消请求及之前的事件，取消根作用域，再灌入其余事件。
 // 取消请求之后才完成的 Activity、触发的 timer、关闭的子 Workflow 在取消时仍算未结束，按取消处理；
 // 不等待取消的 Future 以取消错误返回，之后到达的结果不改变它。
-//
-// 首个批里排队的 update（UpdateWithStart）在登记它的协程阻塞之后运行。main 不阻塞就结束时这个次序会让 handler 赶不上：
-// 它写的状态进不了 Workflow 的结果或下一代的输入，它阻塞时 update 随 Run 结束而失败。这种批改为让 handler 先运行到
-// 阻塞点，main 再继续（updatesFirst）。
 func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) {
-	if !e.ranBatch {
-		e.ranBatch = true
-		e.updatesFirst = e.mainOutrunsUpdates(batch, replay)
-	}
 	e.isReplay = replay
 	e.replayBatchStart = len(e.replayCommands)
 	e.batchSteps = 0
@@ -533,6 +521,10 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 		return
 	}
 	e.flushFutureBridges()
+	if !e.ranBatch {
+		e.ranBatch = true
+		e.decideUpdateOrder(batch)
+	}
 	e.spawnUpdateHandlers()
 	e.sched.RunBatch()
 	if len(e.queuedUpdates) > 0 {
@@ -544,19 +536,36 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 	}
 }
 
-// mainOutrunsUpdates 用一个临时 executor 按缺省次序试跑首个批，报告 main 是否在排队的 update handler 开始运行之前结束。
-// 冷重放、sticky、Query 与调试回放从同一批事件得到同一个次序；试跑与正式执行共用随机种子，
-// 之后的重放读回同一组随机值，结论不变。
-func (e *WorkflowExecutor) mainOutrunsUpdates(batch []history.Event, replay bool) bool {
-	if !slices.ContainsFunc(batch, func(event history.Event) bool { return event.WorkflowUpdateAccepted != nil }) {
-		return false
+// updatesFirstMarker 是 updatesFirst 在 History 里的记录。
+const updatesFirstMarker = "UpdatesFirst"
+
+// decideUpdateOrder 决定首个批里排队的 update（UpdateWithStart）与 main 的次序。
+//
+// 缺省次序是登记 handler 的协程先运行到阻塞点，handler 在它之后。main 不阻塞就结束时 handler 赶不上：它写的状态进不了
+// Workflow 的结果或下一代的输入，它阻塞时 update 随 Run 结束而失败。这种批让 handler 先运行到阻塞点，main 再继续。
+//
+// 首次执行时用一个临时 executor 按缺省次序试跑这个批来判断，并把“handler 先运行”记成 marker；重放只读 marker。
+// 重放时再试跑得不到同样的结论：试跑走过的分支没有进入 History，其中的 GetVersion、SideEffect 与随机值无从读回。
+func (e *WorkflowExecutor) decideUpdateOrder(batch []history.Event) {
+	if value, ok := e.marker(updatesFirstMarker, ""); ok {
+		e.shadowMarker(updatesFirstMarker, "", value)
+		e.updatesFirst = true
+		return
+	}
+	// 未提交的批在只读调试回放里也以 isReplay 运行，它的次序还没有记录。
+	if e.isReplay && !e.debugTrailing ||
+		!slices.ContainsFunc(batch, func(event history.Event) bool { return event.WorkflowUpdateAccepted != nil }) {
+		return
 	}
 	trial := NewWorkflowExecutorWithContext(e.ctx, e.workflow, nil)
-	trial.ranBatch, trial.debugTrailing, trial.randomSeed = true, e.debugTrailing, e.randomSeed
+	trial.ranBatch, trial.debugTrailing = true, e.debugTrailing
 	trial.startScheduler()
 	defer trial.sched.Reclaim()
-	trial.runDecisionBatch(batch, replay)
-	return trial.mainOutranUpdates
+	trial.runDecisionBatch(batch, e.isReplay)
+	if trial.mainOutranUpdates {
+		e.updatesFirst = true
+		e.recordMarker(updatesFirstMarker, "", map[string]any{"value": true})
+	}
 }
 
 func (e *WorkflowExecutor) executionError() error {

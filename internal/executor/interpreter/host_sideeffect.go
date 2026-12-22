@@ -1,11 +1,11 @@
 package interpreter
 
 import (
-	"crypto/sha256"
+	cryptorand "crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"math/big"
 	"reflect"
 	"runtime"
 	"slices"
@@ -300,11 +300,6 @@ func changeVersionValue(changeID string, version int64) string {
 	return fmt.Sprintf("%s-%d", changeID, version)
 }
 
-// randomSource 是 id 这个调用点的随机源，由 executor 的种子决定：首个批的试跑与正式执行取到相同的值（见 mainOutrunsUpdates）。
-func (e *WorkflowExecutor) randomSource(id string) *rand.ChaCha8 {
-	return rand.NewChaCha8(sha256.Sum256(append(e.randomSeed[:], id...)))
-}
-
 // RandomUUID 照 Temporal SideEffect：marker 命中 → 读回；replay 缺 marker → panic
 // 非确定性；非 replay 首见 → 算值 + recordMarker（就地写 markers）+ 同步返回。
 func (api *runtimeWorkflowAPI) RandomUUID(ctx workflowContext) string {
@@ -317,11 +312,7 @@ func (api *runtimeWorkflowAPI) RandomUUID(ctx workflowContext) string {
 	if api.executor.isReplay {
 		panicNonDeterministic("no cached marker for RandomUUID id=" + id)
 	}
-	generated, err := uuid.NewRandomFromReader(api.executor.randomSource(id))
-	if err != nil {
-		panic(fmt.Errorf("workflow.RandomUUID: %w", err))
-	}
-	value := generated.String()
+	value := uuid.NewString()
 	api.executor.recordMarker("RandomUUID", id, map[string]any{"value": value})
 	return value
 }
@@ -346,7 +337,11 @@ func (api *runtimeWorkflowAPI) randomInt(ctx workflowContext, max any) int64 {
 	limit := int64FromAny(max)
 	var value int64
 	if limit > 0 {
-		value = rand.New(api.executor.randomSource(id)).Int64N(limit)
+		randomValue, err := cryptorand.Int(cryptorand.Reader, big.NewInt(limit))
+		if err != nil {
+			panic(fmt.Errorf("workflow.RandomInt: %w", err))
+		}
+		value = randomValue.Int64()
 	}
 	api.executor.recordMarker("RandomInt", id, map[string]any{"value": value})
 	return value

@@ -311,7 +311,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | --- | --- |
 | 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
 | 用显式 `ActivityID` 调度 Activity，在同一个 Workflow Task 里 `cancel()` 它，再用同一个 `ActivityID` 调度一次；Run 之后在另一个 Worker 上（或 Worker 重启后）重放过。旧版本重放时第二次调用收不到结果，协程一直等待 | 第二次调用收到结果，继续执行 |
-| Activity（或子 Workflow、外部操作）的结果与 Run 的取消请求落在同一个 Workflow Task、结果在前，代码用 `Selector` 同时等这个 Future 与 `ctx.Done()` | 选中已完成的 Future |
+| `Selector` 等两个以上的分支（Activity、子 Workflow、外部操作的 Future，Signal，`ctx.Done()`；没有 `ctx.Done()` 也算），其中一个的结果或 Signal 与 Run 的取消请求落在同一个 Workflow Task | 按事件到达的先后选中：结果或 Signal 先到时选中它，取消请求先到时按取消处理 |
 | Update 的返回值里有带 `omitempty` 的字段，值是指向 `false`、`0`、`""` 的指针（`v1`）、装着这类零值的 `any`（`v1`、`v2`），或非 nil 的空 slice、空 map | 按 `encoding/json` 的规则编码：指针与 `any` 只有 nil 才省略（`false`、`0`、`""` 保留），空 slice 与空 map 省略 |
 | 载荷（Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 的结果）里的 JSON 键与结构体字段名只有大小写不同，例如 `{"name":"a"}` 解进没有 tag 的 `Name`，代码按这个字段的值决定后续命令 | 与 `encoding/json` 一样匹配到字段；之前这个字段是零值。值的类型与字段不符时解码报错 |
 | `workflow.New*ApplicationError`、`NewCanceledError` 的 detail 编码不了（例如 `+Inf`），代码按这个错误的 `Type` 或文案分支，或把它作为 Workflow 结果返回 | 保留 message、`Type` 与是否可重试，去掉 details 与 cause；之前变成可重试的 `DataConversionError` |
@@ -367,7 +367,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
   Reset 创建新 Run 并终止原 Run，第一个 Workflow Task 之后的步骤全部重新执行：Activity、子 Workflow、发往其他 Workflow 的 Signal 与 Update 都会再发生一次，执行前确认它们幂等。外部发来的 Signal 与 Update 缺省重新应用到新 Run。
 
-回滚到 v1.2.7 有同样的问题：在 v1.2.8 上走过上表写法的 Run，以及用过超长缺省 ID（见下文修复列表）的 Run，在 v1.2.7 上重放失败。
+回滚到 v1.2.7 有同样的问题：在 v1.2.8 上走过上表写法的 Run，以及用过超长缺省 ID（见下文修复列表）的 Run，在 v1.2.7 上重放失败。用 `UpdateWithStart` 启动、第一个 Workflow Task 的 History 里有 `UpdatesFirst` Marker 的 Run 也一样，回滚前让它们结束。
 
 #### 对外行为变化
 
@@ -386,7 +386,8 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 #### 其他修复
 
-- `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
+- `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点，History 记一条 `UpdatesFirst` Marker。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
+- Program 引用 `workflow.ErrCanceled` 时 Console 的 Trace 报 `already registered`，整个回放失败；Worker 执行不受影响。
 - `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
 - 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
 - `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。

@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -715,7 +716,8 @@ func W(ctx workflow.Context, input map[string]any) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(commands) != 2 || commands[0].Type != history.CmdScheduleTimer || commands[1].Type != history.CmdContinueAsNew {
-		t.Fatalf("commands = %+v, want ScheduleTimer then ContinueAsNew", commands)
+	want := []string{"RecordMarker()", "ScheduleTimer(update:u-1#t1)", "ContinueAsNew()"}
+	if got := commandIDs(commands); !slices.Equal(got, want) {
+		t.Fatalf("commands = %v, want %v", got, want)
 	}
 }

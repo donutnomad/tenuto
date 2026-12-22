@@ -64,7 +64,7 @@ Timer 使用 `TimerScheduled`、`TimerFired`、`TimerCancelled`（Workflow 取�
 | `SignalExternalWorkflowFailed` | Signal 没有送达：failure 的 type 为 `ExternalWorkflowNotFound`、`ExternalWorkflowClosed` 或 `ExternalWorkflowRequestRejected` |
 | `ExternalWorkflowUpdateInitiated` | Workflow 对另一个 Workflow 执行 Update-With-Start（命令事件）：externalId、workflowId、workflowType、input、updateName、updateId、args |
 | `ExternalWorkflowUpdateCompleted` | Update 的结果：scheduledEventId、runId（执行 Update 的 Run，请求被拒绝时为空）、Success/Failure outcome。调用方 Run 结束后才得到的结果不写 |
-| `MarkerRecorded` | Side Effect、GetVersion 和确定性随机值 |
+| `MarkerRecorded` | Side Effect、GetVersion、确定性随机值，以及 `UpdatesFirst`（[Run 启动时已到达的 Update 先于主流程运行](/develop/updates#handler-缺失)） |
 | `SearchAttributesUpserted` | 业务索引字段更新 |
 
 Event 字段的 JSON wire 由 [Runtime HTTP API](/reference/http-api) 返回，业务代码通过 SDK 和 Console 使用其稳定语义。

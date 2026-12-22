@@ -85,6 +85,7 @@ func enrichDebugEffectHook(events []history.Event, hook executor.DebugEffectHook
 	}
 }
 
+// collectDebugSymbols 收集 Program 引用的符号，作为 Activity 登记；SDK 的常量与变量已经由运行时登记。
 func collectDebugSymbols(v any, out map[string]program.ActivityRef) {
 	switch value := v.(type) {
 	case []any:
@@ -93,7 +94,9 @@ func collectDebugSymbols(v any, out map[string]program.ActivityRef) {
 		}
 	case map[string]any:
 		if symbol, ok := value["symbol"].(string); ok && symbol != "" {
-			out[symbol] = program.ActivityRef{Type: symbol}
+			if _, sdk := hostSymbols[symbol]; !sdk {
+				out[symbol] = program.ActivityRef{Type: symbol}
+			}
 		}
 		for _, item := range value {
 			collectDebugSymbols(item, out)

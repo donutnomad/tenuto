@@ -208,6 +208,29 @@ func (g *programGen) stmt() string {
 	return "{\n" + strings.NewReplacer("#", fmt.Sprint(g.n), "?", fmt.Sprint(g.r.Intn(2))).Replace(code) + "\n}\n"
 }
 
+// marker 是一条写 marker、不阻塞的语句。
+func (g *programGen) marker() string {
+	g.n++
+	return strings.NewReplacer("#", fmt.Sprint(g.n), "?", fmt.Sprint(g.r.Intn(2))).Replace([]string{
+		`log += "v#=" + strconv.Itoa(workflow.GetVersion(ctx, "c?", -1, 1)) + ";"
+`,
+		`{
+			var out int
+			n := count
+			_ = workflow.MutableSideEffect(ctx, "m?", func(ctx workflow.Context) any { return n }, func(a, b any) bool { return a == b }).Get(ctx, &out)
+			log += "m#=" + strconv.Itoa(out) + ";"
+		}
+`,
+		`{
+			var out int
+			n := count
+			_ = workflow.SideEffect(ctx, func(ctx workflow.Context) any { return n }).Get(ctx, &out)
+			log += "se#=" + strconv.Itoa(out) + ";"
+		}
+`,
+	}[g.r.Intn(3)])
+}
+
 func (g *programGen) nested() string {
 	g.depth++
 	defer func() { g.depth-- }()
@@ -229,6 +252,12 @@ func (g *programGen) program() string {
 	var before, after strings.Builder
 	for range g.r.Intn(3) {
 		before.WriteString(g.stmt())
+	}
+	// 一部分程序在 handler 没有运行过时不阻塞就返回：首个 Task 之前到达的 Update 决定 Run 是结束还是继续。
+	if g.r.Intn(3) == 0 {
+		before.Reset()
+		handler = "count++\n" + handler
+		after.WriteString("if count == 0 {\n" + g.marker() + "return map[string]any{\"log\": log}, nil\n}\n" + g.marker())
 	}
 	for range 3 + g.r.Intn(4) {
 		after.WriteString(g.stmt())
