@@ -76,6 +76,8 @@ type WorkflowExecutor struct {
 	childStarted   map[string]history.Event
 	childCompleted map[string]map[string]any
 	childFailures  map[string]*protocol.Failure
+	// failureErrors 保存每条失败事实还原出的 error：同一个 Future 的多次 Get 返回同一个值。
+	failureErrors map[*protocol.Failure]error
 	// externalInitiated、externalResults 与 externalCanceled 是外部 Workflow 操作（SignalExternalWorkflow、
 	// UpdateWithStartWorkflow）的事实表，按调用位置 ExternalID 索引：Initiated 已在历史里、结果已写回、Workflow 代码一侧
 	// 已按取消结束。
@@ -279,6 +281,7 @@ func NewWorkflowExecutorWithContext(ctx context.Context, workflow *program.Workf
 		childStarted:        make(map[string]history.Event),
 		childCompleted:      make(map[string]map[string]any),
 		childFailures:       make(map[string]*protocol.Failure),
+		failureErrors:       make(map[*protocol.Failure]error),
 		externalInitiated:   make(map[string]bool),
 		externalUpdateNames: make(map[string]string),
 		externalResults:     make(map[string]externalResult),

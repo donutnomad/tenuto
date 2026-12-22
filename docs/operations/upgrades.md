@@ -362,6 +362,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - MySQL 后端的 Schedule 输入里超过 2^53 的整数在触发时变成别的值；Console 的 Start、Signal、Schedule、Query 表单提交时改掉这类整数。已经启动的 Run 保留原来的输入。
 - 超出 64 位整数范围、绝对值小于 1e21 的整数值 `float64`（例如 Activity 结果里的 `1e20`）编码失败，Activity 反复执行。
 - UpdateID 接近 191 字符时，Handler 里 Activity、Timer、子 Workflow 等的缺省 ID 超长，Workflow Task 反复失败。超长的缺省 ID 现在用协程路径的哈希代替路径部分。
+- 对同一个失败的 Future 调用两次 `Get`，得到的两个 error 用 `==` 比较为 `false`。现在返回同一个 error，与 Go 相同。
 - 用显式 `ActivityID` 调度、撤回后在同一个 Workflow Task 里复用这个 ID 时，冷重放卡住。
 - MySQL + TaskQ 下 Activity 输入加心跳详情超过 4 MiB 时重试任务投不出去，Run 一直 running。TaskQ 单条消息上限现在是 16 MiB；外置 matching 要做同样配置，见[容量限制](/operations/capacity-limits#载荷大小)。
 - 超过 4 MiB 的 Activity 失败上报被丢弃，或 detail 不能编码成 JSON 时丢失 `Type` 与 `NonRetryable`，不可重试的失败因此重跑。现在去掉 details 与 cause 后上报，见[容量限制](/operations/capacity-limits#载荷大小)。

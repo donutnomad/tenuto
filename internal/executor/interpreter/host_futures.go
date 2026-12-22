@@ -6,7 +6,6 @@ import (
 
 	"github.com/donutnomad/tenuto/internal/executor"
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
-	"github.com/donutnomad/tenuto/sdk/apperror"
 
 	"github.com/donutnomad/tenuto/sdk/workflow"
 )
@@ -123,7 +122,7 @@ func (f ActivityFuture) poll() (out map[string]any, failure error, ready bool) {
 	}
 	if failed, ok := f.executor.failed[f.call.scheduledEventID]; ok {
 		// 以事实表存在性判失败，不以 Message 非空判失败：typed error 允许 message 为空。
-		return nil, apperror.FromFailure(*failed, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(failed), true
 	}
 	return nil, nil, false
 }
@@ -259,7 +258,7 @@ func (f ChildWorkflowFuture) poll() (out map[string]any, failure error, ready bo
 	if failure, ok := f.executor.childFailures[f.childID]; ok {
 		// 子工作流失败以事实表存在性判定，空 message 也视为失败；结构化载荷与 Activity 失败同一条
 		// 还原路径，父 run 的 errors.As / workflow.IsApplicationError / details 读取因此同样可用。
-		return nil, apperror.FromFailure(*failure, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(failure), true
 	}
 	return nil, nil, false
 }

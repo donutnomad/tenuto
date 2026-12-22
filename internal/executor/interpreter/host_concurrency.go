@@ -7,12 +7,11 @@ import (
 	"strconv"
 
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
+	"github.com/donutnomad/tenuto/sdk/workflow"
 	"github.com/donutnomad/wlang/capability"
 	wlregistry "github.com/donutnomad/wlang/registry"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 	"github.com/donutnomad/wlang/types"
-
-	"github.com/donutnomad/tenuto/sdk/apperror"
 )
 
 // selectorState 是一个 Selector 在 executor 侧的可变状态，各切片下标与 case 声明顺序一致。
@@ -113,7 +112,7 @@ func (api *runtimeWorkflowAPI) Await(ctx workflowContext, cond *wlruntime.Closur
 		if ctx.canceled() {
 			e.blocked = false
 			e.progressed()
-			return apperror.NewCanceled()
+			return workflow.ErrCanceled
 		}
 		e.blocked = true
 		e.park()
