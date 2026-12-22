@@ -207,13 +207,14 @@ func TestDueScannerFiresOverdueTimerImmediately(t *testing.T) {
 	srv.Stop()
 	advanceTo(clk, timerDeadline(t, mgr, runID, schedID).Add(10*time.Second))
 	survivor := loseReplica(t, srv, mgr, clk)
-	if got := scanDue(t, survivor).DueItems; got != 1 {
-		t.Fatalf("scan armed %d due items, want 1", got)
-	}
-	waitFor(t, "overdue timer fired", func() bool {
-		return countEngineEvents(mustEvents(t, mgr, runID), historypkg.EventTimerFired) == 1
-	})
+	// survivor 启动时的后台扫描（startFakeDueScan）与这一轮都可能先挂上它：不推进时钟就触发，而且只触发一次。
+	scanDue(t, survivor)
+	fired := func() int { return countEngineEvents(mustEvents(t, mgr, runID), historypkg.EventTimerFired) }
+	waitFor(t, "overdue timer fired", func() bool { return fired() > 0 })
 	completeRun(t, survivor, mgr, runID)
+	if got := fired(); got != 1 {
+		t.Fatalf("overdue timer fired %d times, want 1", got)
+	}
 }
 
 // 持有 Activity 超时的副本下线后，扫描者按到期列（最早生效的超时）在截止时间让它超时一次。

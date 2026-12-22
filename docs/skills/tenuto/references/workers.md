@@ -81,7 +81,7 @@ func run(ctx context.Context, url, namespace string) error {
 | `ActivityConcurrency` | `1` | 每个 Activity Task Queue 的并发槽位 |
 | `WorkflowTaskTimeout` | `10s` | 单个 Workflow Task 的执行超时；领取时报给 Server，Server 按它计时 |
 | `GracefulStopTimeout` | `10s` | `Stop` 等待在途 Activity 与 Workflow Task 结束的上限 |
-| `Identity` | `client.Options.Identity` | Worker 实例标识（pod name、instance ID） |
+| `Identity` | `client.Options.Identity` | Worker 实例标识（pod name、instance ID）。Identity 与 Build ID 超过 191 字符时 `worker.New` 报错；登记 Activity 路由时上限是 128 与 64 |
 | `BuildID` | 编译时的 Git revision | Worker 代码版本（镜像版本、Git commit）。为空时取编译时写入二进制的 Git revision（前 12 位，工作区有未提交改动时加 `-dirty`）；二进制里没有 revision（`go run`、`go test`、`-buildvcs=false`、在 Git 仓库外构建）时 `worker.New` panic |
 | `ActivityWorkerVersionDefault` | `false` | Activity 没有指定队列、多个队列承接它时优先选这个登记的队列 |
 | `ActivityWorkerVersionWeight` | `0` | 同上情况下选择队列的权重；不决定由哪个 build 执行 |

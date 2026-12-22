@@ -68,18 +68,18 @@ func AcceptUpdate(tx ExecutionTx, current *Run, treeID, branchID, name, updateID
 	return recordInteraction(tx, current, treeID, branchID, event)
 }
 
-// recordInteraction 先按去重键找已记下的同一请求（重发返回第一次的事件 ID），再做关闭检查，最后写入；顺序与 Temporal
-// signalworkflow 先 IsSignalRequested、后关闭检查相同：应答丢失后的重发在 Run 正在关闭时仍然成功，不会落到接续 Run
-// 再记一次。没有去重键（不带 requestID 的 Signal）时直接写入。事件还在缓冲区里时返回 0（ExternalEventID）。
+// recordInteraction 先按去重键找已记下的同一请求（重发返回第一次的事件 ID），再做已结束与正在关闭的检查，最后写入：
+// 应答丢失后的重发在 Run 正在关闭或已经结束时仍然成功，不会落到接续 Run 再记一次。没有去重键（不带 requestID 的
+// Signal）时直接写入。事件还在缓冲区里时返回 0（ExternalEventID）。
 func recordInteraction(tx ExecutionTx, current *Run, treeID, branchID string, event history.Event) (int64, error) {
-	if err := EnsureActive(current); err != nil {
-		return 0, err
-	}
 	key, idempotent := history.DedupeKey(event)
 	if idempotent {
 		if id, found, err := tx.GetEventIDByDedupeKey(current.ID, branchID, key); err != nil || found {
 			return ExternalEventID(id), err
 		}
+	}
+	if err := EnsureActive(current); err != nil {
+		return 0, err
 	}
 	if err := ensureNotClosing(tx, current); err != nil {
 		return 0, err

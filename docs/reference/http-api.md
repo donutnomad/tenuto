@@ -37,11 +37,14 @@ Update validator 的拒绝是 400，响应体是 `protocol.Failure` 的 JSON。�
 
 | 标识 | 上限 |
 | --- | --- |
-| Namespace、Task Queue、Build ID、Schedule 时区 | 64 |
-| Activity Type、Worker identity | 128 |
+| Namespace、Task Queue、Activity Worker 登记的 `build_id` 与 `app`（`app` 同时是队列名）、`heartbeat_ttl`、Schedule 时区、Batch Operation 的 `reset_type` | 64 |
+| Activity Type、Activity Worker 登记的 `identity` | 128 |
+| 领取 Workflow Task 的 Worker identity 与 build id（`poll` 请求头）、开始 Activity 的 `worker_identity` 与 `worker_build_id`（`begin` 请求体） | 191 |
 | Workflow ID、Workflow Type、Activity ID、Timer ID、Update ID、marker 名与 ID、Schedule 描述与 cron 表达式 | 191 |
 | 启动与 Signal 的 `request_id` | 128 字节 |
 | Batch Operation 的 `reason` | 1024 |
+
+`register-activity-worker-version` 的 `weight` 取 32 位有符号整数范围（-2147483648 到 2147483647），超出返回 400。
 
 子 Workflow 的 Workflow ID 是 `<父 Run ID>/<ChildID>`，整体不超过 191。Workflow 代码发出的命令（Timer ID、子 Workflow ID 与 Type、Activity ID、Activity Type、Task Queue、marker 名与 ID）超长时，Workflow Task 以 `bad_start_timer_attributes`、`bad_start_child_workflow_attributes`、`bad_schedule_activity_attributes` 或 `bad_record_marker_attributes` 失败，Run 显示 Blocked，修复代码后恢复。缺省 ID 由协程路径拼出，Update Handler 的路径含 Update ID：拼出的缺省 ID 超过上限时，路径部分换成它的哈希。子 Workflow 的缺省 ChildID、没给 `UpdateID` 的 `workflow.UpdateWithStartWorkflow` 的缺省 ID 要接在 `<Run ID>/` 之后，上限按 154 计。
 
@@ -167,7 +170,7 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 
 `start` 在该 Workflow ID 已有进行中的 Run 时返回 `current run conflict`；`signal-with-start` 与 `update-with-start` 复用进行中的 Run。三者在 current Run 已结束时都启动新 Run，新 Run 使用该 Workflow Type 当前 active 的 Program。
 
-`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答这条 Signal 的 `event_id`。`signal` 寻址的 Run 已结束时返回 400，即使这个 `request_id` 第一次已经记下。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+`request_id`（至多 128 字节，超出返回 400）让调用方安全地重发应答丢失的请求。`start` 的 `request_id` 记在 `WorkflowStarted` 里：Workflow ID 的 current Run（运行中或已结束）由同一个 `request_id` 启动时，应答这个 Run，不报冲突、不启动新 Run。`signal` 与 `signal-with-start` 的 `request_id` 记在 `WorkflowSignaled` 里：同一个 Run 上同一个 `request_id` 只记一条，重发应答这条 Signal 的 `event_id`。`signal` 寻址的 Run 已结束时，这个 `request_id` 已经记下的应答第一次的 `event_id`（第一次应答 0 的缓冲 Signal 在 Run 结束时已写入 History，重发应答它的事件 ID），没有记下的返回 400。只给 `workflow_id` 时寻址重发时的 current Run：两次请求之间启动了新 Run 时，新 Run 上没有这个 `request_id`，按新的 Signal 处理。`signal-with-start` 启动新 Run 时 `request_id` 同时记在 `WorkflowStarted` 里；同一个 request ID 的重发：current Run（运行中或已结束）记过这条 Signal，或 current Run 的链（continue-as-new、失败重试）由这个 request ID 启动时，返回第一次的 Run 与 `event_id`，不启动新 Run、不再记 Signal。Go SDK 为每次调用生成 request ID，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
 
 `signal` 的应答是 `{event_id}`。`event_id`（`signal` 与 `signal-with-start`）是这条 `WorkflowSignaled` 的事件 ID；Signal 在 Workflow Task 进行期间（已被 Worker 领取、尚未关闭）到达时为 0：它已经持久化、在缓冲区里，这个 Workflow Task 关闭时才写入 History、分配事件 ID，见 [Event History](/concepts/event-history#执行期间到达的事实)。同一个 `request_id` 的重发在写入 History 之前应答 0，之后应答真实的事件 ID。
 

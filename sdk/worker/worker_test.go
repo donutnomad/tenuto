@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/client"
 )
 
 type queueIn struct {
@@ -109,5 +110,22 @@ func TestResolveBuildID(t *testing.T) {
 				t.Fatalf("err = %v, want an error asking for Options.BuildID", err)
 			}
 		})
+	}
+}
+
+// Server 拒绝超过 191 字符的 Worker identity 与 build id，New 在启动前报错。
+func TestNewRejectsOverlongWorkerIdentifiers(t *testing.T) {
+	c, err := client.Dial(client.Options{HostPort: "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long, fits := strings.Repeat("w", 192), strings.Repeat("w", 191)
+	for _, options := range []Options{{Identity: long, BuildID: "b"}, {Identity: "w", BuildID: long}} {
+		if _, err := New(c, options); err == nil || !strings.Contains(err.Error(), "has 192 characters, the limit is 191") {
+			t.Fatalf("New(%d, %d) err = %v", len(options.Identity), len(options.BuildID), err)
+		}
+	}
+	if _, err := New(c, Options{Identity: fits, BuildID: fits}); err != nil {
+		t.Fatal(err)
 	}
 }

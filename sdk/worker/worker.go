@@ -163,6 +163,13 @@ func newWorker(c client.Client, options Options, cache *executor.ExecutionCache)
 	if inner.Telemetry.Logger == nil {
 		inner.Telemetry.Logger = slog.Default()
 	}
+	// Server 按记录它们的列宽拒绝超长的 Worker 标识，在启动前报错。
+	if err := errors.Join(
+		protocol.CheckLength("worker identity", inner.Identity, protocol.MaxTaskWorkerIdentityLength),
+		protocol.CheckLength("worker build id", inner.BuildID, protocol.MaxTaskWorkerBuildIDLength),
+	); err != nil {
+		return nil, fmt.Errorf("worker: %w", err)
+	}
 	switch options.Role {
 	case "":
 		inner.Role = internalworker.WorkerRoleWorkflow

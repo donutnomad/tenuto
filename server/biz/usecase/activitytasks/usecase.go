@@ -8,6 +8,7 @@ import (
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
 
@@ -56,6 +57,9 @@ func NewUseCase(backend Backend) *UseCase {
 
 func (s *UseCase) BeginActivityTask(ctx context.Context, task protocol.Task) (protocol.ActivityTaskBeginResult, error) {
 	if err := validateRuntimeTask(task); err != nil {
+		return protocol.ActivityTaskBeginResult{}, err
+	}
+	if err := dispatch.ValidateTaskWorkerIdentifiers(task.WorkerIdentity, task.WorkerBuildID); err != nil {
 		return protocol.ActivityTaskBeginResult{}, err
 	}
 	if err := execution.ValidateRequestID(task.RequestID); err != nil {
