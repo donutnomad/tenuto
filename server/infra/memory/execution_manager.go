@@ -23,10 +23,12 @@ var _ execution.HistoryBranchStore = (*ExecutionManager)(nil)
 
 // ExecutionManager 用单一把锁 txMu 串行化所有写，使 RunInTx 内的 history + state
 // 写在单个临界区内完成；fn 返回 error 时丢弃临时缓冲（两阶段提交），保证原子回滚。
+// 读方与 MySQL 的 READ COMMITTED 一致：commit 持有 commitMu 写锁逐项写入各 store，读方法（committed_reads.go）持有读锁，
+// 每次读看到一个提交之前或之后的整体。读方法不取 txMu，事务的 fn 里可以调用它们。
 //
 // 锁层级：txMu 是最内层资源；底层 EventStore / RunStore / ActivityStateStore /
 // TimerStateStore / ChildWorkflowStateStore 各自的锁在 txMu 持有期间被获取
-// （顺序固定：先 events 再 states），不与 Server 的 keyedMu/mu 交叉。
+// （顺序固定：先 events 再 states），不与 Server 的 keyedMu/mu 交叉。commitMu 在 txMu 之内、store 的锁之外。
 type ExecutionManager struct {
 	*EventStore
 	*RunStore
@@ -35,7 +37,8 @@ type ExecutionManager struct {
 	*ChildWorkflowStateStore
 	*WorkflowExecutionStateStore
 
-	txMu sync.Mutex
+	txMu     sync.Mutex
+	commitMu sync.RWMutex
 	// runTasks 是已提交的投递意图（outbox），由 txMu 保护：事务在 commit 时写入，RunTaskStore 的方法取 txMu 读写。
 	runTasks map[execution.RunTaskKey]*execution.RunTask
 	// buffered 是已提交的 Run 缓冲区（buffered events），由 txMu 保护：事务在 commit 时写入。
@@ -89,19 +92,10 @@ func (m *ExecutionManager) WithClock(clk clock.Clock) *ExecutionManager {
 	return m
 }
 
-// List 用 execution state 投影的搜索属性与 blocked 过滤，与 gorm 后端读同一份投影。
-func (m *ExecutionManager) List(filter execution.StoreListFilter) (execution.StoreListResult, error) {
-	return m.RunStore.list(filter, func(run *execution.Run) (map[string]string, bool, bool) {
-		state, err := m.WorkflowExecutionStateStore.GetWorkflowExecutionState(run.ID)
-		if err != nil {
-			return nil, false, false
-		}
-		return state.SearchAttributes, state.Blocked.Blocked, true
-	})
-}
-
 // ListRecoveryRunIDs 按与 gorm 后端相同的条件选出恢复候选 Run（见 execution.Store）。
 func (m *ExecutionManager) ListRecoveryRunIDs() ([]string, error) {
+	m.commitMu.RLock()
+	defer m.commitMu.RUnlock()
 	candidates := map[string]bool{}
 	m.ActivityStateStore.mu.RLock()
 	for runID, activities := range m.ActivityStateStore.states {
@@ -144,6 +138,8 @@ func (m *ExecutionManager) ListDueItems(dueBefore time.Time, limit int) ([]execu
 		items = append(items, byKind...)
 	}
 	due := func(deadline time.Time) bool { return !deadline.After(dueBefore) }
+	m.commitMu.RLock()
+	defer m.commitMu.RUnlock()
 
 	var execTimeouts, runTimeouts []execution.DueItem
 	m.RunStore.mu.RLock()
@@ -287,10 +283,6 @@ func runNotFound(runID string) error {
 	return fmt.Errorf("workflow execution state %s: %w", runID, execution.ErrRunNotFound)
 }
 
-func (m *ExecutionManager) GetEventsRange(runID string, afterExclusive, throughInclusive int64) ([]history.Event, error) {
-	return m.EventStore.getEventsRange(runID, afterExclusive, throughInclusive), nil
-}
-
 // GetEventsByDedupeKeys 先查 History，再查 Run 的缓冲区（缓冲中的事件 ID 为 0，排在 History 事件之后）。
 func (m *ExecutionManager) GetEventsByDedupeKeys(runID string, keys []string) ([]history.Event, error) {
 	m.txMu.Lock()
@@ -313,6 +305,8 @@ func (m *ExecutionManager) GetEventPage(request execution.HistoryPageRequest) (e
 	if err != nil {
 		return execution.HistoryPage{}, err
 	}
+	m.commitMu.RLock()
+	defer m.commitMu.RUnlock()
 	fingerprint := execution.HistoryBranchFingerprint(nil, request.RunID)
 	snapshotMax, cursorID := int64(0), int64(0)
 	var count, size int64
@@ -352,7 +346,7 @@ func (m *ExecutionManager) GetEventPage(request execution.HistoryPageRequest) (e
 
 // snapshotMetrics 返回 Run 在快照上界 snapshotMax 之内的事件数与字节数；快照覆盖全部事件时直接取 execution state。
 func (m *ExecutionManager) snapshotMetrics(runID string, snapshotMax int64) (count, size int64, err error) {
-	if state, err := m.GetWorkflowExecutionState(runID); err == nil && state.LastEventID == snapshotMax {
+	if state, err := m.WorkflowExecutionStateStore.GetWorkflowExecutionState(runID); err == nil && state.LastEventID == snapshotMax {
 		return state.HistoryEventCount, state.HistorySizeBytes, nil
 	}
 	visible := m.EventStore.getEventsRange(runID, 0, snapshotMax)
@@ -415,6 +409,7 @@ func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.Exec
 		buffered:        m.buffered,
 		externalUpdates: m.externalUpdateRuns,
 		historyLimits:   m.historyLimits,
+		commitMu:        &m.commitMu,
 		clock:           m.clock,
 		locks:           execution.NewLockTracker(),
 	}
@@ -448,6 +443,7 @@ type memExecutionTx struct {
 	buffered        map[string][]bufferedEvent
 	externalUpdates map[string]string
 	historyLimits   history.HistoryLimits
+	commitMu        *sync.RWMutex
 	clock           clock.Clock
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
 	locks *execution.LockTracker
@@ -1328,6 +1324,8 @@ func (t *memExecutionTx) commitStateEdits(index int) error {
 // commit 把缓冲的写入按顺序应用到底层 store。各写入方法在调用时已校验 Run 是否存在，
 // 这里遇到的错误仍然向上返回，RunInTx 不把失败的提交报告成成功。
 func (t *memExecutionTx) commit() error {
+	t.commitMu.Lock()
+	defer t.commitMu.Unlock()
 	for _, run := range t.pendingRuns {
 		if err := t.runs.create(run); err != nil {
 			return err

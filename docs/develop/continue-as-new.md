@@ -75,6 +75,12 @@ if info.GetContinueAsNewSuggested() {
 
 Console 和 Trace 提供上一段、当前段、下一段导航。
 
+## 版本策略与目标 Worker
+
+新类型与当前类型相同时，新 Run 沿用当前 Run 的版本策略、固定的目标 Worker 与首次执行版本。
+
+`ContinueAsNew` 换成另一个 Workflow Type 时，策略、目标 Worker（`target_worker_identity`）与首次执行版本（`original_workflow_config_version`）按新类型当前的定义取值。用 `set-policy` 为这个 Run 显式设置的策略（`policy_source=run_override`）沿用到新 Run。
+
 ## 搜索属性的继承
 
 新 Run 继承上一段 Run 的当前搜索属性，包括 `GetVersion` 写入的 `TemporalChangeVersion`。

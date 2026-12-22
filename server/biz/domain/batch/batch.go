@@ -121,6 +121,7 @@ func New(id string, params NewParams, now time.Time) (*Operation, error) {
 	if err := errors.Join(
 		protocol.CheckLength("namespace", params.Namespace, protocol.MaxNamespaceLength),
 		protocol.CheckLength("reason", params.Reason, protocol.MaxBatchReasonLength),
+		protocol.CheckLength("reset_type", string(params.ResetType), protocol.MaxBatchResetTypeLength),
 	); err != nil {
 		return nil, err
 	}

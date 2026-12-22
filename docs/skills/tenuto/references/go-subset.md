@@ -200,7 +200,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
   - v1：struct 直接放进 `[]any`、`map[string]any` 后丢类型（`case Line` 不命中）；用 `[]Line`、`map[string]Line` 或 v2。
   - v1：两个内容相同的 error 用 `==` 比较为 `true`。
   - v1、v2：nil error 装进 `any` 后 `a.(error)` 成立（v1 的 `a == nil` 也为 `false`）；typed nil 指针装进 `any` 后 type switch 命中 `case nil`（Go 命中 `case *T`）。装进 `any` 之前先判 nil。
-  - v1、v2：Workflow 输入的 JSON 键区分大小写，不匹配的字段静默取零值（Go 的 `encoding/json` 不区分）。
+- 载荷解进结构体时键按 `encoding/json` 的规则匹配字段（忽略大小写）。同一个 Signal 名、Activity type 或子 Workflow Type 的结果在几处 `Get` 进不同类型时，键要与字段的 JSON 名完全相同。
 - Side Effect 与 Marker 的值经过 JSON 持久化，超过 2^53 的整数用字符串表示。
 
 ## 执行预算

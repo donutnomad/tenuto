@@ -23,6 +23,10 @@ import (
 // 等待随 ctx、StopLongPolls 或 Worker session 关闭（ShutdownWorkerPolls）结束；取到 lease 之后的准备、领取与
 // Ack/Nack 不随它们取消（见 pollWorkflowTaskOnce）。
 func (s *Server) PollWorkflowTask(ctx context.Context) (protocol.TaskLease, error) {
+	workerInfo, _ := protocol.WorkerInfoFrom(ctx)
+	if err := dispatch.ValidateTaskWorkerIdentifiers(workerInfo.Identity, workerInfo.BuildID); err != nil {
+		return protocol.TaskLease{}, err
+	}
 	ctx, cancel, err := s.taskPollContext(ctx)
 	if err != nil {
 		return protocol.TaskLease{}, err

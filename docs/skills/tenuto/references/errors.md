@@ -20,6 +20,7 @@ return ChargeOutput{}, apperror.New("payment provider unavailable", "PaymentUnav
 ```
 
 - 没有 detail 时省略 `details` 参数；传 `nil` 会写入一个 null detail。
+- 某个 detail 编码不了（超过单个载荷上限，或 JSON 不能表示，例如 `+Inf`、`NaN`）时，错误保留 message、`Type` 与是否可重试，去掉全部 details 与 cause。Activity 与 Workflow 侧相同。
 - Activity 返回普通 `error` 也合法，失败只带 message，`Type` 为空。
 - Workflow 函数体里用 `workflow.*` 构造应用错误；普通错误用 `fmt.Errorf`（`%w` 包装，文本与 Go 相同）。`errors` 包在生成期报错。
 
