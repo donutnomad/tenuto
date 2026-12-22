@@ -122,6 +122,8 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 
 每个包生成完打印 `output: <dir> (content version <version>)`。`<version>` 是 `workflow.json` 规范化内容的版本，与服务端登记后在 `list-configs`、Console 里显示的版本相同，换行风格不影响它。
 
+包里有类型错误时生成失败：按 `file:line:col` 列出错误，退出码 1，`workflow.json` 保持不变。检查范围是包里的手写文件。未定义的名字在 Workflow 函数与它调用的同包函数里报错；其他函数可以引用还没生成的代码（`WorkflowDefinition()`、别的生成器的产物），它们由 `go build` 检查。导入的包自己的类型错误同样由 `go build` 检查。
+
 ## 生成产物
 
 | 文件 | 内容 |

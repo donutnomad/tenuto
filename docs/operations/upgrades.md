@@ -390,6 +390,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | `app`、`heartbeat_ttl`、`reset_type` 超过 64 字符，`weight` 超出 32 位整数，领取任务的 Worker identity 或 build id 超过 191 字符时返回 400（MySQL 后端之前应答 500）；`worker.New` 遇到超长的 identity、build id 直接报错 | Server；Worker 升级 SDK | 缩短超长的值 |
 | 原来无提示卡住的 Run（代码改动后重放走到 `ContinueAsNew`）显示非确定性错误 | Workflow Worker | 按[确定性约束](/develop/determinism)修复代码 |
 | 排队或退避中的 Activity 让取消无法生效的 Run，升级后自动以 canceled 结束 | Server | 无 |
+| 包里有类型错误时 `tenuto-workflow-gen` 报出位置、以退出码 1 结束，`workflow.json` 保持不变。之前以 0 退出并写出新的 `workflow.json`，见[运行生成](/develop/code-generation#在-tenuto-仓库中) | 用 v1.2.8 重新生成 | 修正报出的类型错误 |
 
 #### 其他修复
 
