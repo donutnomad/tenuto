@@ -18,6 +18,7 @@ type SchedulePO struct {
 	LastRunAt      *time.Time `gorm:"column:last_run_at"`
 	NextRunAt      *time.Time `gorm:"column:next_run_at"`
 	LastRunID      string     `gorm:"column:last_run_id"`
+	LastWorkflowID string     `gorm:"column:last_workflow_id"`
 	RunCount       int        `gorm:"column:run_count"`
 	// CatchupWindow 以纳秒保存。
 	CatchupWindow       time.Duration `gorm:"column:catchup_window_ns"`
@@ -54,6 +55,8 @@ CREATE TABLE IF NOT EXISTS tenuto_schedules (
   last_run_at     DATETIME(3),
   next_run_at     DATETIME(3),
   last_run_id     VARCHAR(191) NOT NULL DEFAULT '',
+  -- last_workflow_id 是最近一次启动的 Workflow ID，SKIP 按它的 current Run 判断上一次的执行链是否结束。
+  last_workflow_id VARCHAR(191) NOT NULL DEFAULT '',
   run_count       INT          NOT NULL DEFAULT 0,
   -- catchup_window_ns 是补触发窗口（纳秒）；missed_catchup_window、buffer_dropped 与 start_failed 是跳过的到期点计数。
   catchup_window_ns     BIGINT NOT NULL,

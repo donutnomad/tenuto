@@ -21,6 +21,8 @@ type workflowTaskTestTx struct {
 	count int
 }
 
+func (t *workflowTaskTestTx) RecordScheduleStart(ScheduleStart) error { return nil }
+
 func (t *workflowTaskTestTx) AppendWorkflowTaskClosed(_ string, _, _ string, event history.Event) (int64, bool, error) {
 	if t.close.EventType() != "" && t.close.FlatScheduledEventID() == event.FlatScheduledEventID() {
 		return t.close.ID, false, nil

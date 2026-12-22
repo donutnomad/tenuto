@@ -4,9 +4,13 @@ package scheduletest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 )
 
@@ -24,6 +28,8 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) schedule.Rep
 	t.Run("UpdateWritesOnlyChangedFields", func(t *testing.T) { testUpdateWritesOnlyChangedFields(t, newRepo(t)) })
 	t.Run("NamespaceIsNormalized", func(t *testing.T) { testNamespaceIsNormalized(t, newRepo(t)) })
 	t.Run("ListOrder", func(t *testing.T) { testListOrder(t, newRepo(t)) })
+	t.Run("RecordStart", func(t *testing.T) { testRecordStart(t, newRepo(t)) })
+	t.Run("RecordStartConcurrently", func(t *testing.T) { testRecordStartConcurrently(t, newRepo(t)) })
 	t.Run("NextRunAtCAS", func(t *testing.T) {
 		t.Run("Success", func(t *testing.T) { testCASSuccess(t, newRepo(t)) })
 		t.Run("Fail", func(t *testing.T) { testCASFail(t, newRepo(t)) })
@@ -48,6 +54,116 @@ func newTestSchedule(id, namespace, workflowType, cron string) *schedule.Schedul
 		NextRunAt:      &nextRunAt,
 		CreatedAt:      now,
 		UpdatedAt:      now,
+	}
+}
+
+// allowStart 是一次不带比较条件的启动记录。
+func allowStart(sch *schedule.Schedule, workflowID, runID string) execution.ScheduleStart {
+	return execution.ScheduleStart{Namespace: sch.Namespace, ScheduleID: sch.ID, WorkflowID: workflowID, RunID: runID,
+		At: time.Now().UTC().Truncate(time.Millisecond)}
+}
+
+func mustRecordStart(t *testing.T, store schedule.Repository, start execution.ScheduleStart) {
+	t.Helper()
+	if err := store.RecordStart(start); err != nil {
+		t.Fatalf("RecordStart(%+v): %v", start, err)
+	}
+}
+
+func testRecordStart(t *testing.T, store schedule.Repository) {
+	sch := newTestSchedule("sch-start", "", "wf", "* * * * *")
+	if err := store.CreateSchedule(sch); err != nil {
+		t.Fatal(err)
+	}
+	get := func() *schedule.Schedule {
+		t.Helper()
+		got, err := store.GetSchedule("default", sch.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	assertRecorded := func(workflowID, runID string, count int, at time.Time) {
+		t.Helper()
+		got := get()
+		if got.LastWorkflowID != workflowID || got.LastRunID != runID || got.RunCount != count || got.LastRunAt == nil || !got.LastRunAt.Equal(at) || !got.UpdatedAt.Equal(at) {
+			t.Fatalf("recorded (%q, %q, %d, %v, updated %v), want (%q, %q, %d, %v)", got.LastWorkflowID, got.LastRunID, got.RunCount, got.LastRunAt, got.UpdatedAt, workflowID, runID, count, at)
+		}
+		if got.NextRunAt == nil || !got.NextRunAt.Equal(*sch.NextRunAt) || got.Description != sch.Description {
+			t.Fatalf("RecordStart changed other fields: %+v", got)
+		}
+	}
+
+	first := allowStart(sch, "wf-1", "run-1")
+	first.Exclusive = true
+	mustRecordStart(t, store, first)
+	assertRecorded("wf-1", "run-1", 1, first.At)
+
+	// 比较值落后于记录（两列任一不符）：不写入。
+	for _, previous := range [][2]string{{"", ""}, {"wf-1", "run-0"}, {"wf-0", "run-1"}, {"WF-1", "run-1"}} {
+		stale := allowStart(sch, "wf-stale", "run-stale")
+		stale.Exclusive, stale.PreviousWorkflowID, stale.PreviousRunID = true, previous[0], previous[1]
+		if err := store.RecordStart(stale); !errors.Is(err, execution.ErrScheduleStartConflict) {
+			t.Fatalf("RecordStart with previous %v: err = %v, want ErrScheduleStartConflict", previous, err)
+		}
+	}
+	assertRecorded("wf-1", "run-1", 1, first.At)
+
+	second := allowStart(sch, "wf-2", "run-2")
+	second.Exclusive, second.PreviousWorkflowID, second.PreviousRunID = true, "wf-1", "run-1"
+	second.At = first.At.Add(time.Second)
+	mustRecordStart(t, store, second)
+	assertRecorded("wf-2", "run-2", 2, second.At)
+
+	// 不带比较条件时总是写入。
+	third := allowStart(sch, "wf-3", "run-3")
+	third.At = second.At.Add(time.Second)
+	mustRecordStart(t, store, third)
+	assertRecorded("wf-3", "run-3", 3, third.At)
+
+	for _, exclusive := range []bool{false, true} {
+		missing := allowStart(sch, "wf-4", "run-4")
+		missing.ScheduleID, missing.Exclusive = "sch-missing", exclusive
+		if err := store.RecordStart(missing); !errors.Is(err, execution.ErrScheduleStartConflict) {
+			t.Fatalf("RecordStart on a missing schedule (exclusive=%v): err = %v, want ErrScheduleStartConflict", exclusive, err)
+		}
+	}
+}
+
+// 比较值相同的并发记录只有一个成功；不带比较条件的并发记录逐个计数。
+func testRecordStartConcurrently(t *testing.T, store schedule.Repository) {
+	const writers = 8
+	for _, exclusive := range []bool{true, false} {
+		sch := newTestSchedule(fmt.Sprintf("sch-%v", exclusive), "default", "wf", "* * * * *")
+		if err := store.CreateSchedule(sch); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		var won atomic.Int32
+		for i := range writers {
+			wg.Go(func() {
+				start := allowStart(sch, fmt.Sprintf("wf-%d", i), fmt.Sprintf("run-%d", i))
+				start.Exclusive = exclusive
+				switch err := store.RecordStart(start); {
+				case err == nil:
+					won.Add(1)
+				case !errors.Is(err, execution.ErrScheduleStartConflict):
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		want := writers
+		if exclusive {
+			want = 1
+		}
+		got, err := store.GetSchedule("default", sch.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if int(won.Load()) != want || got.RunCount != want {
+			t.Fatalf("exclusive=%v: %d writers succeeded, run_count = %d, want %d", exclusive, won.Load(), got.RunCount, want)
+		}
 	}
 }
 
@@ -130,6 +246,7 @@ func testRoundTrip(t *testing.T, store schedule.Repository) {
 		LastRunAt:           &lastRunAt,
 		NextRunAt:           &nextRunAt,
 		LastRunID:           "run-prev",
+		LastWorkflowID:      "schedule-sch-roundtrip-2026-11-10T09:00:00Z",
 		RunCount:            42,
 		CreatedAt:           now,
 		UpdatedAt:           now,
@@ -173,6 +290,9 @@ func testRoundTrip(t *testing.T, store schedule.Repository) {
 	}
 	if got.LastRunID != sch.LastRunID {
 		t.Errorf("LastRunID: want %q, got %q", sch.LastRunID, got.LastRunID)
+	}
+	if got.LastWorkflowID != sch.LastWorkflowID {
+		t.Errorf("LastWorkflowID: want %q, got %q", sch.LastWorkflowID, got.LastWorkflowID)
 	}
 	if got.RunCount != sch.RunCount {
 		t.Errorf("RunCount: want %d, got %d", sch.RunCount, got.RunCount)
@@ -255,11 +375,11 @@ func testUpdateAndDelete(t *testing.T, store schedule.Repository) {
 	if err := sch.Update(schedule.Changes{Description: &description}, time.Now().UTC().Truncate(time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	for range 5 {
-		sch.RecordRun("run-upd", time.Now().UTC().Truncate(time.Millisecond))
-	}
 	if err := store.UpdateSchedule(sch); err != nil {
 		t.Fatalf("UpdateSchedule failed: %v", err)
+	}
+	for range 5 {
+		mustRecordStart(t, store, allowStart(sch, "wf-upd", "run-upd"))
 	}
 
 	got, err := store.GetSchedule("ns1", "sch-upd")
@@ -310,10 +430,7 @@ func testUpdateWritesOnlyChangedFields(t *testing.T, store schedule.Repository) 
 		t.Fatal(err)
 	}
 	// B 拿着暂停之前的快照记录一次触发。
-	trigger.RecordRun("run-1", now)
-	if err := store.UpdateSchedule(trigger); err != nil {
-		t.Fatal(err)
-	}
+	mustRecordStart(t, store, allowStart(trigger, "wf-1", "run-1"))
 	if err := store.UpdateSchedule(idle); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +643,7 @@ func testUpdateMissing(t *testing.T, store schedule.Repository) {
 	if err := store.UpdateSchedule(sch); !errors.Is(err, schedule.ErrNotFound) {
 		t.Errorf("UpdateSchedule without changes on a missing schedule: err = %v, want schedule.ErrNotFound", err)
 	}
-	sch.RecordRun("run-1", time.Now().UTC().Truncate(time.Millisecond))
+	sch.Pause(time.Now().UTC().Truncate(time.Millisecond))
 	if err := store.UpdateSchedule(sch); !errors.Is(err, schedule.ErrNotFound) {
 		t.Errorf("UpdateSchedule on a missing schedule: err = %v, want schedule.ErrNotFound", err)
 	}

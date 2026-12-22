@@ -27,7 +27,7 @@ func TestCronRun_InitiatorAttemptFirstRunIDSearchAttributes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runID, err := server.StartWorkflowForCron(ctx, "", ref.WorkflowType, ref.WorkflowType, map[string]any{"key": "val"}, nil)
+	runID, err := server.StartWorkflowForCron(ctx, "", ref.WorkflowType, ref.WorkflowType, map[string]any{"key": "val"}, nil, execution.ScheduleStart{})
 	if err != nil {
 		t.Fatal(err)
 	}

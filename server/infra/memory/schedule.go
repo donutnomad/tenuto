@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	"github.com/samber/mo"
 )
@@ -27,6 +28,29 @@ func NewScheduleRepository() *ScheduleRepository {
 
 func scheduleKey(namespace, id string) string {
 	return protocol.NormalizeNamespace(namespace) + "/" + id
+}
+
+// RecordStart 条件与 MySQL 后端相同。
+func (s *ScheduleRepository) RecordStart(start execution.ScheduleStart) error {
+	return s.recordStart(start, func() error { return nil })
+}
+
+// recordStart 持有仓储锁检查 start 的条件、执行 commit、再写入记录：commit 是提交新 Run 的内存事务，读方看到记录时
+// Run 已经可读，条件检查与写入之间没有别的写入方。条件不满足时不执行 commit。
+func (s *ScheduleRepository) recordStart(start execution.ScheduleStart, commit func() error) error {
+	key := scheduleKey(start.Namespace, start.ScheduleID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, ok := s.schedules[key]
+	if !ok || start.Exclusive && (stored.LastWorkflowID != start.PreviousWorkflowID || stored.LastRunID != start.PreviousRunID) {
+		return fmt.Errorf("%w: %s", execution.ErrScheduleStartConflict, key)
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+	stored.NoteStart(start)
+	stored.UpdatedAt = start.At
+	return nil
 }
 
 // cloneSchedule 返回与 entity 不共享 Input 与时间指针的副本：namespace 归一，待保存变更清空。

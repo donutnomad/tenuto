@@ -10,6 +10,7 @@ import (
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
@@ -62,7 +63,7 @@ func TestServerRunsRegisteredConfigVersions(t *testing.T) {
 	if err := server.TerminateWorkflow(context.Background(), "", "", firstRunID, "make-way-for-new-run"); err != nil {
 		t.Fatal(err)
 	}
-	secondRunID, err := server.StartWorkflowForCron(ctx, "", wf.Type, wf.Type, map[string]any{"request": "second"}, nil)
+	secondRunID, err := server.StartWorkflowForCron(ctx, "", wf.Type, wf.Type, map[string]any{"request": "second"}, nil, execution.ScheduleStart{})
 	if err != nil {
 		t.Fatal(err)
 	}

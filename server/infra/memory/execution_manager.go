@@ -42,8 +42,10 @@ type ExecutionManager struct {
 	buffered map[string][]bufferedEvent
 	// externalUpdateRuns 是已提交的外部 Update 操作记录（request_id → 接受它的 Run），由 txMu 保护：事务在 commit 时写入。
 	externalUpdateRuns map[string]string
-	historyTokenKey    []byte
-	historyLimits      history.HistoryLimits
+	// schedules 是与这个存储配套的 Schedule 仓储：启动事务把 Schedule 启动记录写进它（RecordScheduleStart）。
+	schedules       *ScheduleRepository
+	historyTokenKey []byte
+	historyLimits   history.HistoryLimits
 	// clock 是存储的时间来源：事件时间、execution state 的时间字段与分页令牌有效期都取自它。
 	clock clock.Clock
 }
@@ -66,6 +68,7 @@ func newExecutionManager(limits history.HistoryLimits) *ExecutionManager {
 	tokenKey := make([]byte, 32)
 	_, _ = rand.Read(tokenKey)
 	return &ExecutionManager{
+		schedules:                   NewScheduleRepository(),
 		EventStore:                  NewEventStore(),
 		RunStore:                    NewRunStore(),
 		ActivityStateStore:          NewActivityStateStore(),
@@ -394,6 +397,12 @@ func (m *ExecutionManager) DeleteBranch(treeID, branchID string) error {
 	return nil
 }
 
+// Schedules 返回与这个存储配套的 Schedule 仓储。
+func (m *ExecutionManager) Schedules() *ScheduleRepository { return m.schedules }
+
+// SetSchedules 换成调用方给出的 Schedule 仓储。在装配时、执行第一个事务之前调用。
+func (m *ExecutionManager) SetSchedules(schedules *ScheduleRepository) { m.schedules = schedules }
+
 // RunInTx 在测试二进制里提交前核对 WFT 调度（execution.CheckWorkflowTaskScheduled）；存储自带的单写入便捷方法
 // （Append、AppendIdempotent 等）不核对，它们只供测试与工具直接构造 History。
 func (m *ExecutionManager) RunInTx(fn func(tx execution.ExecutionTx) error) error {
@@ -414,6 +423,7 @@ func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.Exec
 		runTasks:        m.runTasks,
 		buffered:        m.buffered,
 		externalUpdates: m.externalUpdateRuns,
+		schedules:       m.schedules,
 		historyLimits:   m.historyLimits,
 		clock:           m.clock,
 		locks:           execution.NewLockTracker(),
@@ -431,6 +441,9 @@ func (m *ExecutionManager) runInTx(checkSchedule bool, fn func(tx execution.Exec
 			return err
 		}
 	}
+	if tx.pendingScheduleStart != nil {
+		return m.schedules.recordStart(*tx.pendingScheduleStart, tx.commit)
+	}
 	return tx.commit()
 }
 
@@ -447,8 +460,11 @@ type memExecutionTx struct {
 	runTasks        map[execution.RunTaskKey]*execution.RunTask
 	buffered        map[string][]bufferedEvent
 	externalUpdates map[string]string
-	historyLimits   history.HistoryLimits
-	clock           clock.Clock
+	schedules       *ScheduleRepository
+	// pendingScheduleStart 是本事务的 Schedule 启动记录，提交时校验条件并写入。
+	pendingScheduleStart *execution.ScheduleStart
+	historyLimits        history.HistoryLimits
+	clock                clock.Clock
 	// locks 校验本事务的取锁顺序，见 execution.LockTracker。内存后端串行执行事务、不会死锁，测试靠它发现锁序违例。
 	locks *execution.LockTracker
 	// deferFlush 为 true 时 WFT 关闭事件不随即 flush 缓冲区：AppendWorkflowTaskCompleted 在命令事件之后 flush。
@@ -1457,6 +1473,13 @@ func (t *memExecutionTx) InsertExternalUpdateRun(requestID, runID string) (strin
 	}
 	t.pendingExternalUpdates[requestID] = runID
 	return runID, true, nil
+}
+
+// RecordScheduleStart 在提交时校验并写入，条件不满足时整个事务不提交。
+func (t *memExecutionTx) RecordScheduleStart(start execution.ScheduleStart) error {
+	t.locks.Leaf()
+	t.pendingScheduleStart = &start
+	return nil
 }
 
 // GetExternalUpdateRunID 读已提交的外部 Update 操作记录。

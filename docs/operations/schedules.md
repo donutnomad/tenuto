@@ -8,7 +8,7 @@ status: Preview
 
 <FeatureStatus status="Preview" />
 
-Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下一次触发时间。每次触发的 Run 有自己的 Workflow ID `schedule-<Schedule ID>-<触发时刻 UTC RFC 3339>`，一个 Schedule 的 Run 都以 `schedule-<Schedule ID>-` 开头，最近一次触发的 Run ID 在 `last_run_id`。MySQL 部署使用 leader election，多副本同时处理同一个到期点时，按到期点的 Workflow ID 只启动一个 Run，`next_run_at` 的 CAS 决定由哪个副本记录它。
+Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下一次触发时间。每次触发的 Run 有自己的 Workflow ID `schedule-<Schedule ID>-<触发时刻 UTC RFC 3339>`，一个 Schedule 的 Run 都以 `schedule-<Schedule ID>-` 开头，最近一次触发的 Run ID 在 `last_run_id`。MySQL 部署使用 leader election，多副本同时处理同一个到期点时，按到期点的 Workflow ID 只启动一个 Run。`last_run_id`、`last_run_at`、`run_count` 与新 Run 在同一个事务里写入。
 
 ## 支持的策略
 
@@ -17,7 +17,7 @@ Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下�
 | `SKIP`（缺省） | 上一次触发的执行链仍在运行时跳过本次 |
 | `ALLOW_ALL` | 每个到期 tick 都创建 Run，与仍在运行的 Run 并行 |
 
-Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/Update 时返回 400 `invalid overlap_policy`。执行链指上一次触发的 Run 及它经 Continue-As-New、重试、Reset 接续的 Run，`SKIP` 按这个 Workflow ID 的 current Run 判定。
+Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/Update 时返回 400 `invalid overlap_policy`。执行链指上一次触发的 Run 及它经 Continue-As-New、重试、Reset 接续的 Run，`SKIP` 按这个 Workflow ID 的 current Run 判定，较早几代被保留期回收后判定结果相同。`SKIP` 的 Schedule 同一时刻最多有一条由它启动、仍在运行的执行链，手动触发、到期触发、补触发与多副本之间同样成立。
 
 ## 生命周期操作
 
@@ -25,7 +25,7 @@ Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/U
 - Update：修改描述、Cron、时区、输入、Overlap Policy 和 catch-up window。
 - Pause：清空 `next_run_at`，已启动 Run 继续执行。
 - Resume：从当前时间重新计算下一次触发。
-- Trigger：人工立即触发，Workflow ID 取触发时刻（同一秒内重复触发得到同一个 Run）；同 Temporal 的 TriggerImmediately，不改变 `next_run_at`，积压的到期点照常补触发；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 409。手动触发与到期触发恰好同时发生时两者可能各启动一个 Run（`run_count` 只加 1）。
+- Trigger：人工立即触发，Workflow ID 取触发时刻（同一秒内重复触发得到同一个 Run）；同 Temporal 的 TriggerImmediately，不改变 `next_run_at`，积压的到期点照常补触发；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 409。
 - Delete：删除后续触发配置，已有 Run 继续保留。
 
 ## Catch-up

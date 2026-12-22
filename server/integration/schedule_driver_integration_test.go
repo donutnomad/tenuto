@@ -70,7 +70,8 @@ func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.LastRunID != "" {
+		// 启动记录随启动提交，next_run_at 随后推进：两者都到位再检查。
+		if got.LastRunID != "" && got.NextRunAt != nil && got.NextRunAt.After(time.Now()) {
 			triggered = got
 			break
 		}

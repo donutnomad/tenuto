@@ -91,6 +91,17 @@ func NewServer(opts Options, options ...engine.ServerOption) *engine.Server {
 	if deps.WorkerVersions == nil {
 		deps.WorkerVersions = memory.NewWorkerVersionRepository()
 	}
+	// 内存 ExecutionManager 的启动事务把 Schedule 启动记录写进内存 Schedule 仓储，两者使用同一个实例。
+	if manager, ok := stores.Executions.(interface {
+		Schedules() *memory.ScheduleRepository
+		SetSchedules(*memory.ScheduleRepository)
+	}); ok {
+		if given, ok := deps.Schedules.(*memory.ScheduleRepository); ok {
+			manager.SetSchedules(given)
+		} else if deps.Schedules == nil {
+			deps.Schedules = manager.Schedules()
+		}
+	}
 	if deps.Schedules == nil {
 		deps.Schedules = memory.NewScheduleRepository()
 	}

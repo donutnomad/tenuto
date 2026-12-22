@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	"github.com/donutnomad/tenuto/server/biz/usecase/schedules"
 	"github.com/donutnomad/tenuto/server/infra/memory"
@@ -867,7 +868,7 @@ func TestFireDue_StartsBeforeAdvancingNextRunAt(t *testing.T) {
 	}
 }
 
-// 推进 NextRunAt 失败（模拟启动后、推进前进程退出）：下一轮扫描以同一个 Workflow ID 再次启动，Run 只记录一次。
+// 推进 NextRunAt 失败（模拟启动后、推进前进程退出）：下一轮扫描以同一个 Workflow ID 再次启动，Run 只记录一次。启动记录随启动写入。
 func TestFireDue_RetriesTheSameFireTimeWhenAdvanceFails(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	due := time.Now().Add(-1 * time.Minute).Truncate(time.Millisecond)
@@ -883,8 +884,8 @@ func TestFireDue_RetriesTheSameFireTimeWhenAdvanceFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.NextRunAt == nil || !got.NextRunAt.Equal(due) || got.RunCount != 0 {
-		t.Fatalf("after the failed advance: next_run_at=%v run_count=%d, want %v and 0", got.NextRunAt, got.RunCount, due)
+	if got.NextRunAt == nil || !got.NextRunAt.Equal(due) || got.RunCount != 1 {
+		t.Fatalf("after the failed advance: next_run_at=%v run_count=%d, want %v and 1", got.NextRunAt, got.RunCount, due)
 	}
 
 	failing.fail = false
@@ -911,13 +912,13 @@ type nextRunAtObservingFirer struct {
 	observed   *time.Time
 }
 
-func (f *nextRunAtObservingFirer) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string) (string, error) {
+func (f *nextRunAtObservingFirer) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string, record execution.ScheduleStart) (string, error) {
 	stored, err := f.store.GetSchedule(namespace, f.scheduleID)
 	if err != nil {
 		return "", err
 	}
 	f.observed = stored.NextRunAt
-	return f.fakeFirer.StartWorkflowForCron(ctx, namespace, workflowType, workflowID, input, attributes)
+	return f.fakeFirer.StartWorkflowForCron(ctx, namespace, workflowType, workflowID, input, attributes, record)
 }
 
 // casErrorStore 在 fail 为 true 时让 UpdateScheduleNextRunAtCAS 返回错误。
