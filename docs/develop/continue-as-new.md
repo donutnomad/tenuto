@@ -51,9 +51,8 @@ if info.GetContinueAsNewSuggested() {
 | `GetCurrentHistoryLength()` | 当前 Workflow Task 开始时的 History Event 数 |
 | `GetCurrentHistorySize()` | 当前 Workflow Task 开始时的 History 字节数 |
 | `GetContinueAsNewSuggested()` | Server 是否建议切换 |
-| `GetContinueAsNewReasons()` | 建议原因列表 |
 
-原因取值：
+建议原因写在 `WorkflowTaskStarted` 事件里，供 Console 与排障查看；Workflow 代码只读 `GetContinueAsNewSuggested()`，读取原因列表时生成报错。原因取值：
 
 | 常量 | 值 |
 | --- | --- |

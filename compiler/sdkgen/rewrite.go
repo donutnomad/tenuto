@@ -15,6 +15,8 @@ import (
 // workflowSDKPath 是 workflow 编排 SDK 的 import path。
 const workflowSDKPath = "github.com/donutnomad/tenuto/sdk/workflow"
 
+const protocolPath = "github.com/donutnomad/tenuto/protocol"
+
 // rewriteResult 是一次工作流函数体重写的结果。
 type rewriteResult struct {
 	Source []byte

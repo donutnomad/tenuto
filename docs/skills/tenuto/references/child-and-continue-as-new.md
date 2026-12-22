@@ -171,9 +171,8 @@ if info.GetContinueAsNewSuggested() {
 | `GetCurrentHistoryLength()` | 当前 Workflow Task 开始时的 History Event 数 |
 | `GetCurrentHistorySize()` | 当前 Workflow Task 开始时的 History 字节数 |
 | `GetContinueAsNewSuggested()` | Server 是否建议切换 |
-| `GetContinueAsNewReasons()` | 建议原因列表 |
 
-原因常量：`workflow.ContinueAsNewReasonHistoryEventCount`（`history_event_count`）、`workflow.ContinueAsNewReasonHistorySizeBytes`（`history_size_bytes`）。建议按 Server 配置的 History 告警阈值给出。
+建议原因在 `WorkflowTaskStarted` 事件里：`history_event_count`、`history_size_bytes`；Workflow 代码读取原因列表时生成报错。建议按 Server 配置的 History 告警阈值给出。
 
 History 缺省限制：
 

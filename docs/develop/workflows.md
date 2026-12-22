@@ -116,7 +116,7 @@ if info.GetContinueAsNewSuggested() {
 }
 ```
 
-`workflow.Info` 提供 `GetCurrentHistoryLength()`、`GetCurrentHistorySize()`、`GetContinueAsNewSuggested()`、`GetContinueAsNewReasons()`，数值是当前 Workflow Task 开始时的已提交 History 快照。
+`workflow.Info` 提供 `GetCurrentHistoryLength()`、`GetCurrentHistorySize()`、`GetContinueAsNewSuggested()`，数值是当前 Workflow Task 开始时的已提交 History 快照。
 
 ## Run 何时结束
 

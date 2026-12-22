@@ -271,10 +271,11 @@ type runtimeWorkflowAPI struct {
 	laneCounters map[string]int
 }
 
-func (api *runtimeWorkflowAPI) GetInfo(workflowContext) workflow.Info {
+// GetInfo 的返回值写明类型名：workflow.Info 是 protocol 包类型的别名，按反射得到的名字与 Program 里的形参类型对不上。
+func (api *runtimeWorkflowAPI) GetInfo(workflowContext) types.Value {
 	info := api.executor.activationInfo
 	info.ContinueAsNewReasons = append([]workflow.ContinueAsNewReason(nil), info.ContinueAsNewReasons...)
-	return info
+	return types.NewValue("workflow.Info", info)
 }
 
 // laneKey 生成 per-lane 确定键：kind 是原语类别前缀（a/t/c/ru/ri），返回 lanePath#<kind><局部序>。
