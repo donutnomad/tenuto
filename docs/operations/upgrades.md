@@ -278,9 +278,30 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - SQL 错误记 `ERROR`、超过 200 ms 的查询记 `WARN`，消息都是 `SQL executed`，SQL 在 `trace.sql` 字段，只带占位符、不带参数值。按 gorm 原文本格式（`[200.123ms] [rows:1] SELECT ...`）匹配的日志告警需要改为匹配这条 JSON 记录。
 - 经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄不变，仍用调用方的 gorm Logger。嵌入服务传入 Logger 的写法见[部署 Tenuto Server](/deploy/server#嵌入其他-go-服务)。
 
-### v1.2.8（无迁移）
+### v1.2.8（迁移 `0009_schedule_last_workflow_id`）
 
-没有 schema 迁移。升级顺序同上文：先全部 Server，再独立部署的 Workflow Worker，然后是使用 Client 的业务服务与 Activity Worker，最后是配套的 Console 与 replay WASM。下面几项修复改变了 Workflow 代码的重放结果，升级 Workflow Worker 之前先处理存量 Run。
+先用 v1.2.8 的二进制执行 `tenuto-server migrate`，再按上文的顺序升级：先全部 Server，再独立部署的 Workflow Worker，然后是使用 Client 的业务服务与 Activity Worker，最后是配套的 Console 与 replay WASM。库没有执行迁移时 v1.2.8 副本启动失败。下面有几项修复改变了 Workflow 代码的重放结果，升级 Workflow Worker 之前先处理存量 Run。
+
+#### 迁移 0009
+
+`tenuto_schedules` 增加 `last_workflow_id`，并从 `last_run_id` 与仍在运行的 Run 回填。`SKIP` 的 Schedule 用它找上一次启动的执行链，保留期回收了那条链较早的几代之后仍然找得到。
+
+- 耗时：加列只涉及 `tenuto_schedules`（每个 Schedule 一行），MySQL 8.0.29 起不重建表。回填读取 `tenuto_runs` 里运行中的 Run，执行期间短暂锁住这些行。5000 个 Schedule、10 万个 Run（其中 5 万个运行中）实测约 0.1 秒。
+- 混跑：v1.2.7 副本不读写这一列，迁移之后照常运行。它启动 Run 时没有新的互斥，`SKIP` 的保证在全部副本升级之后成立。
+- 回滚：可以回滚到 v1.2.7，它启动时对迁移 0009 只记警告；回滚期间失去这项保证。
+- 滚动期间（或回滚期间）由 v1.2.7 副本启动、运行时间超过保留期的执行链，在全部副本升级之后执行一次下面的语句即可纳入保证，可以重复执行：
+
+  ```sql
+  UPDATE tenuto_schedules s
+    JOIN (
+      SELECT namespace, SUBSTRING(workflow_id, 10, CHAR_LENGTH(workflow_id) - 30) AS schedule_id, MAX(workflow_id) AS workflow_id
+        FROM tenuto_runs
+       WHERE status = 'running' AND is_current AND workflow_id LIKE 'schedule-%Z' AND CHAR_LENGTH(workflow_id) > 30
+       GROUP BY namespace, schedule_id
+    ) r ON r.namespace = s.namespace AND r.schedule_id = s.id
+     SET s.last_workflow_id = r.workflow_id
+   WHERE s.last_workflow_id <> r.workflow_id;
+  ```
 
 #### 改变重放结果的修复
 
@@ -292,8 +313,10 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
 | Activity（或子 Workflow、外部操作）的结果与 Run 的取消请求落在同一个 Workflow Task、结果在前，代码用 `Selector` 同时等这个 Future 与 `ctx.Done()` | 选中已完成的 Future |
 | Update 的返回值里有带 `omitempty` 的字段，值是指向 `false`、`0`、`""` 的指针（`v1`）、装着这类零值的 `any`（`v1`、`v2`），或非 nil 的空 slice、空 map | 按 `encoding/json` 的规则编码：指针与 `any` 只有 nil 才省略（`false`、`0`、`""` 保留），空 slice 与空 map 省略 |
+| 载荷（Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 的结果）里的 JSON 键与结构体字段名只有大小写不同，例如 `{"name":"a"}` 解进没有 tag 的 `Name`，代码按这个字段的值决定后续命令 | 与 `encoding/json` 一样匹配到字段；之前这个字段是零值。值的类型与字段不符时解码报错 |
+| `workflow.New*ApplicationError`、`NewCanceledError` 的 detail 编码不了（例如 `+Inf`），代码按这个错误的 `Type` 或文案分支，或把它作为 Workflow 结果返回 | 保留 message、`Type` 与是否可重试，去掉 details 与 cause；之前变成可重试的 `DataConversionError` |
 
-最后一行的编码规则同样作用于 Activity 输入、子 Workflow 输入与 Workflow 结果：升级后下游收到的 JSON 按上表变化。
+`omitempty` 一行的编码规则同样作用于 Activity 输入、子 Workflow 输入与 Workflow 结果：升级后下游收到的 JSON 按上表变化。
 
 处理办法：
 
@@ -324,11 +347,16 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | `start-batch` 请求体里有不认识的字段（例如 `filter.workflow_type`）时返回 400，之前忽略该字段、按其余条件执行 | Server | 去掉多余字段；过滤条件见 [Batch Operation](/operations/batch-operations#选择哪些-run) |
 | 网关用 301 / 302 / 303 把 SDK 的请求重定向成 GET 时，SDK 返回错误；不带返回体的调用收到非 JSON 的 2xx 应答时也返回错误。之前 `Signal`、`Cancel`、`Terminate` 等返回成功而请求没有送达 | 业务服务与 Worker 升级 SDK | 检查网关的认证配置 |
 | 取消排队中或退避中的 Activity、并在同一个 Workflow Task 里以完成、取消或 Continue-As-New 结束 Run 时，History 有 `ActivityCancelRequested`，没有 `ActivityCancelled` | Server | 依赖这个事件的读取方改看 Run 的终态 |
+| Continue-As-New 换成另一个 Workflow Type 时，来自定义的版本策略、目标 Worker 与 `original_workflow_config_version` 按新类型取值；`set-policy` 设置的策略沿用。只影响升级后执行的 Continue-As-New | Server | 无 |
+| Run 结束后用同一个 request ID 重发 Signal，返回第一次的结果，之前返回 400 | Server | 无 |
+| `app`、`heartbeat_ttl`、`reset_type` 超过 64 字符，`weight` 超出 32 位整数，领取任务的 Worker identity 或 build id 超过 191 字符时返回 400（MySQL 后端之前应答 500）；`worker.New` 遇到超长的 identity、build id 直接报错 | Server；Worker 升级 SDK | 缩短超长的值 |
 | 原来无提示卡住的 Run（代码改动后重放走到 `ContinueAsNew`）显示非确定性错误 | Workflow Worker | 按[确定性约束](/develop/determinism)修复代码 |
 | 排队或退避中的 Activity 让取消无法生效的 Run，升级后自动以 canceled 结束 | Server | 无 |
 
 #### 其他修复
 
+- `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
+- 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
 - `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
 - 对已请求过取消的 Run 只按 Workflow ID 重复取消时，History 多记 `WorkflowCancellationRequested`。
 - MySQL 后端的 Schedule 输入里超过 2^53 的整数在触发时变成别的值；Console 的 Start、Signal、Schedule、Query 表单提交时改掉这类整数。已经启动的 Run 保留原来的输入。
