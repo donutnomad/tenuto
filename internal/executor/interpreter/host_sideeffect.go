@@ -59,10 +59,9 @@ func (e *WorkflowExecutor) stopAtUncommittedCall() {
 	if !e.debugTrailing {
 		return
 	}
-	e.uncommittedRoutines = append(e.uncommittedRoutines, e.sched.CurrentRoutineID())
 	for {
 		e.blocked = true
-		e.park()
+		e.parkOn(executor.DebugWaitWorkflowTask, "", "")
 	}
 }
 

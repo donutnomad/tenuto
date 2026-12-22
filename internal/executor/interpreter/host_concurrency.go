@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strconv"
 
+	"github.com/donutnomad/tenuto/internal/executor"
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
 	"github.com/donutnomad/tenuto/sdk/workflow"
 	"github.com/donutnomad/wlang/capability"
@@ -115,7 +116,7 @@ func (api *runtimeWorkflowAPI) Await(ctx workflowContext, cond *wlruntime.Closur
 			return workflow.ErrCanceled
 		}
 		e.blocked = true
-		e.park()
+		e.parkOn(executor.DebugWaitAwait, "", "")
 	}
 }
 
@@ -166,7 +167,7 @@ func (wg waitGroup) Wait(ctx workflowContext) {
 			return
 		}
 		e.blocked = true
-		e.park()
+		e.parkOn(executor.DebugWaitWaitGroup, "", "")
 	}
 }
 
@@ -223,7 +224,7 @@ func (h channelHandle) Send(ctx workflowContext, v any) {
 			panic("Closed channel")
 		}
 		e.blocked = true
-		e.park()
+		e.parkOn(executor.DebugWaitChannel, "", "")
 	}
 }
 
@@ -263,7 +264,7 @@ func (h channelHandle) Receive(ctx workflowContext, out any) bool {
 				return more
 			}
 			e.blocked = true
-			e.park()
+			e.parkOn(executor.DebugWaitChannel, "", "")
 		}
 	}
 }
@@ -478,7 +479,7 @@ func (st *selectorState) selectOnce(e *WorkflowExecutor, ctx workflowContext) (i
 			return ri, st.claimCase(e, ri)
 		}
 		e.blocked = true // 无 case ready 无 default → blocked + yield
-		e.park()
+		e.parkOn(executor.DebugWaitSelector, "", "")
 	}
 }
 

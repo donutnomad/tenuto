@@ -64,7 +64,7 @@ export interface TraceFrame {
 export interface WaitingActivity {
   activity_id: string
   type: string
-  kind: string // activity | timer | signal | update | child | workflow-task
+  kind: string // activity | timer | signal | child | external | channel | selector | await | wait-group | workflow-task
 }
 
 export interface LaneInfo {

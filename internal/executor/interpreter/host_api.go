@@ -540,7 +540,7 @@ func (api *runtimeWorkflowAPI) Sleep(ctx workflowContext, delay any) error {
 			api.registerTimerCancel(ctx, timerID)
 		}
 		e.blocked = true
-		e.park()
+		e.parkOn(executor.DebugWaitTimer, timerID, "")
 	}
 }
 

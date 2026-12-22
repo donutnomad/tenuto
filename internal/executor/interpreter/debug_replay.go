@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -41,19 +42,22 @@ func ReplayWLangForDebug(
 	if len(effectHooks) > 0 && effectHooks[0] != nil {
 		replay.debugEffectHook = enrichDebugEffectHook(events, effectHooks[0])
 	}
-	replay.debugWaitingActivities = make(map[uint64]executor.DebugWaitingActivity)
+	replay.debugWaits = make(map[uint64]executor.DebugWait)
 	replay.debugActivities = []*executor.DebugActivity{}
 	_, _, err := replay.replayReadOnly(true)
 	debugActivities := make([]executor.DebugActivity, 0, len(replay.debugActivities))
 	for _, activity := range replay.debugActivities {
 		debugActivities = append(debugActivities, *activity)
 	}
+	continuedAsNew := slices.ContainsFunc(replay.replayCommands, func(command history.Command) bool {
+		return command.Type == history.CmdContinueAsNew
+	}) || slices.ContainsFunc(events, func(event history.Event) bool { return event.WorkflowContinuedAsNew != nil })
 	return executor.DebugReplayResult{
-		Blocked:             replay.blocked || len(replay.debugWaitingActivities) > 0 || len(replay.uncommittedRoutines) > 0,
-		WaitingActivities:   replay.debugWaitingActivities,
-		UncommittedRoutines: replay.uncommittedRoutines,
-		Activities:          debugActivities,
-		Info:                replay.activationInfo,
+		Blocked:    replay.blocked || len(replay.debugWaits) > 0,
+		Waits:      replay.debugWaits,
+		Closed:     replay.mainReturned || replay.terminated || continuedAsNew,
+		Activities: debugActivities,
+		Info:       replay.activationInfo,
 	}, err
 }
 

@@ -131,10 +131,8 @@ type WorkflowExecutor struct {
 	// 非确定性并 panic，GetVersion 缺 marker 返回 DefaultVersion。
 	isReplay bool
 
-	// debugTrailing 在只读调试回放执行未提交的决策批时为 true；uncommittedRoutines 是其中停在
-	// 还没有 marker 的调用上的协程（见 stopAtUncommittedCall）。
-	debugTrailing       bool
-	uncommittedRoutines []uint64
+	// debugTrailing 在只读调试回放执行未提交的决策批时为 true。
+	debugTrailing bool
 
 	// queryHandler 在 query handler 求值期间为 true：handler 在调用方 goroutine 上执行一次，
 	// 阻塞原语与 workflow.Go 以 errQueryHandlerBlocked 拒绝。
@@ -166,9 +164,9 @@ type WorkflowExecutor struct {
 	activeAPI *runtimeWorkflowAPI
 	stepHook  wlruntime.StepHook
 	// batchSteps 是当前决策批已执行的 WLang 语句数，runDecisionBatch 开始时清零（见 workflowMaxBatchSteps）。
-	batchSteps             int64
-	debugEffectHook        executor.DebugEffectHook
-	debugWaitingActivities map[uint64]executor.DebugWaitingActivity
+	batchSteps      int64
+	debugEffectHook executor.DebugEffectHook
+	debugWaits      map[uint64]executor.DebugWait
 	// debugActivities 按调用顺序记录调试回放里的每次 ExecuteActivity；为 nil 时不记录。
 	debugActivities []*executor.DebugActivity
 
@@ -202,6 +200,20 @@ func (e *WorkflowExecutor) emitDebugEffect(effect executor.DebugEffect) {
 		effect.RoutineID = e.sched.CurrentRoutineID()
 	}
 	e.debugEffectHook(effect)
+}
+
+// parkOn 是等待外部条件的挂起原语的出口：只读调试回放在协程停住期间记下它在等什么，回放结束时
+// 仍停着的协程就留在表里。其他执行路径等同于 park。
+func (e *WorkflowExecutor) parkOn(kind executor.DebugWaitKind, id, name string) {
+	if e.debugWaits == nil || e.sched == nil {
+		e.park()
+		return
+	}
+	routine := e.sched.CurrentRoutineID()
+	e.debugWaits[routine] = executor.DebugWait{Kind: kind, ID: id, Name: name}
+	// 不用 defer：回收停着的协程时经 runtime.Goexit 展开，记录要留下。
+	e.park()
+	delete(e.debugWaits, routine)
 }
 
 // park 挂起当前协程，是所有挂起原语的唯一出口：把控制权交还 Scheduler，下一次 RunBatch

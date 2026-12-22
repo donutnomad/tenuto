@@ -3,7 +3,7 @@ package main
 // replay_trace.go implements the Trace Debugger's full-replay pass: it runs the
 // program once over the entire event log and records every OnStep as a
 // traceStep, grouping steps into lanes keyed by wlang's RoutineID. Running runs
-// (with unresolved activities) surface a pending frontier per lane instead of
+// surface a pending frontier on every lane parked on a blocking call instead of
 // being silently truncated.
 
 import (
@@ -71,7 +71,7 @@ type traceFrame struct {
 type waitingActivity struct {
 	ActivityID string `json:"activity_id"`
 	Type       string `json:"type"`
-	Kind       string `json:"kind"` // activity/timer/signal/update/child
+	Kind       string `json:"kind"` // executor.DebugWaitKind
 }
 
 type laneInfo struct {
@@ -253,23 +253,16 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 		onStep,
 		onEffect,
 	)
-	for routineID, waiting := range debugResult.WaitingActivities {
+	for routineID, waiting := range debugResult.Waits {
 		laneID := "main"
 		if routineID != 0 {
 			laneID = "routine-" + strconv.FormatUint(routineID, 10)
 		}
 		tr.recordFrontierForLane(laneID, waitingActivity{
-			ActivityID: waiting.ActivityID,
-			Type:       waiting.Type,
-			Kind:       "activity",
+			ActivityID: waiting.ID,
+			Type:       waiting.Name,
+			Kind:       string(waiting.Kind),
 		})
-	}
-	for _, routineID := range debugResult.UncommittedRoutines {
-		laneID := "main"
-		if routineID != 0 {
-			laneID = "routine-" + strconv.FormatUint(routineID, 10)
-		}
-		tr.recordFrontierForLane(laneID, waitingActivity{Kind: "workflow-task"})
 	}
 
 	mu.Lock()
@@ -279,12 +272,10 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 	// Assemble lanes in first-seen order.
 	lanes := assembleLanes(laneOrder, laneAcc, tr, runErr, env)
 
-	runKind := "completed"
-	for i := range lanes {
-		if lanes[i].EndKind == "pending-frontier" {
-			runKind = "running"
-			break
-		}
+	// main 没有结束就是运行中；main 结束后仍停着的协程只在自己的 lane 上标出。
+	runKind := "running"
+	if debugResult.Closed {
+		runKind = "completed"
 	}
 
 	errMsg := env.errMsg

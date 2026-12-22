@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/apperror"
@@ -168,7 +169,7 @@ func (f ExternalWorkflowFuture) Get(ctx workflowContext, out *map[string]any) er
 			return nil
 		}
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitExternal, f.id, f.executor.externalUpdateNames[f.id])
 	}
 }
 

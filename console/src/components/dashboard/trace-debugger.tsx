@@ -458,7 +458,7 @@ export function TraceDebugger({
   // 聚焦 lane 是 pending-frontier 且 cursor 已到末尾时，才在末尾后显示前沿哨兵。
   const atLaneEnd = focusSteps.length > 0 && cursor === focusSteps.length - 1
   const sentinel =
-    focusLaneInfo && atLaneEnd ? frontierSentinelText(focusLaneInfo) : null
+    focusLaneInfo && atLaneEnd ? frontierSentinelText(focusLaneInfo, trace?.run_kind) : null
   const boundaryHint = onStepForwardBoundary
     ? boundaryStepLabel ?? "再次 Step 返回 Parent resume site"
     : null

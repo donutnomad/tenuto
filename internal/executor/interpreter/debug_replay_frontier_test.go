@@ -60,6 +60,10 @@ func debugReplay(t *testing.T, src string, events []history.Event) (executor.Deb
 	return result, pastCall, err
 }
 
+func waitsForWorkflowTask(result executor.DebugReplayResult) bool {
+	return result.Waits[0].Kind == executor.DebugWaitWorkflowTask
+}
+
 // timerHistory 是「首个 Workflow Task 调度了 timer，timer 已触发」的历史。
 func timerHistory() []history.Event {
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
@@ -80,7 +84,7 @@ func TestDebugReplayStopsAtCallWithoutMarkerInTrailingBatch(t *testing.T) {
 			if err != nil {
 				t.Fatalf("debug replay: %v", err)
 			}
-			if len(result.UncommittedRoutines) != 1 || !result.Blocked || pastCall {
+			if !waitsForWorkflowTask(result) || !result.Blocked || pastCall {
 				t.Fatalf("result = %+v, past the call = %v", result, pastCall)
 			}
 		})
@@ -95,7 +99,7 @@ func TestDebugReplayStopsBeforeFirstWorkflowTask(t *testing.T) {
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	started.ID = 1
 	result, _, err := debugReplay(t, src, []history.Event{started})
-	if err != nil || len(result.UncommittedRoutines) != 1 {
+	if err != nil || !waitsForWorkflowTask(result) {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
 }
@@ -111,7 +115,7 @@ func TestDebugReplayReportsMissingMarkerInCommittedBatch(t *testing.T) {
 			)
 			result, _, err := debugReplay(t, src, events)
 			var nonDeterministic executor.NonDeterministicError
-			if !errors.As(err, &nonDeterministic) || len(result.UncommittedRoutines) != 0 {
+			if !errors.As(err, &nonDeterministic) || waitsForWorkflowTask(result) {
 				t.Fatalf("result = %+v, err = %v", result, err)
 			}
 		})

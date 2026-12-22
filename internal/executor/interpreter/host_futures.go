@@ -73,9 +73,6 @@ func (f ActivityFuture) Get(ctx workflowContext, out *map[string]any) error {
 	for {
 		if output, failure, ready := f.poll(); ready {
 			f.executor.emitDebugEffect(f.debugEffect("resolved"))
-			if f.executor.debugWaitingActivities != nil && f.executor.sched != nil {
-				delete(f.executor.debugWaitingActivities, f.executor.sched.CurrentRoutineID())
-			}
 			if failure != nil { // 历史里这一步已经【失败】→ 返回带 type/details 的结构化错误。
 				if activity := f.call.debug; activity != nil {
 					activity.Status = "failed"
@@ -95,15 +92,7 @@ func (f ActivityFuture) Get(ctx workflowContext, out *map[string]any) error {
 			f.executor.progressed()
 			return nil
 		}
-		if f.executor.debugWaitingActivities != nil && f.executor.sched != nil {
-			f.executor.debugWaitingActivities[f.executor.sched.CurrentRoutineID()] = executor.DebugWaitingActivity{
-				ActivityID: f.call.id,
-				Type:       f.activityType,
-			}
-		}
-		// 尚未 ready（已由 ExecuteActivity 调度、等待调度事件或结果）→ yield 挂起，
-		// 被下一轮 resume 后回循环顶重查（照 Temporal 的 yield → 循环重试）。
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitActivity, f.call.id, f.activityType)
 	}
 }
 
@@ -193,7 +182,7 @@ func (f SignalFuture) Get(ctx workflowContext, out *map[string]any) error {
 		}
 		// 没有对应 Signal 时，本轮决策停在等待点，等待新事件触发下一轮 replay。
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitSignal, "", f.name)
 	}
 }
 
@@ -296,6 +285,6 @@ func (f ChildWorkflowFuture) Get(ctx workflowContext, out *map[string]any) error
 			return nil
 		}
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitChild, f.childID, f.workflowType)
 	}
 }
