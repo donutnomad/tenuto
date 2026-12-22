@@ -1,3 +1,5 @@
+import { parseJSON } from "./json"
+
 export interface ReplayState {
   pseudocode: string
   currentLine: number
@@ -62,7 +64,7 @@ export interface TraceFrame {
 export interface WaitingActivity {
   activity_id: string
   type: string
-  kind: string // activity | timer | signal | update | child
+  kind: string // activity | timer | signal | update | child | workflow-task
 }
 
 export interface LaneInfo {
@@ -115,16 +117,22 @@ export function loadWasm(): Promise<void> {
   return wasmReady
 }
 
+// WASM 的应答是 JSON 文本，和 Server 应答一样解析，超过 2^53 的整数保持原值。
+function callWasm<T>(name: "initReplay" | "stepTo" | "traceReplay", ...args: unknown[]): T {
+  const wasm = window as unknown as Record<string, (...args: unknown[]) => string>
+  return parseJSON(wasm[name](...args)) as T
+}
+
 export function initReplay(programJSON: string, eventsJSON: string): number {
-  const result = (window as any).initReplay(programJSON, eventsJSON)
+  const result = callWasm<{ error?: string; handle: number }>("initReplay", programJSON, eventsJSON)
   if (result?.error) throw new Error(result.error)
-  return result.handle as number
+  return result.handle
 }
 
 export function stepTo(handle: number, eventIndex: number): ReplayState {
-  const result = (window as any).stepTo(handle, eventIndex)
+  const result = callWasm<ReplayState>("stepTo", handle, eventIndex)
   if (!result?.pseudocode && result?.error) throw new Error(result.error)
-  return result as ReplayState
+  return result
 }
 
 export function getPseudocode(programJSON: string): string {
@@ -134,10 +142,7 @@ export function getPseudocode(programJSON: string): string {
 // traceReplay 一次性拿到全量 Trace：wasm 内部对整个事件日志跑一遍，记录每一步。
 // 前端在返回的轨迹上做所有交互（step/back/continue/切 lane），不再回 wasm。
 export function traceReplay(programJSON: string, eventsJSON: string): Trace {
-  const fn = (window as unknown as {
-    traceReplay: (p: string, e: string) => Trace & { error?: string; pseudocode?: string }
-  }).traceReplay
-  const result = fn(programJSON, eventsJSON)
+  const result = callWasm<Trace & { error?: string; pseudocode?: string }>("traceReplay", programJSON, eventsJSON)
   // wasm 出错时（编译失败等）只返回 { error }，此时无 pseudocode 才抛。
   // 运行中的 running run 会带 error 但同时有完整 trace（前沿信息），不应抛。
   if (result?.error && !result?.pseudocode) throw new Error(result.error)

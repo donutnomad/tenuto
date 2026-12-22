@@ -33,6 +33,9 @@ type DebugEffectHook func(DebugEffect)
 type DebugReplayResult struct {
 	Blocked           bool
 	WaitingActivities map[uint64]DebugWaitingActivity
-	Activities        []DebugActivity
-	Info              workflow.Info
+	// UncommittedRoutines 是停在还没有 marker 的调用（SideEffect、GetVersion 等）上的协程：
+	// 这些值要到下一个 Workflow Task 完成才有记录。
+	UncommittedRoutines []uint64
+	Activities          []DebugActivity
+	Info                workflow.Info
 }

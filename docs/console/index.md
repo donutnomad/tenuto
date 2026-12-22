@@ -52,7 +52,7 @@ Run Detail 的 Trace Tab 展示毛玻璃预览和独立调试台入口。完整 
 
 代理不转发浏览器的 Cookie 与 Authorization 头，路径只能落在 `/runtime/workflow/` 之下。这些变量与证书在第一次请求时读取，修改后重启 Console。Console 没有用户登录，持有 token 后能打开它的人就拥有 Runtime API 的权限：对外开放时放在你自己的 SSO 或鉴权代理之后（见[安全部署](/deploy/security#console-权限)）。`NEXT_PUBLIC_API_URL` 让浏览器直连 Server，只用于没有开启认证的开发环境。
 
-Server 连不上时（Console 代理连接失败、网关返回非 Server 写出的 5xx，或直连时网络失败），页面显示 `Cannot connect to Tenuto Server at <地址>.` 与 Retry 按钮，地址是代理目标或 `NEXT_PUBLIC_API_URL`。Server 应答 401（开启了 `WORKFLOW_HTTP_AUTH_TOKEN`，Console 没有配置 `TENUTO_SERVER_AUTH_TOKEN` 或 token 不对）时，页面显示 `Tenuto Server rejected the Console's credentials (HTTP 401).` 并提示设置 `TENUTO_SERVER_AUTH_TOKEN` 后重启 Console；`NEXT_PUBLIC_API_URL` 直连时提示去掉它、改用代理。Server 自己返回的其他错误（包括 500 `internal server error`）显示为 `Failed to load <资源>: <Server 返回的文本>`，同样带 Retry。
+Server 连不上时（Console 代理连接失败、网关返回非 Server 写出的 5xx，或直连时网络失败），页面显示 `Cannot connect to Tenuto Server at <地址>.` 与 Retry 按钮，地址只含协议、主机与端口：代理连不上时是代理运行时的目标（`TENUTO_SERVER_URL`），直连时是浏览器请求的 `NEXT_PUBLIC_API_URL`；请求没有到达 Console 代理时提示里不带地址。Server 应答 401（开启了 `WORKFLOW_HTTP_AUTH_TOKEN`，Console 没有配置 `TENUTO_SERVER_AUTH_TOKEN` 或 token 不对）时，页面显示 `Tenuto Server rejected the Console's credentials (HTTP 401).` 并提示设置 `TENUTO_SERVER_AUTH_TOKEN` 后重启 Console；`NEXT_PUBLIC_API_URL` 直连时提示去掉它、改用代理。Server 自己返回的其他错误（包括 500 `internal server error`）显示为 `Failed to load <资源>: <Server 返回的文本>`，同样带 Retry。
 
 ```bash
 NEXT_PUBLIC_API_PORT=7400 pnpm --dir console dev -- -p 7401

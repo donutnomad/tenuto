@@ -366,6 +366,14 @@ describe("frontierSentinelText", () => {
     expect(mk("child")).toContain("子工作流")
   })
 
+  it("describes a frontier that waits for the next Workflow Task", () => {
+    expect(frontierSentinelText({
+      lane_id: "main", lane_kind: "main", end_kind: "pending-frontier", pending_frontier: true,
+      waiting_activity: { activity_id: "", type: "", kind: "workflow-task" },
+      start_line: 0, end_line: 4, step_count: 3,
+    })).toContain("下一个 Workflow Task")
+  })
+
   it("Edge Case: pending-frontier 但缺 waiting_activity 仍产出通用哨兵", () => {
     // pending 但没有 waiting_activity（理论边界），期望产出通用"执行前沿"文案而非 null
     const l = lane({ end_kind: "pending-frontier", pending_frontier: true })

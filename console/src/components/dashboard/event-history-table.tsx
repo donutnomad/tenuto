@@ -5,6 +5,7 @@ import Link from "next/link"
 import type { Event, EventType, RetryPolicy } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { formatDurationWords, formatEventTimestamp } from "@/lib/format"
+import { stringifyJSON } from "@/lib/json"
 import { JsonViewer } from "./json-viewer"
 import { ChevronDown, ChevronRight, Info, Search, X } from "lucide-react"
 import {
@@ -207,7 +208,7 @@ function summarize(eventType: string, attrs: Record<string, unknown>): { label: 
   if (!mapping) return null
   const raw = attrs[mapping.field]
   if (raw == null || raw === "") return null
-  const value = typeof raw === "object" ? JSON.stringify(raw) : String(raw)
+  const value = typeof raw === "object" ? stringifyJSON(raw) : String(raw)
   return { label: mapping.label, value, style: mapping.style }
 }
 
@@ -232,8 +233,8 @@ const RUN_ID_FIELDS = new Set([
   "baseRunId",
 ])
 
-function isScalar(v: unknown): v is string | number | boolean {
-  return typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+function isScalar(v: unknown): v is string | number | bigint | boolean {
+  return typeof v === "string" || typeof v === "number" || typeof v === "bigint" || typeof v === "boolean"
 }
 
 // 展开行里的因果事件链接需要"已加载事件集合"和跳转回调。走 context 传给 CausalEventLink，

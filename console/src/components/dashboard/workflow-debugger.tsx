@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
+import { parseJSON } from "@/lib/json"
 import { JsonTree } from "./json-tree"
 import {
   loadWasm,
@@ -301,7 +302,7 @@ export function WorkflowDebugger({
 
   // Parse events for display in progress bar
   const parsedEvents = (() => {
-    try { return JSON.parse(eventsJSON) as Array<Record<string, unknown>> } catch { return [] }
+    try { return parseJSON(eventsJSON) as Array<Record<string, unknown>> } catch { return [] }
   })()
 
   function getEventSummary(event: Record<string, unknown>): string {

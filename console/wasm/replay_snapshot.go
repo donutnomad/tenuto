@@ -98,7 +98,7 @@ func snapshotAny(raw any, active map[*types.Record]bool) any {
 		return map[string]any{"__type": "opaque"}
 	}
 	var out any
-	if err := json.Unmarshal(b, &out); err != nil {
+	if err := decodeExact(b, &out); err != nil {
 		return map[string]any{"__type": "opaque"}
 	}
 	return out

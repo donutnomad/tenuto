@@ -1,12 +1,14 @@
 package sdkgen
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	gotypes "go/types"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -139,13 +141,9 @@ func rejectFixedArrays(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl
 func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet, []*ast.File, *gotypes.Info, string, error) {
 	fset := token.NewFileSet()
 	if dir != "" {
-		overlay := make(map[string][]byte, len(files))
-		for name, content := range files {
-			absolute, err := filepath.Abs(name)
-			if err != nil {
-				return nil, nil, nil, "", err
-			}
-			overlay[absolute] = content
+		overlay, err := changedFiles(files)
+		if err != nil {
+			return nil, nil, nil, "", err
 		}
 		loaded, err := packages.Load(&packages.Config{
 			Dir:     dir,
@@ -171,6 +169,24 @@ func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet,
 	config := gotypes.Config{Importer: singleFileImporter{std: importer.Default()}, Error: func(error) {}}
 	_, _ = config.Check(file.Name.Name, fset, []*ast.File{file}, info)
 	return fset, []*ast.File{file}, info, file.Name.Name, nil
+}
+
+// changedFiles 返回 files 里与磁盘内容不同的文件（键为绝对路径），用作 packages.Config.Overlay。
+// go/packages 在 Overlay 非空时弃用全部导出数据，把每个依赖（含标准库）从源码做类型检查，一次加载慢一个数量级，
+// 与磁盘一致的内容因此不放进去。
+func changedFiles(files map[string][]byte) (map[string][]byte, error) {
+	changed := make(map[string][]byte, len(files))
+	for name, content := range files {
+		absolute, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		if disk, err := os.ReadFile(absolute); err == nil && bytes.Equal(disk, content) {
+			continue
+		}
+		changed[absolute] = content
+	}
+	return changed, nil
 }
 
 // singleFileImporter 是单文件检查（GenerateFromSource）用的 importer：标准库取编译器的导出数据；

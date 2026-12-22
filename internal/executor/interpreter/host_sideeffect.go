@@ -34,6 +34,7 @@ func (api *runtimeWorkflowAPI) SideEffect(ctx workflowContext, f any) SideEffect
 		e.shadowMarker("SideEffect", id, existing)
 		return SideEffectFuture{executor: e, id: id}
 	}
+	e.stopAtUncommittedCall()
 	if e.isReplay {
 		panicNonDeterministic("no cached marker for SideEffect id=" + id)
 	}
@@ -50,6 +51,19 @@ func (api *runtimeWorkflowAPI) SideEffect(ctx workflowContext, f any) SideEffect
 	}
 	e.recordMarker("SideEffect", id, map[string]any{"value": api.markerValue(api.closureResult(out))})
 	return SideEffectFuture{executor: e, id: id}
+}
+
+// stopAtUncommittedCall 在只读调试回放的未提交批里拦住还没有 marker 的调用：它的值要到这个 Workflow Task
+// 完成才有记录，协程停在这里直到回放结束。其他情形直接返回。
+func (e *WorkflowExecutor) stopAtUncommittedCall() {
+	if !e.debugTrailing {
+		return
+	}
+	e.uncommittedRoutines = append(e.uncommittedRoutines, e.sched.CurrentRoutineID())
+	for {
+		e.blocked = true
+		e.park()
+	}
 }
 
 // markerValue 把闭包返回值编码成 marker 里持久化的形态：typed record 经 registry 按字段编码
@@ -87,6 +101,7 @@ func (api *runtimeWorkflowAPI) MutableSideEffect(ctx workflowContext, id string,
 				return SideEffectFuture{executor: e, id: mseMarkerID(id, callCount), name: "MutableSideEffect"}
 			}
 			// 该轮 first-run 是 dedup 轮次（无 marker）→ 复用上一个 record 值，不产命令。
+			e.stopAtUncommittedCall()
 			return SideEffectFuture{executor: e, id: mseMarkerID(id, prevCallCount), name: "MutableSideEffect"}
 		}
 		newVal := api.invokeMSEClosure(f, ctx)
@@ -106,6 +121,7 @@ func (api *runtimeWorkflowAPI) MutableSideEffect(ctx workflowContext, id string,
 			e.mseRecord(id, callCount, existing)
 			return SideEffectFuture{executor: e, id: mseMarkerID(id, callCount), name: "MutableSideEffect"}
 		}
+		e.stopAtUncommittedCall()
 		panicNonDeterministic("no cached marker for MutableSideEffect id=" + id)
 	}
 	newVal := api.invokeMSEClosure(f, ctx)
@@ -246,6 +262,7 @@ func (api *runtimeWorkflowAPI) getVersion(changeID string, minSupported, maxSupp
 		validateVersion(changeID, version, minVersion, maxVersion)
 		return version
 	}
+	e.stopAtUncommittedCall()
 	version := DefaultVersion
 	if !e.isReplay {
 		version = maxVersion
@@ -292,6 +309,7 @@ func (api *runtimeWorkflowAPI) RandomUUID(ctx workflowContext) string {
 		api.executor.shadowMarker("RandomUUID", id, existing)
 		return stringFromMap(existing, "value")
 	}
+	api.executor.stopAtUncommittedCall()
 	if api.executor.isReplay {
 		panicNonDeterministic("no cached marker for RandomUUID id=" + id)
 	}
@@ -313,6 +331,7 @@ func (api *runtimeWorkflowAPI) randomInt(ctx workflowContext, max any) int64 {
 		api.executor.shadowMarker("RandomInt", id, existing)
 		return int64FromMap(existing, "value")
 	}
+	api.executor.stopAtUncommittedCall()
 	if api.executor.isReplay {
 		panicNonDeterministic("no cached marker for RandomInt id=" + id)
 	}

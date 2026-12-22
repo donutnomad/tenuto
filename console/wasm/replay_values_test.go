@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +72,30 @@ func TestBuildTraceKeepsInt64Precision(t *testing.T) {
 	res := mustTrace(t, progInt64Branch, `[{"id":1,"timestamp":"2026-01-01T00:00:00Z","workflowStarted":{"input":{"amount":9007199254740993}}}]`)
 	if got := fmt.Sprint(lastVars(t, res)["got"]); got != "exact" {
 		t.Fatalf("got = %s, want exact", got)
+	}
+}
+
+// 事件载荷里超过 2^53 的整数在单步状态与变量快照里保持原文。
+func TestReplayStateKeepsIntegerText(t *testing.T) {
+	const events = `[{"id":1,"timestamp":"2026-01-01T00:00:00Z","workflowStarted":{"input":{"amount":9007199254740993}}},` +
+		`{"id":2,"timestamp":"2026-01-01T00:00:00Z","workflowSignaled":{"name":"s","input":{"id":9007199254740993}}},` +
+		`{"id":3,"timestamp":"2026-01-01T00:00:00Z","workflowCompleted":{"output":{"total":18446744073709551615}}}]`
+	h, err := newReplayHandle([]byte(progInt64Branch), []byte(events))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := json.Marshal(h.stepTo(3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"id":9007199254740993`, `"total":18446744073709551615`} {
+		if !strings.Contains(string(state), want) {
+			t.Errorf("state lacks %s: %s", want, state)
+		}
+	}
+	// 没有专门分支的值经 JSON 往返取快照。
+	snapshot, err := json.Marshal(snapshotAny(json.RawMessage(`{"id":9007199254740993}`), nil))
+	if err != nil || string(snapshot) != `{"id":9007199254740993}` {
+		t.Errorf("snapshot = %s, %v", snapshot, err)
 	}
 }

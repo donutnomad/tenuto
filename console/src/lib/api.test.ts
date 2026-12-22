@@ -4,7 +4,7 @@ import { api, ApiError, encodeBody, errorMessage, RawJSON, ServerUnreachableErro
 afterEach(() => vi.unstubAllGlobals())
 
 function captureRequest() {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+  const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => "{}" })
   vi.stubGlobal("fetch", fetch)
   return fetch
 }
@@ -142,6 +142,22 @@ describe("unreachable server", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort))
     await expect(api.getRun("default", "r1", controller.signal)).rejects.toBe(abort)
   })
+  it("names the address the Console proxy failed to reach", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 502, headers: { "x-tenuto-server": "http://tenuto.internal:7400" } })))
+    await expect(api.listNamespaces()).rejects.toThrow("Cannot connect to Tenuto Server at http://tenuto.internal:7400.")
+  })
+  it("names no address when the request never reached the Console proxy", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
+    await expect(api.listNamespaces()).rejects.toMatchObject({ message: "Cannot connect to Tenuto Server." })
+  })
+  it("names the requested server when NEXT_PUBLIC_API_URL connects directly", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://user:secret@tenuto.example:8443/base?key=1")
+    vi.resetModules()
+    const direct = await import("./api")
+    vi.unstubAllEnvs()
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
+    await expect(direct.api.listNamespaces()).rejects.toThrow("Cannot connect to Tenuto Server at http://tenuto.example:8443.")
+  })
   it("names the server address in the message", () => {
     expect(new ServerUnreachableError("http://127.0.0.1:7400").message).toBe("Cannot connect to Tenuto Server at http://127.0.0.1:7400.")
     expect(new ServerUnreachableError("").message).toBe("Cannot connect to Tenuto Server.")
@@ -153,7 +169,7 @@ describe("get-run response", () => {
     const failure = { message: "boom", type: "AppError" }
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ run: { id: "r1", status: "failed" }, blocked: { blocked: false }, terminal_failure: failure }),
+      text: async () => JSON.stringify({ run: { id: "r1", status: "failed" }, blocked: { blocked: false }, terminal_failure: failure }),
     }))
     await expect(api.getRun("default", "r1")).resolves.toMatchObject({ id: "r1", blocked: { blocked: false }, terminal_failure: failure })
   })

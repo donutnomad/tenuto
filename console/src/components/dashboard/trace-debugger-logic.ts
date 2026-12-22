@@ -166,6 +166,9 @@ export function frontierSentinelText(lane: LaneInfo): string | null {
   if (!wa) {
     return "⏸ 此处是 workflow 当前执行前沿，正在等待中"
   }
+  if (wa.kind === "workflow-task") {
+    return "⏸ 此处之后的结果要等下一个 Workflow Task 完成才有记录，这是 workflow 当前执行前沿"
+  }
   const subject = WAIT_KIND_LABEL[wa.kind] ?? wa.kind
   return `⏸ 此处正在等待 ${subject} ${wa.type}（${wa.activity_id}）完成，这是 workflow 当前执行前沿`
 }

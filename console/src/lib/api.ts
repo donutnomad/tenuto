@@ -1,3 +1,5 @@
+import { PROXY_TARGET_HEADER } from './constants'
+import { parseJSON, stringifyJSON } from './json'
 import type {
   ActivityState,
   BatchOperation,
@@ -35,13 +37,14 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-// SERVER_URL 是请求最终到达的 Tenuto Server 地址：直连时是 NEXT_PUBLIC_API_URL，
-// 经 Console 代理时是 next.config 里代理的目标地址。只用于连接失败的提示。
-const SERVER_URL = API_BASE || process.env.TENUTO_CONSOLE_SERVER_URL || ''
+// directAddress 是直连时浏览器实际请求的 Server 地址（scheme、host、port）。经 Console 代理时目标地址只有代理知道，返回空串。
+function directAddress(): string {
+  return API_BASE ? new URL(API_BASE, globalThis.location?.href).origin : ''
+}
 
 // ServerUnreachableError 表示请求没有到达 Tenuto Server：网络失败，或代理返回了 Server 之外的 5xx。
 export class ServerUnreachableError extends Error {
-  constructor(readonly serverURL: string = SERVER_URL) {
+  constructor(readonly serverURL: string = directAddress()) {
     super(serverURL ? `Cannot connect to Tenuto Server at ${serverURL}.` : 'Cannot connect to Tenuto Server.')
     this.name = 'ServerUnreachableError'
   }
@@ -71,7 +74,7 @@ export function encodeBody(value: unknown): string {
     const fields = Object.entries(value).filter(([, item]) => item !== undefined)
     return `{${fields.map(([key, item]) => `${JSON.stringify(key)}:${encodeBody(item)}`).join(',')}}`
   }
-  return JSON.stringify(value)
+  return stringifyJSON(value)
 }
 
 async function post<T>(path: string, body: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
@@ -88,7 +91,7 @@ async function post<T>(path: string, body: Record<string, unknown> = {}, signal?
     throw new ServerUnreachableError()
   }
   if (res.status >= 500 && !fromTenutoServer(res)) {
-    throw new ServerUnreachableError()
+    throw new ServerUnreachableError(res.headers.get(PROXY_TARGET_HEADER) ?? undefined)
   }
   if (res.status === 401) {
     throw new ApiError(401, UNAUTHENTICATED_MESSAGE)
@@ -97,7 +100,7 @@ async function post<T>(path: string, body: Record<string, unknown> = {}, signal?
     const text = (await res.text()).trim()
     throw new ApiError(res.status, text || `HTTP ${res.status}`)
   }
-  return res.json() as Promise<T>
+  return parseJSON(await res.text()) as T
 }
 
 export const api = {

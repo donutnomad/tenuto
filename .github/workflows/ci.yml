@@ -24,23 +24,33 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Each check below runs even after an earlier one failed, so one CI run reports every problem.
+      - name: Check go.mod of every module
+        run: make tidy-check
       - name: Generate
+        if: ${{ !cancelled() }}
         run: go generate ./...
       - name: Check generated files are committed
+        if: ${{ !cancelled() }}
         run: git diff --exit-code
       - name: Vet
+        if: ${{ !cancelled() }}
         run: go vet ./...
-      # Runs on the in-memory backend; tests gated by TENUTO_TEST_MYSQL skip here
-      # and run in the mysql job.
-      - name: Test
-        run: go test ./...
       # examples/shop is a separate module (replace => ../..), outside ./...
       - name: Example module (examples/shop)
+        if: ${{ !cancelled() }}
         working-directory: examples/shop
         run: |
           go generate ./...
           git diff --exit-code .
           go vet ./...
+      # Runs on the in-memory backend; tests gated by TENUTO_TEST_MYSQL skip here
+      # and run in the mysql job.
+      - name: Test
+        if: ${{ !cancelled() }}
+        # The compiler and bizprobe packages generate Programs from Go source hundreds of times
+        # and run past go test's default 10 minutes per package on a hosted runner.
+        run: go test -timeout 30m ./...
 
   mysql:
     name: Go (MySQL)
@@ -90,16 +100,20 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
       - name: Unit tests
         run: pnpm test
       - name: Build replay WASM
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         working-directory: .
         run: make wasm
       # next build also writes next-env.d.ts, which the standalone type check needs.
       - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm build
       - name: Type check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm exec tsc --noEmit
 
   docs:
@@ -119,8 +133,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: docs/pnpm-lock.yaml
       - name: Install
+        id: install
         run: pnpm install --frozen-lockfile
       - name: Check pages and links
         run: pnpm check
       - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm build

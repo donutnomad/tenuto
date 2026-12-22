@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { stringifyJSON } from "@/lib/json"
 import {
   Collapsible,
   CollapsibleContent,
@@ -38,7 +39,7 @@ export function JsonViewer({
   title?: string
   defaultOpen?: boolean
 }) {
-  const jsonStr = JSON.stringify(data, null, 2)
+  const jsonStr = stringifyJSON(data, 2)
   const [open, setOpen] = useState(defaultOpen)
 
   if (title) {

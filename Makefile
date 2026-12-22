@@ -15,7 +15,7 @@ CONSOLE_DEV_ENV ?=
 # 仅供本地 demo 使用的 task token 签名密钥。
 DEV_TASK_TOKEN_SECRET ?= insecure-local-dev-task-token-secret
 
-.PHONY: generate vet test check dev dev-console dev-docs build-docs check-docs preview-docs dev-backend dev-server dev-demo start-dev-backend migrate run-server build-server build-demo build-example stop wasm
+.PHONY: generate vet test tidy-check check dev dev-console dev-docs build-docs check-docs preview-docs dev-backend dev-server dev-demo start-dev-backend migrate run-server build-server build-demo build-example stop wasm
 
 # 统一代码生成：唯一的 //go:generate 入口在 server/cmd/tenuto-server/main.go，从根目录递归扫描。
 generate:
@@ -26,11 +26,18 @@ vet:
 
 # Go tests plus Console unit tests.
 test:
-	$(GO_ENV) go test ./...
+	$(GO_ENV) go test -timeout 30m ./...
 	pnpm --dir console test
 
-# 提交前检查：生成产物与工作区一致（无 diff），再 vet 和测试。
-check: generate
+# 本仓库的 Go 模块。console/wasm 与 examples/shop 用 replace => ../.. 引用根模块，根模块升级依赖时要一起更新。
+GO_MODULES := . console/wasm examples/shop
+
+# 各模块的 go.mod、go.sum 与 go mod tidy 的结果一致。
+tidy-check:
+	@failed=0; for module in $(GO_MODULES); do echo "go mod tidy -diff ($$module)"; (cd $$module && $(GO_ENV) go mod tidy -diff) || failed=1; done; exit $$failed
+
+# 提交前检查：各模块 go.mod 一致、生成产物与工作区一致（无 diff），再 vet 和测试。
+check: tidy-check generate
 	git diff --exit-code
 	$(MAKE) vet
 	$(MAKE) test

@@ -49,6 +49,7 @@ Trace 使用浏览器 WASM 对 Workflow Program 和 Event History 进行安全�
 - 空 map、空 slice、nil 和基础类型保持叶子节点。
 - 闭包帧展示当前闭包内部变量。
 - 经指针引用到自身的结构体在再次出现处显示占位。
+- 超过 2^53 的整数按原值显示。`map[string]any` 与 `any` 里的数字在 Workflow 中是 `float64`，面板显示 Workflow 实际拿到的值。
 - 字符串、数字、nil、变量名和类型使用不同语义颜色。
 
 ## Activity Calls 与 Attempts
@@ -68,3 +69,5 @@ Trace 使用浏览器 WASM 对 Workflow Program 和 Event History 进行安全�
 ## WASM 重放边界
 
 Trace 的 Workflow host 使用 History 满足 Activity、Timer、Signal、Update 和 Child 结果。重放期间不会触发真实业务 Activity。
+
+最后一个 Workflow Task 还没有完成时（Run 阻塞、任务失败重试、Worker 离线或完成前被终止），`SideEffect`、`MutableSideEffect`、`GetVersion`、`RandomUUID` 与 `RandomInt` 在这之后的调用还没有记录。Trace 停在这样的调用处，Run 显示为 `running`，该执行线标记为执行前沿；阻塞原因见 Run 详情页。已完成的 Workflow Task 里缺少记录是非确定性错误，照常显示。

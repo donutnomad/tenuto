@@ -1,3 +1,4 @@
+import { stringifyJSON } from "./json"
 import type { Event } from "./types"
 import type { TraceStep } from "./wasm-loader"
 
@@ -74,7 +75,7 @@ const ACTIVITY_SUMMARY_KEYS = [
 ]
 
 function summaryValue(value: unknown): string | null {
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
     return String(value)
   }
   return value === null ? "nil" : null
@@ -131,7 +132,7 @@ export function selectActivityInvocations(
       invocation.status,
       String(invocation.scheduledEventID),
       anchor?.laneID ?? "",
-      JSON.stringify(invocation.input ?? {}),
+      stringifyJSON(invocation.input ?? {}),
     ].join(" ").toLowerCase().includes(normalizedQuery)
   })
   if (sort === "sequence") return selected

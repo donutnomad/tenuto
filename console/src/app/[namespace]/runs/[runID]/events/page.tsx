@@ -11,6 +11,7 @@ import { REFRESH_INTERVAL_DETAIL } from "@/lib/constants"
 import { HISTORY_PAGE_SIZE, historyPageProgress, mergeHistoryPages } from "@/lib/history-pagination"
 import { useRunHistoryPages } from "@/lib/use-run-history-pages"
 import { formatTimestamp } from "@/lib/format"
+import { stringifyJSON } from "@/lib/json"
 import { JsonViewer } from "@/components/dashboard/json-viewer"
 import { ActionFeedback } from "@/components/dashboard/action-feedback"
 import { decodePayloads, eventTypeOf } from "@/components/dashboard/event-history-table-logic"
@@ -79,7 +80,7 @@ export default function EventsPage() {
     setExportError(null)
     try {
       const allEvents = await api.getHistory(namespace, runID)
-      const blob = new Blob([JSON.stringify(allEvents, null, 2)], {
+      const blob = new Blob([stringifyJSON(allEvents, 2)], {
         type: "application/json",
       })
       const url = URL.createObjectURL(blob)

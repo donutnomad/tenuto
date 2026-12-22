@@ -49,10 +49,11 @@ func ReplayWLangForDebug(
 		debugActivities = append(debugActivities, *activity)
 	}
 	return executor.DebugReplayResult{
-		Blocked:           replay.blocked || len(replay.debugWaitingActivities) > 0,
-		WaitingActivities: replay.debugWaitingActivities,
-		Activities:        debugActivities,
-		Info:              replay.activationInfo,
+		Blocked:             replay.blocked || len(replay.debugWaitingActivities) > 0 || len(replay.uncommittedRoutines) > 0,
+		WaitingActivities:   replay.debugWaitingActivities,
+		UncommittedRoutines: replay.uncommittedRoutines,
+		Activities:          debugActivities,
+		Info:                replay.activationInfo,
 	}, err
 }
 

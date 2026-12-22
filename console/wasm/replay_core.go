@@ -5,6 +5,7 @@ package main
 // syscall/js bridge behind `//go:build js && wasm`.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -186,7 +187,7 @@ func newReplayHandle(programJSON, eventsJSON []byte) (*replayHandle, error) {
 	}
 
 	var events []event
-	if err := json.Unmarshal(eventsJSON, &events); err != nil {
+	if err := decodeExact(eventsJSON, &events); err != nil {
 		return nil, fmt.Errorf("parse events: %w", err)
 	}
 	var rawEvents []json.RawMessage
@@ -486,7 +487,7 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 	debugResult, runErr := interpreter.ReplayWLangForDebug(
 		context.Background(),
 		h.programJSON,
-		h.engineEvents[:limit],
+		h.engineEvents[:commitEnd(h.engineEvents, limit)],
 		func(info runtime.StepInfo) error {
 			node := info.Node
 			path := node.Path()
@@ -585,8 +586,24 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 
 	b, _ := json.Marshal(state)
 	var result map[string]any
-	json.Unmarshal(b, &result)
+	_ = decodeExact(b, &result)
 	return result
+}
+
+// commitEnd 把停在一个 Workflow Task 提交中间的单步位置延伸到这次提交的末尾：WorkflowTaskCompleted
+// 与它产出的命令事件是同一次写入，缺了其中的 marker，重放会误报分歧。
+func commitEnd(events []history.Event, limit int) int {
+	start := limit - 1
+	for start >= 0 && executor.IsCommandEvent(events[start]) {
+		start--
+	}
+	if start < 0 || events[start].WorkflowTaskCompleted == nil {
+		return limit
+	}
+	for limit < len(events) && executor.IsCommandEvent(events[limit]) {
+		limit++
+	}
+	return limit
 }
 
 // pathToLine maps a JSON Pointer path (e.g. "/program/2") to a pseudocode line
@@ -758,6 +775,13 @@ func valueToAny(v types.Value) any {
 		return fmt.Sprintf("%v", raw)
 	}
 	var out any
-	json.Unmarshal(b, &out)
+	_ = decodeExact(b, &out)
 	return out
+}
+
+// decodeExact 与 json.Unmarshal 相同，解进 any 的数保持原文（json.Number），超过 2^53 的整数不经过 float64。
+func decodeExact(data []byte, v any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode(v)
 }

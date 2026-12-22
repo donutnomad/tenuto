@@ -129,6 +129,11 @@ type WorkflowExecutor struct {
 	// 非确定性并 panic，GetVersion 缺 marker 返回 DefaultVersion。
 	isReplay bool
 
+	// debugTrailing 在只读调试回放执行未提交的决策批时为 true；uncommittedRoutines 是其中停在
+	// 还没有 marker 的调用上的协程（见 stopAtUncommittedCall）。
+	debugTrailing       bool
+	uncommittedRoutines []uint64
+
 	// queryHandler 在 query handler 求值期间为 true：handler 在调用方 goroutine 上执行一次，
 	// 阻塞原语与 workflow.Go 以 errQueryHandlerBlocked 拒绝。
 	queryHandler bool
@@ -362,6 +367,7 @@ func (e *WorkflowExecutor) replayReadOnly(advanceTrailing bool) (*runtimeWorkflo
 		e.runDecisionBatch(batch, true)
 	}
 	if advanceTrailing {
+		e.debugTrailing = true
 		e.runDecisionBatch(batches[committed], true)
 	} else {
 		e.isReplay = true

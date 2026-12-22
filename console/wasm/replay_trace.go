@@ -264,6 +264,13 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 			Kind:       "activity",
 		})
 	}
+	for _, routineID := range debugResult.UncommittedRoutines {
+		laneID := "main"
+		if routineID != 0 {
+			laneID = "routine-" + strconv.FormatUint(routineID, 10)
+		}
+		tr.recordFrontierForLane(laneID, waitingActivity{Kind: "workflow-task"})
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
