@@ -7,7 +7,7 @@ require github.com/donutnomad/tenuto v0.0.0-00010101000000-000000000000
 require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/donutnomad/wlang v0.0.0-20261222091003-6be766c8a224 // indirect
+	github.com/donutnomad/wlang v0.0.0-20261222115826-02b761ba7c33 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect

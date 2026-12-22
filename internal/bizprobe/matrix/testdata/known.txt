@@ -198,15 +198,9 @@ M_any_ptrInt_slice/switch	GD-8	{"R":"default"}	{"R":"c3"}
 M_any_ptrInt_slice/typeswitch	GD-8	{"R":"ptrInt"}	{"R":"int"}
 M_any_ptrStruct_field/eq_other	GD-6	{"R":false}	{"R":true}
 M_any_ptrStruct_local/eq_other	GD-6	{"R":false}	{"R":true}
-M_any_ptrStruct_map/assert_own	GD-4	{"R":true}	panic
 M_any_ptrStruct_map/eq_other	GD-6	{"R":false}	{"R":true}
-M_any_ptrStruct_map/ok_ptrStruct	GD-4	{"R":true}	{"R":false}
-M_any_ptrStruct_map/typeswitch	GD-4	{"R":"ptrStruct"}	{"R":"default"}
 M_any_ptrStruct_payload/eq_other	GD-6	{"R":false}	{"R":true}
-M_any_ptrStruct_slice/assert_own	GD-4	{"R":true}	panic
 M_any_ptrStruct_slice/eq_other	GD-6	{"R":false}	{"R":true}
-M_any_ptrStruct_slice/ok_ptrStruct	GD-4	{"R":true}	{"R":false}
-M_any_ptrStruct_slice/typeswitch	GD-4	{"R":"ptrStruct"}	{"R":"default"}
 M_any_string_field/eq_Status	GD-2	{"R":false}	{"R":true}
 M_any_string_field/ok_Status	GD-2	{"R":false}	{"R":true}
 M_any_string_local/eq_Status	GD-2	{"R":false}	{"R":true}

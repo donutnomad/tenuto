@@ -1,0 +1,268 @@
+{
+  "type": "OpByteSlices",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "set": {
+          "in.Empty": {
+            "array": {
+              "elem": "uint8",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "in.Raw"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "var": "in.List"
+          }
+        }
+      },
+      {
+        "let": {
+          "raw": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "raw"
+            },
+            {
+              "literal": {
+                "type": "uint8",
+                "value": "7"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "list"
+            },
+            {
+              "array": {
+                "elem": "uint8",
+                "items": [
+                  {
+                    "literal": {
+                      "type": "uint8",
+                      "value": "1"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "uint8",
+                      "value": "2"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "list"
+            },
+            {
+              "call": {
+                "args": [],
+                "fn": {
+                  "fn": {
+                    "do": [
+                      {
+                        "let": {
+                          "zzNil1": {
+                            "zero": "array\u003cuint8\u003e"
+                          }
+                        }
+                      },
+                      {
+                        "return": {
+                          "var": "zzNil1"
+                        }
+                      }
+                    ],
+                    "params": [],
+                    "returns": [
+                      "array\u003cuint8\u003e"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "var": "raw"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "var": "list"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.Raw": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.List": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.Text": {
+            "array": {
+              "elem": "string",
+              "items": [
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "b"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "var": "in"
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[][]uint8": {
+        "id": "[][]uint8",
+        "language_name": "array\u003carray\u003cuint8\u003e\u003e",
+        "kind": "slice",
+        "elem": "[]uint8",
+        "fingerprint": "8093d6267e2cf159483f171f0836c053ec8193b45c242bc612a6bf9ed0d8bd0f"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "[]uint8": {
+        "id": "[]uint8",
+        "language_name": "array\u003cuint8\u003e",
+        "kind": "slice",
+        "elem": "uint8",
+        "fingerprint": "dd80766a53910d2281d7a3502a7cc4bf9daeddac9506366a329cca4e89705899"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes",
+        "language_name": "bizprobe.OpBytes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Raw",
+            "json_name": "Raw",
+            "type_id": "[]uint8"
+          },
+          {
+            "go_name": "Hash",
+            "json_name": "Hash",
+            "type_id": "[]uint8"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[][]uint8"
+          },
+          {
+            "go_name": "Named",
+            "json_name": "Named",
+            "type_id": "map[string][]uint8"
+          },
+          {
+            "go_name": "Empty",
+            "json_name": "Empty",
+            "type_id": "[]uint8"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "bf6055fe32edaf9bdd85d2548d4179a226e76b98bbb52c833a2034a5aea3b3e2"
+      },
+      "map[string][]uint8": {
+        "id": "map[string][]uint8",
+        "language_name": "map\u003cstring,array\u003cuint8\u003e\u003e",
+        "kind": "map",
+        "elem": "[]uint8",
+        "key": "string",
+        "fingerprint": "19e4dd2f2d8dc0407d227a4773de1cee9a8a5ff16ca9619fa360db8db6bf5e92"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

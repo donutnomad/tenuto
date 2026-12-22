@@ -1,0 +1,278 @@
+{
+  "type": "OpByteSlices",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "set": {
+          "in.Empty": {
+            "array": {
+              "elem": "uint8",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "in.Raw"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "var": "in.List"
+          }
+        }
+      },
+      {
+        "let": {
+          "raw": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "raw"
+            },
+            {
+              "literal": {
+                "type": "uint8",
+                "value": "7"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "list"
+            },
+            {
+              "array": {
+                "elem": "uint8",
+                "items": [
+                  {
+                    "literal": {
+                      "type": "uint8",
+                      "value": "1"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "uint8",
+                      "value": "2"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "list"
+            },
+            {
+              "zero": "array\u003cuint8\u003e"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "var": "raw"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "var": "list"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.Raw": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.List": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "set": {
+          "in.Text": {
+            "array": {
+              "elem": "bizprobe.OpStatus",
+              "items": [
+                {
+                  "type.retag": [
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "a"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "bizprobe.OpStatus"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type.retag": [
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "b"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "bizprobe.OpStatus"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "var": "in"
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[][]uint8": {
+        "id": "[][]uint8",
+        "language_name": "array\u003carray\u003cuint8\u003e\u003e",
+        "kind": "slice",
+        "elem": "[]uint8",
+        "fingerprint": "8093d6267e2cf159483f171f0836c053ec8193b45c242bc612a6bf9ed0d8bd0f"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.OpStatus": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.OpStatus",
+        "language_name": "array\u003cbizprobe.OpStatus\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpStatus",
+        "fingerprint": "f36fa2a5b6f2384cf6fd79c5114a56ec9b4129e83980a9d145407bb80b8e4414"
+      },
+      "[]uint8": {
+        "id": "[]uint8",
+        "language_name": "array\u003cuint8\u003e",
+        "kind": "slice",
+        "elem": "uint8",
+        "fingerprint": "dd80766a53910d2281d7a3502a7cc4bf9daeddac9506366a329cca4e89705899"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes",
+        "language_name": "bizprobe.OpBytes",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Raw",
+            "json_name": "Raw",
+            "type_id": "[]uint8"
+          },
+          {
+            "go_name": "Hash",
+            "json_name": "Hash",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.OpHash"
+          },
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[][]uint8"
+          },
+          {
+            "go_name": "Named",
+            "json_name": "Named",
+            "type_id": "map[string]github.com/donutnomad/tenuto/internal/bizprobe.OpHash"
+          },
+          {
+            "go_name": "Empty",
+            "json_name": "Empty",
+            "type_id": "[]uint8"
+          },
+          {
+            "go_name": "Text",
+            "json_name": "Text",
+            "type_id": "[]github.com/donutnomad/tenuto/internal/bizprobe.OpStatus"
+          }
+        ],
+        "fingerprint": "01f7da5ad2b97908e220db27f6c3924d95581c1893fccabedc4012e08b5edfcb"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpHash": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpHash",
+        "language_name": "bizprobe.OpHash",
+        "kind": "alias",
+        "underlying": "[]uint8",
+        "fingerprint": "c5f132a3eaac27874d41ad651e24a59f4fbe6f99e22fa366276a1b758e2b1891"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpStatus": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpStatus",
+        "language_name": "bizprobe.OpStatus",
+        "kind": "alias",
+        "underlying": "string",
+        "fingerprint": "2d888d3ed02ebbceb5726e0f88e9f73d970b1192b5c5c2ea93c3bb53c3afc031"
+      },
+      "map[string]github.com/donutnomad/tenuto/internal/bizprobe.OpHash": {
+        "id": "map[string]github.com/donutnomad/tenuto/internal/bizprobe.OpHash",
+        "language_name": "map\u003cstring,bizprobe.OpHash\u003e",
+        "kind": "map",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpHash",
+        "key": "string",
+        "fingerprint": "a55239f3df5390b443840f41d3b5129b1a911c831c0f52475eb047da4dd0a7df"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpBytes"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

@@ -1,0 +1,722 @@
+{
+  "type": "OpPointerParams",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_opFill": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "o.Total": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "3"
+                      }
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "o.Line.Q": {
+                      "+": [
+                        {
+                          "var": "o.Line.Q"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "o",
+                  "*bizprobe.OpOrder"
+                ]
+              ],
+              "returns": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_opAdd": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "l.Q": {
+                      "+": [
+                        {
+                          "var": "l.Q"
+                        },
+                        {
+                          "var": "n"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "*bizprobe.OpLine"
+                ],
+                [
+                  "n",
+                  "int64"
+                ]
+              ],
+              "returns": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_opSwap": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "__wlang_tmp_5": {
+                      "var": "b.Q"
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "__wlang_tmp_6": {
+                      "var": "a.Q"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "a.Q": {
+                      "var": "__wlang_tmp_5"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "b.Q": {
+                      "var": "__wlang_tmp_6"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "a",
+                  "*bizprobe.OpLine"
+                ],
+                [
+                  "b",
+                  "*bizprobe.OpLine"
+                ]
+              ],
+              "returns": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_opKeep": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.OpOrder",
+                      {
+                        "Next": {
+                          "var": "l"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "*bizprobe.OpLine"
+                ]
+              ],
+              "returns": [
+                "bizprobe.OpOrder"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_opSame": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "SamePointer": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "a"
+                      },
+                      {
+                        "var": "b"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "a",
+                  "*bizprobe.OpLine"
+                ],
+                [
+                  "b",
+                  "*bizprobe.OpLine"
+                ]
+              ],
+              "returns": [
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "o": {
+            "zero": "bizprobe.OpOrder"
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "o"
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opFill"
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "o"
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opFill"
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "o.Line"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "10"
+                }
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opAdd"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "struct": [
+              "bizprobe.OpLine",
+              {
+                "Q": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "struct": [
+              "bizprobe.OpLine",
+              {
+                "Q": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "b": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "a"
+              },
+              {
+                "out": "b"
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opSwap"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "swapped": {
+            "Sprint": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "var": "a.Q"
+              },
+              {
+                "var": "b.Q"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "var": "b"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "var": "a"
+          }
+        }
+      },
+      {
+        "set": {
+          "a": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "set": {
+          "b": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "a"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "10"
+                }
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opAdd"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "kept": {
+            "call": {
+              "args": [
+                {
+                  "out": "a"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_opKeep"
+              }
+            }
+          }
+        }
+      },
+      {
+        "set": {
+          "kept.Next.Q": {
+            "+": [
+              {
+                "var": "kept.Next.Q"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "5"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "copied": {
+            "var": "a"
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "a"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "1"
+                }
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opAdd"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "array": {
+              "elem": "bizprobe.OpLine",
+              "items": [
+                {
+                  "var": "a"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [
+              {
+                "out": "a"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "1000"
+                }
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_opAdd"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "first": {
+            "arr.get": [
+              {
+                "var": "list"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "array": {
+                      "elem": "int64",
+                      "items": [
+                        {
+                          "var": "o.Total"
+                        },
+                        {
+                          "var": "o.Line.Q"
+                        },
+                        {
+                          "var": "a.Q"
+                        },
+                        {
+                          "var": "b.Q"
+                        },
+                        {
+                          "var": "copied.Q"
+                        },
+                        {
+                          "var": "first.Q"
+                        },
+                        {
+                          "var": "kept.Next.Q"
+                        }
+                      ]
+                    }
+                  },
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "var": "swapped"
+                        },
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "call": {
+                                "args": [
+                                  {
+                                    "out": "a"
+                                  },
+                                  {
+                                    "out": "a"
+                                  }
+                                ],
+                                "fn": {
+                                  "var": "__wlang_func_opSame"
+                                }
+                              }
+                            },
+                            {
+                              "call": {
+                                "args": [
+                                  {
+                                    "out": "a"
+                                  },
+                                  {
+                                    "out": "b"
+                                  }
+                                ],
+                                "fn": {
+                                  "var": "__wlang_func_opSame"
+                                }
+                              }
+                            },
+                            {
+                              "call": {
+                                "args": [
+                                  {
+                                    "var": "kept.Next"
+                                  },
+                                  {
+                                    "out": "a"
+                                  }
+                                ],
+                                "fn": {
+                                  "var": "__wlang_func_opSame"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "*bizprobe.OpLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "fingerprint": "55ce34685a7b07354240f82c8c2a633a097c33e63de7d75d18c51bc62bc74782"
+      },
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OpOrder": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpOrder",
+        "language_name": "*bizprobe.OpOrder",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder",
+        "fingerprint": "6475cfc25b5faf4ab5cf256c27e5ce59b93c991c67ef676e078c01ff6d503606"
+      },
+      "[]github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "[]github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "array\u003cbizprobe.OpLine\u003e",
+        "kind": "slice",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "fingerprint": "db1bab5e812557cc4550e59c3ce38f1326bb60a439a320c69799dcd38e82a515"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "bizprobe.OpLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Q",
+            "json_name": "Q",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "3c375a8601b3fd0d8f570c3597654f72538eb3494e8a57b7d453985d13d6d950"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder",
+        "language_name": "bizprobe.OpOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Total",
+            "json_name": "Total",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Line",
+            "json_name": "Line",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Next",
+            "json_name": "Next",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Data",
+            "json_name": "Data",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "911ddb6821802686f1ade6a4f78ab677a3197ae51c1633a3c129e6bcf91bc2bb"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "c23d2d46284215d08a159f504bda37ef6190c4b7b2089436a2c5187778a45f50"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

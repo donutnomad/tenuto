@@ -1,0 +1,196 @@
+{
+  "type": "OpAppendOrder",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "xs": {
+            "array": {
+              "elem": "int64",
+              "items": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "grow": {
+            "fn": {
+              "do": [
+                {
+                  "expr": {
+                    "arr.push": [
+                      {
+                        "var": "xs"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "2"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "3"
+                    }
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "grow"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "xs"
+            },
+            {
+              "var": "__wlang_tmp_1"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "arr.len": [
+              {
+                "var": "xs"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "grow"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "xs"
+            },
+            {
+              "var": "__wlang_tmp_2"
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "xs"
+            },
+            {
+              "var": "__wlang_tmp_3"
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "var": "xs"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "c23d2d46284215d08a159f504bda37ef6190c4b7b2089436a2c5187778a45f50"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

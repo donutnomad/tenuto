@@ -176,4 +176,18 @@ var Cases = []Case{
 	{BizNamedSliceRangeInput, []string{`{"Tags": ["a", "b"]}`}},
 	{BizIsoFuncVar, []string{bizOrderInput}},
 	{BizIsoFloatDivZero, []string{`{"F": 2}`}},
+	// 求值次序、作用域、指针形参、error 身份与 any 容器（operands.go）
+	{OpCompound, []string{`{}`}},
+	{OpAppendOrder, []string{`{}`}},
+	{OpCopyTargets, []string{`{}`}},
+	{OpDeferBuiltins, []string{`{}`}},
+	{OpScopes, []string{`{}`}},
+	{OpFuncMaps, []string{`{}`}},
+	{OpByteRune, []string{`{}`}},
+	{OpPointerParams, []string{`{}`}},
+	{OpPointerClosures, []string{`{}`}},
+	{OpErrorIdentity, []string{`{}`}},
+	{OpAnyContainers, []string{`{}`}},
+	{OpByteSlices, []string{`{}`, `{"Raw": "AQID", "Hash": [9, 8], "List": ["/w==", [1], null], "Named": {"k": "AA=="}}`}},
+	{OpErrorContainers, []string{`{}`}},
 }

@@ -11,7 +11,7 @@
 | 项 | v1（冻结） | v2 |
 | --- | --- | --- |
 | `any` 容器里的 `int` 与 `int64`、具名类型与底层类型 | 不区分 | 区分，与 Go 一致 |
-| 类型化 slice / map / 指针经 `any` 容器后断言 | 断言不回自己的类型 | 与 Go 一致 |
+| 类型化 slice / map 经 `any` 容器后断言 | 断言不回自己的类型 | 与 Go 一致 |
 | `any` 与 nil 比较、指针比较 | 生成器改写为 `workflow.Equal`/`IsNil`/`SamePointer`/`TypeAssert*` | 直接翻译，由解释器按 Go 语义执行 |
 | 带 init 的 `switch`、具名类型 | 生成器套 `if true`、擦除具名类型 | 不改写，descriptor 保留全部被引用的具名类型 |
 | `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
@@ -115,7 +115,8 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - `for i := range xs`（`i` 是下标）、`for i, item := range xs`、`for _, item := range xs`、`for range xs`、`for i := range n`（`n` 是任意整数类型）。
 - `for k, v := range m`：按 key 升序遍历，每次执行与重放顺序相同。
 - `break`、`continue`，包括带标签的形式。
-- `panic(expr)`、`defer` 调用。
+- `panic(expr)`、`defer` 调用（含 `defer delete/copy/panic`，实参在 `defer` 处求值）；裸块 `{ ... }` 有自己的作用域；局部变量、形参、本包函数可以与内建函数、`true`/`false`/`nil`、预声明类型同名（包级类型不行，生成期报错）。
+- 复合赋值的下标只求值一次，右侧的函数调用先执行：`xs[next()] += f()`、`m[k()]++` 与 Go 相同。
 - 内联函数字面量（闭包），可以赋值给变量再调用；`var f func(int) int` 先声明再赋值（递归闭包），调用 nil 函数 panic。
 
 ## 支持的表达式
@@ -126,11 +127,11 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - 字段访问 `user.Name`、索引 `xs[i]`、切片 `xs[a:b]`（`b` 不超过 `cap`）、map 读取 `m[k]` 与 `v, ok := m[k]`；key 不存在时得到元素类型的零值（结构体是零值结构体，slice、map 是 nil，可以接着 `append`、`range`；`m[a][b]` 外层缺失同样得零值）。
 - 复合字面量：`[]T{...}`、`map[string]T{...}`、`pkg.Type{Field: v}`、`Type{Field: v}`、具名 slice/map 类型 `Tags{"a"}`。
 - 省略元素类型的复合字面量 `[]Point{ {X: 1} }`、`map[string]Amounts{"x": {1, 2}}`。
-- 内建函数：`len`、`cap`、`copy`、`delete`、`append`（语句 `xs = append(xs, v...)`，含 `ys...`）。
+- 内建函数：`len`、`cap`、`copy`（目标可为 `b[2:]`、`o.Data` 等 slice 表达式）、`delete`、`append`（语句 `xs = append(xs, v...)`，含 `ys...`；参数里的函数调用先于读取 `xs` 执行）。`byte`、`rune`、`type ID = int` 等同于所指类型。map 的值可以是 slice、map、函数、`error`；`[]error` 元素可以是 nil。
 - `make(map[K]V)`；`make([]T, n)`、`make([]T, n, c)` 可写在任意位置：`cap`、超出 `len` 不超过 `cap` 的切片、`append` 复用容量与共享底层数组都与 Go 相同，`c < n` panic。
 - 类型转换：`int` / `int64` 互转、`time.Duration(n)`、具名基础类型与底层类型互转。
-- 取址输出参数 `&ident`、`&selector`，只能直接作为调用实参，用于 `Get(ctx, &out)`。
-- 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`。嵌套数组与对象用 `x.([]any)`、`x.(map[string]any)`、`case []any`、`case map[string]any` 读取，失败语义与 Go 相同（非 comma-ok panic → `workflow_panic`，comma-ok 得 nil 与 `false`）。`var x any = []Order{}` 这类保存在 `any` 变量里的值保留动态类型，与 Go 相同。差异（GD-4）：类型化的 slice、map 或指针（`[]Order`、`[]string`、`map[string]Order`、`*Order`）存进 `map[string]any`、`[]any` 后再取出，断言回它自己的类型不成立（非 comma-ok panic），元素是结构体的 slice / map 与 nil 的 `map[string]int` 对 `[]any` / `map[string]any` 的断言与 case 成立（Go 相反）；不经 `any` 容器传递。
+- 取址 `&x`、`&x.F` 只能直接作为调用实参：`Get(ctx, &out)`，或本包函数的指针形参（`fill(&order)`，经形参的字段赋值写回调用方变量）。形参指向基础类型、slice、map 时只读，`*p = v` 生成期报错。
+- 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`。嵌套数组与对象用 `x.([]any)`、`x.(map[string]any)`、`case []any`、`case map[string]any` 读取，失败语义与 Go 相同（非 comma-ok panic → `workflow_panic`，comma-ok 得 nil 与 `false`）。`var x any = []Order{}` 这类保存在 `any` 变量里的值保留动态类型，与 Go 相同。差异（GD-4）：类型化的 slice、map（`[]Order`、`[]string`、`map[string]Order`）存进 `map[string]any`、`[]any` 后再取出，断言回它自己的类型不成立（非 comma-ok panic），元素是结构体的 slice / map 与 nil 的 `map[string]int` 对 `[]any` / `map[string]any` 的断言与 case 成立（Go 相反）；不经 `any` 容器传递。结构体与指向结构体的指针经容器后可以断言回自己的类型。
 
 ## 生成期拒绝的语法
 
@@ -192,15 +193,15 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - 差异（生成期不报错，避开即可；编号对应 `docs/develop/go-subset.md`「与 Go 的差异」表，表与 `internal/bizprobe` 的差异台账由测试对账）：
   - GD-1 `any` 里 `int` 与 `int64` 不区分：`var x any = int64(3); x == 3` 为 `true`（Go 为 `false`）；先断言 `x.(int64)`。
   - GD-2 / GD-3 `any` 里的具名类型值与底层类型不区分：`var x any = Status("a")` 时 `x == "a"` 为 `true`、`x.(string)` 成立，`Tags{"a"}` 放进 `any` 后 `x.([]string)` 成立，反过来装着 `"a"`、`[]string` 的 `any` 断言成 `Status`、`Tags` 也成立（Go 都不成立）；先断言成具名类型再比较。
-  - GD-4 类型化的 slice、map、指针存进 `map[string]any`、`[]any` 后断言不回自己的类型（见上文）。
+  - GD-4 类型化的 slice、map 存进 `map[string]any`、`[]any` 后断言不回自己的类型（见上文）。
   - GD-5 指向基础类型、具名基础类型、slice、map 的指针（`*int`、`*Status`、`*[]T`、`map[string]*int` 取出的值）相互比较按内容（Go 按地址）：内容相同的两个对象相等。改用值字段或指向 struct 的指针。
   - GD-6 指针放进 `any` 后比较、含指针字段的结构体比较按内容（Go 按地址）；`any` 里的指针指向含 slice、map 字段的结构体时 panic（Run Blocked）。直接比较指向 struct 的指针 `p == q`。
   - GD-7 解引用指向基础类型的指针 `*p`（来自载荷、字段或 map 的 `*int`）报 `[E_TYPE] ptr.deref expects pointer`，Run Blocked；改用值字段。
   - GD-8 指向基础类型的指针放进 `any` 后按指向的值处理：`x == 3`、`x.(int)` 成立，type switch 命中 `case int`（Go 命中 `case *int`）；不把这类指针放进 `any`。
-  - v1：struct 直接放进 `[]any`、`map[string]any` 后丢类型（`case Line` 不命中）；用 `[]Line`、`map[string]Line` 或 v2。
-  - v1：两个内容相同的 error 用 `==` 比较为 `true`。
-  - v1、v2：nil error 装进 `any` 后 `a.(error)` 成立（v1 的 `a == nil` 也为 `false`）；typed nil 指针装进 `any` 后 type switch 命中 `case nil`（Go 命中 `case *T`）。装进 `any` 之前先判 nil。
-- 载荷解进结构体时键按 `encoding/json` 的规则匹配字段（忽略大小写）。同一个 Signal 名、Activity type 或子 Workflow Type 的结果在几处 `Get` 进不同类型时，键要与字段的 JSON 名完全相同。
+  - v1：nil 指针存进 `[]any`、`map[string]any` 后做 type switch 命中 `case nil`（Go 命中 `case *T`）；存之前先判 nil。
+- 载荷解进结构体时键按 `encoding/json` 的规则匹配字段（忽略大小写）。
+- `[]byte` / `[]uint8` 载荷字段编码成 base64 字符串，解码接受 base64 与数字数组（与 `encoding/json` 相同）。
+- `error` 用 `==`、`switch` 比较时按身份，内容相同的两个 error 不相等；判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`。
 - Side Effect 与 Marker 的值经过 JSON 持久化，超过 2^53 的整数用字符串表示。
 
 ## 执行预算

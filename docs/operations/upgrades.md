@@ -318,6 +318,37 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 `omitempty` 一行的编码规则同样作用于 Activity 输入、子 Workflow 输入与 Workflow 结果：升级后下游收到的 JSON 按上表变化。
 
+下面的写法同样在 Workflow Worker 升级后改变结果，代码按这个结果决定后续命令时，存量 Run 重放失败：
+
+| 写法 | v1.2.7 | v1.2.8 |
+| --- | --- | --- |
+| `v1`：结构体或指向结构体的指针存进 `[]any`、`map[string]any`，取出后断言、type switch 或比较 | 丢失类型，断言不成立 | 断言回自己的类型成立 |
+| `v1`：两个内容相同的 `error` 用 `==`、`switch` 比较 | 相等 | 同一个 error 才相等 |
+| 函数返回的 nil `error` 装进 `any`，再断言成 `error` 或 type switch | 断言成立，命中 `case error` | 断言不成立，命中 `case nil` |
+| nil 指针装进 `any`，再 type switch | 命中 `case nil` | 命中 `case *T` |
+| 把指针变量或指针字段传给 `Get`、`Receive` | 写入丢失 | 写回指针指向的变量 |
+| `&x` 传给形参类型为 `any` 的同包函数，函数内断言成 `*T` 后读写 | 断言不成立 | 断言成立，写入 `x` |
+| 对同一个失败的 Future 两次 `Get`，用 `==` 比较两个 error | 不相等 | 相等 |
+| Update 的返回值或应用错误的 details 里有 `[]uint8` 或具名 `uint8` slice | 数字数组 `[1,2,3]` | base64 字符串 `"AQID"`，与 `encoding/json` 相同 |
+
+`[]uint8` 的编码变化同样作用于 Activity 输入、子 Workflow 输入、发往外部 Workflow 的 Signal、`SideEffect` 记录与 Workflow 结果。Go 的 `[]byte` 字段两种形态都能解码；用其他语言读取这些载荷的下游要改为读 base64。
+
+用 v1.2.8 生成的 Program 在全部 Workflow Worker 升级之后再发布：其中一部分写法（例如 `f()[1:]`、指针形参写回）在 v1.2.7 的 Worker 上执行失败。
+
+生成器的修复只作用于用 v1.2.8 重新生成的 Program。已经发布的 Program 不变；源码含下面写法时，重新生成得到新的内容版本，`auto_upgrade` 的运行中 Run 换到新 Program 后按新结果重放，发布前用 `workflow.GetVersion` 保护，或让这个 Workflow 使用 `pinned`：
+
+| 写法 | v1.2.7 生成的 Program | v1.2.8 |
+| --- | --- | --- |
+| 复合赋值、`++`、`--` 的下标或右侧含函数调用：`xs[next()] += 1`、`total += add()`（`add` 改写 `total`） | 下标求值两次；左侧取调用之前的值 | 下标求值一次，先执行调用 |
+| `xs = append(xs, f())`，`f` 也改写 `xs`；`append` 的实参读取 `xs` 自身（`append(xs, 1, len(xs))`）；`a[f()], b = g()` | 丢失 `f` 的改写；后面的实参读到已追加的元素；次序不同 | 与 Go 相同 |
+| 切片表达式的操作数是函数调用：`f()[1:]`、`copy(f()[1:], src)` | `f` 执行两次 | `f` 执行一次 |
+| `v1`：裸块 `{ ... }` 里声明与外层同名的变量；`v1`、`v2`：只有 `default` 的 `switch` 里声明同名变量 | 改写外层变量 | 块内是新变量 |
+| `v1`：nil 指针装进 `any`，再写 `x == nil` 或 `switch x { case nil: }` | 等于 nil | 不等于 nil |
+| `any` 断言或 type switch 成 `byte`、`rune` | 不成立 | 与 `uint8`、`int32` 相同 |
+| 局部变量、形参、函数与内建函数、`true` / `false` / `nil`、预声明类型同名：`len := func(s string) int {...}` | 调用内建函数 | 调用本地声明 |
+
+`copy` 的目标是 `b[2:]`、`o.Data`，`defer delete(...)`，值为函数、slice、map 的 map，`make([]byte, n)`，经指针形参写回，`map[string]error`、`[]error{err, nil}`，以及 `[]byte` 载荷字段，在 v1.2.7 上生成失败或运行时失败（Run Blocked 或失败）；升级后可以使用，因此 Blocked 的 Run 继续执行。
+
 处理办法：
 
 - **升级前**：按源码找出命中上表的 Workflow，让它们运行中的 Run 在旧版本上结束后再升级。Tenuto 没有对存量 History 做命令比对的现成命令，Query 与 Console Trace 的重放不做这项比对。
@@ -370,6 +401,10 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 迁移的第一条语句失败后 `tenuto-server migrate` 无法续跑。
 - `list-schedules` 给负的 `offset` 或超大的 `limit` 时应答 500。
 - Console Trace 里结构体变量显示 `{}`、超过 2^53 的整数走错分支；Event History 里外部 Signal / Update 事件缺少来源 Workflow Task 链接。
+- Console 把 Run 输入、结果、事件、Query 与 Update 结果里超过 2^53 的整数显示、复制、导出成别的值。现在与原文逐字相同。
+- 最后一个 Workflow Task 还没完成时，Trace 对其中还没有记录的 `SideEffect`、`GetVersion`、`RandomUUID` 等报 `no cached marker`。现在停在该调用处，状态为 running。
+- 等待定时器、Signal、子 Workflow、Channel 或 Selector 的运行中 Run，Trace 右上角显示 `completed`。现在显示 `running`，并写明每条执行线在等什么。
+- Console 连不上 Server 时提示的是构建期地址。现在显示运行时配置的地址，构建 Console 不再需要 Server 地址。
 
 ## Capability 握手
 

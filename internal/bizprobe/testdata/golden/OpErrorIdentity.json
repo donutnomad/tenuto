@@ -1,0 +1,711 @@
+{
+  "type": "OpErrorIdentity",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_opNoError": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "Errorf": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "x"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "Errorf": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "x"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "errA": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "errB": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "let": {
+          "pick": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "==": [
+                        {
+                          "var": "n"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "if": {
+                          "cond": {
+                            "==": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "2"
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "var": "errB"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "return": {
+                          "var": "errA"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "n",
+                  "int64"
+                ]
+              ],
+              "returns": [
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "name": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "==": [
+                        {
+                          "var": "e"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "if": {
+                          "cond": {
+                            "==": [
+                              {
+                                "var": "e"
+                              },
+                              {
+                                "var": "errA"
+                              }
+                            ]
+                          },
+                          "else": [
+                            {
+                              "if": {
+                                "cond": {
+                                  "==": [
+                                    {
+                                      "var": "e"
+                                    },
+                                    {
+                                      "var": "errB"
+                                    }
+                                  ]
+                                },
+                                "then": [
+                                  {
+                                    "return": {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "B"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "then": [
+                            {
+                              "return": {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "A"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "string",
+                            "value": "nil"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "string",
+                      "value": "?"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "e",
+                  "error"
+                ]
+              ],
+              "returns": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "pick"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "pick"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_5": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "pick"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "e1": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "let": {
+          "e2": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "let": {
+          "e0": {
+            "var": "__wlang_tmp_5"
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "array": {
+              "elem": "error",
+              "items": [
+                {
+                  "var": "errA"
+                },
+                {
+                  "var": "errB"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_6": {
+            "arr.get": [
+              {
+                "var": "list"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "0"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_7": {
+            "arr.get": [
+              {
+                "var": "list"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "l0": {
+            "var": "__wlang_tmp_6"
+          }
+        }
+      },
+      {
+        "let": {
+          "l1": {
+            "var": "__wlang_tmp_7"
+          }
+        }
+      },
+      {
+        "let": {
+          "boxed": {
+            "var": "errA"
+          }
+        }
+      },
+      {
+        "let": {
+          "none": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "__wlang_func_opNoError"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "_",
+            "isErr"
+          ],
+          {
+            "type.assert.ok": [
+              {
+                "var": "none"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "error"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "e1"
+                                },
+                                {
+                                  "var": "errA"
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "e1"
+                                },
+                                {
+                                  "var": "errB"
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "e2"
+                                },
+                                {
+                                  "var": "errB"
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "e0"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "e0"
+                                },
+                                {
+                                  "var": "errA"
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "l0"
+                                },
+                                {
+                                  "var": "errA"
+                                }
+                              ]
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "l1"
+                                },
+                                {
+                                  "var": "errA"
+                                }
+                              ]
+                            },
+                            {
+                              "Equal": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "var": "boxed"
+                                },
+                                {
+                                  "var": "l0"
+                                }
+                              ]
+                            },
+                            {
+                              "Equal": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "var": "boxed"
+                                },
+                                {
+                                  "var": "l1"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "Equal": [
+                                {
+                                  "pkg": "workflow"
+                                },
+                                {
+                                  "var": "none"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "var": "isErr"
+                            }
+                          ]
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "var": "e1"
+                              }
+                            ],
+                            "fn": {
+                              "var": "name"
+                            }
+                          }
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "var": "e2"
+                              }
+                            ],
+                            "fn": {
+                              "var": "name"
+                            }
+                          }
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "var": "e0"
+                              }
+                            ],
+                            "fn": {
+                              "var": "name"
+                            }
+                          }
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "Errorf": [
+                                  {
+                                    "pkg": "fmt"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "x"
+                                    }
+                                  }
+                                ]
+                              }
+                            ],
+                            "fn": {
+                              "var": "name"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "c23d2d46284215d08a159f504bda37ef6190c4b7b2089436a2c5187778a45f50"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

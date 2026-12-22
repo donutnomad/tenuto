@@ -58,9 +58,9 @@ var Ledger = []Rule{
 		kind, typ, _ := c.parts()
 		return kind == "typed" && typ == "ptrInt" && c.Op == "deref_eq_other"
 	}},
-	{"GD-4", "slice、map、指针存进 map[string]any / []any 后断言不回自己的类型", func(c Cell) bool {
+	{"GD-4", "slice、map、指向基础类型的指针存进 map[string]any / []any 后断言不回自己的类型", func(c Cell) bool {
 		kind, typ, pos := c.parts()
-		if kind != "any" || !oneOf(pos, "map", "slice") || !oneOf(typ, "Tags", "nilSlice", "emptySlice", "nilMap", "ptrStruct", "ptrInt") {
+		if kind != "any" || !oneOf(pos, "map", "slice") || !oneOf(typ, "Tags", "nilSlice", "emptySlice", "nilMap", "ptrInt") {
 			return false
 		}
 		return c.Op == "assert_own" || c.Op == "ok_mapAny" || c.Op == "typeswitch" && oneOf(c.Interp, `{"R":"default"}`, `{"R":"mapAny"}`) ||
