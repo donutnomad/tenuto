@@ -278,8 +278,12 @@ func foldTranslation(translated *go2wlang.Result, level capability.Level) (trans
 	if len(translated.Imports) == 0 {
 		timeAliases["time"] = true
 	}
+	duration := "int64"
+	if _, named := translated.Types["time.Duration"]; named {
+		duration = "time.Duration"
+	}
 	program, _ := raw["program"].([]any)
-	envelope.Program, _ = foldProgram(program, timeAliases, level).([]any)
+	envelope.Program, _ = foldProgram(program, timeAliases, duration, level).([]any)
 	raw["program"] = envelope.Program
 	imports, _ := raw["imports"].([]any)
 	kept := make([]any, 0, len(imports))

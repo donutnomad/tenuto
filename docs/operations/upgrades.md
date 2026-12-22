@@ -394,6 +394,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 #### 其他修复
 
+- `-lang=v2`：元素是 `time.Duration` 的 slice 与 map（`[]time.Duration{time.Second, in.Wait}`、`map[string]time.Duration`）在构造或取值后运算时报 `E_TYPE`，Run Blocked。重新生成后与 Go 相同。
 - `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点，History 记一条 `UpdatesFirst` Marker。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
 - `workflow.GetInfo(ctx)` 的 `GetContinueAsNewSuggested()`、`GetCurrentHistoryLength()`、`GetCurrentHistorySize()` 在 `tenuto-workflow-gen` 里报 `not bound by the host`，只能读字段。现在按文档的写法生成，`workflow.Info` 也可以传给同包函数。读取 `ContinueAsNewReasons` 之前能生成、执行时 Workflow Task 失败，现在生成时报错。
 - Program 引用 `workflow.ErrCanceled` 时 Console 的 Trace 报 `already registered`，整个回放失败；Worker 执行不受影响。

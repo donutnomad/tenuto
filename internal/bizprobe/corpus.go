@@ -136,6 +136,7 @@ var Cases = []Case{
 	{SemNamedConversions, []string{`{"Lines": [{"SKU": "a", "Status": "paid"}, {"SKU": "b", "Status": "pending"}, {"SKU": "c", "Status": "paid"}]}`}},
 	{SemHelperRewrites, []string{`{"action":"approve"}`, `{"urgent":true}`}},
 	{SemDurationMap, []string{`{}`}},
+	{SemDurations, []string{`{}`, `{"Wait": 1500000000, "Waits": [1, 2], "ByName": {"x": 7}}`}},
 	{SemSwitchInitTerminating, []string{`{"kind":"a"}`, `{"kind":"z"}`}},
 	{SemSwitchInitTerminatingMain, []string{`{"kind":"a"}`}},
 	// 业务写法（biz.go、named.go）

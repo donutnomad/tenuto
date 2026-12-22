@@ -907,6 +907,36 @@ func SemDurationMap(ctx workflow.Context, input map[string]any) (SemOut, error) 
 	return SemOut{Sum: int(d), Count: int(e / time.Millisecond)}, nil
 }
 
+type SemWaits struct {
+	Wait   time.Duration
+	Waits  []time.Duration
+	ByName map[string]time.Duration
+}
+
+// SemDurations：time.Duration 的 slice、map、闭包形参与结构体字段，元素既有常量也有载荷里的值。
+func SemDurations(ctx workflow.Context, in SemWaits) (SemWaits, error) {
+	steps := []time.Duration{time.Second, in.Wait}
+	steps = append(steps, in.Wait*2, 0)
+	steps = append(steps, in.Waits...)
+	more := make([]time.Duration, 1)
+	more[0] = steps[1] + time.Minute
+	byName := map[string]time.Duration{"a": time.Second, "b": in.Wait}
+	byName["c"] += in.ByName["x"] + steps[2]
+	longer := func(a, b time.Duration) time.Duration {
+		if a > b {
+			return a
+		}
+		return b
+	}
+	var total time.Duration
+	for _, step := range steps {
+		total += longer(step, time.Millisecond)
+	}
+	groups := map[string][]time.Duration{"more": more}
+	steps = append(steps, groups["more"]...)
+	return SemWaits{Wait: total, Waits: steps, ByName: byName}, nil
+}
+
 func SemAnyNilPointer(ctx workflow.Context, input map[string]any) (SemOut, error) {
 	count := 0
 	if input["x"] == nil {

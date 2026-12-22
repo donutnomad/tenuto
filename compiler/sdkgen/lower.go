@@ -550,21 +550,21 @@ func (p *lowerPass) lowerMake(call *ast.CallExpr) {
 //
 //   - `time.Second` 等常量换成 int64 / string 字面量；
 //   - `time.Duration(x)` 与 `int(x)` 换成 x（Duration、int、int64 在 WLang 里都是 int64）；
-//   - 类型名 time.Duration 换成 int64；
+//   - 类型名 time.Duration 换成 int64；v2 的类型表里有它的描述符时，值带着这个具名类型，类型名保留；
 //   - 目标是 []any、map[string]any 的类型断言换成宿主函数调用（见 anyContainerAssertion；仅 v1，v2 的解释器
 //     按动态类型名判断）。
 //
-// timeAliases 是产物 import 表里指向 time 包的别名。
-func foldProgram(node any, timeAliases map[string]bool, level capability.Level) any {
+// timeAliases 是产物 import 表里指向 time 包的别名，duration 是类型名 time.Duration 换成的名字。
+func foldProgram(node any, timeAliases map[string]bool, duration string, level capability.Level) any {
 	switch value := node.(type) {
 	case []any:
 		for index, item := range value {
-			value[index] = foldProgram(item, timeAliases, level)
+			value[index] = foldProgram(item, timeAliases, duration, level)
 		}
 		return value
 	case map[string]any:
 		if call, ok := anyContainerAssertion(value); ok && level != capability.V2 {
-			return foldProgram(call, timeAliases, level)
+			return foldProgram(call, timeAliases, duration, level)
 		}
 		if symbol, ok := value["symbol"].(string); ok && len(value) == 1 {
 			if alias, name, found := strings.Cut(symbol, "."); found && timeAliases[alias] {
@@ -587,19 +587,19 @@ func foldProgram(node any, timeAliases map[string]bool, level capability.Level) 
 				if !isPkg || len(pkg) != 1 || (conversion == "Duration" && !timeAliases[alias]) {
 					continue
 				}
-				return foldProgram(args[1], timeAliases, level)
+				return foldProgram(args[1], timeAliases, duration, level)
 			}
 		}
 		if _, isLiteral := value["literal"]; isLiteral && len(value) == 1 {
 			return value
 		}
 		for key, item := range value {
-			value[key] = foldProgram(item, timeAliases, level)
+			value[key] = foldProgram(item, timeAliases, duration, level)
 		}
 		return value
 	case string:
 		if alias, name, found := strings.Cut(value, "."); found && name == "Duration" && timeAliases[alias] {
-			return "int64"
+			return duration
 		}
 		return value
 	}
