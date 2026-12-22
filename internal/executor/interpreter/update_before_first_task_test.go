@@ -8,7 +8,8 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
-// 首个 Workflow Task 之前到达的 Update（UpdateWithStart）：SetUpdateHandler 登记后 handler 先执行到阻塞，主流程才继续。
+// 首个 Workflow Task 之前到达的 Update（UpdateWithStart）：主流程先运行到阻塞点；它不阻塞就会结束时，handler 先执行到阻塞，
+// 主流程才继续。
 
 func (s *historySim) update(name, updateID string) {
 	s.add(acceptedArgsEvent(0, name, updateID, protocol.Payloads{}))
@@ -68,8 +69,35 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	}
 }
 
-// handler 与主流程都调度命令时 handler 的命令在前；跨 Task 的冷重放与 sticky 产出相同命令。
-func TestUpdateBeforeFirstTaskHandlerCommandsPrecedeMain(t *testing.T) {
+// 主流程以 ContinueAsNew 结束：handler 写的状态进入下一代的输入。
+func TestUpdateBeforeFirstTaskReachesContinueAsNewInput(t *testing.T) {
+	s := newHistorySim(t, `
+func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
+	total := 0
+	_ = workflow.SetUpdateHandler(ctx, "u", func(ctx workflow.Context) error {
+		total++
+		return nil
+	})
+	return nil, workflow.ContinueAsNew(ctx, "", map[string]any{"total": total})
+}`)
+	s.update("u", "u1")
+	s.add(history.Event{WorkflowTaskScheduled: &history.WorkflowTaskScheduledEvent{}})
+	s.add(history.NewWorkflowTaskStartedEvent(int64(len(s.events)), "w", "b", 0))
+	commands, err := NewWorkflowExecutor(s.wf, s.events).Execute()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := commandIDs(commands); len(got) != 2 || got[0] != "CompleteWorkflowUpdate(u1)" || commands[1].Type != history.CmdContinueAsNew {
+		t.Fatalf("commands = %v", got)
+	}
+	if got := commands[1].Input["total"]; got != int64(1) {
+		t.Fatalf("next run input total = %#v, want 1", got)
+	}
+}
+
+// 主流程会阻塞时次序与 v1.2.7 相同：登记 handler 的主流程先运行到阻塞点，排队的 handler 在它之后。存量 Run 的 History 按这个
+// 次序写成（internal/bizprobe/testdata/replay/cron-reconfigure.json 是 v1.2.7 录制的一份）。
+func TestUpdateBeforeFirstTaskRunsAfterMainBlocks(t *testing.T) {
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	opts := workflow.ActivityOptions{StartToCloseTimeout: time.Hour}
@@ -84,7 +112,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	return map[string]any{"main": out["v"]}, nil
 }`)
 	s.update("u", "u1")
-	want := []string{"ScheduleActivity(update:u1#a1)", "ScheduleActivity(#a1)"}
+	want := []string{"ScheduleActivity(#a1)", "ScheduleActivity(update:u1#a1)"}
 	if got := commandIDs(s.wft()); !slices.Equal(got, want) {
 		t.Fatalf("first task = %v, want %v", got, want)
 	}
@@ -95,6 +123,63 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	s.completeActivity("#a1")
 	if out := workflowOutput(t, s.wft()); out["main"] != "#a1" {
 		t.Fatalf("output = %v", out)
+	}
+}
+
+// 主流程按随机值决定立即返回还是继续阻塞：冷重放得到与首次执行相同的次序。
+func TestUpdateBeforeFirstTaskOrderSurvivesRandomBranch(t *testing.T) {
+	ended := 0
+	const runs = 40
+	for range runs {
+		s := newHistorySim(t, `
+func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
+	opts := workflow.ActivityOptions{StartToCloseTimeout: time.Hour}
+	_ = workflow.SetUpdateHandler(ctx, "u", func(ctx workflow.Context) error {
+		var out map[string]any
+		return workflow.ExecuteActivity(ctx, "H", input, opts).Get(ctx, &out)
+	})
+	if workflow.RandomInt(ctx, 2) == 0 {
+		return map[string]any{"main": "ended"}, nil
+	}
+	var out map[string]any
+	if err := workflow.ExecuteActivity(ctx, "M", input, opts).Get(ctx, &out); err != nil {
+		return nil, err
+	}
+	return map[string]any{"main": out["v"]}, nil
+}`)
+		s.update("u", "u1")
+		if _, completed := findCompleteCmd(s.wft(true)); completed {
+			ended++
+			continue
+		}
+		s.completeActivity("#a1")
+		if out := workflowOutput(t, s.wft(true)); out["main"] != "#a1" {
+			t.Fatalf("output = %v", out)
+		}
+	}
+	if ended == 0 || ended == runs {
+		t.Fatalf("ended %d of %d runs, want both branches covered", ended, runs)
+	}
+}
+
+// handler 先运行时，主流程随后的 SideEffect 记下 handler 改写之后的状态。
+func TestUpdateBeforeFirstTaskSideEffectSeesHandlerState(t *testing.T) {
+	s := newHistorySim(t, `
+func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
+	total := 0
+	_ = workflow.SetUpdateHandler(ctx, "u", func(ctx workflow.Context) error {
+		total++
+		return nil
+	})
+	var recorded int
+	if err := workflow.SideEffect(ctx, func(ctx workflow.Context) any { return total }).Get(ctx, &recorded); err != nil {
+		return nil, err
+	}
+	return map[string]any{"recorded": recorded}, nil
+}`)
+	s.update("u", "u1")
+	if out := workflowOutput(t, s.wft()); out["recorded"] != int64(1) {
+		t.Fatalf("output = %#v, want recorded = 1", out)
 	}
 }
 

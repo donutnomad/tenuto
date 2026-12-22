@@ -309,8 +309,8 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 | 写法 | 修复后的行为 |
 | --- | --- |
-| Update 在 Workflow 登记它的 Handler 之前到达（`UpdateWithStart` 启动的 Run，或启动后第一个 Workflow Task 之前发来的 Update），主流程与 Handler 在同一个 Workflow Task 里都发出命令（Activity、Timer、子 Workflow 等） | `SetUpdateHandler` 处先运行排队的 Handler 到第一个阻塞点，主流程再继续，命令顺序改变 |
 | 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
+| 用显式 `ActivityID` 调度 Activity，在同一个 Workflow Task 里 `cancel()` 它，再用同一个 `ActivityID` 调度一次；Run 之后在另一个 Worker 上（或 Worker 重启后）重放过。旧版本重放时第二次调用收不到结果，协程一直等待 | 第二次调用收到结果，继续执行 |
 | Activity（或子 Workflow、外部操作）的结果与 Run 的取消请求落在同一个 Workflow Task、结果在前，代码用 `Selector` 同时等这个 Future 与 `ctx.Done()` | 选中已完成的 Future |
 | Update 的返回值里有带 `omitempty` 的字段，值是指向 `false`、`0`、`""` 的指针（`v1`）、装着这类零值的 `any`（`v1`、`v2`），或非 nil 的空 slice、空 map | 按 `encoding/json` 的规则编码：指针与 `any` 只有 nil 才省略（`false`、`0`、`""` 保留），空 slice 与空 map 省略 |
 | 载荷（Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 的结果）里的 JSON 键与结构体字段名只有大小写不同，例如 `{"name":"a"}` 解进没有 tag 的 `Name`，代码按这个字段的值决定后续命令 | 与 `encoding/json` 一样匹配到字段；之前这个字段是零值。值的类型与字段不符时解码报错 |
@@ -386,6 +386,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 #### 其他修复
 
+- `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
 - `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
 - 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
 - `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
@@ -394,7 +395,6 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 超出 64 位整数范围、绝对值小于 1e21 的整数值 `float64`（例如 Activity 结果里的 `1e20`）编码失败，Activity 反复执行。
 - UpdateID 接近 191 字符时，Handler 里 Activity、Timer、子 Workflow 等的缺省 ID 超长，Workflow Task 反复失败。超长的缺省 ID 现在用协程路径的哈希代替路径部分。
 - 对同一个失败的 Future 调用两次 `Get`，得到的两个 error 用 `==` 比较为 `false`。现在返回同一个 error，与 Go 相同。
-- 用显式 `ActivityID` 调度、撤回后在同一个 Workflow Task 里复用这个 ID 时，冷重放卡住。
 - MySQL + TaskQ 下 Activity 输入加心跳详情超过 4 MiB 时重试任务投不出去，Run 一直 running。TaskQ 单条消息上限现在是 16 MiB；外置 matching 要做同样配置，见[容量限制](/operations/capacity-limits#载荷大小)。
 - 超过 4 MiB 的 Activity 失败上报被丢弃，或 detail 不能编码成 JSON 时丢失 `Type` 与 `NonRetryable`，不可重试的失败因此重跑。现在去掉 details 与 cause 后上报，见[容量限制](/operations/capacity-limits#载荷大小)。
 - 超过 1024 字符的换版失败原因与配置错误写不进数据库，现在截短保存。

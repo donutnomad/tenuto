@@ -96,6 +96,23 @@ var replayScenarios = []struct {
 		w.completeChild(ids[1], `{"Status": "running", "Tags": null}`)
 		w.wft()
 	}},
+	// Update 在首个 Workflow Task 之前到达（UpdateWithStart），由 v1.2.7 录制。
+	{"cron-reconfigure", "BizReconfigureLoop", `{"ID": "cron"}`, func(w *bizWorld) {
+		w.update("reconfigure", "u1", `{"Qty": 1}`)
+		w.wft()
+		w.complete("plan", 0, `{"Status": "sleep"}`)
+		w.wft()
+		w.complete("plan", 0, `{"Status": "sleep"}`)
+		w.wft()
+		w.fireTimers()
+		w.wft()
+		w.complete("plan", 0, `{"Status": "sleep"}`)
+		w.wft()
+		w.update("reconfigure", "u2", `{"Qty": 2}`)
+		w.wft()
+		w.complete("plan", 0, `{"Done": true}`)
+		w.wft()
+	}},
 	{"quote-race", "BizQuoteRace", `{"ID": "q"}`, func(w *bizWorld) {
 		w.wft()
 		w.complete("quoteB", 0, `{"Amount": 90}`)

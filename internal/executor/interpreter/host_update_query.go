@@ -24,8 +24,8 @@ import (
 // UpdateAccepted 所属批的视界执行 → handler 内前缀一致性成立。
 //
 // 调度顺序对标 Temporal Go SDK 的 SDKPriorityUpdateHandling：name 已登记 handler 的 update 以高优先级协程起，
-// 本批先于 main 与已有协程运行；name 尚未登记的进 queuedUpdates，SetUpdateHandler 登记时立即起
-// （eager，排在登记它的协程之后），本批收敛后仍未登记的由 runDecisionBatch 以 UnknownUpdate 失败。
+// 本批先于 main 与已有协程运行；name 尚未登记的进 queuedUpdates，SetUpdateHandler 登记时起
+// （eager，排在登记它的协程之后；updatesFirst 时登记它的协程让出），本批收敛后仍未登记的由 runDecisionBatch 以 UnknownUpdate 失败。
 //
 // 确定性铁律：按 AcceptedEventID（历史全局序）升序处理 → 同一批多个 update 的 handler 按事件顺序运行，每次 replay 相同。
 func (e *WorkflowExecutor) spawnUpdateHandlers() {
@@ -53,13 +53,18 @@ func (e *WorkflowExecutor) spawnUpdateHandlers() {
 	}
 }
 
-// startQueuedUpdates 在 name 的 handler 登记时立即起排队的同名 update 的 handler 协程，按事件顺序排在当前协程之后。
+// startQueuedUpdates 在 name 的 handler 登记时起排队的同名 update 的 handler 协程，按事件顺序排在当前协程之后。
 func (e *WorkflowExecutor) startQueuedUpdates(name string) {
 	e.queuedUpdates = slices.DeleteFunc(e.queuedUpdates, func(rec history.WorkflowUpdateRecord) bool {
 		if rec.Name != name {
 			return false
 		}
-		e.sched.SpawnEager("update:"+rec.UpdateID, e.updateHandlerCoroutine(rec))
+		handler := e.updateHandlerCoroutine(rec)
+		e.startingUpdates++
+		e.sched.SpawnEager("update:"+rec.UpdateID, func(yield func()) {
+			e.startingUpdates--
+			handler(yield)
+		})
 		return true
 	})
 }
@@ -173,10 +178,8 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 	api.updateHandlers[name] = registeredUpdateHandler{
 		Closure: handler, Signature: signature, ABI: abi, Registry: api.registry, Level: api.level,
 	}
-	queued := len(api.executor.queuedUpdates)
 	api.executor.startQueuedUpdates(name)
-	if len(api.executor.queuedUpdates) < queued {
-		// 让排队的 Update 先执行到阻塞，主流程才继续（对标 Temporal SDK 的 HandleQueuedUpdates 之后 yield）。
+	if api.executor.updatesFirst && api.executor.startingUpdates > 0 {
 		api.executor.park()
 		api.executor.progressed()
 	}
