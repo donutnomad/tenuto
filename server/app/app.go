@@ -47,8 +47,10 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -582,16 +584,31 @@ func (a *application) growOnlyInitPartitions(ctx context.Context, physical strin
 // openWorkflowFrontend 只预建 workflow queue 的 frontend——server 自身固定要 poll 它。
 // activity frontend 不再预建，改由 ActivityQueueRouter 按 route lazy-dial（见
 // dialActivityFrontend），生命周期归 router。
+//
+// 刚停止或崩溃的副本在最后一次心跳之后 20 秒内仍在成员表里，队列信息可能要向它查询：连不上时重试到启动期限，
+// 它从成员表消失后查询转到存活的副本。
 func (a *application) openWorkflowFrontend(ctx context.Context, dialOptions []grpc.DialOption) (*frontend.Frontend, error) {
-	client, err := frontend.NewWithContext(ctx, frontend.Config{
+	config := frontend.Config{
 		ResolverProvider: a.monitor,
 		ServiceName:      a.cfg.TaskQ.ServiceName,
 		QueueName:        a.cfg.TaskQ.WorkflowQueue,
 		DialOpts:         dialOptions,
 		PollTimeout:      a.cfg.TaskQ.PollTimeout,
-	})
+	}
+	client, err := frontend.NewWithContext(ctx, config)
+	if status.Code(err) == codes.Unavailable {
+		a.telemetry.Logger.Warn("the TaskQ member that owns the workflow queue does not answer; retrying until it leaves the member table", "queue", config.QueueName, "err", err)
+	}
+	for status.Code(err) == codes.Unavailable {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("initialize TaskQ queue %q: %w", config.QueueName, err)
+		case <-time.After(500 * time.Millisecond):
+		}
+		client, err = frontend.NewWithContext(ctx, config)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("initialize TaskQ queue %q: %w", a.cfg.TaskQ.WorkflowQueue, err)
+		return nil, fmt.Errorf("initialize TaskQ queue %q: %w", config.QueueName, err)
 	}
 	a.frontends = append(a.frontends, client)
 	return client, nil

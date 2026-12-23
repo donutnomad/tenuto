@@ -50,13 +50,25 @@ func runtimeHTTPClient(client *http.Client, providers tenutotel.Providers) *http
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	cloned.Transport = otelhttp.NewTransport(
+	cloned.Transport = &instrumentedTransport{base: transport, RoundTripper: otelhttp.NewTransport(
 		transport,
 		otelhttp.WithTracerProvider(providers.TracerProvider),
 		otelhttp.WithMeterProvider(providers.MeterProvider),
 		otelhttp.WithPropagators(providers.Propagator),
-	)
+	)}
 	return &cloned
+}
+
+// instrumentedTransport 把 http.Client.CloseIdleConnections 传到底层 Transport；otelhttp.Transport 没有实现它。
+type instrumentedTransport struct {
+	http.RoundTripper
+	base http.RoundTripper
+}
+
+func (t *instrumentedTransport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 // StatusError 是非 2xx 应答：保留状态码与响应体（4xx 与 504 是错误文本，update 拒绝是 Failure JSON），
@@ -114,6 +126,19 @@ const pollResponseGrace = 15 * time.Second
 // responseTimeout 是其余可以重发的请求等应答的上限：大于 Server 单条数据库查询的缺省上限（60 秒）与 Update 等结果的 20 秒。
 const responseTimeout = 75 * time.Second
 
+// minResponseTimeout 是必须在期限内送达的上报第一次等应答的下限。
+const minResponseTimeout = 2 * time.Second
+
+// firstResponseTimeout 是必须在 ctx 的期限内送达的上报第一次等应答的上限。之后每次加倍：期限之内换连接再发两次，最后一次
+// 仍有一半的时间等慢的 Server。
+func firstResponseTimeout(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return responseTimeout
+	}
+	return min(max(time.Until(deadline)/6, minResponseTimeout), responseTimeout)
+}
+
 // errUnanswered 表示请求超过上限仍没有应答。连接可能已经失效而没有关闭（负载均衡后面的副本断电、防火墙丢掉连接表项），
 // 操作系统要十几分钟才报告它断开：中止请求，重发时换一条连接。
 var errUnanswered = errors.New("the request was not answered in time; the connection may be dead")
@@ -153,21 +178,34 @@ func runtimePollOnce(ctx context.Context, limit time.Duration, client *http.Clie
 	return err
 }
 
-// runtimePostRetrying 是长轮询之外全部 runtime 调用的唯一出口：按 mode 与 retry 重试 runtimePost 的瞬时错误。可以重发的
-// 请求每次最多等 responseTimeout；重发会再执行一次的请求一直等到 ctx 结束。
+// runtimePostRetrying 按 mode 与 retry 重试 runtimePost 的瞬时错误。可以重发的请求每次最多等 responseTimeout；重发会再执行
+// 一次的请求一直等到 ctx 结束。
 func runtimePostRetrying(ctx context.Context, retry RetryPolicy, mode retryMode, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
+	if mode == retryIdempotent {
+		return runtimePostWithin(ctx, responseTimeout, retry, client, baseURL, path, apiName, applyHeaders, req, resp)
+	}
 	return retry.do(ctx, mode, func() error {
-		if mode != retryIdempotent {
-			return runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, resp)
-		}
-		attemptCtx, cancel := context.WithTimeoutCause(ctx, responseTimeout, errUnanswered)
+		return runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, resp)
+	})
+}
+
+// runtimePostWithin 发送可以重发的请求：第一次最多等 limit，每次没有等到应答就加倍，不超过 responseTimeout。
+func runtimePostWithin(ctx context.Context, limit time.Duration, retry RetryPolicy, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
+	return retry.do(ctx, retryIdempotent, func() error {
+		attemptCtx, cancel := context.WithTimeoutCause(ctx, limit, errUnanswered)
 		defer cancel()
-		return unanswered(attemptCtx, runtimePost(attemptCtx, client, baseURL, path, apiName, applyHeaders, req, resp))
+		err := unanswered(attemptCtx, runtimePost(attemptCtx, client, baseURL, path, apiName, applyHeaders, req, resp))
+		if errors.Is(err, errUnanswered) {
+			limit = min(2*limit, responseTimeout)
+		}
+		return err
 	})
 }
 
 // runtimePost 发一次 JSON POST。apiName 前缀非 2xx 的错误文本；applyHeaders 可以为 nil，非 nil 时写入额外的请求头
 // （Worker 信息）。连接失败、连接中断、读应答体失败与 2xx 空 body 包成 *transportError，供重试判定。
+//
+// 等到 ctx 的期限仍没有应答时关闭空闲连接：它们可能与这一条同时失效，留着会让之后的请求逐个取到失效的连接。
 func runtimePost(ctx context.Context, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -184,6 +222,9 @@ func runtimePost(ctx context.Context, client *http.Client, baseURL, path, apiNam
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
 		if ctx.Err() != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				client.CloseIdleConnections()
+			}
 			return err
 		}
 		return &transportError{err: err}

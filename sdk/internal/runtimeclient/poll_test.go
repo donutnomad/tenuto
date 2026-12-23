@@ -10,12 +10,15 @@ import (
 	"net/http/httptest"
 	"net/http/httptrace"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
+	tenutotel "github.com/donutnomad/tenuto/telemetry"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 )
 
 // Worker 停止时取消长轮询。应答已经开始到达时 Server 已交出任务（Workflow Task 已 started），取消不能丢弃它：
@@ -168,5 +171,83 @@ func TestLeaseReportsLeaveOutThePayload(t *testing.T) {
 	}
 	if lease.Task.Input == nil {
 		t.Error("the caller's lease was changed")
+	}
+}
+
+// deadPool 模拟连接池里的空闲连接全部失效而没有关闭：有失效连接时请求取到其中一条，一直没有应答；关闭空闲连接之后
+// 新建的连接正常。
+type deadPool struct {
+	mu   sync.Mutex
+	dead int
+}
+
+func (p *deadPool) RoundTrip(r *http.Request) (*http.Response, error) {
+	p.mu.Lock()
+	dead := p.dead > 0
+	if dead {
+		p.dead--
+	}
+	p.mu.Unlock()
+	if dead {
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+}
+
+func (p *deadPool) CloseIdleConnections() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.dead = 0
+}
+
+// 已有连接全部静默失效时，正在执行的 Activity 的结果、心跳与确认都在各自的期限之内送达，attempt 不会超时重跑。
+func TestReportsArriveInTimeWhenIdleConnectionsAreDead(t *testing.T) {
+	type call struct {
+		window time.Duration
+		send   func(context.Context, *ActivityRuntimeHTTPClient) error
+	}
+	report := func(window time.Duration) call {
+		return call{window, func(ctx context.Context, client *ActivityRuntimeHTTPClient) error {
+			ctx, cancel := context.WithTimeout(ctx, window)
+			defer cancel()
+			return client.CompleteActivityTask(ctx, protocol.Task{TaskToken: "signed"}, map[string]any{"ok": true}, nil)
+		}}
+	}
+	// 心跳按 HeartbeatTimeout 的 80%（最多 60 秒）节流：余下的时间里没有送达，Server 判 attempt 超时。
+	heartbeat := func(timeout time.Duration) call {
+		interval := min(timeout*4/5, time.Minute)
+		return call{timeout - interval, func(ctx context.Context, client *ActivityRuntimeHTTPClient) error {
+			ctx, cancel := context.WithTimeout(ctx, interval)
+			defer cancel()
+			_, err := client.RecordActivityHeartbeat(ctx, protocol.Task{TaskToken: "signed", HeartbeatTimeout: timeout}, nil)
+			return err
+		}}
+	}
+	for _, telemetry := range []tenutotel.Providers{{}, {TracerProvider: tracenoop.NewTracerProvider()}} {
+		for name, test := range map[string]call{
+			"result, 60s left": report(time.Minute), "result, 5s left": report(5 * time.Second),
+			"heartbeat 5s": heartbeat(5 * time.Second), "heartbeat 20s": heartbeat(20 * time.Second),
+			"heartbeat 1m": heartbeat(time.Minute), "heartbeat 5m": heartbeat(5 * time.Minute),
+		} {
+			t.Run(fmt.Sprintf("%s, telemetry=%t", name, telemetry.TracerProvider != nil), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					client := NewActivityRuntimeHTTPClient("http://server", &http.Client{Transport: &deadPool{dead: 256}}, RuntimeHTTPClientOptions{Telemetry: telemetry})
+					began := time.Now()
+					var calls sync.WaitGroup
+					for range 40 {
+						calls.Go(func() {
+							if err := test.send(t.Context(), client); err != nil {
+								t.Error(err)
+							}
+							if took := time.Since(began); took >= test.window {
+								t.Errorf("arrived after %s, want within %s", took, test.window)
+							}
+						})
+					}
+					calls.Wait()
+				})
+			})
+		}
 	}
 }

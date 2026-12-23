@@ -59,7 +59,12 @@ func (c *ActivityRuntimeHTTPClient) RecordActivityHeartbeat(ctx context.Context,
 	if err != nil {
 		return result, err
 	}
-	err = c.post(ctx, runtimeapi.ActivityRuntimeHeartbeatPath, runtimeapi.ActivityRuntimeHeartbeatRequest{ActivityRuntimeTaskRequest: activityTaskRequest(token, task), Details: details}, &result)
+	limit := firstResponseTimeout(ctx)
+	if task.HeartbeatTimeout > 0 {
+		// 节流后两次心跳最多相隔 HeartbeatTimeout 的 80%：余下的 20% 之内要能换连接再发一次。
+		limit = min(limit, max(task.HeartbeatTimeout/10, minHeartbeatResponseTimeout))
+	}
+	err = c.postWithin(ctx, limit, runtimeapi.ActivityRuntimeHeartbeatPath, runtimeapi.ActivityRuntimeHeartbeatRequest{ActivityRuntimeTaskRequest: activityTaskRequest(token, task), Details: details}, &result)
 	return result, err
 }
 
@@ -107,9 +112,17 @@ func (c *ActivityRuntimeHTTPClient) ReleaseActivityTask(ctx context.Context, tas
 	return c.post(ctx, runtimeapi.ActivityRuntimeReleasePath, activityTaskRequest(token, task), nil)
 }
 
+// minHeartbeatResponseTimeout 是心跳第一次等应答的下限。
+const minHeartbeatResponseTimeout = 500 * time.Millisecond
+
 // post 发送 Activity 调用：都由 task token 定界（同一 attempt 的重复开始、心跳、完成由 Server 去重），按幂等调用重试。
+// 过了 ctx 的期限，结果就不再被接受，attempt 要重跑：在期限之内多次尝试（见 firstResponseTimeout）。
 func (c *ActivityRuntimeHTTPClient) post(ctx context.Context, path string, req any, resp any) error {
-	return runtimePostRetrying(ctx, c.retry, retryIdempotent, c.client, c.baseURL, path, "activity runtime api", workerInfoHeaders(ctx), req, resp)
+	return c.postWithin(ctx, firstResponseTimeout(ctx), path, req, resp)
+}
+
+func (c *ActivityRuntimeHTTPClient) postWithin(ctx context.Context, limit time.Duration, path string, req any, resp any) error {
+	return runtimePostWithin(ctx, limit, c.retry, c.client, c.baseURL, path, "activity runtime api", workerInfoHeaders(ctx), req, resp)
 }
 
 // activityTaskRequest 是 Activity 调用的寻址部分：token 与 Worker 身份，不附带任务载荷。
