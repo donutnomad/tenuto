@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,7 +179,7 @@ func NewEmptyDB(t *testing.T) *gorm.DB {
 		t.Fatalf("%s=1 but the MySQL server is unavailable: %v", EnvVar, err)
 	}
 
-	dbName := fmt.Sprintf("tenuto_test_%d_%d", time.Now().UnixNano()%1e6, dbSeq.Add(1))
+	dbName := fmt.Sprintf("tenuto_test_%08x_%d", rand.Uint32(), dbSeq.Add(1))
 
 	admin, err := gorm.Open(mysql.Open(base), &gorm.Config{})
 	if err != nil {
