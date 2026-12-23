@@ -65,6 +65,60 @@ func TestUpdateWithStartIsHandledBeforeWorkflowReturns(t *testing.T) {
 	}
 }
 
+// 首个 Workflow Task 用 UpdatesFirst 记录 Update 先运行。Reset 到任一 Workflow Task，新 Run 都得到同样的结果：重置点之前没有
+// 这条记录时重新决定，有记录时照它重放。
+func TestResetRunWhoseUpdateRanFirst(t *testing.T) {
+	ctx, c := startE2E(t)
+	startE2EWorker(t, ctx, c, worker.Options{Workflows: []registration.Definition{e2eDefinition(t, "counter", "Counter", firstTaskUpdateSrc)}, Identity: "w", BuildID: "v1"})
+	start := c.NewWithStartWorkflowOperation(client.StartWorkflowOptions{ID: "counter", WorkflowIDConflictPolicy: client.WorkflowIDConflictPolicyUseExisting}, "counter", map[string]any{})
+	if _, err := c.UpdateWithStartWorkflow(ctx, client.UpdateWithStartWorkflowOptions{
+		StartWorkflowOperation: start,
+		UpdateOptions:          client.UpdateWorkflowOptions{UpdateName: "add", Args: []any{7}, WaitForStage: client.WorkflowUpdateStageCompleted},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	run, err := start.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	completedTasks := func(runID string) (tasks []int64) {
+		marked := false
+		for events := c.GetWorkflowHistory(ctx, "counter", runID); events.HasNext(); {
+			event, err := events.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if event.WorkflowTaskCompleted != nil {
+				tasks = append(tasks, event.ID)
+			}
+			marked = marked || event.MarkerRecorded != nil && event.MarkerRecorded.MarkerName == "UpdatesFirst"
+		}
+		if !marked {
+			t.Fatalf("run %s has no UpdatesFirst marker", runID)
+		}
+		return tasks
+	}
+	check := func(run client.WorkflowRun) {
+		var out map[string]int
+		if err := run.Get(ctx, &out); err != nil || out["total"] != 7 {
+			t.Fatalf("run %s: result = %v, %v", run.GetRunID(), out, err)
+		}
+	}
+	check(run)
+	tasks := completedTasks(run.GetRunID())
+	if len(tasks) < 2 {
+		t.Fatalf("completed workflow tasks = %v, want one before and one after the marker", tasks)
+	}
+	for _, task := range tasks {
+		runID, err := c.ResetWorkflowExecution(ctx, client.ResetWorkflowExecutionOptions{WorkflowID: "counter", RunID: run.GetRunID(), EventID: task, Reason: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(c.GetWorkflow(ctx, "counter", runID))
+		completedTasks(runID)
+	}
+}
+
 const longUpdateIDSrc = `package orders
 
 import (
