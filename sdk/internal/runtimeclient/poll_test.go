@@ -11,6 +11,7 @@ import (
 	"net/http/httptrace"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -271,4 +272,26 @@ func TestReportsArriveInTime(t *testing.T) {
 			})
 		}
 	}
+}
+
+// encodeOnce 统计请求被编码的次数。
+type encodeOnce struct{ encoded *atomic.Int64 }
+
+func (r encodeOnce) MarshalJSON() ([]byte, error) {
+	r.encoded.Add(1)
+	return []byte("{}"), nil
+}
+
+// 重发使用调用开始时的编码：重发可能在调用返回之后才开始，那时 Activity 已经在改动同一份心跳 details。
+func TestResentRequestIsEncodedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var encoded atomic.Int64
+		client := &http.Client{Transport: slowGateway{10 * time.Second}}
+		if err := runtimePostWithin(t.Context(), time.Second, RetryPolicy{}, client, "http://server", "/", "api", nil, encodeOnce{&encoded}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := encoded.Load(); got != 1 {
+			t.Fatalf("the request was encoded %d times, want 1", got)
+		}
+	})
 }

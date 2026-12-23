@@ -2,9 +2,11 @@ package executor
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol"
 )
 
@@ -63,7 +65,12 @@ func (h *heartbeater) record(details map[string]any) {
 		return
 	}
 	if h.throttled {
-		h.pending, h.hasPending = details, true
+		// 窗口结束时才发出，而 record 返回后 Activity 可以接着改动同一个 map：当场复制。编码不了的 details 由窗口外的
+		// 下一次心跳报错。
+		if encoded, err := json.Marshal(details); err == nil {
+			h.pending, err = jsonvalue.DecodeMap(encoded)
+			h.hasPending = err == nil
+		}
 		h.mu.Unlock()
 		return
 	}

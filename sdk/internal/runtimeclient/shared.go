@@ -195,6 +195,11 @@ func runtimePostWithin(ctx context.Context, limit time.Duration, retry RetryPoli
 		body json.RawMessage
 		err  error
 	}
+	// 只编码一次：重发可能在调用返回之后才开始，那时调用方已经可以改动 req 引用的数据。
+	encoded, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
 	return retry.do(ctx, retryIdempotent, func() error {
 		ctx, cancel := context.WithTimeoutCause(ctx, responseTimeout, errUnanswered)
 		defer cancel()
@@ -206,7 +211,7 @@ func runtimePostWithin(ctx context.Context, limit time.Duration, retry RetryPoli
 			if resp != nil {
 				body = &a.body
 			}
-			a.err = runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, body)
+			a.err = runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, json.RawMessage(encoded), body)
 			select {
 			case answers <- a:
 			case <-answered:

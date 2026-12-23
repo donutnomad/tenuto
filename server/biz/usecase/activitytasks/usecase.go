@@ -93,13 +93,8 @@ func (s *UseCase) BeginActivityTask(ctx context.Context, task protocol.Task) (pr
 	if st.Stamp != task.Stamp || st.Attempt != history.NormalizeActivityAttempt(task.Attempt) {
 		return protocol.ActivityTaskBeginResult{Reason: "stale_task"}, nil // stamp/attempt 不符 → 丢弃
 	}
-	// 已开始的 attempt 由 StartToClose 与 heartbeat 超时负责；队列重投的副本不再执行。开始它的那次 Begin 的重发
-	// （应答在途中丢失）带着相同的 RequestID，得到原来的开始结果（Temporal recordActivityTaskStarted 的 RequestId）。
 	if st.StartedEventID != execution.EmptyEventID {
-		if task.RequestID != "" && task.RequestID == st.StartRequestID && st.StartedTime != nil {
-			return protocol.ActivityTaskBeginResult{Execute: true, StartedTime: *st.StartedTime, PayloadSizeLimit: s.backend.PayloadSizeLimit()}, nil
-		}
-		return protocol.ActivityTaskBeginResult{Reason: "attempt_already_started"}, nil
+		return s.startedAttempt(st, task), nil
 	}
 	// 任务不绑定 build，任何订阅队列的 Worker 都能领取：契约不兼容的 Worker 不开始 attempt，attempt 不消耗，
 	// 这份投递由 Worker 确认丢弃，Server 稍后重新投递给其他 Worker。
@@ -117,11 +112,28 @@ func (s *UseCase) BeginActivityTask(ctx context.Context, task protocol.Task) (pr
 		return protocol.ActivityTaskBeginResult{}, err
 	}
 	if !started {
-		// 并发的另一份投递先记录了 started。
-		return protocol.ActivityTaskBeginResult{Reason: "attempt_already_started"}, nil
+		// 读取之后有另一个 Begin 先记录了 started，它可能是同一次 Begin 的重发。
+		st, ok, err := s.backend.GetActivityState(task.RunID, task.ScheduledEventID)
+		if err != nil {
+			return protocol.ActivityTaskBeginResult{}, err
+		}
+		if !ok || st.IsTerminal() || st.Stamp != task.Stamp || st.Attempt != history.NormalizeActivityAttempt(task.Attempt) {
+			return protocol.ActivityTaskBeginResult{Reason: "stale_task"}, nil
+		}
+		return s.startedAttempt(st, task), nil
 	}
 	// StartedTime 以 Server 记下的开始时间为准，Worker 据此算出本次 attempt 的截止时间。
 	return protocol.ActivityTaskBeginResult{Execute: true, StartedTime: startedTime, PayloadSizeLimit: s.backend.PayloadSizeLimit()}, nil
+}
+
+// startedAttempt 是 task 对已开始的 attempt 的开始结果。这个 attempt 由 StartToClose 与 heartbeat 超时负责，队列重投的
+// 副本不再执行。开始它的那次 Begin 的重发（应答在途中丢失）带着相同的 RequestID，得到原来的开始结果（Temporal
+// recordActivityTaskStarted 的 RequestId）。
+func (s *UseCase) startedAttempt(st *execution.ActivityState, task protocol.Task) protocol.ActivityTaskBeginResult {
+	if task.RequestID != "" && task.RequestID == st.StartRequestID && st.StartedTime != nil {
+		return protocol.ActivityTaskBeginResult{Execute: true, StartedTime: *st.StartedTime, PayloadSizeLimit: s.backend.PayloadSizeLimit()}
+	}
+	return protocol.ActivityTaskBeginResult{Reason: "attempt_already_started"}
 }
 
 func (s *UseCase) RecordActivityHeartbeat(ctx context.Context, task protocol.Task, details map[string]any) (protocol.ActivityHeartbeatResult, error) {
