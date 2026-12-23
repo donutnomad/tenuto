@@ -96,6 +96,8 @@ const (
 	h2GoAwayUnprocessedFirst = "http2: Transport received GOAWAY from server"
 	// 对端发出 GOAWAY 后关闭连接时仍在等应答的请求，可能已经处理。
 	h2GoAwayClosed = "http2: server sent GOAWAY and closed the connection"
+	// ping 没有得到应答、连接按失效关闭时仍在等应答的请求，可能已经处理。
+	h2ConnectionLost = "http2: client connection lost"
 )
 
 // unsent 报告请求确定没有被 Server 处理：连接（含 DNS 解析）没有建立，或 HTTP/2 对端以 REFUSED_STREAM、GOAWAY
@@ -144,7 +146,8 @@ func (e *transportError) connection() bool {
 	}
 	return errors.Is(err, errUnanswered) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) ||
-		strings.Contains(err.Error(), "server closed idle connection") || strings.Contains(err.Error(), h2GoAwayClosed)
+		strings.Contains(err.Error(), "server closed idle connection") || strings.Contains(err.Error(), h2GoAwayClosed) ||
+		strings.Contains(err.Error(), h2ConnectionLost)
 }
 
 func retryable(err error, mode retryMode) bool {

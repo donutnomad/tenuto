@@ -129,8 +129,7 @@ const responseTimeout = 75 * time.Second
 // minResponseTimeout 是必须在期限内送达的上报第一次等应答的下限。
 const minResponseTimeout = 2 * time.Second
 
-// firstResponseTimeout 是必须在 ctx 的期限内送达的上报第一次等应答的上限。之后每次加倍：期限之内换连接再发两次，最后一次
-// 仍有一半的时间等慢的 Server。
+// firstResponseTimeout 是必须在 ctx 的期限内送达的上报第一次重发之前的等待时长。之后间隔加倍：期限之内换连接再发两次。
 func firstResponseTimeout(ctx context.Context) time.Duration {
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -189,16 +188,46 @@ func runtimePostRetrying(ctx context.Context, retry RetryPolicy, mode retryMode,
 	})
 }
 
-// runtimePostWithin 发送可以重发的请求：第一次最多等 limit，每次没有等到应答就加倍，不超过 responseTimeout。
+// runtimePostWithin 发送可以重发的请求：limit 之内没有应答时换一条连接再发一次，之后间隔加倍，总共最多等 responseTimeout。
+// 已经发出的请求继续等，先得到的应答或错误生效：连接失效时期限之内还能送达；只是网络或网关慢时，前面的请求也不会因为重发作废。
 func runtimePostWithin(ctx context.Context, limit time.Duration, retry RetryPolicy, client *http.Client, baseURL, path, apiName string, applyHeaders func(*http.Request), req, resp any) error {
+	type answer struct {
+		body json.RawMessage
+		err  error
+	}
 	return retry.do(ctx, retryIdempotent, func() error {
-		attemptCtx, cancel := context.WithTimeoutCause(ctx, limit, errUnanswered)
+		ctx, cancel := context.WithTimeoutCause(ctx, responseTimeout, errUnanswered)
 		defer cancel()
-		err := unanswered(attemptCtx, runtimePost(attemptCtx, client, baseURL, path, apiName, applyHeaders, req, resp))
-		if errors.Is(err, errUnanswered) {
-			limit = min(2*limit, responseTimeout)
+		answers, answered := make(chan answer), make(chan struct{})
+		defer close(answered)
+		send := func() {
+			var a answer
+			var body any
+			if resp != nil {
+				body = &a.body
+			}
+			a.err = runtimePost(ctx, client, baseURL, path, apiName, applyHeaders, req, body)
+			select {
+			case answers <- a:
+			case <-answered:
+			}
 		}
-		return err
+		for wait := limit; ; wait *= 2 {
+			go send()
+			var resend <-chan time.Time
+			if wait < responseTimeout {
+				resend = time.After(wait)
+			}
+			select {
+			case a := <-answers:
+				if a.err != nil || resp == nil {
+					return unanswered(ctx, a.err)
+				}
+				return jsonvalue.Decode(bytes.NewReader(a.body), resp)
+			case <-resend:
+				client.CloseIdleConnections()
+			}
+		}
 	})
 }
 

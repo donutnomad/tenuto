@@ -195,14 +195,27 @@ func (p *deadPool) RoundTrip(r *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
 }
 
+// slowGateway 让每个请求排队 delay 之后才转给 Server；排队期间放弃的请求不再转发。
+type slowGateway struct{ delay time.Duration }
+
+func (g slowGateway) RoundTrip(r *http.Request) (*http.Response, error) {
+	select {
+	case <-time.After(g.delay):
+		return (&deadPool{}).RoundTrip(r)
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+}
+
 func (p *deadPool) CloseIdleConnections() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.dead = 0
 }
 
-// 已有连接全部静默失效时，正在执行的 Activity 的结果、心跳与确认都在各自的期限之内送达，attempt 不会超时重跑。
-func TestReportsArriveInTimeWhenIdleConnectionsAreDead(t *testing.T) {
+// 正在执行的 Activity 的结果与心跳在各自的期限之内送达，attempt 不会超时重跑：已有连接全部静默失效时换连接重发；请求要
+// 花掉大半个期限才到达 Server 时，重发不放弃已经发出的请求。
+func TestReportsArriveInTime(t *testing.T) {
 	type call struct {
 		window time.Duration
 		send   func(context.Context, *ActivityRuntimeHTTPClient) error
@@ -224,15 +237,23 @@ func TestReportsArriveInTimeWhenIdleConnectionsAreDead(t *testing.T) {
 			return err
 		}}
 	}
-	for _, telemetry := range []tenutotel.Providers{{}, {TracerProvider: tracenoop.NewTracerProvider()}} {
-		for name, test := range map[string]call{
-			"result, 60s left": report(time.Minute), "result, 5s left": report(5 * time.Second),
-			"heartbeat 5s": heartbeat(5 * time.Second), "heartbeat 20s": heartbeat(20 * time.Second),
-			"heartbeat 1m": heartbeat(time.Minute), "heartbeat 5m": heartbeat(5 * time.Minute),
+	telemetry := tenutotel.Providers{TracerProvider: tracenoop.NewTracerProvider()}
+	for name, test := range map[string]call{
+		"result, 60s left": report(time.Minute), "result, 5s left": report(5 * time.Second),
+		"heartbeat 5s": heartbeat(5 * time.Second), "heartbeat 20s": heartbeat(20 * time.Second),
+		"heartbeat 1m": heartbeat(time.Minute), "heartbeat 5m": heartbeat(5 * time.Minute),
+	} {
+		for network, options := range map[string]struct {
+			transport http.RoundTripper
+			telemetry tenutotel.Providers
+		}{
+			"dead connections":                 {transport: &deadPool{dead: 256}},
+			"dead connections, with telemetry": {&deadPool{dead: 256}, telemetry},
+			"slow gateway":                     {transport: slowGateway{min(test.window, time.Minute) * 4 / 5}},
 		} {
-			t.Run(fmt.Sprintf("%s, telemetry=%t", name, telemetry.TracerProvider != nil), func(t *testing.T) {
+			t.Run(name+", "+network, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					client := NewActivityRuntimeHTTPClient("http://server", &http.Client{Transport: &deadPool{dead: 256}}, RuntimeHTTPClientOptions{Telemetry: telemetry})
+					client := NewActivityRuntimeHTTPClient("http://server", &http.Client{Transport: options.transport}, RuntimeHTTPClientOptions{Telemetry: options.telemetry})
 					began := time.Now()
 					var calls sync.WaitGroup
 					for range 40 {

@@ -29,7 +29,7 @@ SDK 在传输层统一重试瞬时错误（Server 滚动重启、网关切换）
 - 再执行一次：`ResetWorkflowExecution`（不带 `RequestID` 时）、Schedule 的 `Create` 与 `Trigger`、`StartBatchOperation`。遇到连接中断 / 502 / 504 时先读状态确认第一次是否生效，再决定是否重发；需要自动重试的 Reset 带上 `RequestID`。`Trigger` 的应答带启动的 Workflow ID 与 Run ID，触发生效后不再发其他请求。
 - 应用代码自己再调用一次 `SignalWorkflow` 是另一个 Signal（新的 request ID）；需要跨调用、跨进程去重（MQ 重投）时用 `SignalWorkflowWithOptions` / `SignalWithStartWorkflowWithOptions` 在 `RequestID` 里给稳定的业务键，同一个 Run 上只记一条，语义见 `messaging.md`。这两个方法是 v1.2.1 加进 `client.Client` 接口的。
 - `client.Client` 只由 `client.Dial` 返回的实现实现，之后的版本可能再增加方法。测试里的 fake / mock 嵌入 `client.Client`，只覆盖用到的方法（`type fakeClient struct { client.Client; ... }`），接口加方法时照常编译；调用没覆盖的方法时嵌入值为 nil 而 panic。
-- 单次应答上限（连接失效而没有关闭时换连接重发）：长轮询是 Server 的等待时长加 15s，其余可以重发的请求 75s，Worker 的路由心跳一个心跳间隔；Activity 结果从上报期限的 1/6（至少 2s）、心跳从 `HeartbeatTimeout` 的 1/10（至少 0.5s）开始，每次加倍；重发会再执行一次的调用没有上限，给 `ctx` 设 deadline。`Dial` 自建的客户端保留最多 256 条空闲连接，HTTP/2 用 ping 探活；自己传 `HTTPClient` 时设置 `MaxIdleConnsPerHost`（缺省 2 让并发 Worker 不断新建连接）。
+- 应答上限（连接失效而没有关闭时换连接重发）：长轮询是 Server 的等待时长加 15s，其余可以重发的请求 75s，Worker 的路由心跳一个心跳间隔；Activity 结果从上报期限的 1/6（至少 2s）、心跳从 `HeartbeatTimeout` 的 1/10（至少 0.5s）开始重发，间隔加倍，已发出的请求继续等；重发会再执行一次的调用没有上限，给 `ctx` 设 deadline。`Dial` 自建的客户端保留最多 256 条空闲连接，HTTP/2 用 ping 探活；自己传 `HTTPClient` 时设置 `MaxIdleConnsPerHost`（缺省 2 让并发 Worker 不断新建连接）。
 - Worker 轮询在重试用尽后再按 100ms 起、最长 10s 退避；一段连续失败只记一条 WARN（`poll failed; retrying with backoff`），其余 DEBUG，恢复时 INFO（`poll recovered`）。
 
 ## 启动 Run 并等待结果
