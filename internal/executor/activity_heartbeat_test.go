@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -153,6 +154,24 @@ func TestThrottledHeartbeatKeepsTheRecordedDetails(t *testing.T) {
 	if want := map[string]any{"done": []any{"a"}, "progress": int64(3)}; len(heartbeats) != 2 || !reflect.DeepEqual(heartbeats[1], want) {
 		t.Fatalf("heartbeats = %v, want the latest to be %v", heartbeats, want)
 	}
+}
+
+type panickingDetail struct{}
+
+func (panickingDetail) MarshalJSON() ([]byte, error) { panic("broken detail") }
+
+// details 编码时 panic：这次 attempt 按 panic 失败并上报，不会卡住执行槽。
+func TestThrottledHeartbeatWhoseDetailsPanicFailsTheAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		outcome, err := runHeartbeatActivity(t, &heartbeatRecordingRuntime{}, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
+			activity.RecordHeartbeat(ctx, nil)
+			activity.RecordHeartbeat(ctx, map[string]any{"broken": panickingDetail{}})
+			return nil, nil
+		})
+		if outcome != "failed" || err == nil {
+			t.Fatalf("outcome = %s err = %v, want failed", outcome, err)
+		}
+	})
 }
 
 // 取消请求由窗口结束时发出的心跳带回：逐条心跳的 Activity 在一个窗口内看到取消。
