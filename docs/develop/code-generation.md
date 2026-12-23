@@ -75,6 +75,8 @@ go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@lates
 //go:generate go tool tenuto-workflow-gen generate .
 ```
 
+手写代码引用其他生成器（mock、gorm 等）的产物时，先运行那些生成器，再运行 `tenuto-workflow-gen`：手写代码里的类型错误会让生成失败。
+
 生成器版本随 `require github.com/donutnomad/tenuto` 固定，与 SDK 一起升级。下文的命令在业务模块里把 `go run ./compiler/cmd/tenuto-workflow-gen` 换成 `go tool tenuto-workflow-gen`。完整流程见[接入已有项目](/quickstart/integrate)。
 
 ### 在 Tenuto 仓库中

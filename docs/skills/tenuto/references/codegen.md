@@ -69,7 +69,7 @@ Workflow 函数规则：
 
 ## 运行生成
 
-业务模块先登记 tool：`go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@latest`（版本随 `require github.com/donutnomad/tenuto` 固定）。Workflow 包里写 `//go:generate go tool tenuto-workflow-gen generate .`，从模块根目录执行 `go generate ./...`；`go build` 不执行生成，产物与源码一起提交。
+业务模块先登记 tool：`go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@latest`（版本随 `require github.com/donutnomad/tenuto` 固定）。Workflow 包里写 `//go:generate go tool tenuto-workflow-gen generate .`，从模块根目录执行 `go generate ./...`；`go build` 不执行生成，产物与源码一起提交。手写代码引用其他生成器（mock、gorm 等）的产物时，先运行那些生成器，再运行 `tenuto-workflow-gen`：手写代码里的类型错误会让生成失败。
 
 ```bash
 # 只生成，不联网；可以一次传多个包目录
