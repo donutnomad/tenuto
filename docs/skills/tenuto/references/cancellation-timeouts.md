@@ -20,7 +20,7 @@ HTTP：`POST /runtime/workflow/cancel`，body `{"namespace","workflow_id","run_i
 ### 送达与终态
 
 1. Server 写入 `WorkflowCancellationRequested` 并调度 Workflow Task。
-2. Worker 在这条事件之后、协程推进之前取消根 Context；重放时在同一位置送达。同一个 Workflow Task 看到的事件里，取消请求之前已有结果的 Activity、timer、子 Workflow 照常返回结果；取消请求之后才到的结果不改变已按取消返回的 Future（与 Temporal 按事件顺序处理相同）。
+2. Worker 在这条事件之后、协程推进之前取消根 Context；重放时在同一位置送达。同一个 Workflow Task 看到的事件里，取消请求之前已有结果的 Activity、timer、子 Workflow 照常返回结果；取消请求之后才到的结果不改变已按取消返回的 Future（与 Temporal 按事件顺序处理相同）。同时等这个 Future 与 `ctx.Done()` 的 `Selector` 选中已经有结果的 Future。
 3. Workflow 代码继续运行。已取消 Context 上的操作：`ExecuteActivity` → 请求取消 Activity；`Sleep` → 取消 timer（`TimerCancelled`），立即返回取消错误；`ExecuteChildWorkflow` → 子 Run 收到取消请求；`Await` → 条件不满足时返回取消错误；`ctx.Done()` 已关闭，`ctx.Err()` 返回 `workflow.ErrCanceled`。`WaitSignal`、Channel、`Select` 不受影响，要同时等取消就把 `ctx.Done()` 放进 Selector。
 4. 返回值决定终态：取消错误（`workflow.IsCanceledError` 为 true）→ `cancelled`（`WorkflowCancelled.details` 来自该错误）；`nil` → `completed`；其他错误 → `failed`。没有取消请求时返回取消错误也是 `cancelled`。
 
@@ -65,13 +65,13 @@ search := workflow.ExecuteActivity(cctx, Search, input, opts)
 cancel() // 只取消 cctx 里的 Activity / timer / 子 Workflow
 ```
 
-取消顺序确定：先按发起顺序取消本作用域的操作，再按创建顺序取消派生作用域。同一个 Workflow Task 里发起又取消的操作，命令直接撤回。
+取消顺序确定：先按发起顺序取消本作用域的操作，再按创建顺序取消派生作用域。其他协程在 `Selector` 上等这些 Future 时在同一个 Workflow Task 里醒来。同一个 Workflow Task 里发起又取消的操作，命令直接撤回。
 
 ### 结果规则
 
 | 操作与状态 | 事件 | 结果 |
 | --- | --- | --- |
-| Activity 未开始（排队或重试退避） | `ActivityCancelRequested` + 同事务 `ActivityCancelled` | 不再派发 |
+| Activity 未开始（排队或重试退避） | `ActivityCancelRequested` + 同事务 `ActivityCancelled`（同一个 Workflow Task 以完成、取消或 continue-as-new 结束 Run 时只有前者） | 不再派发 |
 | Activity 已开始 | `ActivityCancelRequested`；Heartbeat 得知后返回 `ctx.Err()` / 取消错误 → `ActivityCancelled`（带 details） | 返回成功 → `ActivityCompleted`（完成优先）；其他错误或超时 → 不重试，`retryState` 为 `CancelRequested`；Worker 停止交还 → `ActivityCancelled` |
 | Timer | `TimerCancelled` | 不再触发；在取消它的 Workflow Task 执行期间已触发的，`TimerFired` 不写入 History |
 | 子 Workflow | `ChildWorkflowCancelRequested`，子 Run 写 `WorkflowCancellationRequested` | 子 Workflow 代码决定终态；`cancelled` 时父的 `Get` 返回取消错误 |

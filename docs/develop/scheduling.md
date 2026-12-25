@@ -79,7 +79,7 @@ Overlap Policy 决定上一次触发的 Run 仍在运行时这次触发怎么处
 
 - 取值区分大小写。创建或更新时给出其他值（包括小写的 `skip`、Temporal 的 `BUFFER_ONE`、`CANCEL_OTHER`、`TERMINATE_OTHER`）返回 `invalid overlap_policy`（HTTP 400），Schedule 保持原值。
 - 「仍在运行」按上一次触发的 Run 所在 Workflow ID 的 current Run 判定：那个 Run 经 [Continue-As-New](/develop/continue-as-new)、失败重试或 Reset 接续时，看的是接续的那一代。整条链结束之后下一个到期点才启动新 Run。
-- 读取上一次 Run 的状态失败时跳过本次触发；上一次的 Run 已被清理（不存在）时视为已结束。
+- 读取上一次 Run 的状态失败时保留这个到期点，与[启动失败](#触发流程与错过触发)一样退避重试；手动触发返回这个错误。上一次的 Run 已被清理（不存在）时视为已结束。
 - 一次触发从不接替仍在运行的 Run：每次触发都有自己的 Workflow ID（见下一节）。
 
 执行时间可能超过周期的任务使用 `SKIP`，保证同一 Schedule 同一时刻只有一条执行链。
@@ -144,7 +144,7 @@ err = handle.Delete(ctx)
 | `Update` | 只修改非 nil 字段；cron 或时区变化且未暂停时重算下一次执行时间 |
 | `Pause` | 停止触发并清空下一次执行时间；已启动的 Run 继续执行 |
 | `Unpause` | 从当前时间起重算下一次执行时间 |
-| `Trigger` | 立即启动一次并返回它的 `WorkflowRun`，同样遵守 Overlap Policy：`SKIP` 下上一次触发的 Run 仍在运行时返回 `ErrConflict`（`previous scheduled run is still running`，HTTP 409）。与 Temporal 的 TriggerImmediately 相同，不改变下一次执行时间，积压的到期点照常补触发；同一秒内重复触发得到同一个 Run |
+| `Trigger` | 立即启动一次并返回它的 `WorkflowRun`，同样遵守 Overlap Policy：`SKIP` 下上一次触发的 Run 仍在运行时返回 `ErrConflict`（`previous scheduled run is still running`，HTTP 409）。与 Temporal 的 TriggerImmediately 相同，不改变下一次执行时间，积压的到期点照常补触发；同一秒内重复触发得到同一个 Run。`SKIP` 下与到期触发同时发生时只有一方启动 |
 | `Delete` | 删除 Schedule |
 
 `Describe` 返回的 `ScheduleDescription` 包含 `NextRunAt`、`LastRunAt`、`LastRunID`、`RunCount` 与跳过计数 `MissedCatchupWindow`、`BufferDropped`、`StartFailed`，用于观察执行情况。
@@ -156,7 +156,7 @@ err = handle.Delete(ctx)
 1. 到期点落后当前时间超过 `CatchupWindow`：不触发，计入 `MissedCatchupWindow`，处理下一个到期点。
 2. `SKIP` 策略下检查上一次触发的执行链是否仍在运行，仍在运行就跳过这个到期点，推进下一次执行时间。
 3. 以这个到期点的 Workflow ID（`schedule-<Schedule ID>-<到期点>`）启动 Workflow。这个 Workflow ID 的 Run 已在运行时（上一次启动其实已提交，或另一个副本刚启动了它）不再启动第二个，直接推进下一次执行时间。启动失败的处理见下文。
-4. 用 CAS 把下一次执行时间推进到这个到期点之后的下一个 cron 时刻（错过的后续到期点接着处理）；多个 Server 副本同时触发同一个到期点时只有一个推进成功，由它记录 `LastRunAt`、`LastRunID`、`RunCount`。
+4. 用 CAS 把下一次执行时间推进到这个到期点之后的下一个 cron 时刻（错过的后续到期点接着处理）；多个 Server 副本同时触发同一个到期点时只启动一个 Run。`LastRunAt`、`LastRunID`、`RunCount` 与 Run 在同一个事务里写入。
 
 先启动再推进：两步之间进程退出时，下一次执行时间仍是这个到期点，下一轮以同一个 Workflow ID 重新启动，得到已启动的那个 Run，不会重复执行。
 

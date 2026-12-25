@@ -36,7 +36,10 @@ func RunActivityWorkerVersionRegistry(ctx context.Context, logger *slog.Logger, 
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			err := registry.HeartbeatActivityWorkerVersionInNamespace(ctx, protocol.NormalizeNamespace(worker.Namespace), worker.Identity, worker.BuildID)
+			// 一次心跳最多占用一个间隔：连接失效而没有关闭时，下一次心跳换一条连接，路由随之恢复。
+			heartbeatCtx, cancel := context.WithTimeout(ctx, interval)
+			err := registry.HeartbeatActivityWorkerVersionInNamespace(heartbeatCtx, protocol.NormalizeNamespace(worker.Namespace), worker.Identity, worker.BuildID)
+			cancel()
 			if err == nil {
 				continue
 			}

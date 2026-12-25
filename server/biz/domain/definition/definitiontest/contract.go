@@ -16,6 +16,7 @@ import (
 // RunConfigRepositoryContract 对 newRepo 返回的实现运行配置版本仓储契约；每个子测试拿到一个空仓储。
 func RunConfigRepositoryContract(t *testing.T, newRepo func(t *testing.T) definition.ConfigRepository) {
 	t.Run("SaveActivatesContentVersion", func(t *testing.T) { testSaveActivatesContentVersion(t, newRepo(t)) })
+	t.Run("LargeIntegerLiteral", func(t *testing.T) { testLargeIntegerLiteral(t, newRepo(t)) })
 	t.Run("ArtifactKeepsActive", func(t *testing.T) { testArtifactKeepsActive(t, newRepo(t)) })
 	t.Run("EnrollActivation", func(t *testing.T) { testEnrollActivation(t, newRepo(t)) })
 	t.Run("EnrollState", func(t *testing.T) { testEnrollState(t, newRepo(t)) })
@@ -99,6 +100,24 @@ func testSaveActivatesContentVersion(t *testing.T, repo definition.ConfigReposit
 		t.Fatal(err)
 	}
 	assertActive(t, repo, "ns", "flow", rollback.Version)
+}
+
+func testLargeIntegerLiteral(t *testing.T, repo definition.ConfigRepository) {
+	// Edge Case: 超过 2^53 的整数字面量读回后不变，读回内容的 hash 仍是它的版本号。
+	const literal = int64(9007199254740993)
+	ref, err := repo.SaveWorkflowConfigInNamespace("ns", &programpkg.WorkflowConfig{Type: "flow", Program: programpkg.NewWLangProgram([]any{
+		map[string]any{"return": map[string]any{"literal": map[string]any{"type": "int64", "value": literal}}},
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := repo.GetWorkflowConfig(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version := mustVersion(t, loaded); version != ref.Version {
+		t.Fatalf("version of the loaded content = %s, want %s", version, ref.Version)
+	}
 }
 
 func testArtifactKeepsActive(t *testing.T, repo definition.ConfigRepository) {

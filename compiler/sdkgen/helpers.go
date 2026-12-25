@@ -1,12 +1,15 @@
 package sdkgen
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/importer"
 	"go/parser"
 	"go/token"
 	gotypes "go/types"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,8 +35,11 @@ type helperFunc struct {
 //
 // dir 为空时只检查 filename 这一个文件（GenerateFromSource）。
 func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls map[string]bool) ([]helperFunc, error) {
-	fset, files, info, pkgPath, err := loadPackage(map[string][]byte{filename: src}, filename, dir)
+	fset, files, info, pkgPath, typeErrors, err := loadPackage(map[string][]byte{filename: src}, filename, dir)
 	if err != nil {
+		return nil, err
+	}
+	if err := sourceTypeErrors(files, typeErrors); err != nil {
 		return nil, err
 	}
 	decls := map[gotypes.Object]*ast.FuncDecl{}
@@ -134,18 +140,46 @@ func rejectFixedArrays(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl
 		fset.Position(found.Pos()), gotypes.ExprString(found), info.Types[found].Type)
 }
 
-// loadPackage 加载 filename 所在包的语法树与类型信息，files（路径 → 内容）覆盖磁盘上的同名文件。
-// 包里其他地方的类型错误不影响调用关系与表达式类型的解析，因此忽略。dir 为空时只检查 filename 这一个文件。
-func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet, []*ast.File, *gotypes.Info, string, error) {
+// sourceTypeErrors 报告包源码里的类型错误。两类错误可能只是生成文件还没生成或已过时，不报：位置在生成文件里的，
+// 以及提到未定义名字的（首次生成时的 WorkflowDefinition、其他包的 ExecuteXChild）。被翻译的函数里未定义的名字
+// 在桥调用重写之后由 undefinedInWorkflow 报告。
+func sourceTypeErrors(files []*ast.File, typeErrors []gotypes.Error) error {
+	var errs []error
+	for _, e := range typeErrors {
+		if undefinedName(e) || slices.ContainsFunc(files, func(file *ast.File) bool {
+			return ast.IsGenerated(file) && file.FileStart <= e.Pos && e.Pos < file.FileEnd
+		}) {
+			continue
+		}
+		errs = append(errs, e)
+	}
+	return errors.Join(errs...)
+}
+
+func undefinedName(e gotypes.Error) bool {
+	return strings.Contains(e.Msg, "undefined") || strings.Contains(e.Msg, "missing method") || strings.Contains(e.Msg, "could not import")
+}
+
+// undefinedInWorkflow 报告 fn 里未定义的名字；typeErrors 是桥调用重写之后的类型错误，重写后的源码不再引用
+// 生成的桥函数。
+func undefinedInWorkflow(fn *ast.FuncDecl, typeErrors []gotypes.Error) error {
+	var errs []error
+	for _, e := range typeErrors {
+		if undefinedName(e) && fn.Pos() <= e.Pos && e.Pos < fn.End() {
+			errs = append(errs, e)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// loadPackage 加载 filename 所在包的语法树、类型信息与类型错误，files（路径 → 内容）覆盖磁盘上的同名文件。
+// dir 为空时只检查 filename 这一个文件，解析不了非标准库的依赖，不返回类型错误。
+func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet, []*ast.File, *gotypes.Info, string, []gotypes.Error, error) {
 	fset := token.NewFileSet()
 	if dir != "" {
-		overlay := make(map[string][]byte, len(files))
-		for name, content := range files {
-			absolute, err := filepath.Abs(name)
-			if err != nil {
-				return nil, nil, nil, "", err
-			}
-			overlay[absolute] = content
+		overlay, err := changedFiles(files)
+		if err != nil {
+			return nil, nil, nil, "", nil, err
 		}
 		loaded, err := packages.Load(&packages.Config{
 			Dir:     dir,
@@ -154,13 +188,13 @@ func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet,
 			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		}, ".")
 		if err == nil && len(loaded) == 1 && loaded[0].TypesInfo != nil {
-			return fset, loaded[0].Syntax, loaded[0].TypesInfo, loaded[0].PkgPath, nil
+			return fset, loaded[0].Syntax, loaded[0].TypesInfo, loaded[0].PkgPath, loaded[0].TypeErrors, nil
 		}
 	}
 	src := files[filename]
 	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
 	if err != nil {
-		return nil, nil, nil, "", err
+		return nil, nil, nil, "", nil, err
 	}
 	info := &gotypes.Info{
 		Defs:       map[*ast.Ident]gotypes.Object{},
@@ -170,7 +204,25 @@ func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet,
 	}
 	config := gotypes.Config{Importer: singleFileImporter{std: importer.Default()}, Error: func(error) {}}
 	_, _ = config.Check(file.Name.Name, fset, []*ast.File{file}, info)
-	return fset, []*ast.File{file}, info, file.Name.Name, nil
+	return fset, []*ast.File{file}, info, file.Name.Name, nil, nil
+}
+
+// changedFiles 返回 files 里与磁盘内容不同的文件（键为绝对路径），用作 packages.Config.Overlay。
+// go/packages 在 Overlay 非空时弃用全部导出数据，把每个依赖（含标准库）从源码做类型检查，一次加载慢一个数量级，
+// 与磁盘一致的内容因此不放进去。
+func changedFiles(files map[string][]byte) (map[string][]byte, error) {
+	changed := make(map[string][]byte, len(files))
+	for name, content := range files {
+		absolute, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		if disk, err := os.ReadFile(absolute); err == nil && bytes.Equal(disk, content) {
+			continue
+		}
+		changed[absolute] = content
+	}
+	return changed, nil
 }
 
 // singleFileImporter 是单文件检查（GenerateFromSource）用的 importer：标准库取编译器的导出数据；

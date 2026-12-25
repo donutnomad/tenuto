@@ -1,0 +1,482 @@
+{
+  "type": "OpCopyTargets",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "b": {
+            "arr.make": [
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "int"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "5"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "copy": [
+            {
+              "arr.slice": [
+                {
+                  "var": "b"
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "2"
+                  }
+                },
+                {
+                  "arr.len": [
+                    {
+                      "var": "b"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "array": {
+                "elem": "int",
+                "items": [
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "1"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "2"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "3"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "o": {
+            "struct": [
+              "bizprobe.OpOrder",
+              {
+                "Data": {
+                  "arr.make": [
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "int"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "2"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "n": {
+            "copy": [
+              {
+                "var": "o.Data"
+              },
+              {
+                "array": {
+                  "elem": "int",
+                  "items": [
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "7"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "8"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "9"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "a"
+                    }
+                  },
+                  {
+                    "array": {
+                      "elem": "int",
+                      "items": [
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "0"
+                          }
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "0"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "array\u003cint\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "copy": [
+            {
+              "map.value": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                }
+              ]
+            },
+            {
+              "arr.slice": [
+                {
+                  "var": "b"
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "3"
+                  }
+                },
+                {
+                  "arr.len": [
+                    {
+                      "var": "b"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "o.Data"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "map.value": [
+              {
+                "var": "m"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "a"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "d": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "array": {
+                      "elem": "int",
+                      "items": [
+                        {
+                          "arr.get": [
+                            {
+                              "var": "b"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "b"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "2"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "b"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "4"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "var": "n"
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "0"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "d"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "a"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "0"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "a"
+                            },
+                            {
+                              "literal": {
+                                "type": "int",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "*bizprobe.OpLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "fingerprint": "55ce34685a7b07354240f82c8c2a633a097c33e63de7d75d18c51bc62bc74782"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "bizprobe.OpLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Q",
+            "json_name": "Q",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "9700675b78508c11964f59753cd27ebf41c8b0dbd9667a9afe5881b1706ab15a"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder",
+        "language_name": "bizprobe.OpOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Total",
+            "json_name": "Total",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Line",
+            "json_name": "Line",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Next",
+            "json_name": "Next",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Data",
+            "json_name": "Data",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "567401df26c20c875291611c47369213021cd532fd1b472f411639b6009226b7"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "c6bc6052ec7c3ad9bd6e4af5a4c38304873ce29616f9a7dd9d3224f66cb9eb02"
+      },
+      "map[string][]int": {
+        "id": "map[string][]int",
+        "language_name": "map\u003cstring,array\u003cint\u003e\u003e",
+        "kind": "map",
+        "elem": "[]int",
+        "key": "string",
+        "fingerprint": "4f63d266b6e15098e21073fd21f14b64ca6a01a57cbc52ad5cf8e1f1d50ef05d"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

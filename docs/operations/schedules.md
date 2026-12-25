@@ -8,7 +8,7 @@ status: Preview
 
 <FeatureStatus status="Preview" />
 
-Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下一次触发时间。每次触发的 Run 有自己的 Workflow ID `schedule-<Schedule ID>-<触发时刻 UTC RFC 3339>`，一个 Schedule 的 Run 都以 `schedule-<Schedule ID>-` 开头，最近一次触发的 Run ID 在 `last_run_id`。MySQL 部署使用 leader election，多副本同时处理同一个到期点时，按到期点的 Workflow ID 只启动一个 Run，`next_run_at` 的 CAS 决定由哪个副本记录它。
+Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下一次触发时间。每次触发的 Run 有自己的 Workflow ID `schedule-<Schedule ID>-<触发时刻 UTC RFC 3339>`，一个 Schedule 的 Run 都以 `schedule-<Schedule ID>-` 开头，最近一次触发的 Run ID 在 `last_run_id`。MySQL 部署使用 leader election，多副本同时处理同一个到期点时，按到期点的 Workflow ID 只启动一个 Run。`last_run_id`、`last_run_at`、`run_count` 与新 Run 在同一个事务里写入。
 
 ## 支持的策略
 
@@ -17,7 +17,7 @@ Schedule 保存 Cron、时区、Workflow Type、输入、Overlap Policy 和下�
 | `SKIP`（缺省） | 上一次触发的执行链仍在运行时跳过本次 |
 | `ALLOW_ALL` | 每个到期 tick 都创建 Run，与仍在运行的 Run 并行 |
 
-Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/Update 时返回 400 `invalid overlap_policy`。执行链指上一次触发的 Run 及它经 Continue-As-New、重试、Reset 接续的 Run，`SKIP` 按这个 Workflow ID 的 current Run 判定。
+Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/Update 时返回 400 `invalid overlap_policy`。执行链指上一次触发的 Run 及它经 Continue-As-New、重试、Reset 接续的 Run，`SKIP` 按这个 Workflow ID 的 current Run 判定，较早几代被保留期回收后判定结果相同。`SKIP` 的 Schedule 同一时刻最多有一条由它启动、仍在运行的执行链，手动触发、到期触发、补触发与多副本之间同样成立。
 
 ## 生命周期操作
 
@@ -34,7 +34,7 @@ Policy 只接受以上大写值，空值保存为 `SKIP`；其他值在 Create/U
 
 ## 启动失败
 
-启动失败分两类处理（同 Temporal scheduler）：Workflow 类型没有部署、输入不合法、载荷超限这类配置或请求错误不重试，这个到期点直接丢弃；存储或网络暂时不可用等其他错误按退避（1 秒起翻倍，最长 60 秒）重试，重试期限从到期点起算，取 min(`catchup_window`, 1 小时)（同 Temporal 启动 Workflow 的本地 Activity：`ScheduleToCloseTimeout` 取 catchup 截止时间，上限 1 小时）。到期点之后 1 小时仍没有启动成功的丢弃并计入 `start_failed`；`catchup_window` 小于 1 小时时，重试先超过 catchup window，这个到期点计入 `missed_catchup_window`。丢弃之前 Server 按到期点的 Workflow ID 确认一次：启动其实已经提交（提交之后入队失败或应答丢失）时按启动成功记录，不计入 `start_failed`。丢弃或跳过之后下一次执行时间推进到它之后的到期点，后面的到期点照常处理。因此启动持续失败时下一次执行时间最多落后当前时间 1 小时，修好之后只补出这 1 小时内的到期点（按 Overlap Policy）。补触发时已落后 1 小时以上的到期点只尝试一次。重试状态（到期点、已失败次数、下一次尝试的时刻）随 Schedule 落库，leader 切换或重启后新 leader 接着原来的次数与退避计时。
+启动失败分两类处理（同 Temporal scheduler）：Workflow 类型没有部署、输入不合法、载荷超限这类配置或请求错误不重试，这个到期点直接丢弃；存储或网络暂时不可用等其他错误（包括 `SKIP` 读取上一次 Run 的状态失败）按退避（1 秒起翻倍，最长 60 秒）重试，重试期限从到期点起算，取 min(`catchup_window`, 1 小时)（同 Temporal 启动 Workflow 的本地 Activity：`ScheduleToCloseTimeout` 取 catchup 截止时间，上限 1 小时）。到期点之后 1 小时仍没有启动成功的丢弃并计入 `start_failed`；`catchup_window` 小于 1 小时时，重试先超过 catchup window，这个到期点计入 `missed_catchup_window`。丢弃之前 Server 按到期点的 Workflow ID 确认一次：启动其实已经提交（提交之后入队失败或应答丢失）时按启动成功记录，不计入 `start_failed`。丢弃或跳过之后下一次执行时间推进到它之后的到期点，后面的到期点照常处理。因此启动持续失败时下一次执行时间最多落后当前时间 1 小时，修好之后只补出这 1 小时内的到期点（按 Overlap Policy）。补触发时已落后 1 小时以上的到期点只尝试一次。重试状态（到期点、已失败次数、下一次尝试的时刻）随 Schedule 落库，leader 切换或重启后新 leader 接着原来的次数与退避计时。
 
 Server 每次丢弃记 ERROR `schedule driver: start workflow failed, dropping this fire time`（带 `fire_time`、`attempts`、`config_error` 与 `err`），每次重试前记 WARN `schedule driver: start workflow failed, will retry`（带 `attempt` 与 `next_attempt`）。`start_failed` 持续增长时按日志里的 `err` 处理：配置错误（`config_error=true`）登记缺少的 Program 或修正 Schedule 的输入，其他错误检查数据库与 Server 状态。
 

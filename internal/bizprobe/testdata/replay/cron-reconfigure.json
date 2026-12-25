@@ -1,0 +1,1529 @@
+{
+  "workflow": {
+    "type": "BizReconfigureLoop",
+    "name": "",
+    "program": {
+      "schema": "wlang/program/v2",
+      "lang": "wflang/v1",
+      "program": [
+        {
+          "let": {
+            "__wlang_tmp_1": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "__wlang_tmp_2": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "__wlang_tmp_3": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "known": {
+              "var": "__wlang_tmp_1"
+            }
+          }
+        },
+        {
+          "let": {
+            "gen": {
+              "var": "__wlang_tmp_2"
+            }
+          }
+        },
+        {
+          "let": {
+            "loads": {
+              "var": "__wlang_tmp_3"
+            }
+          }
+        },
+        {
+          "let": {
+            "__wlang_tmp_4": {
+              "literal": {
+                "type": "boolean",
+                "value": "false"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "__wlang_tmp_5": {
+              "literal": {
+                "type": "boolean",
+                "value": "false"
+              }
+            }
+          }
+        },
+        {
+          "let": {
+            "changed": {
+              "var": "__wlang_tmp_4"
+            }
+          }
+        },
+        {
+          "let": {
+            "fired": {
+              "var": "__wlang_tmp_5"
+            }
+          }
+        },
+        {
+          "let": {
+            "err": {
+              "SetUpdateHandler": [
+                {
+                  "pkg": "workflow"
+                },
+                {
+                  "var": "ctx"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "reconfigure"
+                  }
+                },
+                {
+                  "fn": {
+                    "do": [
+                      {
+                        "if": {
+                          "cond": {
+                            "\u003e": [
+                              {
+                                "var": "it.Qty"
+                              },
+                              {
+                                "var": "known"
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "set": {
+                                "known": {
+                                  "var": "it.Qty"
+                                }
+                              }
+                            },
+                            {
+                              "set": {
+                                "changed": {
+                                  "literal": {
+                                    "type": "boolean",
+                                    "value": "true"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "set": {
+                                "gen": {
+                                  "+": [
+                                    {
+                                      "var": "gen"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "1"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      }
+                    ],
+                    "params": [
+                      [
+                        "ctx",
+                        "workflow.Context"
+                      ],
+                      [
+                        "it",
+                        "bizprobe.BizAddItem"
+                      ]
+                    ],
+                    "returns": [
+                      "error"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "cond": {
+              "!=": [
+                {
+                  "var": "err"
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                }
+              ]
+            },
+            "then": [
+              {
+                "return": {
+                  "tuple": [
+                    {
+                      "struct": [
+                        "bizprobe.BizFlowOut",
+                        {}
+                      ]
+                    },
+                    {
+                      "var": "err"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "fori": {
+            "cond": {
+              "\u003e=": [
+                {
+                  "var": "round"
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              ]
+            },
+            "do": [
+              {
+                "let": {
+                  "zzLoopStep1": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "0"
+                    }
+                  }
+                }
+              },
+              {
+                "set": {
+                  "changed": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "false"
+                    }
+                  }
+                }
+              },
+              {
+                "let": {
+                  "plan": {
+                    "zero": "bizprobe.BizRes"
+                  }
+                }
+              },
+              {
+                "let": {
+                  "err": {
+                    "Get": [
+                      {
+                        "ExecuteActivity": [
+                          {
+                            "pkg": "workflow"
+                          },
+                          {
+                            "var": "ctx"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "plan"
+                            }
+                          },
+                          {
+                            "var": "in"
+                          },
+                          {
+                            "struct": [
+                              "workflow.ActivityOptions",
+                              {
+                                "StartToCloseTimeout": {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "60000000000"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "out": "plan"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "!=": [
+                      {
+                        "var": "err"
+                      },
+                      {
+                        "literal": {
+                          "type": "null",
+                          "value": null
+                        }
+                      }
+                    ]
+                  },
+                  "then": [
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "struct": [
+                              "bizprobe.BizFlowOut",
+                              {}
+                            ]
+                          },
+                          {
+                            "var": "err"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "set": {
+                  "loads": {
+                    "+": [
+                      {
+                        "var": "loads"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "var": "plan.Done"
+                  },
+                  "then": [
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "struct": [
+                              "bizprobe.BizFlowOut",
+                              {
+                                "Amount": {
+                                  "var": "known"
+                                },
+                                "N": {
+                                  "var": "loads"
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "literal": {
+                              "type": "null",
+                              "value": null
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "let": {
+                  "g": {
+                    "var": "gen"
+                  }
+                }
+              },
+              {
+                "set": {
+                  "fired": {
+                    "literal": {
+                      "type": "boolean",
+                      "value": "false"
+                    }
+                  }
+                }
+              },
+              {
+                "expr": {
+                  "Go": [
+                    {
+                      "pkg": "workflow"
+                    },
+                    {
+                      "var": "ctx"
+                    },
+                    {
+                      "fn": {
+                        "do": [
+                          {
+                            "let": {
+                              "err": {
+                                "Sleep": [
+                                  {
+                                    "pkg": "workflow"
+                                  },
+                                  {
+                                    "var": "ctx"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int64",
+                                      "value": "60000000000"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "if": {
+                              "cond": {
+                                "!=": [
+                                  {
+                                    "var": "err"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "null",
+                                      "value": null
+                                    }
+                                  }
+                                ]
+                              },
+                              "then": [
+                                {
+                                  "return": {
+                                    "literal": {
+                                      "type": "null",
+                                      "value": null
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "if": {
+                              "cond": {
+                                "==": [
+                                  {
+                                    "var": "gen"
+                                  },
+                                  {
+                                    "var": "g"
+                                  }
+                                ]
+                              },
+                              "then": [
+                                {
+                                  "set": {
+                                    "fired": {
+                                      "literal": {
+                                        "type": "boolean",
+                                        "value": "true"
+                                      }
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "params": [
+                          [
+                            "ctx",
+                            "workflow.Context"
+                          ]
+                        ],
+                        "returns": []
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "let": {
+                  "err": {
+                    "Await": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "fn": {
+                          "do": [
+                            {
+                              "return": {
+                                "or": [
+                                  {
+                                    "var": "fired"
+                                  },
+                                  {
+                                    "var": "changed"
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "params": [],
+                          "returns": [
+                            "boolean"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "cond": {
+                    "!=": [
+                      {
+                        "var": "err"
+                      },
+                      {
+                        "literal": {
+                          "type": "null",
+                          "value": null
+                        }
+                      }
+                    ]
+                  },
+                  "then": [
+                    {
+                      "return": {
+                        "tuple": [
+                          {
+                            "struct": [
+                              "bizprobe.BizFlowOut",
+                              {}
+                            ]
+                          },
+                          {
+                            "var": "err"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "from": {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            },
+            "post": [
+              {
+                "set": {
+                  "round": {
+                    "+": [
+                      {
+                        "var": "round"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "var": "round"
+          }
+        },
+        {
+          "return": {
+            "tuple": [
+              {
+                "struct": [
+                  "bizprobe.BizFlowOut",
+                  {
+                    "N": {
+                      "var": "loads"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "null",
+                  "value": null
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "imports": {
+        "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+      },
+      "types": {
+        "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "*github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "*bizprobe.BizRes",
+          "kind": "pointer",
+          "elem": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "fingerprint": "fa69ea7755242f7680535e43924dd7114c143f8e163868b4306f8960baa040bd"
+        },
+        "[]string": {
+          "id": "[]string",
+          "language_name": "array\u003cstring\u003e",
+          "kind": "slice",
+          "elem": "string",
+          "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizAddItem": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizAddItem",
+          "language_name": "bizprobe.BizAddItem",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "SKU",
+              "json_name": "SKU",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Qty",
+              "json_name": "Qty",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "d7faa20adb71240e9bd517e1cb453bb9e3b6034ab9b5e2d7b63c7c4abceb07a9"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+          "language_name": "bizprobe.BizFlowIn",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Regions",
+              "json_name": "Regions",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Need",
+              "json_name": "Need",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            }
+          ],
+          "fingerprint": "b150b82fbdbd17c06c9808931a414e9d72fbaad12fcd2eda5159b8d137cf875e"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut",
+          "language_name": "bizprobe.BizFlowOut",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "Text",
+              "json_name": "Text",
+              "type_id": "string"
+            },
+            {
+              "go_name": "N",
+              "json_name": "N",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "List",
+              "json_name": "List",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            }
+          ],
+          "fingerprint": "a643130570cf30c2ef2f5c760149a89593ef47b8d7fbff3e2212d861b364e83f"
+        },
+        "github.com/donutnomad/tenuto/internal/bizprobe.BizRes": {
+          "id": "github.com/donutnomad/tenuto/internal/bizprobe.BizRes",
+          "language_name": "bizprobe.BizRes",
+          "kind": "record",
+          "fields": [
+            {
+              "go_name": "ID",
+              "json_name": "ID",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Amount",
+              "json_name": "Amount",
+              "type_id": "int64"
+            },
+            {
+              "go_name": "Items",
+              "json_name": "Items",
+              "type_id": "[]string"
+            },
+            {
+              "go_name": "Counts",
+              "json_name": "Counts",
+              "type_id": "map[string]int64"
+            },
+            {
+              "go_name": "Done",
+              "json_name": "Done",
+              "type_id": "boolean"
+            },
+            {
+              "go_name": "Status",
+              "json_name": "Status",
+              "type_id": "string"
+            },
+            {
+              "go_name": "Tags",
+              "json_name": "Tags",
+              "type_id": "[]string"
+            }
+          ],
+          "fingerprint": "d164a1b40fbe764fe01035ab3093e2f6a6cbbade4160b6e60635d05fe836d415"
+        },
+        "map[string]int64": {
+          "id": "map[string]int64",
+          "language_name": "map\u003cstring,int64\u003e",
+          "kind": "map",
+          "elem": "int64",
+          "key": "string",
+          "fingerprint": "e1e336f42b47129f3af093e0bb2604c195825f7b3f104b498c3187be3b0a1941"
+        }
+      },
+      "entry": {
+        "input_var": "in",
+        "input": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowIn",
+        "output": "github.com/donutnomad/tenuto/internal/bizprobe.BizFlowOut"
+      },
+      "handler_abi_schema": "workflow/update-handler-abi/v1"
+    }
+  },
+  "events": [
+    {
+      "id": 1,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowStarted": {
+        "input": {
+          "ID": "cron"
+        },
+        "searchAttributes": null
+      }
+    },
+    {
+      "id": 2,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "reconfigure",
+        "updateId": "u1",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJRdHkiOiAxfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 4,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 3,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 5,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 3,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 6,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a1",
+        "activityType": "plan",
+        "input": {
+          "Amount": 0,
+          "ID": "cron",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 7,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "reconfigure",
+        "updateId": "u1",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "bnVsbA=="
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a1",
+        "scheduledEventId": 6,
+        "activityType": "plan",
+        "output": {
+          "Status": "sleep"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 10,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 11,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 9,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 12,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a2",
+        "activityType": "plan",
+        "input": {
+          "Amount": 0,
+          "ID": "cron",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 13,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "/0#t1",
+        "delayInput": {
+          "delay_ns": 60000000000
+        },
+        "delayMs": 60000
+      }
+    },
+    {
+      "id": 14,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a2",
+        "scheduledEventId": 12,
+        "activityType": "plan",
+        "output": {
+          "Status": "sleep"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 16,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 17,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 15,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 18,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "/1#t1",
+        "delayInput": {
+          "delay_ns": 60000000000
+        },
+        "delayMs": 60000
+      }
+    },
+    {
+      "id": 19,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "/0#t1",
+        "scheduledEventId": 13
+      }
+    },
+    {
+      "id": 20,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerFired": {
+        "timerId": "/1#t1",
+        "scheduledEventId": 18
+      }
+    },
+    {
+      "id": 21,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 22,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 21,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 23,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 21,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 24,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a3",
+        "activityType": "plan",
+        "input": {
+          "Amount": 0,
+          "ID": "cron",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 25,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a3",
+        "scheduledEventId": 24,
+        "activityType": "plan",
+        "output": {
+          "Status": "sleep"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 27,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 26,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 28,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 26,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 29,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "timerScheduled": {
+        "timerId": "/2#t1",
+        "delayInput": {
+          "delay_ns": 60000000000
+        },
+        "delayMs": 60000
+      }
+    },
+    {
+      "id": 30,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateAccepted": {
+        "name": "reconfigure",
+        "updateId": "u2",
+        "args": [
+          {
+            "encoding": "json/plain-v1",
+            "data": "eyJRdHkiOiAyfQ=="
+          }
+        ]
+      }
+    },
+    {
+      "id": 31,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 32,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 31,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 33,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 31,
+        "workerIdentity": "worker"
+      }
+    },
+    {
+      "id": 34,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowUpdateCompleted": {
+        "name": "reconfigure",
+        "updateId": "u2",
+        "outcome": {
+          "success": {
+            "encoding": "json/plain-v1",
+            "data": "bnVsbA=="
+          }
+        }
+      }
+    },
+    {
+      "id": 35,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityScheduled": {
+        "activityId": "#a4",
+        "activityType": "plan",
+        "input": {
+          "Amount": 0,
+          "ID": "cron",
+          "Need": 0,
+          "Regions": null
+        }
+      }
+    },
+    {
+      "id": 36,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "activityCompleted": {
+        "activityId": "#a4",
+        "scheduledEventId": 35,
+        "activityType": "plan",
+        "output": {
+          "Done": true
+        }
+      }
+    },
+    {
+      "id": 37,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskScheduled": {
+        "attempt": 1
+      }
+    },
+    {
+      "id": 38,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskStarted": {
+        "scheduledEventId": 37,
+        "workerIdentity": "worker",
+        "workerBuildId": "build"
+      }
+    },
+    {
+      "id": 39,
+      "timestamp": "2026-11-27T08:00:00Z",
+      "workflowTaskCompleted": {
+        "scheduledEventId": 37,
+        "workerIdentity": "worker"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "through": 4,
+      "committed": 3,
+      "commands": [
+        {
+          "ActivityID": "#a1",
+          "ActivityType": "plan",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "Amount": 0,
+            "ID": "cron",
+            "Need": 0,
+            "Regions": null
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "reconfigure",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u1",
+          "UpdateOutcome": {
+            "success": {
+              "data": "bnVsbA==",
+              "encoding": "json/plain-v1"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(plan),CompleteWorkflowUpdate(u1)"
+    },
+    {
+      "through": 10,
+      "committed": 3,
+      "commands": [
+        {
+          "ActivityID": "#a2",
+          "ActivityType": "plan",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "Amount": 0,
+            "ID": "cron",
+            "Need": 0,
+            "Regions": null
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 60000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "/0#t1",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(plan),ScheduleTimer(/0#t1)"
+    },
+    {
+      "through": 16,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 60000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "/1#t1",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleTimer(/1#t1)"
+    },
+    {
+      "through": 22,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "#a3",
+          "ActivityType": "plan",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "Amount": 0,
+            "ID": "cron",
+            "Need": 0,
+            "Regions": null
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleActivity(plan)"
+    },
+    {
+      "through": 27,
+      "committed": 2,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 60000000000,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "/2#t1",
+          "Type": "ScheduleTimer",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: ScheduleTimer(/2#t1)"
+    },
+    {
+      "through": 32,
+      "committed": 3,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "reconfigure",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflowUpdate",
+          "UpdateID": "u2",
+          "UpdateOutcome": {
+            "success": {
+              "data": "bnVsbA==",
+              "encoding": "json/plain-v1"
+            }
+          },
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        },
+        {
+          "ActivityID": "#a4",
+          "ActivityType": "plan",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": {
+            "Amount": 0,
+            "ID": "cron",
+            "Need": 0,
+            "Regions": null
+          },
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": null,
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 60000000000,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "ScheduleActivity",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "pending: CompleteWorkflowUpdate(u2),ScheduleActivity(plan)"
+    },
+    {
+      "through": 38,
+      "committed": 1,
+      "commands": [
+        {
+          "ActivityID": "",
+          "ActivityType": "",
+          "ChildID": "",
+          "Delay": 0,
+          "Details": null,
+          "Error": "",
+          "HeartbeatTimeout": 0,
+          "Input": null,
+          "MarkerID": "",
+          "MarkerName": "",
+          "Name": "",
+          "Output": {
+            "Amount": 2,
+            "Counts": null,
+            "List": null,
+            "N": 4,
+            "Text": ""
+          },
+          "ParentClosePolicy": "",
+          "RetryPolicy": null,
+          "ScheduleToCloseTimeout": 0,
+          "ScheduleToStartTimeout": 0,
+          "StartToCloseTimeout": 0,
+          "TaskQueue": "",
+          "TimerID": "",
+          "Type": "CompleteWorkflow",
+          "UpdateID": "",
+          "UpdateOutcome": null,
+          "WorkflowFailure": null,
+          "WorkflowType": ""
+        }
+      ],
+      "outcome": "{\"Amount\":2,\"Counts\":null,\"List\":null,\"N\":4,\"Text\":\"\"}"
+    }
+  ]
+}

@@ -19,6 +19,7 @@ import (
 // 测试策略:
 // - Happy Path: start 应答 202 与 pending 记录；get、list 读到同一条；cancel 应答 200 与 cancelled 记录，重复取消不变
 // - Error Case: 取消已结束的批量操作为 409
+// - Error Case: start 的请求体带不认识的字段时为 400 且不创建批量操作；其他端点忽略不认识的字段
 // ============================================
 
 func decodeBatchOperation(t *testing.T, body []byte) batch.Operation {
@@ -71,5 +72,43 @@ func TestRuntimeHTTPBatchLifecycle(t *testing.T) {
 	conflict := serveRuntimeHTTP(handler, http.MethodPost, runtimeapi.WorkflowRuntimeCancelBatchPath, `{"operation_id":"`+finished.ID+`"}`)
 	if conflict.Code != http.StatusConflict {
 		t.Fatalf("cancel-batch on a completed batch = %d %q, want 409", conflict.Code, conflict.Body.String())
+	}
+}
+
+// 批量操作按过滤条件作用于一批 Run：拼错的过滤字段被忽略会扩大作用范围，所以 start-batch 拒绝它。
+func TestRuntimeHTTPStartBatchRejectsUnknownFields(t *testing.T) {
+	queue := newRuntimeHTTPTestQueue()
+	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: queue, ActivityRouter: queue.activities()})
+	t.Cleanup(server.Stop)
+	handler := NewRuntimeHTTPHandler(server)
+	total := func() int {
+		t.Helper()
+		// list-batches 带一个不认识的字段：其他端点照常受理。
+		listed := serveRuntimeHTTP(handler, http.MethodPost, runtimeapi.WorkflowRuntimeListBatchesPath, `{"namespace":"default","unknown":1}`)
+		var list batches.ListResult
+		if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &list) != nil {
+			t.Fatalf("list-batches = %d %q", listed.Code, listed.Body.String())
+		}
+		return list.Total
+	}
+
+	for _, body := range []string{
+		`{"req":{"type":"terminate","filter":{"workflow_type":"wf"},"reason":"cleanup"}}`,
+		`{"req":{"type":"terminate","filter":{"workflow_id":"wf-1"},"reasons":"cleanup"}}`,
+	} {
+		if response := serveRuntimeHTTP(handler, http.MethodPost, runtimeapi.WorkflowRuntimeStartBatchPath, body); response.Code != http.StatusBadRequest {
+			t.Fatalf("start-batch %s = %d %q, want 400", body, response.Code, response.Body.String())
+		}
+	}
+	if n := total(); n != 0 {
+		t.Fatalf("%d batch operations created by rejected requests", n)
+	}
+	accepted := serveRuntimeHTTP(handler, http.MethodPost, runtimeapi.WorkflowRuntimeStartBatchPath,
+		`{"req":{"type":"terminate","filter":{"workflow_id":"wf-1","include_terminal":true},"reason":"cleanup"}}`)
+	if accepted.Code != http.StatusAccepted {
+		t.Fatalf("start-batch with known fields = %d %q, want 202", accepted.Code, accepted.Body.String())
+	}
+	if n := total(); n != 1 {
+		t.Fatalf("batch operations = %d, want 1", n)
 	}
 }

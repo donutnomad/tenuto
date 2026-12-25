@@ -55,7 +55,8 @@ func (s *Server) UpsertSearchAttributes(ctx context.Context, namespace, workflow
 }
 
 // SignalWorkflow 向 Run 发送 Signal，返回 WorkflowSignaled 的事件 ID。requestID 非空时同一个 Run 上同一个
-// requestID 只记一条 WorkflowSignaled，重发的请求返回第一次记下的事件 ID；为空时不去重。
+// requestID 只记一条 WorkflowSignaled，重发的请求返回第一次记下的事件 ID（Run 已结束时也一样）；为空时不去重。
+// runID 为空时寻址此刻的 current Run。
 func (s *Server) SignalWorkflow(ctx context.Context, namespace, workflowID, runID, name, requestID string, input map[string]any) (int64, error) {
 	if err := execution.ValidateRequestID(requestID); err != nil {
 		return 0, err
@@ -69,13 +70,8 @@ func (s *Server) SignalWorkflow(ctx context.Context, namespace, workflowID, runI
 	if runID == "" && workflowID == "" {
 		return 0, protocol.InvalidRequestf("workflow run id is empty")
 	}
-	// 给了 runID 时在 lease 外校验 Run 未结束。只给 workflowID 时 current 在 lease 内解析，终态判定用
-	// run.Status（RunInTx 内不重入 mgr.GetEvents/Update，避免死锁），EnsureWorkflowTaskScheduled 不为终态 Run 调度。
-	if runID != "" {
-		if err := s.validateInteraction(namespace, workflowID, runID, name); err != nil {
-			return 0, err
-		}
-	}
+	// Run 是否已结束由 RecordSignal 在事务内判定：先按 requestID 去重，已结束的 Run 上重发仍返回第一次的事件。
+	// EnsureWorkflowTaskScheduled 不为终态 Run 调度。
 	var eventID int64
 	err := s.withWorkflowLease(ctx, namespace, workflowID, runID, func(tx execution.ExecutionTx, current *execution.Run) (LeaseAction, error) {
 		eventID = 0 // fn 可能被重放：上一次尝试的结果作废。

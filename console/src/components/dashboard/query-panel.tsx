@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Loader2, Play, Send, Trash2 } from "lucide-react"
-import { api } from "@/lib/api"
+import { api, RawJSON } from "@/lib/api"
 import {
   addQueryHistory,
   discoverQueryNames,
@@ -101,7 +101,7 @@ function QueryPanelSession({ namespace, runID, programJSON }: QueryPanelProps) {
     const requestRunID = runID
     setLoading(true)
     try {
-      const outcome = queryOutcome(await api.queryWorkflow(namespace, requestRunID, normalizedName, validation.value))
+      const outcome = queryOutcome(await api.queryWorkflow(namespace, requestRunID, normalizedName, new RawJSON(inputText.trim() || "{}")))
       if (!active.current) return
       if ("error" in outcome) setRequestError(outcome.error)
       setHistory((current) => addQueryHistory(

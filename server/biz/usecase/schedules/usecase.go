@@ -101,46 +101,47 @@ func (u *UseCase) List(filter ListFilter) (ListResult, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	offset := filter.Offset
-	if offset > total {
-		offset = total
-	}
-	end := offset + limit
-	if end > total {
-		end = total
-	}
-	return ListResult{Items: items[offset:end], Total: total}, nil
+	offset := min(max(filter.Offset, 0), total)
+	return ListResult{Items: items[offset : offset+min(limit, total-offset)], Total: total}, nil
 }
 
-// Trigger 立即触发一次，同样遵守 Overlap Policy：SKIP 下上一次触发的 Run 仍在运行时返回 schedule.ErrOverlapSkipped。
+// Trigger 立即触发一次，同样遵守 Overlap Policy：SKIP 下上一次启动的执行链仍在运行时返回 schedule.ErrOverlapSkipped。
 // 与 Temporal 的 TriggerImmediately 一致，手动触发不改变 NextRunAt：积压的到期点照常按 catchup window 补触发。
 // Workflow ID 取触发时刻（秒级），同一秒内重复触发（含并发的两次）返回同一个 Run，不重复记录。返回启动的 Run 的
 // Workflow ID 与 Run ID。
+//
+// 启动与记录在一个事务里提交。与另一次启动并发时记录的比较失败，这里重读记录、重新判定 Overlap Policy；连续
+// triggerAttempts 次都被抢先时返回 schedule.ErrConcurrentUpdate。
 func (u *UseCase) Trigger(ctx context.Context, namespace, scheduleID string) (workflowID, runID string, err error) {
 	namespace = protocol.NormalizeNamespace(namespace)
-	entity, err := u.Get(namespace, scheduleID)
-	if err != nil {
-		return "", "", err
+	for range triggerAttempts {
+		var entity *schedule.Schedule
+		entity, err = u.Get(namespace, scheduleID)
+		if err != nil {
+			return "", "", err
+		}
+		allows, readErr := u.overlapAllowsStart(entity)
+		if readErr != nil {
+			return "", "", readErr
+		}
+		if !allows {
+			return "", "", fmt.Errorf("%w: schedule %s/%s last run %s", schedule.ErrOverlapSkipped, namespace, scheduleID, entity.LastRunID)
+		}
+		now := u.clock.Now()
+		workflowID = entity.RunWorkflowID(now)
+		runID, err = u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, workflowID, entity.Input, entity.RunSearchAttributes(now), entity.NewStart(workflowID, now))
+		if err == nil {
+			return workflowID, runID, nil
+		}
+		if !errors.Is(err, execution.ErrScheduleStartConflict) {
+			return "", "", err
+		}
 	}
-	if !u.overlapAllowsStart(entity) {
-		return "", "", fmt.Errorf("%w: schedule %s/%s last run %s", schedule.ErrOverlapSkipped, namespace, scheduleID, entity.LastRunID)
-	}
-	now := u.clock.Now()
-	workflowID = entity.RunWorkflowID(now)
-	runID, err = u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, workflowID, entity.Input, entity.RunSearchAttributes(now))
-	if err != nil {
-		return "", "", err
-	}
-	if runID == entity.LastRunID {
-		return workflowID, runID, nil
-	}
-	entity.RecordRun(runID, now)
-	entity.Touch(now)
-	if err := u.repo.UpdateSchedule(entity); err != nil {
-		u.logger.Error("schedule triggered but updating its last run failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "run_id", runID, "err", err)
-	}
-	return workflowID, runID, nil
+	return "", "", fmt.Errorf("%w: %w", schedule.ErrConcurrentUpdate, err)
 }
+
+// triggerAttempts 是一次手动触发在记录被抢先时的尝试次数。
+const triggerAttempts = 3
 
 // FireDue 扫描到期的 Schedule 并逐一触发；入口和循环内均检查 ctx。
 func (u *UseCase) FireDue(ctx context.Context) {
@@ -168,11 +169,14 @@ const FireBatchSize = 100
 //  1. SkipUnstartable 跳过超出 catchup window 的到期点（计入 MissedCatchupWindow）与超出 MaxBufferSize 的较早到期点
 //     （计入 BufferDropped），CAS 推进 NextRunAt 后保存计数。
 //  2. 从 NextRunAt 起逐个处理不晚于 now 的到期点（每轮最多 FireBatchSize 个）：Overlap Policy 检查 → 以到期点的
-//     Workflow ID 启动 Run → CAS 把 NextRunAt 推进到这个到期点的下一个 cron 时刻 → 记录 LastRun。
+//     Workflow ID 启动 Run，同一个事务记录这次启动 → CAS 把 NextRunAt 推进到这个到期点的下一个 cron 时刻。
+//
+// SKIP 的互斥由启动事务里的比较保证：记录仍是 Overlap Policy 检查时读到的上一次启动，Run 才创建。手动触发、到期触发与
+// 多个实例之间同样成立。
 //
 // 先启动再推进：两步之间进程退出时 NextRunAt 仍是这次到期点，下一轮扫描以同一个 Workflow ID 重新启动。Cron 启动按
 // Workflow ID 去重（见 Firer.StartWorkflowForCron），重新启动返回已启动的 Run，不会重复执行；多个实例同时触发同一个
-// 到期点时同样只启动一个 Run，CAS 胜出的实例记录它。启动失败的处理见 startFailed：暂时性错误按退避重试，最多
+// 到期点时同样只启动一个 Run。启动失败的处理见 startFailed：暂时性错误按退避重试，最多
 // schedule.StartRetryTimeout，配置错误立即丢弃；退避期间每轮扫描仍执行第 1 步。
 func (u *UseCase) fire(ctx context.Context, entity *schedule.Schedule) {
 	now := u.clock.Now()
@@ -199,7 +203,7 @@ func (u *UseCase) fire(ctx context.Context, entity *schedule.Schedule) {
 	}
 }
 
-// fireAt 处理到期点 NextRunAt，返回 false 表示这一轮不再继续（启动失败后等待重试，或 CAS 被抢先）。
+// fireAt 处理到期点 NextRunAt，返回 false 表示这一轮不再继续（启动失败后等待重试，或 CAS、启动记录被抢先）。
 func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now time.Time) bool {
 	fireTime := *entity.NextRunAt
 	// 启动重试状态随 Schedule 落库（StartRetryFor），leader 切换或进程重启后接着原来的退避计时。
@@ -207,13 +211,23 @@ func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now tim
 	if attempts > 0 && now.Before(nextAttempt) {
 		return false
 	}
-	if !u.overlapAllowsStart(entity) {
-		u.logger.Info("schedule driver: last run is still running or its status is unknown, skipping", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339), "last_run_id", entity.LastRunID, "overlap_policy", entity.OverlapPolicy)
+	allows, err := u.overlapAllowsStart(entity)
+	if err != nil {
+		// 这个到期点能否启动还不知道，与启动失败一样保留到期点、退避重试。
+		return u.startFailed(entity, attempts, now, err)
+	}
+	if !allows {
+		u.logger.Info("schedule driver: last run is still running, skipping", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339), "last_run_id", entity.LastRunID, "overlap_policy", entity.OverlapPolicy)
 		return u.casNextRunAt(entity, entity.AdvanceNextRunAt(fireTime, now))
 	}
 
 	// 触发 workflow（标记 Initiator=Cron），Workflow ID 取这次的到期点
-	runID, err := u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, entity.RunWorkflowID(fireTime), entity.Input, entity.RunSearchAttributes(fireTime))
+	start := entity.NewStart(entity.RunWorkflowID(fireTime), now)
+	runID, err := u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, start.WorkflowID, entity.Input, entity.RunSearchAttributes(fireTime), start)
+	if errors.Is(err, execution.ErrScheduleStartConflict) {
+		u.logger.Info("schedule driver: the schedule recorded another start, checking again on the next scan", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339))
+		return false
+	}
 	if errors.Is(err, execution.ErrCurrentRunConflict) {
 		u.logger.Info("schedule driver: run for this fire time is already running", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339))
 		return u.casNextRunAt(entity, entity.AdvanceNextRunAt(fireTime, now))
@@ -224,21 +238,23 @@ func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now tim
 		}
 		return u.startFailed(entity, attempts, now, err)
 	}
-	return u.recordStarted(entity, fireTime, runID, now)
+	start.RunID = runID
+	return u.advanceStarted(entity, start, fireTime, now)
 }
 
-// recordStarted 在到期点 fireTime 的 Run runID 已启动后 CAS 推进 NextRunAt 并记录 LastRun，返回 false 表示 CAS 被抢先。
-func (u *UseCase) recordStarted(entity *schedule.Schedule, fireTime time.Time, runID string, now time.Time) bool {
-	// CAS 失败说明另一个实例已推进这次到期点，由它记录 Run
+// advanceStarted 在到期点 fireTime 的 Run 已启动（启动记录随启动写入）后 CAS 推进 NextRunAt，返回 false 表示 CAS 被抢先。
+func (u *UseCase) advanceStarted(entity *schedule.Schedule, start execution.ScheduleStart, fireTime, now time.Time) bool {
+	// 同一轮扫描里下一个到期点在这次启动之上判定与比较
+	entity.NoteStart(start)
 	if !u.casNextRunAt(entity, entity.AdvanceNextRunAt(fireTime, now)) {
 		return false
 	}
-	// 记录 LastRunAt/LastRunID/RunCount 并清除重试状态（失败无害，NextRunAt 已通过 CAS 推进，旧的重试状态不再匹配）
-	entity.RecordRun(runID, now)
-	entity.ClearStartRetry()
-	entity.Touch(now)
-	if err := u.repo.UpdateSchedule(entity); err != nil {
-		u.logger.Warn("schedule driver: update last run failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
+	// 清除重试状态（失败无害，NextRunAt 已通过 CAS 推进，旧的重试状态不再匹配）
+	if entity.StartRetryFireTime != nil {
+		entity.ClearStartRetry()
+		if err := u.repo.UpdateSchedule(entity); err != nil {
+			u.logger.Warn("schedule driver: clear start retry state failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
+		}
 	}
 	return true
 }
@@ -274,7 +290,7 @@ func (u *UseCase) startFailed(entity *schedule.Schedule, attempts int, now time.
 		return false
 	}
 	// 启动可能已经提交，只是提交之后入队失败或应答丢失：丢弃之前按到期点的 Workflow ID（即 requestID）确认一次，
-	// 已启动时按启动成功记录。确认本身失败时照常丢弃。
+	// 已启动时按启动成功推进。确认本身失败时照常丢弃。
 	runID, lookupErr := u.firer.CronRunStarted(entity.Namespace, entity.RunWorkflowID(fireTime))
 	if lookupErr != nil {
 		u.logger.Warn("schedule driver: check whether the failed start took effect failed", "namespace", entity.Namespace, "schedule_id", entity.ID,
@@ -283,7 +299,9 @@ func (u *UseCase) startFailed(entity *schedule.Schedule, attempts int, now time.
 	if runID != "" {
 		u.logger.Warn("schedule driver: start workflow returned an error but the run was started", "namespace", entity.Namespace, "schedule_id", entity.ID,
 			"fire_time", fireTime.UTC().Format(time.RFC3339), "run_id", runID, "err", err)
-		return u.recordStarted(entity, fireTime, runID, now)
+		start := entity.NewStart(entity.RunWorkflowID(fireTime), now)
+		start.RunID = runID
+		return u.advanceStarted(entity, start, fireTime, now)
 	}
 	u.logger.Error("schedule driver: start workflow failed, dropping this fire time", "namespace", entity.Namespace, "schedule_id", entity.ID,
 		"fire_time", fireTime.UTC().Format(time.RFC3339), "attempts", attempts, "config_error", configErr, "err", err)
@@ -297,17 +315,31 @@ func (u *UseCase) startFailed(entity *schedule.Schedule, attempts int, now time.
 	return true
 }
 
-// overlapAllowsStart 按 Overlap Policy 判定能否启动：需要时读取上一次触发所在 Workflow ID 的 current Run，规则见
-// schedule.(*Schedule).AllowsStart。
-func (u *UseCase) overlapAllowsStart(entity *schedule.Schedule) bool {
+// overlapAllowsStart 按 Overlap Policy 判定能否启动：需要时读取上一次启动的执行链，按 LastWorkflowID 与 LastRunID
+// 各读一次，规则见 schedule.(*Schedule).AllowsStart。按 Workflow ID 读不受保留期回收较早几代的影响；按 Run ID 读覆盖
+// LastWorkflowID 为空或落后于 LastRunID 的记录（升级前写下的行）。
+// 状态读取失败时返回错误，这次触发留给重试。
+func (u *UseCase) overlapAllowsStart(entity *schedule.Schedule) (bool, error) {
 	if !entity.ChecksPreviousRun() {
-		return true
+		return true, nil
 	}
-	status, err := u.firer.CurrentRunStatus(entity.LastRunID)
-	if err != nil && !errors.Is(err, execution.ErrRunNotFound) {
-		u.logger.Warn("schedule driver: read last run failed", "namespace", entity.Namespace, "schedule_id", entity.ID, "err", err)
+	if entity.LastWorkflowID != "" {
+		if allows, err := entity.AllowsStart(u.firer.WorkflowRunStatus(entity.Namespace, entity.LastWorkflowID)); err != nil || !allows {
+			return false, wrapReadLastRun(err)
+		}
 	}
-	return entity.AllowsStart(status, err)
+	if entity.LastRunID == "" {
+		return true, nil
+	}
+	allows, err := entity.AllowsStart(u.firer.CurrentRunStatus(entity.LastRunID))
+	return allows, wrapReadLastRun(err)
+}
+
+func wrapReadLastRun(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("read the status of the last run: %w", err)
 }
 
 // casNextRunAt 以 previous 为比较值落库 entity 已推进的 NextRunAt，返回 false 表示被抢占或出错。

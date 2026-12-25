@@ -1,0 +1,485 @@
+{
+  "type": "OpFuncMaps",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "handlers": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "double"
+                    }
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "return": {
+                            "*": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "2"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "params": [
+                        [
+                          "n",
+                          "int"
+                        ]
+                      ],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "next"
+                    }
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "return": {
+                            "+": [
+                              {
+                                "var": "n"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "1"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "params": [
+                        [
+                          "n",
+                          "int"
+                        ]
+                      ],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "func\u003c(int)-\u003eint\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "name": {
+            "literal": {
+              "type": "string",
+              "value": "double"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "5"
+                  }
+                }
+              ],
+              "fn": {
+                "map.value": [
+                  {
+                    "var": "handlers"
+                  },
+                  {
+                    "var": "name"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "next": {
+            "map.value": [
+              {
+                "var": "handlers"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "next"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "missing",
+            "ok"
+          ],
+          {
+            "map.get": [
+              {
+                "var": "handlers"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "none"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "let": {
+          "groups": {
+            "map": {
+              "entries": [],
+              "type": [
+                "string",
+                "array\u003cint\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "g": {
+            "map.value": [
+              {
+                "var": "groups"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "x"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "g"
+            },
+            {
+              "literal": {
+                "type": "int",
+                "value": "1"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "g"
+            },
+            {
+              "literal": {
+                "type": "int",
+                "value": "2"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "groups"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "x"
+              }
+            },
+            {
+              "var": "g"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "nested": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  },
+                  {
+                    "map": {
+                      "entries": [
+                        [
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "y"
+                            }
+                          },
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "4"
+                            }
+                          }
+                        ]
+                      ],
+                      "type": [
+                        "string",
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "map\u003cstring,int\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "inner": {
+            "map.value": [
+              {
+                "var": "nested"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "x"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "array": {
+                      "elem": "int",
+                      "items": [
+                        {
+                          "var": "a"
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "literal": {
+                                  "type": "int",
+                                  "value": "1"
+                                }
+                              }
+                            ],
+                            "fn": {
+                              "var": "next"
+                            }
+                          }
+                        },
+                        {
+                          "arr.len": [
+                            {
+                              "map.value": [
+                                {
+                                  "var": "groups"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "x"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "inner"
+                            },
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "y"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "==": [
+                                {
+                                  "var": "missing"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "null",
+                                    "value": null
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "var": "ok"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "c6bc6052ec7c3ad9bd6e4af5a4c38304873ce29616f9a7dd9d3224f66cb9eb02"
+      },
+      "map[string][]int": {
+        "id": "map[string][]int",
+        "language_name": "map\u003cstring,array\u003cint\u003e\u003e",
+        "kind": "map",
+        "elem": "[]int",
+        "key": "string",
+        "fingerprint": "4f63d266b6e15098e21073fd21f14b64ca6a01a57cbc52ad5cf8e1f1d50ef05d"
+      },
+      "map[string]int": {
+        "id": "map[string]int",
+        "language_name": "map\u003cstring,int\u003e",
+        "kind": "map",
+        "elem": "int",
+        "key": "string",
+        "fingerprint": "87fafcfc26acfdb54d9a93bd8a055cfb5fec78047bfae1b944a90cae1ec6e85a"
+      },
+      "map[string]map[string]int": {
+        "id": "map[string]map[string]int",
+        "language_name": "map\u003cstring,map\u003cstring,int\u003e\u003e",
+        "kind": "map",
+        "elem": "map[string]int",
+        "key": "string",
+        "fingerprint": "12a5e47b8b1fab3587e20869ed3eee9c09b2204cf3f8f8a6ac53df95d167743d"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

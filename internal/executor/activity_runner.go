@@ -259,7 +259,9 @@ func canceledFailure(err error) protocol.Failure {
 func activityFailure(err error) protocol.Failure {
 	failure, encodeErr := apperror.Encode(err, apperror.JSONEncoder)
 	if encodeErr != nil {
-		return protocol.Failure{Message: err.Error()}
+		// 有 detail 编码不了（超过单个载荷上限，或 JSON 不能表示）：去掉 details 与 cause，保留决定重试的 Type 与 NonRetryable。
+		failure, _ = apperror.Encode(err, func(any) (protocol.Payload, error) { return protocol.Payload{}, nil })
+		failure.Details, failure.Cause = nil, nil
 	}
 	return failure
 }

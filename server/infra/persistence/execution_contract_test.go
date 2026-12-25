@@ -67,3 +67,7 @@ func TestGormStickySessionContract(t *testing.T) {
 func TestGormBufferedEventsContract(t *testing.T) {
 	executiontest.BufferedEventsContract(t, newContractManager)
 }
+
+func TestGormRunDiagnosticsContract(t *testing.T) {
+	executiontest.RunDiagnosticsContract(t, newContractManager)
+}

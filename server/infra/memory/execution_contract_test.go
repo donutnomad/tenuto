@@ -75,3 +75,7 @@ func TestMemoryStickySessionContract(t *testing.T) {
 func TestMemoryBufferedEventsContract(t *testing.T) {
 	executiontest.BufferedEventsContract(t, newContractManager)
 }
+
+func TestMemoryRunDiagnosticsContract(t *testing.T) {
+	executiontest.RunDiagnosticsContract(t, newContractManager)
+}

@@ -231,6 +231,7 @@ type WorkflowRuntimeListBatchesRequest struct {
 
 type WorkflowRuntimeResetRequest struct {
 	Namespace           string   `json:"namespace,omitempty"`
+	WorkflowID          string   `json:"workflow_id,omitempty"`
 	RunID               string   `json:"run_id"`
 	Reason              string   `json:"reason,omitempty"`
 	ResetType           string   `json:"reset_type,omitempty"`
@@ -243,6 +244,7 @@ type WorkflowRuntimeResetRequest struct {
 // WorkflowRuntimeResetActivityRequest 按 ActivityID 寻址 Run 里一个未关闭的 Activity。
 type WorkflowRuntimeResetActivityRequest struct {
 	Namespace      string `json:"namespace,omitempty"`
+	WorkflowID     string `json:"workflow_id,omitempty"`
 	RunID          string `json:"run_id"`
 	ActivityID     string `json:"activity_id"`
 	ResetHeartbeat bool   `json:"reset_heartbeat,omitempty"`
@@ -267,9 +269,10 @@ type WorkflowRuntimeSignalResponse struct {
 }
 
 type WorkflowRuntimeSetRunPolicyRequest struct {
-	Namespace string `json:"namespace"`
-	RunID     string `json:"run_id"`
-	Policy    string `json:"policy"`
+	Namespace  string `json:"namespace"`
+	WorkflowID string `json:"workflow_id,omitempty"`
+	RunID      string `json:"run_id"`
+	Policy     string `json:"policy"`
 }
 
 type WorkflowRuntimeSetWorkerTargetRequest struct {

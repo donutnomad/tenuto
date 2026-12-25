@@ -136,6 +136,7 @@ var Cases = []Case{
 	{SemNamedConversions, []string{`{"Lines": [{"SKU": "a", "Status": "paid"}, {"SKU": "b", "Status": "pending"}, {"SKU": "c", "Status": "paid"}]}`}},
 	{SemHelperRewrites, []string{`{"action":"approve"}`, `{"urgent":true}`}},
 	{SemDurationMap, []string{`{}`}},
+	{SemDurations, []string{`{}`, `{"Wait": 1500000000, "Waits": [1, 2], "ByName": {"x": 7}}`}},
 	{SemSwitchInitTerminating, []string{`{"kind":"a"}`, `{"kind":"z"}`}},
 	{SemSwitchInitTerminatingMain, []string{`{"kind":"a"}`}},
 	// 业务写法（biz.go、named.go）
@@ -176,4 +177,25 @@ var Cases = []Case{
 	{BizNamedSliceRangeInput, []string{`{"Tags": ["a", "b"]}`}},
 	{BizIsoFuncVar, []string{bizOrderInput}},
 	{BizIsoFloatDivZero, []string{`{"F": 2}`}},
+	// 求值次序、作用域、指针形参、error 身份与 any 容器（operands.go）
+	{OpCompound, []string{`{}`}},
+	{OpAppendOrder, []string{`{}`}},
+	{OpCopyTargets, []string{`{}`}},
+	{OpDeferBuiltins, []string{`{}`}},
+	{OpScopes, []string{`{}`}},
+	{OpFuncMaps, []string{`{}`}},
+	{OpByteRune, []string{`{}`}},
+	{OpPointerParams, []string{`{}`}},
+	{OpPointerClosures, []string{`{}`}},
+	{OpErrorIdentity, []string{`{}`}},
+	{OpAnyContainers, []string{`{}`}},
+	{OpByteSlices, []string{`{}`, `{"Raw": "AQID", "Hash": [9, 8], "List": ["/w==", [1], null], "Named": {"k": "AA=="}}`}},
+	{OpErrorContainers, []string{`{}`}},
+	// 同一语句里的读取与调用、重新声明的同名变量（evalorder.go）
+	{OrdStatements, []string{`{}`}},
+	{OrdConditions, []string{`{}`}},
+	{OrdLiteralFields, []string{`{}`}},
+	{OrdLoopVariables, []string{`{}`}},
+	{OrdLateShadow, []string{`{}`, `{"a": 1}`}},
+	{OrdDurationByAttempt, []string{`{}`}},
 }

@@ -58,6 +58,8 @@ c, err := client.Dial(client.Options{
 
 Server 副本滚动重启、网关切换时，请求会遇到连接被拒绝、连接中断或网关的 502/503/504；Server 依赖的 MySQL 或任务队列暂时不可用（连接数打满、锁等待超时、死锁、连接中断、分区换主）时，Server 对可以重发的调用应答 503（带 `Retry-After`），对重发会再执行一次的调用应答 502。SDK 在传输层的同一个位置重试这些瞬时错误，与 Temporal Go SDK 的 gRPC 重试一致：指数退避（200ms 起，每次翻倍，最长 10s）加 ±20% 抖动；`ctx` 有 deadline 时重试到 deadline 为止，没有 deadline 时从第一次失败起重试 1 分钟，之后返回最后一次的错误。429 以外的 4xx 与 500 是确定的结果，不重试。
 
+SDK 的请求都是 POST。网关用 301 / 302 / 303 重定向（例如认证代理跳到登录页）时请求体丢失，SDK 返回错误 `request was redirected to ... so its body never reached the server`；307 / 308 保留方法与请求体，照常处理。不带返回体的调用（Signal、Cancel、Terminate 等）收到非 JSON 的 2xx 应答时同样返回错误。
+
 ```go
 c, err := client.Dial(client.Options{
     HostPort: "tenuto-server:7400",
@@ -73,15 +75,16 @@ c, err := client.Dial(client.Options{
 | 失败 | 可以重发的调用 | 重发会再执行一次的调用 |
 | --- | --- | --- |
 | 连接没有建立（拒绝连接、DNS 解析失败） | 重试 | 重试 |
+| HTTP/2 的 `REFUSED_STREAM`、对端声明没有处理这个请求的 `GOAWAY` | 重试 | 重试 |
 | HTTP 429、503 | 重试 | 重试 |
-| 连接中断、读应答中断、HTTP 502、504 | 重试 | 不重试，错误返回给调用方 |
+| 连接中断、读应答中断、HTTP/2 的其他流重置与带着在途请求关闭连接的 `GOAWAY`、HTTP 502、504 | 重试 | 不重试，错误返回给调用方 |
 
 请求可能已经被 Server 处理的失败只对可以重发的调用重试。各调用的归类：
 
 | 调用 | 归类 | 原因 |
 | --- | --- | --- |
 | `ExecuteWorkflow` | 可以重发 | SDK 为每次调用生成 request ID（`ID` 为空时同时生成 Workflow ID），Server 认出重发的启动，返回这次启动开启的 Run 链的 current Run（失败重试、Continue-As-New 之后是接替的 Run），链已经结束也一样 |
-| `SignalWorkflow`、`SignalWithStartWorkflow` 及其 `WithOptions` 版本 | 可以重发 | SDK 为每次调用生成 request ID（`WithOptions` 版本可以由调用方给出），同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
+| `SignalWorkflow`、`SignalWithStartWorkflow` 及其 `WithOptions` 版本 | 可以重发 | SDK 为每次调用生成 request ID（`WithOptions` 版本可以由调用方给出），同一个 Run 上同一个 request ID 只记一条 `WorkflowSignaled`；`SignalWorkflow` 的重发到达时 Run 已结束也返回成功；`SignalWithStartWorkflow` 的重发在第一次启动的 Run 已结束时返回那个 Run，不启动新 Run |
 | `UpdateWorkflow`、`UpdateWithStartWorkflow`、Update 句柄的 `Get` | 可以重发 | `UpdateID` 为空时 SDK 生成，Server 在一个 Run 内按 Update ID 去重；只带 Workflow ID 的重发在 Continue-As-New 之后落到新 Run 时会再执行一次，见 [Update ID 的去重范围](/develop/updates#update-id-的去重范围) |
 | `CancelWorkflow` | 可以重发 | 已请求过取消时返回成功 |
 | `TerminateWorkflow`、Schedule 的 `Delete` | 可以重发 | 效果相同；第一次的应答丢失时，重发报告 Run 已结束（`ErrInvalidArgument`）或 Schedule 不存在（`ErrNotFound`） |
@@ -95,6 +98,10 @@ c, err := client.Dial(client.Options{
 「再执行一次」的调用遇到连接中断、502、504 时，调用方先读状态（`ListWorkflow`、`List`、`ListBatchOperations`）确认第一次是否生效，再决定是否重发。Schedule 的 `Trigger` 的应答带启动的 Workflow ID 与 Run ID，触发生效之后不再发其他请求，所以它返回的错误都来自触发请求本身。
 
 Worker 的长轮询、任务上报（完成、失败、心跳）都由 task token 定界，按可以重发的调用重试。重试用尽后轮询循环再按 100ms 起、最长 10s 的指数退避重新轮询：一段连续失败只在开始时记一条 WARN（其后的失败记 DEBUG），恢复时记一条 INFO。
+
+连接可能已经失效而没有关闭（负载均衡后面的副本断电、防火墙丢掉连接表项），操作系统要十几分钟才报告它断开。可以重发的请求因此有应答上限，到期后换一条连接重发：长轮询是 Server 的等待时长加 15 秒，其余是 75 秒，Worker 的路由心跳是一个心跳间隔。Activity 的结果与心跳过了期限就不再被接受，它们更早重发，间隔逐次加倍，同时继续等已经发出的请求，先到的应答生效：结果从上报期限的 1/6（至少 2 秒）开始，心跳从 `HeartbeatTimeout` 的 1/10（至少 0.5 秒）开始。重发会再执行一次的调用没有上限，一直等到 `ctx` 结束，给它们设置 deadline。任何请求等到期限仍没有应答时，客户端同时关闭空闲连接，之后的请求使用新连接。
+
+`Dial` 自建的 HTTP 客户端最多保留 256 条空闲连接（空闲 90 秒关闭）；经 HTTP/2 访问时，30 秒没有收到数据就发 ping，15 秒没有应答则关闭连接。自己传 `HTTPClient` 时按 Worker 的并发数设置 `MaxIdleConnsPerHost`：缺省值 2 让并发的 Worker 几乎每个请求都新建连接。
 
 ## 启动 Workflow 并等待结果
 
@@ -161,8 +168,8 @@ var progress Progress
 err = value.Get(&progress)
 ```
 
-- `runID` 为空时作用于 Workflow ID 的当前 Run。Signal 参数是 JSON 对象，可以为 `nil`；向已结束的 Run 发 Signal 返回 `ErrInvalidArgument`。每次调用带一个 SDK 生成的 request ID，重试的重发在同一个 Run 上只记一条 Signal；应用代码自己再调用一次是另一个 Signal。
-- 跨调用去重（MQ 重投的消息）用 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`，在 `RequestID` 里给稳定的业务键：同一个 Run 上同一个 `RequestID` 只记一条 Signal，重复的调用返回成功。`RequestID` 至多 128 字节的合法 UTF-8，不合法时调用在发送前返回错误。去重范围（一个 Run，不跨 Continue-As-New，已结束的 Run 返回 `ErrInvalidArgument`）见 [MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)。
+- `runID` 为空时作用于 Workflow ID 的当前 Run。Signal 参数是 JSON 对象，可以为 `nil`；向已结束的 Run 发新的 Signal 返回 `ErrInvalidArgument`。每次调用带一个 SDK 生成的 request ID，重试的重发在同一个 Run 上只记一条 Signal；应用代码自己再调用一次是另一个 Signal。
+- 跨调用去重（MQ 重投的消息）用 `SignalWorkflowWithOptions` 与 `SignalWithStartWorkflowWithOptions`，在 `RequestID` 里给稳定的业务键：同一个 Run 上同一个 `RequestID` 只记一条 Signal，重复的调用返回成功。`RequestID` 至多 128 字节的合法 UTF-8，不合法时调用在发送前返回错误。去重范围（一个 Run，不跨 Continue-As-New，Run 结束后仍然有效）见 [MQ 消费者的幂等 Signal](/develop/signals#mq-消费者的幂等-signal)。
 
 ```go
 err := c.SignalWorkflowWithOptions(ctx, client.SignalWorkflowOptions{

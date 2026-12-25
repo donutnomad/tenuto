@@ -111,10 +111,11 @@ func errResult(msg string) any {
 	return toJSValue(map[string]any{"error": msg})
 }
 
+// toJSValue 把应答交给 JS 时保持 JSON 文本：JS 端按原文解析，超过 2^53 的整数保持原值。
 func toJSValue(v any) any {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return js.ValueOf(fmt.Sprintf(`{"error":"marshal: %s"}`, err.Error()))
 	}
-	return js.Global().Get("JSON").Call("parse", string(b))
+	return js.ValueOf(string(b))
 }

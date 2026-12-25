@@ -506,8 +506,8 @@ func (w *Worker) HandleWorkflowTask(ctx context.Context, lease protocol.TaskLeas
 	w.finishWorkflowLease(ctx, lease, result.ReportErr)
 }
 
-// HandleActivityTask 处理一个已租到的 Activity Task。Server 记录 attempt started 后立即确认租约，
-// 再执行并上报结果；Server 判定不执行的任务确认丢弃，开始之前出错的任务退回租约。
+// HandleActivityTask 处理一个已租到的 Activity Task。Server 记录 attempt started 后确认租约，确认与 Activity 函数
+// 并行：attempt 的超时已经开始计时，确认不通时函数照常执行并上报结果，返回之前等确认结束；Server 判定不执行的任务确认丢弃，开始之前出错的任务退回租约。
 // 因 Worker 停止而结束的 attempt 交还 Server（outcome released），心跳带回取消请求后结束的
 // attempt 不上报（outcome cancelled）。
 func (w *Worker) HandleActivityTask(ctx context.Context, lease protocol.TaskLease) {
@@ -527,9 +527,11 @@ func (w *Worker) HandleActivityTask(ctx context.Context, lease protocol.TaskLeas
 		tenutotel.FinishSpan(span, observation.err)
 	}()
 	acked := false
+	var ack sync.WaitGroup
+	defer ack.Wait()
 	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, w.activityRuntime, w.activities, func() {
 		acked = true
-		w.ackActivity(ctx, lease)
+		ack.Go(func() { w.ackActivity(ctx, lease) })
 	})
 	switch outcome {
 	case "skipped", "pending", "failed", "timed_out":

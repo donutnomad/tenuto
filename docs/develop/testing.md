@@ -76,8 +76,8 @@ GORM 持久化只支持 MySQL。验证 GORM 仓储、TaskQ、保留期回收与�
 ### 怎么跑
 
 ```bash
-# 默认：内存后端
-GOWORK=off go test ./...
+# 默认：内存后端。编译器与 bizprobe 的包超过 go test 缺省的单包 10 分钟，需要放宽超时
+GOWORK=off go test -timeout 30m ./...
 
 # 连接已有的 MySQL 8 服务端：每个测试新建一个库并执行全部迁移，结束后删除
 TENUTO_TEST_MYSQL=1 TENUTO_TEST_MYSQL_DSN='root:<password>@tcp(127.0.0.1:3306)/' GOWORK=off go test ./server/... -count=1

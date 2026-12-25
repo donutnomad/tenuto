@@ -24,7 +24,7 @@ type Run struct {
 	// 两者是同一个标识。它记录最近一次成功提交 WFT 所用的内容；AutoUpgrade 的候选版本
 	// 只写在那一次 WFT 的 started 事件里，提交成功后才提升到这里。
 	WorkflowConfigVersion string `json:"workflow_config_version"`
-	// OriginalWorkflowConfigVersion 记录 Run 首次执行所选内容。
+	// OriginalWorkflowConfigVersion 记录当前 Workflow Type 在这条链上首次执行所选内容。
 	OriginalWorkflowConfigVersion string `json:"original_workflow_config_version,omitempty"`
 	// Policy 是 Run 的有效升级策略：RunPolicyAutoUpgrade 或 RunPolicyPinned，启动时写入。
 	// PolicySource 记录来源：PolicySourceDefinition 或 PolicySourceRunOverride。
@@ -84,7 +84,7 @@ func ValidateRunPolicy(policy string) error {
 
 // ApplyStartPolicy 在 Run 首次启动时写入策略、内容来源与固定路由快照。configPolicy 是 Workflow
 // 配置声明的策略，没有声明时为 RunPolicyAutoUpgrade。派生 Run（continue-as-new、重试、reset）
-// 已经继承了上一代的值，保持不变。
+// 已经继承的值保持不变（见 inheritRunUpgradeState），其余字段按它自己的定义写入。
 func (r *Run) ApplyStartPolicy(configPolicy, target string) error {
 	if r.OriginalWorkflowConfigVersion == "" {
 		r.OriginalWorkflowConfigVersion = r.WorkflowConfigVersion

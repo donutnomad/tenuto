@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
@@ -169,5 +171,62 @@ func TestArmActivityTimeoutsIgnoresPreviousAttemptHeartbeat(t *testing.T) {
 	deadline, armed := srv.timers.Deadline(activityTimerRef(timerActivityHeartbeat, "run-retry-heartbeat", 7))
 	if !armed || !deadline.Equal(execution.DueTime(now.Add(3*time.Second))) {
 		t.Fatalf("heartbeat timer must be armed from the current attempt's start time, got %v armed=%v", deadline, armed)
+	}
+}
+
+// 多副本下处理 Begin 与心跳的副本不一定处理结果：远期的 StartToClose / Heartbeat 截止时间由扫描器在进入窗口时挂上，
+// 本副本不常驻 timer；窗口内的截止时间照常挂上并按时触发超时。
+func TestStartedAttemptArmsOnlyNearTimeouts(t *testing.T) {
+	cases := []struct {
+		name    string
+		timeout time.Duration
+		armed   int
+	}{
+		{"far", time.Hour, 0},
+		{"near", time.Second, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr := memory.NewExecutionManager()
+			queue := newTestTaskQueue()
+			a, clk := newFakeClockServer(mgr, newTestTaskQueue(), queue)
+			t.Cleanup(a.Stop)
+			b := assembleServerWithClock(mgr, newTestTaskQueue(), queue, clk)
+			t.Cleanup(b.Stop)
+
+			// StartToClose 与 Heartbeat 各用一个 Activity，两类超时分别触发。
+			attempt := func(workflowID string, stc, hb time.Duration) (string, protocol.Task) {
+				runID, _ := scheduleTimedCommand(t, a, mgr, workflowID, history.Command{Type: history.CmdScheduleActivity,
+					ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: stc, HeartbeatTimeout: hb})
+				task := waitForQueuedActivity(t, queue, func(task protocol.Task) bool { return task.RunID == runID })
+				if started, err := a.HandleActivityStartedWithMetadata(task, stc, hb); err != nil || !started {
+					t.Fatalf("start = %v, %v", started, err)
+				}
+				return runID, task
+			}
+			stcRun, _ := attempt("near-far-stc-"+tc.name, tc.timeout, 0)
+			hbRun, hbTask := attempt("near-far-hb-"+tc.name, 2*time.Hour, tc.timeout)
+			if err := a.HandleActivityHeartbeat(hbRun, hbTask.ScheduledEventID, hbTask.Attempt, hbTask.Stamp, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, kind := range []timerKind{timerActivityStartToClose, timerActivityHeartbeat} {
+				if n := timerCount(a, kind); n != tc.armed {
+					t.Fatalf("timers of kind %d on the starting replica = %d, want %d", kind, n, tc.armed)
+				}
+			}
+			if tc.armed == 0 {
+				return
+			}
+			clk.Advance(tc.timeout)
+			for _, runID := range []string{stcRun, hbRun} {
+				events, err := mgr.GetEvents(runID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := countEngineEvents(events, history.EventActivityTimedOut); n != 1 {
+					t.Fatalf("ActivityTimedOut count of %s = %d, want 1", runID, n)
+				}
+			}
+		})
 	}
 }

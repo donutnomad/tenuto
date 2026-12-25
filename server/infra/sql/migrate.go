@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
+
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 )
 
@@ -130,6 +132,7 @@ type migrationPlan struct {
 	current int         // 连续执行完的最大编号
 	pending []Migration // 待执行（含中途失败）的迁移，按编号排序
 	resume  int         // pending[0] 已执行成功的语句数
+	started bool        // pending[0] 之前执行过，没有执行完
 	unknown []int       // 库里有、本二进制不认识的更新编号
 }
 
@@ -159,7 +162,7 @@ func (m Migrations) plan(rows []migrationRow) (migrationPlan, error) {
 		case recorded && len(result.pending) > 0:
 			return migrationPlan{}, fmt.Errorf("%s migration %s is partially applied but an earlier migration %s is not", m.Component, migration.Name, result.pending[0].Name)
 		case recorded:
-			result.resume = row.StatementsApplied
+			result.resume, result.started = row.StatementsApplied, true
 			result.pending = append(result.pending, migration)
 		default:
 			result.pending = append(result.pending, migration)
@@ -241,6 +244,9 @@ func (m Migrations) Check(ctx context.Context, db infradb.DB) (unknown []int, er
 // 失败：MySQL 的 DDL 隐式提交，迁移不能整体回滚。每条语句执行成功后记录 statements_applied，
 // 全部执行完再写 applied_at。某条语句失败时之前的语句已生效，返回的错误给出迁移名与失败语句的序号；
 // 修复原因（例如清理违反新唯一键的数据）后再次执行 Migrate，从失败的那条语句继续。
+//
+// 中断：进程退出或 ctx 取消时，正在执行的 DDL 在 MySQL 里继续执行，生效后没有写进 statements_applied。它的连接持有命名锁直到
+// 结束，再次执行 Migrate 先等它结束；续跑的第一条语句报“已经生效”（见 alreadyInEffect）时按执行成功记录。
 func (m Migrations) Migrate(ctx context.Context, db infradb.DB, logger *slog.Logger) (applied []string, unknown []int, err error) {
 	sqlDB, err := db.DB()
 	if err != nil {
@@ -257,6 +263,12 @@ func (m Migrations) Migrate(ctx context.Context, db infradb.DB, logger *slog.Log
 	// 释放失败（如 ctx 已取消、连接已断开）时，连接关闭同样释放命名锁。
 	defer conn.ExecContext(context.WithoutCancel(ctx), "DO RELEASE_LOCK("+migrationLockName+")")
 
+	// DDL 等元数据锁时，后来的读写都排在它后面。缺省等一年，这里限定上限：到期后语句失败、没有生效，业务恢复。
+	if _, err := conn.ExecContext(ctx, fmt.Sprintf("SET SESSION lock_wait_timeout = %d", metadataLockWaitSeconds)); err != nil {
+		return nil, nil, fmt.Errorf("set lock_wait_timeout: %w", err)
+	}
+	defer conn.ExecContext(context.WithoutCancel(ctx), "SET SESSION lock_wait_timeout = DEFAULT")
+
 	if _, err := conn.ExecContext(ctx, createMigrationTable); err != nil {
 		return nil, nil, fmt.Errorf("create %s: %w", MigrationTable, err)
 	}
@@ -268,15 +280,25 @@ func (m Migrations) Migrate(ctx context.Context, db infradb.DB, logger *slog.Log
 	if err != nil {
 		return nil, nil, err
 	}
-	resume := plan.resume
+	resume, started := plan.resume, plan.started
 	for _, migration := range plan.pending {
-		if err := m.apply(ctx, conn, migration, resume, logger); err != nil {
+		if err := m.apply(ctx, conn, migration, resume, started, logger); err != nil {
 			return applied, plan.unknown, err
 		}
 		applied = append(applied, migration.Name)
-		resume = 0
+		resume, started = 0, false
 	}
 	return applied, plan.unknown, nil
+}
+
+// metadataLockWaitSeconds 是迁移语句等元数据锁的上限。
+const metadataLockWaitSeconds = 10
+
+// alreadyInEffect 判断 ALTER TABLE 的错误是否说明它之前已经生效：列已存在（1060）、索引已存在（1061）、要删的列或索引
+// 不存在（1091）。一条 ALTER TABLE 整体生效或整体不生效。
+func alreadyInEffect(err error) bool {
+	mysqlErr, ok := errors.AsType[*mysqldriver.MySQLError](err)
+	return ok && (mysqlErr.Number == 1060 || mysqlErr.Number == 1061 || mysqlErr.Number == 1091)
 }
 
 // migrationLockName 是迁移用的 MySQL 命名锁。命名锁在整个 MySQL 服务端范围内生效，名字带上库名的摘要，
@@ -302,14 +324,15 @@ func acquireMigrationLock(ctx context.Context, conn *sql.Conn, logger *slog.Logg
 	return nil
 }
 
-// apply 从第 skip 条语句之后执行 migration，每条语句成功后记录进度，全部执行完写 applied_at。
-func (m Migrations) apply(ctx context.Context, conn *sql.Conn, migration Migration, skip int, logger *slog.Logger) error {
+// apply 从第 skip 条语句之后执行 migration，每条语句成功后记录进度，全部执行完写 applied_at。started 表示它之前执行过、
+// 没有执行完。
+func (m Migrations) apply(ctx context.Context, conn *sql.Conn, migration Migration, skip int, started bool, logger *slog.Logger) error {
 	statements := Statements(migration.Script)
 	if skip > len(statements) {
 		return fmt.Errorf("%s migration %s records %d applied statements but has %d", m.Component, migration.Name, skip, len(statements))
 	}
 	if skip == 0 {
-		_, err := conn.ExecContext(ctx, "INSERT INTO `"+MigrationTable+"` (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, 0)",
+		_, err := conn.ExecContext(ctx, "INSERT INTO `"+MigrationTable+"` (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, 0) ON DUPLICATE KEY UPDATE statements_applied = 0",
 			m.Component, migration.Version, migration.Name, migration.Checksum)
 		if err != nil {
 			return fmt.Errorf("record %s migration %s: %w", m.Component, migration.Name, err)
@@ -320,11 +343,16 @@ func (m Migrations) apply(ctx context.Context, conn *sql.Conn, migration Migrati
 			"statements", len(statements), "already_applied", skip)
 	}
 	for i := skip; i < len(statements); i++ {
-		if _, err := conn.ExecContext(ctx, statements[i]); err != nil {
+		_, err := conn.ExecContext(ctx, statements[i])
+		if started && i == skip && alreadyInEffect(err) {
+			logger.Warn("the interrupted statement had already taken effect", "component", m.Component, "migration", migration.Name, "statement", i+1, "err", err)
+			err = nil
+		}
+		if err != nil {
 			return fmt.Errorf("%s migration %s failed at statement %d of %d (%s): %w; statements before it are applied and committed (MySQL DDL cannot be rolled back); fix the cause and run migrate again to continue from statement %d",
 				m.Component, migration.Name, i+1, len(statements), firstLine(statements[i]), err, i+1)
 		}
-		_, err := conn.ExecContext(ctx, "UPDATE `"+MigrationTable+"` SET statements_applied = ? WHERE component = ? AND version = ?",
+		_, err = conn.ExecContext(context.WithoutCancel(ctx), "UPDATE `"+MigrationTable+"` SET statements_applied = ? WHERE component = ? AND version = ?",
 			i+1, m.Component, migration.Version)
 		if err != nil {
 			return fmt.Errorf("record progress of %s migration %s after statement %d: %w", m.Component, migration.Name, i+1, err)

@@ -7,8 +7,8 @@ toolchain go1.27.4
 require (
 	github.com/donutnomad/dbleader v0.1.1
 	github.com/donutnomad/gsql v0.3.1
-	github.com/donutnomad/taskq v0.0.0-20261130024103-e7a795a4645a
-	github.com/donutnomad/wlang v0.0.0-20261207024955-0a44eba617ef
+	github.com/donutnomad/taskq v0.0.0-20261223052041-0923c5ba2c55
+	github.com/donutnomad/wlang v0.0.0-20261223033511-80617db9fcbd
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/google/uuid v1.6.0

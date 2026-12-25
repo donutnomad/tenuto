@@ -8,7 +8,7 @@ status: Stable
 
 <FeatureStatus status="Stable" />
 
-Run 列表是生产诊断的第一入口。建议先按 Namespace、Workflow Type、状态和 Search Attributes 缩小范围，再进入 Run Detail。
+Run 列表是生产诊断的第一入口。建议先按 Namespace、状态、Workflow ID 和 Schedule 缩小范围，再进入 Run Detail。
 
 ## 启动 Run
 
@@ -61,3 +61,7 @@ Chain 节点按执行时间排列，并显示方向标签，帮助判断事件�
 Runs 页面支持勾选多个 Run 发起 Cancel、Terminate 或 Reset。勾选只作用于当前页和当前筛选，换页、改筛选或改排序后自动清空。勾选的 Run 无论状态都在目标之内，失败或已终止的 Run 也可以批量 Reset。提交后 Server 受理并在后台执行，列表上方提示已受理并链接到 Batch 页面查看进度、计数与逐 Run 错误。
 
 Run Detail 中的 Workflow ID 链接打开按该 Workflow ID 筛选的 Runs 页面。
+
+## 大整数
+
+超过 2^53 的整数（雪花 ID、`int64` 订单号、链上金额）在详情页、Event Histories 及其搜索、复制、导出文件、Query 结果、Replay 与 Trace 中与 Server 应答的原文逐字相同。

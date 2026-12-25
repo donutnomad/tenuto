@@ -21,12 +21,15 @@ export function parseCatchupWindow(text: string): number | undefined {
   return ns
 }
 
-// formatCatchupWindow 用能整除的最大单位显示纳秒时长。
-export function formatCatchupWindow(ns: number | undefined): string {
-  if (!ns) return "-"
+// formatCatchupWindow 用能整除的最大单位显示纳秒时长。超过 2^53 的值是 bigint（缺省的 365 天就超过），按整数运算。
+export function formatCatchupWindow(window: number | bigint | undefined): string {
+  if (!window) return "-"
+  const ns = BigInt(window)
   for (const unit of ["d", "h", "m", "s"]) {
-    const size = NS_PER_UNIT[unit]
-    if (ns % size === 0) return `${ns / size}${unit}`
+    const size = BigInt(NS_PER_UNIT[unit])
+    if (ns % size === BigInt(0)) return `${ns / size}${unit}`
   }
-  return `${ns / 1e9}s`
+  const second = BigInt(NS_PER_UNIT.s)
+  const fraction = String(ns % second).padStart(9, "0").replace(/0+$/, "")
+  return `${ns / second}.${fraction}s`
 }

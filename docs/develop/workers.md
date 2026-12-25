@@ -157,7 +157,7 @@ Workflow Worker 领取的是集群范围的 Workflow Task 队列，不按 Namesp
 
 ## Identity、Build ID 与路由
 
-- **Identity** 标识具体 Worker 实例。
+- **Identity** 标识具体 Worker 实例。Identity 与 Build ID 超过 191 个字符时 `worker.New` 返回错误；登记 Activity 路由的 Worker 另受 Identity 128、Build ID 64 的上限约束（见 [标识长度](/reference/http-api#标识长度)）。
 - **Build ID** 标识 Worker 代码版本。
 - **Task Queue** 表示逻辑工作队列。
 - **Default / Weight** 只在 Activity 没有指定队列、多个队列都承接它的类型时参与选择队列。

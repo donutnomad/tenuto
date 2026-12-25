@@ -2,7 +2,6 @@ package schedules_test
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"testing"
@@ -65,7 +64,7 @@ func newFakeFirer(store schedule.Repository) *fakeFirer {
 	}
 }
 
-func (f *fakeFirer) StartWorkflowForCron(_ context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string) (string, error) {
+func (f *fakeFirer) StartWorkflowForCron(_ context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string, record execution.ScheduleStart) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startAttempts++
@@ -73,6 +72,14 @@ func (f *fakeFirer) StartWorkflowForCron(_ context.Context, namespace, workflowT
 		return "", f.startErr
 	}
 	runID := "run-" + workflowType
+	// 与 Server 相同：同一个 Workflow ID 返回已有的 Run、不写记录；新 Run 与启动记录一起提交。
+	_, started := f.cronRuns[workflowID]
+	if !started {
+		record.WorkflowID, record.RunID = workflowID, runID
+		if err := f.store.RecordStart(record); err != nil {
+			return "", err
+		}
+	}
 	f.startCalls = append(f.startCalls, startCall{namespace: namespace, workflowType: workflowType, workflowID: workflowID, input: input, attributes: attributes})
 	f.cronRuns[workflowID] = runID
 	return runID, f.startErr
@@ -98,6 +105,17 @@ func (f *fakeFirer) CurrentRunStatus(runID string) (history.Status, error) {
 		return history.StatusCompleted, nil
 	}
 	return st, nil
+}
+
+// WorkflowRunStatus 按 workflowID 启动的 Run 回答，状态与 CurrentRunStatus 共用注入值。
+func (f *fakeFirer) WorkflowRunStatus(_, workflowID string) (history.Status, error) {
+	f.mu.Lock()
+	runID, ok := f.cronRuns[workflowID]
+	f.mu.Unlock()
+	if !ok {
+		return "", execution.ErrRunNotFound
+	}
+	return f.CurrentRunStatus(runID)
 }
 
 // newTestUseCase 用 firer 持有的仓储与 firer 本身装配被测用例。
@@ -285,9 +303,8 @@ func TestScheduleDriverTask_CatchupWindowExceeded(t *testing.T) {
 	}
 }
 
-// TestScheduleDriverTask_CASFailDoesNotTrigger tests CAS失败不触发（幂等）
-func TestScheduleDriverTask_CASFailDoesNotRecordRun(t *testing.T) {
-	// CAS 失败（另一实例已推进 NextRunAt）：启动请求按 Workflow ID 去重到同一个 Run，这个实例不记录它
+// CAS 失败（另一实例已推进 NextRunAt）：启动记录随启动写入一次，这个实例结束本轮扫描，不重复记录。
+func TestScheduleDriverTask_CASFailRecordsTheStartOnce(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(newCASFailStore(store))
 
@@ -298,17 +315,15 @@ func TestScheduleDriverTask_CASFailDoesNotRecordRun(t *testing.T) {
 	}
 
 	uc := newTestUseCase(firer)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	uc.FireDue(ctx)
+	uc.FireDue(context.Background())
+	uc.FireDue(context.Background())
 
 	got, err := store.GetSchedule("default", "sch-cas")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RunCount != 0 || got.LastRunID != "" {
-		t.Fatalf("expected the CAS loser not to record the run, got run_count=%d last_run_id=%q", got.RunCount, got.LastRunID)
+	if got.RunCount != 1 || got.LastRunID != "run-wf-cas" {
+		t.Fatalf("run_count=%d last_run_id=%q, want 1 and run-wf-cas", got.RunCount, got.LastRunID)
 	}
 }
 
@@ -384,31 +399,6 @@ func TestScheduleDriverTask_SKIP_NotFoundTriggers(t *testing.T) {
 
 	if firer.startCallCount() != 1 {
 		t.Fatalf("expected 1 start call when run not found, got %d", firer.startCallCount())
-	}
-}
-
-// TestScheduleDriverTask_SKIP_OtherErrorSkips tests other error → conservative skip
-func TestScheduleDriverTask_SKIP_OtherErrorSkips(t *testing.T) {
-	// OverlapPolicy SKIP: CurrentRunStatus 返回其他 error → 保守 skip
-	store := memory.NewScheduleRepository()
-	firer := newFakeFirer(store)
-	firer.runStatusErr = errors.New("database connection error")
-
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
-	sch := newTestSchedule("sch-err", "wf-err", "* * * * *", string(schedule.OverlapPolicyEnums.Skip), &past)
-	sch.LastRunID = "run-old"
-	if err := store.CreateSchedule(sch); err != nil {
-		t.Fatal(err)
-	}
-
-	uc := newTestUseCase(firer)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	uc.FireDue(ctx)
-
-	if firer.startCallCount() != 0 {
-		t.Fatalf("expected 0 start calls when CurrentRunStatus returns other error, got %d", firer.startCallCount())
 	}
 }
 

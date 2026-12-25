@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/wlang/capability"
@@ -28,7 +29,7 @@ func CloneWorkflowConfig(wf *program.WorkflowConfig) (*program.WorkflowConfig, e
 		return nil, fmt.Errorf("clone workflow config: %w", err)
 	}
 	var cloned program.WorkflowConfig
-	if err := json.Unmarshal(data, &cloned); err != nil {
+	if err := jsonvalue.Unmarshal(data, &cloned); err != nil {
 		return nil, fmt.Errorf("restore workflow config clone: %w", err)
 	}
 	return &cloned, nil

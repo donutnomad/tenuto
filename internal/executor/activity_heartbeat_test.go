@@ -3,8 +3,10 @@ package executor
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -103,7 +105,7 @@ func TestRunActivityTaskThrottlesHeartbeats(t *testing.T) {
 	if outcome != "success" || len(heartbeats) != 2 {
 		t.Fatalf("outcome = %s heartbeats = %v, want success with 2 RPCs", outcome, heartbeats)
 	}
-	if heartbeats[0]["progress"] != 1 || heartbeats[1]["progress"] != 100 {
+	if heartbeats[0]["progress"] != 1 || heartbeats[1]["progress"] != int64(100) {
 		t.Fatalf("heartbeat details = %v, want the first and the latest", heartbeats)
 	}
 }
@@ -117,7 +119,7 @@ func TestRunActivityTaskFlushesPendingHeartbeatBeforeFailure(t *testing.T) {
 		return nil, errors.New("disk full")
 	})
 	heartbeats, events := runtime.snapshot()
-	if outcome != "failed" || len(heartbeats) != 2 || heartbeats[1]["progress"] != 2 {
+	if outcome != "failed" || len(heartbeats) != 2 || heartbeats[1]["progress"] != int64(2) {
 		t.Fatalf("outcome = %s heartbeats = %v, want failed with the latest details flushed", outcome, heartbeats)
 	}
 	if events[len(events)-1] != "fail" || events[len(events)-2] != "heartbeat" {
@@ -133,6 +135,43 @@ func TestRunActivityTaskFlushesPendingHeartbeatBeforeFailure(t *testing.T) {
 	if heartbeats, _ := runtime.snapshot(); len(heartbeats) != 1 {
 		t.Fatalf("heartbeats after success = %v, want only the first", heartbeats)
 	}
+}
+
+// Activity 每次心跳都改动同一个 map：窗口结束时发出的是最后一次 RecordHeartbeat 时的内容。
+func TestThrottledHeartbeatKeepsTheRecordedDetails(t *testing.T) {
+	runtime := &heartbeatRecordingRuntime{}
+	runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
+		done := []string{"a"}
+		details := map[string]any{"done": done, "progress": 0}
+		for i := 1; i <= 3; i++ {
+			details["progress"] = i
+			activity.RecordHeartbeat(ctx, details)
+		}
+		details["progress"], done[0] = 4, "changed"
+		return nil, errors.New("disk full")
+	})
+	heartbeats, _ := runtime.snapshot()
+	if want := map[string]any{"done": []any{"a"}, "progress": int64(3)}; len(heartbeats) != 2 || !reflect.DeepEqual(heartbeats[1], want) {
+		t.Fatalf("heartbeats = %v, want the latest to be %v", heartbeats, want)
+	}
+}
+
+type panickingDetail struct{}
+
+func (panickingDetail) MarshalJSON() ([]byte, error) { panic("broken detail") }
+
+// details 编码时 panic：这次 attempt 按 panic 失败并上报，不会卡住执行槽。
+func TestThrottledHeartbeatWhoseDetailsPanicFailsTheAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		outcome, err := runHeartbeatActivity(t, &heartbeatRecordingRuntime{}, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
+			activity.RecordHeartbeat(ctx, nil)
+			activity.RecordHeartbeat(ctx, map[string]any{"broken": panickingDetail{}})
+			return nil, nil
+		})
+		if outcome != "failed" || err == nil {
+			t.Fatalf("outcome = %s err = %v, want failed", outcome, err)
+		}
+	})
 }
 
 // 取消请求由窗口结束时发出的心跳带回：逐条心跳的 Activity 在一个窗口内看到取消。

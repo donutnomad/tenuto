@@ -1,0 +1,649 @@
+{
+  "type": "OrdLoopVariables",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "ints": {
+            "zero": "array\u003cint\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "fs": {
+            "array": {
+              "elem": "func\u003c()-\u003eint\u003e",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "fs"
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "set": {
+                            "i": {
+                              "+": [
+                                {
+                                  "var": "i"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "var": "i"
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "i_2": {
+                  "*": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "set": {
+                "i_2": {
+                  "+": [
+                    {
+                      "var": "i_2"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "fs"
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "set": {
+                            "i_2": {
+                              "+": [
+                                {
+                                  "var": "i_2"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "var": "i_2"
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "ints"
+                  },
+                  {
+                    "var": "i_2"
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "if": {
+                "cond": {
+                  "literal": {
+                    "type": "boolean",
+                    "value": "true"
+                  }
+                },
+                "then": [
+                  {
+                    "let": {
+                      "zzLoopStep2": {
+                        "literal": {
+                          "type": "int",
+                          "value": "0"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "i": {
+                        "+": [
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "s"
+                            }
+                          },
+                          {
+                            "Itoa": [
+                              {
+                                "pkg": "strconv"
+                              },
+                              {
+                                "var": "i"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "==": [
+                          {
+                            "var": "i"
+                          },
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "s1"
+                            }
+                          }
+                        ]
+                      },
+                      "then": [
+                        {
+                          "continue": true
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "expr": {
+                      "arr.push": [
+                        {
+                          "var": "list"
+                        },
+                        {
+                          "var": "i"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "foreach": {
+          "as": "v",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep3": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "fs"
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "return": {
+                            "+": [
+                              {
+                                "*": [
+                                  {
+                                    "var": "i"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int",
+                                      "value": "100"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "var": "v"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "__wlang_tmp_1": {
+                  "*": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "10"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "let": {
+                "__wlang_tmp_2": {
+                  "+": [
+                    {
+                      "var": "v"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "let": {
+                "i_3": {
+                  "var": "__wlang_tmp_1"
+                }
+              }
+            },
+            {
+              "let": {
+                "v_2": {
+                  "var": "__wlang_tmp_2"
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "fs"
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "return": {
+                            "+": [
+                              {
+                                "*": [
+                                  {
+                                    "var": "i_3"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int",
+                                      "value": "100"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "var": "v_2"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "int"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "index": "i",
+          "target": {
+            "array": {
+              "elem": "int",
+              "items": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "5"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "6"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "f",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep4": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "ints"
+                  },
+                  {
+                    "call": {
+                      "args": [],
+                      "fn": {
+                        "var": "f"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "ints"
+                  },
+                  {
+                    "call": {
+                      "args": [],
+                      "fn": {
+                        "var": "f"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "fs"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OrdOut",
+                {
+                  "Ints": {
+                    "var": "ints"
+                  },
+                  "List": {
+                    "var": "list"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "strconv": "strconv"
+    },
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "[]time.Duration": {
+        "id": "[]time.Duration",
+        "language_name": "array\u003ctime.Duration\u003e",
+        "kind": "slice",
+        "elem": "time.Duration",
+        "fingerprint": "ba436643a22c24612b91a015468294b9781caaa203f3fb32f6f128a8c8df98c1"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut",
+        "language_name": "bizprobe.OrdOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Waits",
+            "json_name": "Waits",
+            "type_id": "[]time.Duration"
+          }
+        ],
+        "fingerprint": "1e0c383f814e8ac6413b4154535e9dded0a9a04d2ffbb47c2b81a93bac9f0b35"
+      },
+      "time.Duration": {
+        "id": "time.Duration",
+        "language_name": "time.Duration",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "b6eed74437859cd4419db2e9e9d58383771629405b0e5f443f74db5a8e93ce25"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

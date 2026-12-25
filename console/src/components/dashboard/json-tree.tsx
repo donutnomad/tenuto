@@ -19,7 +19,7 @@ export function JsonTree({
   if (data === null) return <span className={debuggerTheme ? "text-[#7a7e85] italic" : "text-gray-400 italic"}>null</span>
   if (data === undefined) return <span className={debuggerTheme ? "text-[#7a7e85] italic" : "text-gray-400 italic"}>undefined</span>
   if (typeof data === "string") return <span className={debuggerTheme ? "text-[#6aab73]" : "text-green-600"}>&quot;{data}&quot;</span>
-  if (typeof data === "number") return <span className={debuggerTheme ? "text-[#2aacb8]" : "text-blue-600"}>{String(data)}</span>
+  if (typeof data === "number" || typeof data === "bigint") return <span className={debuggerTheme ? "text-[#2aacb8]" : "text-blue-600"}>{String(data)}</span>
   if (typeof data === "boolean") return <span className={debuggerTheme ? "text-[#cf8e6d]" : "text-purple-600"}>{String(data)}</span>
 
   if (Array.isArray(data)) {

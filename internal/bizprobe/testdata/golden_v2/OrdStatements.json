@@ -1,0 +1,914 @@
+{
+  "type": "OrdStatements",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_ordLoad": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "out": {
+                      "zero": "bizprobe.OrdBox"
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "__wlang_tmp_9": {
+                      "call": {
+                        "args": [
+                          {
+                            "out": "out"
+                          }
+                        ],
+                        "fn": {
+                          "var": "__wlang_func_ordFill"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "tuple": [
+                      {
+                        "var": "out"
+                      },
+                      {
+                        "var": "__wlang_tmp_9"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "bizprobe.OrdBox",
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_ordPair": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "!": [
+                        {
+                          "iface.nil": [
+                            {
+                              "var": "err"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "int",
+                            "value": "-1"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "var": "box.N"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "box",
+                  "bizprobe.OrdBox"
+                ],
+                [
+                  "err",
+                  "error"
+                ]
+              ],
+              "returns": [
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_ordFill": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "out.N": {
+                      "literal": {
+                        "type": "int",
+                        "value": "7"
+                      }
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "out.Tags": {
+                      "array": {
+                        "elem": "string",
+                        "items": [
+                          {
+                            "literal": {
+                              "type": "string",
+                              "value": "filled"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "null",
+                      "value": null
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "out",
+                  "*bizprobe.OrdBox"
+                ]
+              ],
+              "returns": [
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "loaded",
+            "err"
+          ],
+          {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "__wlang_func_ordLoad"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "let": {
+          "ints": {
+            "array": {
+              "elem": "int",
+              "items": [
+                {
+                  "var": "loaded.N"
+                },
+                {
+                  "arr.len": [
+                    {
+                      "var": "loaded.Tags"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "literal": {
+              "type": "int",
+              "value": "1"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "add": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "total": {
+                      "+": [
+                        {
+                          "var": "total"
+                        },
+                        {
+                          "var": "d"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "total"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "d",
+                  "int"
+                ]
+              ],
+              "returns": [
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "both": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "__wlang_tmp_1": {
+                      "call": {
+                        "args": [
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "5"
+                            }
+                          }
+                        ],
+                        "fn": {
+                          "var": "add"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "tuple": [
+                      {
+                        "var": "total"
+                      },
+                      {
+                        "var": "__wlang_tmp_1"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "int",
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "a",
+            "b"
+          ],
+          {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "both"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "5"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "add"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "var": "total"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "var": "__wlang_tmp_2"
+          }
+        }
+      },
+      {
+        "let": {
+          "c": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "let": {
+          "d": {
+            "var": "__wlang_tmp_4"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "a"
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "b"
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "c"
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "d"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "box": {
+            "zero": "bizprobe.OrdBox"
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_5": {
+            "call": {
+              "args": [
+                {
+                  "out": "box"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_ordFill"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_6": {
+            "call": {
+              "args": [
+                {
+                  "var": "box"
+                },
+                {
+                  "var": "__wlang_tmp_5"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_ordPair"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "__wlang_tmp_6"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_7": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "add"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "xs": {
+            "array": {
+              "elem": "int",
+              "items": [
+                {
+                  "var": "total"
+                },
+                {
+                  "var": "__wlang_tmp_7"
+                },
+                {
+                  "var": "total"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_8": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "add"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "sum": {
+            "+": [
+              {
+                "var": "total"
+              },
+              {
+                "*": [
+                  {
+                    "var": "__wlang_tmp_8"
+                  },
+                  {
+                    "literal": {
+                      "type": "int",
+                      "value": "2"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "a"
+                    }
+                  },
+                  {
+                    "var": "total"
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "b"
+                    }
+                  },
+                  {
+                    "call": {
+                      "args": [
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "1"
+                          }
+                        }
+                      ],
+                      "fn": {
+                        "var": "add"
+                      }
+                    }
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "c"
+                    }
+                  },
+                  {
+                    "var": "total"
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "arr.get": [
+                {
+                  "var": "xs"
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "arr.get": [
+                {
+                  "var": "xs"
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "arr.get": [
+                {
+                  "var": "xs"
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "2"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "var": "sum"
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "map.value": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "a"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "map.value": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "b"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "ints"
+            },
+            {
+              "map.value": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "c"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OrdOut",
+                {
+                  "Ints": {
+                    "var": "ints"
+                  },
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "iface.nil": [
+                                {
+                                  "var": "err"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "+": [
+                            {
+                              "Itoa": [
+                                {
+                                  "pkg": "strconv"
+                                },
+                                {
+                                  "var": "total"
+                                }
+                              ]
+                            },
+                            {
+                              "Itoa": [
+                                {
+                                  "pkg": "strconv"
+                                },
+                                {
+                                  "call": {
+                                    "args": [
+                                      {
+                                        "literal": {
+                                          "type": "int",
+                                          "value": "1"
+                                        }
+                                      }
+                                    ],
+                                    "fn": {
+                                      "var": "add"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt",
+      "strconv": "strconv"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OrdBox": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OrdBox",
+        "language_name": "*bizprobe.OrdBox",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OrdBox",
+        "fingerprint": "a5c0bffa0ab1f455c1b297c2e657e6b300414ff23860d883ac505694f17d2e7e"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "[]time.Duration": {
+        "id": "[]time.Duration",
+        "language_name": "array\u003ctime.Duration\u003e",
+        "kind": "slice",
+        "elem": "time.Duration",
+        "fingerprint": "ba436643a22c24612b91a015468294b9781caaa203f3fb32f6f128a8c8df98c1"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OrdBox": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OrdBox",
+        "language_name": "bizprobe.OrdBox",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "N",
+            "json_name": "N",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Tags",
+            "json_name": "Tags",
+            "type_id": "[]string"
+          }
+        ],
+        "fingerprint": "e57d626ba376c6def249843c35e33a86042d3b2e9045d965ecd564d80d05274d"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut",
+        "language_name": "bizprobe.OrdOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Waits",
+            "json_name": "Waits",
+            "type_id": "[]time.Duration"
+          }
+        ],
+        "fingerprint": "1e0c383f814e8ac6413b4154535e9dded0a9a04d2ffbb47c2b81a93bac9f0b35"
+      },
+      "time.Duration": {
+        "id": "time.Duration",
+        "language_name": "time.Duration",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "b6eed74437859cd4419db2e9e9d58383771629405b0e5f443f74db5a8e93ce25"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

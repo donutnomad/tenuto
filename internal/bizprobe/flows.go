@@ -73,6 +73,13 @@ func BizSaga(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 	return BizFlowOut{Text: "ok", Amount: charge.Amount}, nil
 }
 
+// BizReturnFuture 在同一条 return 里返回变量并由 Get 写入它：返回的是写入后的值。
+func BizReturnFuture(ctx workflow.Context, in BizFlowIn) (BizRes, error) {
+	var res BizRes
+	future := workflow.ExecuteActivity(ctx, "reserve", in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
+	return res, future.Get(ctx, &res)
+}
+
 // Saga 的另一种常见写法：只用一个补偿闭包变量，不放进 slice。
 func BizSagaSingle(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 	var res BizRes
@@ -401,6 +408,48 @@ func BizCartPlusEq(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 		return BizFlowOut{}, err
 	}
 	return BizFlowOut{N: cart.Total, Counts: cart.Items}, nil
+}
+
+// 长期运行的定时派发：Run 由 UpdateWithStart 启动，Update 只用来唤醒睡眠中的主循环。handler 不阻塞，与主流程的
+// 第一个 Activity 落在同一个 Workflow Task。
+func BizReconfigureLoop(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
+	known, gen, loads := 0, 0, 0
+	changed, fired := false, false
+	if err := workflow.SetUpdateHandler(ctx, "reconfigure", func(ctx workflow.Context, it BizAddItem) error {
+		if it.Qty > known {
+			known = it.Qty
+			changed = true
+			gen++
+		}
+		return nil
+	}); err != nil {
+		return BizFlowOut{}, err
+	}
+	for round := 0; round >= 0; round++ {
+		changed = false
+		var plan BizRes
+		if err := workflow.ExecuteActivity(ctx, "plan", in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &plan); err != nil {
+			return BizFlowOut{}, err
+		}
+		loads++
+		if plan.Done {
+			return BizFlowOut{N: loads, Amount: int64(known)}, nil
+		}
+		g := gen
+		fired = false
+		workflow.Go(ctx, func(ctx workflow.Context) {
+			if err := workflow.Sleep(ctx, time.Minute); err != nil {
+				return
+			}
+			if gen == g {
+				fired = true
+			}
+		})
+		if err := workflow.Await(ctx, func() bool { return fired || changed }); err != nil {
+			return BizFlowOut{}, err
+		}
+	}
+	return BizFlowOut{N: loads}, nil
 }
 
 // ---- 取消：等待 Activity 时收到取消，用断开的 context 做清理 ----

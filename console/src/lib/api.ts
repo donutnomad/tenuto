@@ -1,3 +1,5 @@
+import { PROXY_TARGET_HEADER } from './constants'
+import { parseJSON, stringifyJSON } from './json'
 import type {
   ActivityState,
   BatchOperation,
@@ -35,13 +37,14 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-// SERVER_URL 是请求最终到达的 Tenuto Server 地址：直连时是 NEXT_PUBLIC_API_URL，
-// 经 Console 代理时是 next.config 里代理的目标地址。只用于连接失败的提示。
-const SERVER_URL = API_BASE || process.env.TENUTO_CONSOLE_SERVER_URL || ''
+// directAddress 是直连时浏览器实际请求的 Server 地址（scheme、host、port）。经 Console 代理时目标地址只有代理知道，返回空串。
+function directAddress(): string {
+  return API_BASE ? new URL(API_BASE, globalThis.location?.href).origin : ''
+}
 
 // ServerUnreachableError 表示请求没有到达 Tenuto Server：网络失败，或代理返回了 Server 之外的 5xx。
 export class ServerUnreachableError extends Error {
-  constructor(readonly serverURL: string = SERVER_URL) {
+  constructor(readonly serverURL: string = directAddress()) {
     super(serverURL ? `Cannot connect to Tenuto Server at ${serverURL}.` : 'Cannot connect to Tenuto Server.')
     this.name = 'ServerUnreachableError'
   }
@@ -60,13 +63,27 @@ export const UNAUTHENTICATED_MESSAGE = API_BASE
   ? 'Tenuto Server rejected the request (HTTP 401): it requires a token, and NEXT_PUBLIC_API_URL sends requests without one. Remove NEXT_PUBLIC_API_URL and set TENUTO_SERVER_AUTH_TOKEN on the Console server.'
   : "Tenuto Server rejected the Console's credentials (HTTP 401). Set TENUTO_SERVER_AUTH_TOKEN on the Console server to one of the Server's WORKFLOW_HTTP_AUTH_TOKEN values and restart the Console."
 
+// RawJSON 是用户输入的 JSON 原文，已用 JSON.parse 校验过语法。直接写进请求体：经过 JS number 会改掉超过 2^53 的整数。
+export class RawJSON {
+  constructor(readonly text: string) {}
+}
+
+export function encodeBody(value: unknown): string {
+  if (value instanceof RawJSON) return value.text
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const fields = Object.entries(value).filter(([, item]) => item !== undefined)
+    return `{${fields.map(([key, item]) => `${JSON.stringify(key)}:${encodeBody(item)}`).join(',')}}`
+  }
+  return stringifyJSON(value)
+}
+
 async function post<T>(path: string, body: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${API_BASE}/runtime/workflow${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: encodeBody(body),
       signal,
     })
   } catch (error) {
@@ -74,7 +91,7 @@ async function post<T>(path: string, body: Record<string, unknown> = {}, signal?
     throw new ServerUnreachableError()
   }
   if (res.status >= 500 && !fromTenutoServer(res)) {
-    throw new ServerUnreachableError()
+    throw new ServerUnreachableError(res.headers.get(PROXY_TARGET_HEADER) ?? undefined)
   }
   if (res.status === 401) {
     throw new ApiError(401, UNAUTHENTICATED_MESSAGE)
@@ -83,7 +100,7 @@ async function post<T>(path: string, body: Record<string, unknown> = {}, signal?
     const text = (await res.text()).trim()
     throw new ApiError(res.status, text || `HTTP ${res.status}`)
   }
-  return res.json() as Promise<T>
+  return parseJSON(await res.text()) as T
 }
 
 export const api = {
@@ -135,7 +152,7 @@ export const api = {
   terminateWorkflow: (namespace: string, runID: string, reason: string) =>
     post<void>('/terminate', { namespace, run_id: runID, reason }),
 
-  signalWorkflow: (namespace: string, runID: string, name: string, input: Record<string, unknown>) =>
+  signalWorkflow: (namespace: string, runID: string, name: string, input: RawJSON | Record<string, unknown>) =>
     post<{ event_id: number }>('/signal', { namespace, run_id: runID, name, input }),
 
   listWorkflowConfigs: (namespace: string) =>
@@ -148,7 +165,7 @@ export const api = {
     post<WorkerListResult>('/list-workers', { filter: { namespace } }),
 
   // Schedules
-  createSchedule: (req: CreateScheduleRequest) =>
+  createSchedule: (req: Omit<CreateScheduleRequest, 'input'> & { input?: RawJSON | Record<string, unknown> }) =>
     post<Schedule>('/create-schedule', { ...req }),
 
   deleteSchedule: (namespace: string, scheduleID: string) =>
@@ -207,7 +224,7 @@ export const api = {
     }),
 
   // Query
-  queryWorkflow: (namespace: string, runID: string, name: string, input: Record<string, unknown>) =>
+  queryWorkflow: (namespace: string, runID: string, name: string, input: RawJSON | Record<string, unknown>) =>
     post<WorkflowQueryResult>('/query', { namespace, run_id: runID, name, input }),
 
   // Task Queues
@@ -220,7 +237,7 @@ export const api = {
 
   // Start Workflow
   // workflowID 标识这次执行；留空时服务端生成并在应答里返回。
-  startWorkflow: (namespace: string, workflowType: string, workflowID: string, input: Record<string, unknown>) =>
+  startWorkflow: (namespace: string, workflowType: string, workflowID: string, input: RawJSON | Record<string, unknown>) =>
     post<{ run_id: string; workflow_id: string }>('/start', {
       namespace,
       workflow_type: workflowType,

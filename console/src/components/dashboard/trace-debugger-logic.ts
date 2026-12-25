@@ -151,23 +151,37 @@ export function nextCursorOnLaneSwitch(
 
 // frontierSentinelText 为 pending-frontier lane 生成"执行前沿哨兵"文案；
 // 其余 end_kind（completed/error）返回 null（不显示哨兵）。
-// 文案按 waiting_activity.kind 替换等待对象的主体名词。
+// 文案按 waiting_activity.kind 替换等待对象的主体名词；名字与 ID 为空时不出现。
+// runKind 为 completed 表示 Run 已经结束，这条 lane 停在原处不会再前进。
 const WAIT_KIND_LABEL: Record<string, string> = {
   activity: "activity",
   timer: "定时器",
   signal: "信号",
-  update: "update",
   child: "子工作流",
+  external: "外部工作流操作",
+  channel: "Channel 收发",
+  selector: "Selector",
+  await: "Await 条件",
+  "wait-group": "WaitGroup",
 }
 
-export function frontierSentinelText(lane: LaneInfo): string | null {
+export function frontierSentinelText(lane: LaneInfo, runKind?: string): string | null {
   if (lane.end_kind !== "pending-frontier") return null
   const wa = lane.waiting_activity
-  if (!wa) {
-    return "⏸ 此处是 workflow 当前执行前沿，正在等待中"
+  if (wa?.kind === "workflow-task") {
+    return "⏸ 此处之后的结果要等下一个 Workflow Task 完成才有记录，这是 workflow 当前执行前沿"
   }
-  const subject = WAIT_KIND_LABEL[wa.kind] ?? wa.kind
-  return `⏸ 此处正在等待 ${subject} ${wa.type}（${wa.activity_id}）完成，这是 workflow 当前执行前沿`
+  let target = ""
+  if (wa) {
+    target = WAIT_KIND_LABEL[wa.kind] ?? wa.kind
+    if (wa.type) target += ` ${wa.type}`
+    if (wa.activity_id) target += `（${wa.activity_id}）`
+  }
+  if (runKind === "completed") {
+    return `⏸ workflow 已结束，这里停在原处${target ? `，当时正在等待 ${target}` : ""}`
+  }
+  if (!target) return "⏸ 此处是 workflow 当前执行前沿，正在等待中"
+  return `⏸ 此处正在等待 ${target}，这是 workflow 当前执行前沿`
 }
 
 // laneCursorOfStep 返回全局 seq 对应的步在其 lane 时间轴上的下标；该 lane 没有这一步时为 -1。

@@ -14,9 +14,9 @@ const (
 	// MaxActivityTypeLength 受 tenuto_activity_worker_versions.activity_type 限制。
 	MaxActivityTypeLength = 128
 	// MaxTaskQueueLength 受 tenuto_activity_worker_versions.task_queue 限制。
-	MaxTaskQueueLength      = 64
-	MaxTimerIDLength        = 191
-	MaxUpdateIDLength       = 191
+	MaxTaskQueueLength = 64
+	MaxTimerIDLength   = 191
+	MaxUpdateIDLength  = 191
 	// MaxMarkerNameLength 与 MaxMarkerIDLength 让 MarkerRecorded 的去重键（"marker_recorded:<name>:<id>"）不超过
 	// tenuto_events.dedupe_key 的 400 字符。
 	MaxMarkerNameLength = 191
@@ -24,14 +24,22 @@ const (
 	// MaxRequestIDLength 是启动与 Signal 请求幂等键的最大字节数（不是字符数），WorkflowSignaled 的去重键
 	// （"workflow_signaled:<request id>"）因此不超过 tenuto_events.dedupe_key 的宽度。
 	MaxRequestIDLength = 128
+	// MaxWorkerIdentityLength 与 MaxBuildIDLength 是 Activity Worker 路由登记的上限。
 	MaxWorkerIdentityLength = 128
 	MaxBuildIDLength        = 64
+	// MaxTaskWorkerIdentityLength 与 MaxTaskWorkerBuildIDLength 是领取 Workflow Task 与开始 Activity Task 的 Worker 标识
+	// 上限，取记录它们的列宽（sticky_worker_*、worker_identity、worker_build_id）。
+	MaxTaskWorkerIdentityLength = 191
+	MaxTaskWorkerBuildIDLength  = 191
 	// MaxScheduleDescriptionLength 与 MaxCronExpressionLength 是 tenuto_schedules 对应列的宽度。
 	MaxScheduleDescriptionLength = 191
 	MaxCronExpressionLength      = 191
 	MaxTimezoneLength            = 64
-	// MaxBatchReasonLength 是 tenuto_batch_operations.reason 的宽度。
-	MaxBatchReasonLength = 1024
+	// MaxBatchReasonLength 与 MaxBatchResetTypeLength 是 tenuto_batch_operations 对应列的宽度。
+	MaxBatchReasonLength    = 1024
+	MaxBatchResetTypeLength = 64
+	// MaxHeartbeatTTLLength 是 tenuto_activity_worker_versions.heartbeat_ttl 的宽度。
+	MaxHeartbeatTTLLength = 64
 )
 
 // CheckLength 在 value 超过 limit 个字符时返回 ErrInvalidRequest，field 是错误文本里的字段名。

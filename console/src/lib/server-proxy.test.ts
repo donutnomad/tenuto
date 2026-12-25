@@ -129,9 +129,10 @@ describe('proxyRuntimeRequest', () => {
     const up = await upstream((_req, res) => res.end())
     const url = up.url
     await new Promise((r) => { up.server.close(r) })
-    const res = await proxyRuntimeRequest(browserRequest('/runtime/workflow/list'), ['list'], loadProxyConfig({ TENUTO_SERVER_URL: url }))
+    const res = await proxyRuntimeRequest(browserRequest('/runtime/workflow/list'), ['list'], loadProxyConfig({ TENUTO_SERVER_URL: `${url}/behind/prefix` }))
     expect(res.status).toBe(502)
     expect(res.headers.get('content-type')).toBeNull()
+    expect(res.headers.get('x-tenuto-server')).toBe(url)
   })
 
   it('rejects traversal segments without contacting the server', async () => {

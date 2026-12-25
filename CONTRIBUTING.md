@@ -30,8 +30,9 @@ pnpm --dir docs install
 | --- | --- |
 | `make generate` | Runs the repository-wide code generation (`go generate ./...`) |
 | `make vet` | `go vet ./...` |
-| `make test` | `go test ./...` and the Console unit tests |
-| `make check` | `generate`, fails on any resulting diff, then `vet` and `test` |
+| `make test` | `go test -timeout 30m ./...` and the Console unit tests |
+| `make tidy-check` | Fails when `go mod tidy` would change `go.mod` or `go.sum` in the root module, `console/wasm` or `examples/shop` |
+| `make check` | `tidy-check`, `generate`, fails on any resulting diff, then `vet` and `test` |
 | `make dev` | Builds the WASM module and starts the server, the demo worker/seeder and the Console |
 | `make dev-backend` | Starts only the server and the demo worker/seeder in the background |
 | `make dev-server` | Runs the server in the foreground with the memory backend |
@@ -74,7 +75,7 @@ generated diff together with the change that caused it; CI fails when
 ## Running tests
 
 ```bash
-GOWORK=off go test ./...                 # Go tests on the in-memory backend
+GOWORK=off go test -timeout 30m ./...    # Go tests on the in-memory backend
 GOWORK=off go vet ./...
 pnpm --dir console test                  # Console unit tests (vitest)
 pnpm --dir console exec tsc --noEmit     # Console type check

@@ -22,7 +22,7 @@ d, err := handle.Describe(ctx)
 ```
 
 - Cron 是 5 段表达式，粒度到分钟；无法解析或永远不会匹配（`0 0 31 2 *`）时 Create/Update 返回 `invalid cron_expression`（HTTP 400）。按 `TimeZone` 的墙上时间匹配：夏令时前拨日不存在的时刻当天跳过；回拨日重复的时刻只在第一次出现时触发一次（同 Vixie cron；Temporal 两次都触发）。日与星期两段都被限定（都不以 `*` 开头）时满足任意一段即触发：`0 0 13 * 5` 是每月 13 日和每个周五。
-- 触发顺序：catch-up 检查（逐个到期点）→ Overlap 检查 → 以到期点的 Workflow ID 启动 Run（该 ID 的 Run 已在运行时不再启动）→ CAS 把 `next_run_at` 推进到这个到期点之后的下一个 cron 时刻。启动失败：配置或请求错误（Workflow 类型没有部署、输入不合法）直接丢弃这个到期点；其他错误按退避（1s 起翻倍，最长 60s）重试，期限从到期点起算、取 min(`catchup_window`, 1 小时)（同 Temporal）：超过 1 小时丢弃，`catchup_window` 更短时超过它计入 `missed_catchup_window`。丢弃前按到期点的 Workflow ID 确认启动是否其实已提交，已提交时按启动成功记录。丢弃计入 `start_failed`，`next_run_at` 推进到下一个到期点，所以持续失败时 `next_run_at` 最多落后 1 小时，修好后只补出这 1 小时内的到期点。重试次数与下一次尝试时刻随 Schedule 落库，leader 切换后接着计时。`Trigger` 不改变 `next_run_at`（同 Temporal TriggerImmediately），积压的到期点照常补触发。
+- 触发顺序：catch-up 检查（逐个到期点）→ Overlap 检查 → 以到期点的 Workflow ID 启动 Run（该 ID 的 Run 已在运行时不再启动；`last_run_id`、`last_run_at`、`run_count` 与 Run 同一事务写入）→ CAS 把 `next_run_at` 推进到这个到期点之后的下一个 cron 时刻。启动失败：配置或请求错误（Workflow 类型没有部署、输入不合法）直接丢弃这个到期点；其他错误（包括 `SKIP` 读取上一次 Run 的状态失败）按退避（1s 起翻倍，最长 60s）重试，期限从到期点起算、取 min(`catchup_window`, 1 小时)（同 Temporal）：超过 1 小时丢弃，`catchup_window` 更短时超过它计入 `missed_catchup_window`。丢弃前按到期点的 Workflow ID 确认启动是否其实已提交，已提交时按启动成功记录。丢弃计入 `start_failed`，`next_run_at` 推进到下一个到期点，所以持续失败时 `next_run_at` 最多落后 1 小时，修好后只补出这 1 小时内的到期点。重试次数与下一次尝试时刻随 Schedule 落库，leader 切换后接着计时。`Trigger` 不改变 `next_run_at`（同 Temporal TriggerImmediately），积压的到期点照常补触发。
 - `OverlapPolicy` 只接受大写值，空值保存为 `SKIP`；其他值（`skip`、`BUFFER_ONE`、`CANCEL_OTHER`、`TERMINATE_OTHER` 等）Create/Update 返回 `invalid overlap_policy`（HTTP 400）。语义同 Temporal：
 
 | 值 | 行为 |
@@ -30,7 +30,7 @@ d, err := handle.Describe(ctx)
 | `SKIP`（缺省） | 上一次触发的执行链仍在运行时跳过本次 |
 | `ALLOW_ALL` | 每个到期 tick 都启动 Run，与仍在运行的 Run 并行 |
 
-- 执行链：上一次触发的 Run（`LastRunID`）所在 Workflow ID 的 current Run，覆盖 Continue-As-New、失败重试、Reset 接续的那一代。读取失败时跳过本次；`LastRunID` 已被清理时视为已结束。
+- 执行链：上一次触发的 Run（`LastRunID`）所在 Workflow ID 的 current Run，覆盖 Continue-As-New、失败重试、Reset 接续的那一代。读取失败时跳过本次。较早几代被保留期回收后判定结果相同。`SKIP` 的 Schedule 同一时刻最多一条由它启动、仍在运行的执行链（手动触发、到期触发、补触发、多副本之间同样成立）。
 - 每次触发的 Run 有自己的 Workflow ID：`schedule-<Schedule ID>-<触发时刻>`，触发时刻是 UTC、秒级 RFC 3339（到期触发取 cron 到期点，`Trigger` 取调用时刻），Workflow Type 是 `WorkflowType`。触发从不接替仍在运行的 Run；同一到期点重复启动落在同一个 Workflow ID 上，那个 Run 仍在运行时不会再启动第二个。
 - 每次触发的 Run 带 Server 写入的搜索属性（同 Temporal）：`TemporalScheduledById` = Schedule ID，`TemporalScheduledStartTime` = 名义触发时间（同上，UTC 秒级 RFC 3339）。它们在 `WorkflowStarted` 的启动属性里，Continue-As-New 与重试的 Run 继承；调用端写入返回 `client.ErrInvalidArgument`。
 
@@ -55,7 +55,7 @@ HTTP：`list` / `start-batch` 的 `filter.search_attributes` 写 `{"TemporalSche
 | `handle.Update(ctx, client.ScheduleUpdateOptions{...})` | 修改；字段是指针，只改非 nil 的：`Description`、`CronExpression`、`TimeZone`、`Args`、`OverlapPolicy`、`CatchupWindow` |
 | `handle.Pause(ctx)` | 暂停：清空下一次触发时间，已启动的 Run 继续 |
 | `handle.Unpause(ctx)` | 恢复：从当前时间重新计算下一次触发 |
-| `handle.Trigger(ctx) (client.WorkflowRun, error)` | 立即触发一次；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 `client.ErrConflict`（`previous scheduled run is still running`，HTTP 409）；不改变 `next_run_at`，同一秒内重复触发返回同一个 Run |
+| `handle.Trigger(ctx) (client.WorkflowRun, error)` | 立即触发一次；遵守 Overlap Policy，`SKIP` 下执行链仍在运行时返回 `client.ErrConflict`（`previous scheduled run is still running`，HTTP 409）；不改变 `next_run_at`，同一秒内重复触发返回同一个 Run；`SKIP` 下与到期触发同时发生时只有一方启动 |
 | `handle.Delete(ctx)` | 删除；已有 Run 保留 |
 | `c.ScheduleClient().List(ctx, client.ScheduleListOptions{WorkflowType, Paused, Offset, Limit})` | 列表；`Paused` 是 `*bool` |
 

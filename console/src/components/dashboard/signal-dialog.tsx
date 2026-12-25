@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { api } from "@/lib/api"
+import { api, RawJSON } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -39,9 +39,8 @@ export function SignalDialog({
       return
     }
 
-    let parsed: Record<string, unknown>
     try {
-      parsed = JSON.parse(payload)
+      JSON.parse(payload)
     } catch {
       setError("Invalid JSON payload")
       return
@@ -49,7 +48,7 @@ export function SignalDialog({
 
     setLoading(true)
     try {
-      await api.signalWorkflow(namespace, runID, name.trim(), parsed)
+      await api.signalWorkflow(namespace, runID, name.trim(), new RawJSON(payload))
       onOpenChange(false)
       setName("")
       setPayload("{}")

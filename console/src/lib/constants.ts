@@ -34,3 +34,5 @@ export const STATUS_ICONS: Record<string, string> = {
 export const DEFAULT_NAMESPACE = 'default'
 export const REFRESH_INTERVAL_LIST = 5000
 export const REFRESH_INTERVAL_DETAIL = 3000
+// Console 代理连不上 Tenuto Server 时，502 应答的这个头带上代理目标的 scheme、host 与 port。
+export const PROXY_TARGET_HEADER = 'x-tenuto-server'

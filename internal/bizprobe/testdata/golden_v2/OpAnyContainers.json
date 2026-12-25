@@ -1,0 +1,1009 @@
+{
+  "type": "OpAnyContainers",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_opKeep": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "struct": [
+                      "bizprobe.OpOrder",
+                      {
+                        "Next": {
+                          "var": "l"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "*bizprobe.OpLine"
+                ]
+              ],
+              "returns": [
+                "bizprobe.OpOrder"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_opKind": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "type.is": [
+                        {
+                          "var": "v"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "null"
+                          }
+                        }
+                      ]
+                    },
+                    "else": [
+                      {
+                        "if": {
+                          "cond": {
+                            "type.is": [
+                              {
+                                "var": "v"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "bizprobe.OpLine"
+                                }
+                              }
+                            ]
+                          },
+                          "else": [
+                            {
+                              "if": {
+                                "cond": {
+                                  "type.is": [
+                                    {
+                                      "var": "v"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "*bizprobe.OpLine"
+                                      }
+                                    }
+                                  ]
+                                },
+                                "else": [
+                                  {
+                                    "if": {
+                                      "cond": {
+                                        "type.is": [
+                                          {
+                                            "var": "v"
+                                          },
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "error"
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "else": [
+                                        {
+                                          "if": {
+                                            "cond": {
+                                              "type.is": [
+                                                {
+                                                  "var": "v"
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "int"
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            "else": [
+                                              {
+                                                "if": {
+                                                  "cond": {
+                                                    "type.is": [
+                                                      {
+                                                        "var": "v"
+                                                      },
+                                                      {
+                                                        "literal": {
+                                                          "type": "string",
+                                                          "value": "map\u003cstring,any\u003e"
+                                                        }
+                                                      }
+                                                    ]
+                                                  },
+                                                  "else": [
+                                                    {
+                                                      "if": {
+                                                        "cond": {
+                                                          "type.is": [
+                                                            {
+                                                              "var": "v"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "array\u003cany\u003e"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        "then": [
+                                                          {
+                                                            "let": {
+                                                              "x": {
+                                                                "type.assert": [
+                                                                  {
+                                                                    "var": "v"
+                                                                  },
+                                                                  {
+                                                                    "literal": {
+                                                                      "type": "string",
+                                                                      "value": "array\u003cany\u003e"
+                                                                    }
+                                                                  }
+                                                                ]
+                                                              }
+                                                            }
+                                                          },
+                                                          {
+                                                            "return": {
+                                                              "Sprint": [
+                                                                {
+                                                                  "pkg": "fmt"
+                                                                },
+                                                                {
+                                                                  "literal": {
+                                                                    "type": "string",
+                                                                    "value": "list "
+                                                                  }
+                                                                },
+                                                                {
+                                                                  "arr.len": [
+                                                                    {
+                                                                      "var": "x"
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ],
+                                                  "then": [
+                                                    {
+                                                      "let": {
+                                                        "x": {
+                                                          "type.assert": [
+                                                            {
+                                                              "var": "v"
+                                                            },
+                                                            {
+                                                              "literal": {
+                                                                "type": "string",
+                                                                "value": "map\u003cstring,any\u003e"
+                                                              }
+                                                            }
+                                                          ]
+                                                        }
+                                                      }
+                                                    },
+                                                    {
+                                                      "return": {
+                                                        "Sprint": [
+                                                          {
+                                                            "pkg": "fmt"
+                                                          },
+                                                          {
+                                                            "literal": {
+                                                              "type": "string",
+                                                              "value": "map "
+                                                            }
+                                                          },
+                                                          {
+                                                            "map.len": [
+                                                              {
+                                                                "var": "x"
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    }
+                                                  ]
+                                                }
+                                              }
+                                            ],
+                                            "then": [
+                                              {
+                                                "let": {
+                                                  "x": {
+                                                    "type.assert": [
+                                                      {
+                                                        "var": "v"
+                                                      },
+                                                      {
+                                                        "literal": {
+                                                          "type": "string",
+                                                          "value": "int"
+                                                        }
+                                                      }
+                                                    ]
+                                                  }
+                                                }
+                                              },
+                                              {
+                                                "return": {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "int"
+                                                  }
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ],
+                                      "then": [
+                                        {
+                                          "let": {
+                                            "x": {
+                                              "type.assert": [
+                                                {
+                                                  "var": "v"
+                                                },
+                                                {
+                                                  "literal": {
+                                                    "type": "string",
+                                                    "value": "error"
+                                                  }
+                                                }
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "return": {
+                                            "+": [
+                                              {
+                                                "literal": {
+                                                  "type": "string",
+                                                  "value": "err "
+                                                }
+                                              },
+                                              {
+                                                "Error": [
+                                                  {
+                                                    "var": "x"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ],
+                                "then": [
+                                  {
+                                    "let": {
+                                      "x": {
+                                        "type.assert": [
+                                          {
+                                            "var": "v"
+                                          },
+                                          {
+                                            "literal": {
+                                              "type": "string",
+                                              "value": "*bizprobe.OpLine"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "return": {
+                                      "Sprint": [
+                                        {
+                                          "pkg": "fmt"
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "ptr "
+                                          }
+                                        },
+                                        {
+                                          "==": [
+                                            {
+                                              "var": "x"
+                                            },
+                                            {
+                                              "literal": {
+                                                "type": "null",
+                                                "value": null
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "then": [
+                            {
+                              "let": {
+                                "x": {
+                                  "type.assert": [
+                                    {
+                                      "var": "v"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": "bizprobe.OpLine"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "return": {
+                                "Sprint": [
+                                  {
+                                    "pkg": "fmt"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "string",
+                                      "value": "line "
+                                    }
+                                  },
+                                  {
+                                    "var": "x.Q"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ],
+                    "then": [
+                      {
+                        "let": {
+                          "x": {
+                            "type.assert": [
+                              {
+                                "var": "v"
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "null"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "return": {
+                          "literal": {
+                            "type": "string",
+                            "value": "nil"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "string",
+                      "value": "other"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "v",
+                  "any"
+                ]
+              ],
+              "returns": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "line": {
+            "struct": [
+              "bizprobe.OpLine",
+              {
+                "Q": {
+                  "literal": {
+                    "type": "int",
+                    "value": "1"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "kept": {
+            "call": {
+              "args": [
+                {
+                  "out": "line"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_opKeep"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "items": {
+            "array": {
+              "elem": "any",
+              "items": [
+                {
+                  "struct": [
+                    "bizprobe.OpLine",
+                    {
+                      "Q": {
+                        "literal": {
+                          "type": "int",
+                          "value": "1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "var": "kept.Next"
+                },
+                {
+                  "Errorf": [
+                    {
+                      "pkg": "fmt"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "x"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "null",
+                    "value": null
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "3"
+                  }
+                },
+                {
+                  "struct": [
+                    "bizprobe.OpOrder",
+                    {}
+                  ]
+                },
+                {
+                  "map": {
+                    "entries": [
+                      [
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "a"
+                          }
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    ],
+                    "type": [
+                      "string",
+                      "any"
+                    ]
+                  }
+                },
+                {
+                  "array": {
+                    "elem": "any",
+                    "items": [
+                      {
+                        "literal": {
+                          "type": "int",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "items"
+            },
+            {
+              "var": "line"
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "kinds": {
+            "array": {
+              "elem": "string",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "item",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "kinds"
+                  },
+                  {
+                    "call": {
+                      "args": [
+                        {
+                          "var": "item"
+                        }
+                      ],
+                      "fn": {
+                        "var": "__wlang_func_opKind"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "items"
+          }
+        }
+      },
+      {
+        "let": {
+          "typedNil": {
+            "zero": "*bizprobe.OpLine"
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "kinds"
+            },
+            {
+              "call": {
+                "args": [
+                  {
+                    "var": "typedNil"
+                  }
+                ],
+                "fn": {
+                  "var": "__wlang_func_opKind"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "line"
+                    }
+                  },
+                  {
+                    "var": "line"
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "text"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "x"
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "any"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "got",
+            "ok"
+          ],
+          {
+            "type.assert.ok": [
+              {
+                "map.value": [
+                  {
+                    "var": "m"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "line"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "bizprobe.OpLine"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "set": {
+          "got.Q": {
+            "literal": {
+              "type": "int",
+              "value": "100"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "again": {
+            "type.assert": [
+              {
+                "map.value": [
+                  {
+                    "var": "m"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "line"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "bizprobe.OpLine"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "zero",
+            "bad"
+          ],
+          {
+            "type.assert.ok": [
+              {
+                "map.value": [
+                  {
+                    "var": "m"
+                  },
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "text"
+                    }
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "bizprobe.OpOrder"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "kinds"
+            },
+            {
+              "Sprint": [
+                {
+                  "pkg": "fmt"
+                },
+                {
+                  "var": "ok"
+                },
+                {
+                  "var": "again.Q"
+                },
+                {
+                  "var": "bad"
+                },
+                {
+                  "var": "zero.Line.Q"
+                },
+                {
+                  "==": [
+                    {
+                      "var": "zero.Next"
+                    },
+                    {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  ]
+                },
+                {
+                  "arr.len": [
+                    {
+                      "var": "zero.Data"
+                    }
+                  ]
+                },
+                {
+                  "iface.eq": [
+                    {
+                      "arr.get": [
+                        {
+                          "var": "items"
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "0"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "map.value": [
+                        {
+                          "var": "m"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "line"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "List": {
+                    "var": "kinds"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "*bizprobe.OpLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "fingerprint": "55ce34685a7b07354240f82c8c2a633a097c33e63de7d75d18c51bc62bc74782"
+      },
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "bizprobe.OpLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Q",
+            "json_name": "Q",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "9700675b78508c11964f59753cd27ebf41c8b0dbd9667a9afe5881b1706ab15a"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOrder",
+        "language_name": "bizprobe.OpOrder",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Total",
+            "json_name": "Total",
+            "type_id": "int"
+          },
+          {
+            "go_name": "Line",
+            "json_name": "Line",
+            "type_id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Next",
+            "json_name": "Next",
+            "type_id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine"
+          },
+          {
+            "go_name": "Data",
+            "json_name": "Data",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "567401df26c20c875291611c47369213021cd532fd1b472f411639b6009226b7"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "c6bc6052ec7c3ad9bd6e4af5a4c38304873ce29616f9a7dd9d3224f66cb9eb02"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

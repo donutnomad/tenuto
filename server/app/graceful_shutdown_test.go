@@ -69,15 +69,15 @@ func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 		}
 	}
 	// 一个 60 秒的 Activity 长轮询，停机时应立即结束。
+	const pollTimeout = 60 * time.Second
 	type pollResult struct {
-		code    int
-		elapsed time.Duration
-		err     error
+		code int
+		err  error
 	}
 	polled := make(chan pollResult, 1)
 	go func() {
 		response, err := http.Post(url+"/runtime/activity/poll", "application/json",
-			strings.NewReader(`{"task_queue":"shutdown-queue","timeout_millis":60000}`))
+			strings.NewReader(fmt.Sprintf(`{"task_queue":"shutdown-queue","timeout_millis":%d}`, pollTimeout.Milliseconds())))
 		if err != nil {
 			polled <- pollResult{err: err}
 			return
@@ -89,6 +89,11 @@ func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 
 	shutdownAt := time.Now()
 	shutdown()
+	// 写请求还没有发完，停机不可能已经结束：长轮询此时返回，说明是停机信号结束了它，而不是等到了自己的超时。
+	// 停机整体耗时不作断言：net/http 把从未发过请求的连接（客户端预先建立的备用连接）留到建立满 5 秒才关闭。
+	if result := <-polled; result.err != nil || result.code != http.StatusNoContent || time.Since(shutdownAt) >= pollTimeout {
+		t.Errorf("activity poll during shutdown = %d %v after %s, want 204 before its own timeout", result.code, result.err, time.Since(shutdownAt))
+	}
 	time.Sleep(200 * time.Millisecond)
 
 	var mu sync.Mutex
@@ -123,12 +128,6 @@ func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 	if err := <-stopped; err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	result := <-polled
-	result.elapsed = time.Since(shutdownAt)
-	if result.err != nil || result.code != http.StatusNoContent || result.elapsed > 5*time.Second {
-		t.Errorf("activity poll during shutdown = %d %v after %s, want 204 promptly", result.code, result.err, result.elapsed)
-	}
-
 	events, err := app.server.GetEvents(run.GetRunID())
 	if err != nil {
 		t.Fatal(err)

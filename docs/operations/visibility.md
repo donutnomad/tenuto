@@ -23,7 +23,7 @@ Visibility 用于快速找到需要关注的 Run，Event History 用于解释其
 
 ## 排障流程
 
-1. 按 Namespace、Workflow Type、状态和 Search Attributes 缩小 Run 集合。
+1. 按 Namespace、Workflow ID、状态和 Search Attributes 缩小 Run 集合。需要按 Workflow Type 或业务时间过滤时，启动时把它写进 Search Attributes。
 2. 查看 Current Waiting 与 Blocked Reason。
 3. 进入 Run Detail 检查 Attempt、Worker Build ID 和事件时间线。
 4. 对代码问题使用 Trace 或离线 Replay。
@@ -39,6 +39,6 @@ Visibility 用于快速找到需要关注的 Run，Event History 用于解释其
 
 ## 查询成本
 
-当前 Search Attribute filter 在 Runtime 层执行。大数据量环境应优先使用 Namespace、状态、Workflow Type 和时间窗口收敛集合，并控制 Console 查询页大小。
+当前 Search Attribute filter 在 Runtime 层执行。大数据量环境应优先使用 Namespace、状态、Workflow ID 和选择性高的 Search Attribute 收敛集合，并控制 Console 查询页大小。
 
 相关内容：[Visibility 概念](/concepts/visibility)、[Run 与 Event History](/console/runs)、[Batch Operation](/operations/batch-operations)。

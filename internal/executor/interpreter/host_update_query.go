@@ -24,8 +24,8 @@ import (
 // UpdateAccepted 所属批的视界执行 → handler 内前缀一致性成立。
 //
 // 调度顺序对标 Temporal Go SDK 的 SDKPriorityUpdateHandling：name 已登记 handler 的 update 以高优先级协程起，
-// 本批先于 main 与已有协程运行；name 尚未登记的进 queuedUpdates，SetUpdateHandler 登记时立即起
-// （eager，排在登记它的协程之后），本批收敛后仍未登记的由 runDecisionBatch 以 UnknownUpdate 失败。
+// 本批先于 main 与已有协程运行；name 尚未登记的进 queuedUpdates，SetUpdateHandler 登记时起
+// （eager，排在登记它的协程之后；updatesFirst 时登记它的协程让出），本批收敛后仍未登记的由 runDecisionBatch 以 UnknownUpdate 失败。
 //
 // 确定性铁律：按 AcceptedEventID（历史全局序）升序处理 → 同一批多个 update 的 handler 按事件顺序运行，每次 replay 相同。
 func (e *WorkflowExecutor) spawnUpdateHandlers() {
@@ -53,13 +53,18 @@ func (e *WorkflowExecutor) spawnUpdateHandlers() {
 	}
 }
 
-// startQueuedUpdates 在 name 的 handler 登记时立即起排队的同名 update 的 handler 协程，按事件顺序排在当前协程之后。
+// startQueuedUpdates 在 name 的 handler 登记时起排队的同名 update 的 handler 协程，按事件顺序排在当前协程之后。
 func (e *WorkflowExecutor) startQueuedUpdates(name string) {
 	e.queuedUpdates = slices.DeleteFunc(e.queuedUpdates, func(rec history.WorkflowUpdateRecord) bool {
 		if rec.Name != name {
 			return false
 		}
-		e.sched.SpawnEager("update:"+rec.UpdateID, e.updateHandlerCoroutine(rec))
+		handler := e.updateHandlerCoroutine(rec)
+		e.startingUpdates++
+		e.sched.SpawnEager("update:"+rec.UpdateID, func(yield func()) {
+			e.startingUpdates--
+			handler(yield)
+		})
 		return true
 	})
 }
@@ -174,6 +179,10 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 		Closure: handler, Signature: signature, ABI: abi, Registry: api.registry, Level: api.level,
 	}
 	api.executor.startQueuedUpdates(name)
+	if api.executor.updatesFirst && api.executor.startingUpdates > 0 {
+		api.executor.park()
+		api.executor.progressed()
+	}
 	return nil
 }
 
@@ -358,14 +367,16 @@ func (api *runtimeWorkflowAPI) NewNonRetryableApplicationError(message, errorTyp
 	return api.newApplicationError(message, errorType, cause, true, details)
 }
 
-// newApplicationError 是三个 workflow 侧构造器的唯一实现：details 经 registry 编码，
+// newApplicationError 是 workflow 侧应用错误与取消错误构造器的唯一实现：details 经 registry 编码，
 // 错误值本身是共享的 *apperror.Error，因此 Update / Workflow 终态 / 客户端读取用同一份载荷。
+// 有 detail 编码不了（超过单个载荷上限，或 JSON 不能表示）时去掉 details 与 cause，保留 message、决定重试的
+// Type 与 NonRetryable，与 Activity 侧相同。
 func (api *runtimeWorkflowAPI) newApplicationError(message, errorType string, cause error, nonRetryable bool, details []any) error {
 	payloads := make(protocol.Payloads, len(details))
 	for i, detail := range details {
 		payload, err := encodeUpdatePayloadAny(api.level, api.registry, detail)
 		if err != nil {
-			return apperror.NewEncoded(err.Error(), "DataConversionError", nil, apperror.Options{})
+			return apperror.NewEncoded(message, errorType, nil, apperror.Options{NonRetryable: nonRetryable})
 		}
 		payloads[i] = payload
 	}

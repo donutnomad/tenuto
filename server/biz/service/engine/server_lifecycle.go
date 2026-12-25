@@ -60,6 +60,13 @@ func (s *Server) CancelWorkflow(ctx context.Context, namespace, workflowID, runI
 		if err != nil {
 			return LeaseAction{}, err
 		}
+		state, err := tx.GetWorkflowExecutionStateForUpdate(run.ID)
+		if err != nil {
+			return LeaseAction{}, err
+		}
+		if state.CancelRequested && !state.IsTerminal() {
+			return LeaseAction{}, nil // 已经请求过取消，重复请求不再写事件
+		}
 		if e := execution.RequestCancellation(tx, run, treeID, branchID, reason); e != nil {
 			return LeaseAction{}, e
 		}

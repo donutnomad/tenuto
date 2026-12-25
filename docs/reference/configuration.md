@@ -77,7 +77,7 @@ status: Stable
 
 ## Retention GC
 
-终态 Run 的数据回收默认关闭。`WORKFLOW_RETENTION` 为 `0` 时其余 GC 变量不生效；开启时只支持 `mysql-taskq` 后端，memory 后端配置非零值启动失败。
+终态 Run 的数据回收默认关闭。`WORKFLOW_RETENTION` 为 `0` 时其余 GC 变量不生效；开启时只支持 `mysql-taskq` 后端，memory 后端配置非零值启动失败。回收任务在 Run 关闭时按当时的配置登记：开启 `WORKFLOW_RETENTION` 之前已经关闭的 Run 不会被回收，需要清理时由运维方处理。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |

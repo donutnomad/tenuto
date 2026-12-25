@@ -20,7 +20,17 @@ func Unmarshal(data []byte, v any) error {
 
 // Decode 从 r 读取一个 JSON 值解码进 v，v 里 any 类型的值按 Normalize 归一化。
 func Decode(r io.Reader, v any) error {
+	return decode(json.NewDecoder(r), v)
+}
+
+// DecodeStrict 同 Decode，遇到 v 没有的字段时报错。
+func DecodeStrict(r io.Reader, v any) error {
 	decoder := json.NewDecoder(r)
+	decoder.DisallowUnknownFields()
+	return decode(decoder, v)
+}
+
+func decode(decoder *json.Decoder, v any) error {
 	decoder.UseNumber()
 	if err := decoder.Decode(v); err != nil {
 		return err
@@ -37,7 +47,8 @@ func normalizeValue(v reflect.Value) error {
 		}
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).IsExported() {
+			// 嵌入的未导出结构体：encoding/json 会解码它提升上来的导出字段。
+			if field := v.Type().Field(i); field.IsExported() || field.Anonymous && field.Type.Kind() == reflect.Struct {
 				if err := normalizeValue(v.Field(i)); err != nil {
 					return err
 				}
@@ -52,11 +63,17 @@ func normalizeValue(v reflect.Value) error {
 				return err
 			}
 		}
-	case reflect.Map, reflect.Interface:
-		if v.IsNil() || !v.CanSet() {
-			return nil
+	case reflect.Map:
+		for _, key := range v.MapKeys() {
+			item := reflect.New(v.Type().Elem()).Elem()
+			item.Set(v.MapIndex(key))
+			if err := normalizeValue(item); err != nil {
+				return fmt.Errorf("field %q: %w", fmt.Sprint(key), err)
+			}
+			v.SetMapIndex(key, item)
 		}
-		if _, ok := v.Interface().(map[string]any); v.Kind() == reflect.Map && !ok {
+	case reflect.Interface:
+		if v.IsNil() || !v.CanSet() {
 			return nil
 		}
 		normalized, err := Normalize(v.Interface())
@@ -140,13 +157,13 @@ func normalizeNumber(value json.Number) (any, error) {
 	if strings.HasPrefix(text, "-") {
 		parsed, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("integer %q exceeds int64", text)
+			return wideInteger(text)
 		}
 		return parsed, nil
 	}
 	parsed, err := strconv.ParseUint(text, 10, 64)
 	if err != nil {
-		return nil, fmt.Errorf("integer %q exceeds uint64", text)
+		return wideInteger(text)
 	}
 	if parsed <= math.MaxInt64 {
 		return int64(parsed), nil
@@ -163,4 +180,14 @@ func requireEOF(decoder *json.Decoder) error {
 		return err
 	}
 	return nil
+}
+
+// wideInteger 处理 64 位整数放不下的整数：encoding/json 把小于 1e21 的整数值 float64 写成不带指数的整数，这类文本还原成
+// float64；float64 不能原样表示的整数报错，不静默改值。
+func wideInteger(text string) (any, error) {
+	parsed, err := strconv.ParseFloat(text, 64)
+	if err != nil || strconv.FormatFloat(parsed, 'f', -1, 64) != text {
+		return nil, fmt.Errorf("integer %q does not fit in 64 bits", text)
+	}
+	return parsed, nil
 }

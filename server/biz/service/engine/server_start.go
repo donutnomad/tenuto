@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -122,6 +123,8 @@ type startRequest struct {
 	requestID string
 	// searchAttributes 是新 Run 的启动搜索属性（Schedule 触发时的 Schedule ID 与名义时间）。
 	searchAttributes map[string]string
+	// with 非空时在创建新 Run 的事务里执行（Schedule 记录这次启动）。
+	with func(tx execution.ExecutionTx, run *execution.Run) error
 }
 
 // startWorkflow 按 planStart 启动一个 Run：workflowID 的 current Run 仍在进行时返回 ErrCurrentRunConflict。
@@ -145,7 +148,11 @@ func (s *Server) startWorkflow(ctx context.Context, req startRequest) (*executio
 		plan.started.WorkflowStarted.SearchAttributes = maps.Clone(req.searchAttributes)
 	}
 	plan.started.WorkflowStarted.RequestID = req.requestID
-	if err := s.commitStart(ctx, plan, nil); err != nil {
+	var with func(tx execution.ExecutionTx) error
+	if req.with != nil {
+		with = func(tx execution.ExecutionTx) error { return req.with(tx, plan.run) }
+	}
+	if err := s.commitStart(ctx, plan, with); err != nil {
 		// 同一个请求的另一次发送先提交了：返回它启动的 Run。
 		if errors.Is(err, execution.ErrCurrentRunConflict) {
 			if run, lookupErr := s.runStartedByRequest(namespace, req.workflowID, req.requestID); run != nil && lookupErr == nil {
@@ -190,16 +197,9 @@ func (s *Server) startedByRequest(runID, requestID string) (bool, error) {
 //   - workflowID 的 current Run（运行中或已结束）记过这个 requestID 的 Signal；
 //   - current Run 的链由这个 requestID 启动（continue-as-new 与失败重试的后续代继承 WorkflowStarted.RequestID），
 //     Signal 记在链首的 Run 上。
-func (s *Server) signalWithStartByRequest(namespace, workflowID, requestID string) (runID string, eventID int64, err error) {
-	if requestID == "" {
+func (s *Server) signalWithStartByRequest(currentID, requestID string) (runID string, eventID int64, err error) {
+	if requestID == "" || currentID == "" {
 		return "", 0, nil
-	}
-	currentID, err := s.mgr.GetCurrentRunID(namespace, workflowID)
-	if errors.Is(err, execution.ErrNoCurrentRun) {
-		return "", 0, nil
-	}
-	if err != nil {
-		return "", 0, err
 	}
 	current, err := s.mgr.Get(currentID)
 	if err != nil {
@@ -246,13 +246,20 @@ func (s *Server) StartWorkflowVersion(ctx context.Context, configRef definition.
 // workflowID 由 Schedule ID 与到期点确定，同时用作 requestID：同一个到期点重复触发（上一次启动已提交、推进 NextRunAt
 // 之前进程退出）返回已启动的 Run。其余启动规则与 StartWorkflow 相同：workflowID 的 current Run 仍在进行时返回
 // ErrCurrentRunConflict，触发不会接替运行中的 Run。
-func (s *Server) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, searchAttributes map[string]string) (string, error) {
+func (s *Server) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, searchAttributes map[string]string, record execution.ScheduleStart) (string, error) {
 	if workflowID == "" {
 		return "", protocol.InvalidRequestf("workflow id is empty")
 	}
 	run, err := s.startWorkflow(ctx, startRequest{
 		namespace: namespace, workflowType: workflowType, workflowID: workflowID, input: input,
 		initiator: execution.InitiatorEnums.Cron, requestID: workflowID, searchAttributes: searchAttributes,
+		with: func(tx execution.ExecutionTx, run *execution.Run) error {
+			if record.ScheduleID == "" {
+				return nil
+			}
+			record.WorkflowID, record.RunID = run.WorkflowID, run.ID
+			return tx.RecordScheduleStart(record)
+		},
 	})
 	if err != nil {
 		return "", err
@@ -278,6 +285,19 @@ func (s *Server) CurrentRunStatus(runID string) (history.Status, error) {
 		return "", err
 	}
 	current, err := s.mgr.GetCurrentRunID(ref.Namespace, ref.WorkflowID)
+	if err != nil {
+		return "", err
+	}
+	return s.GetRunStatus(current)
+}
+
+// WorkflowRunStatus 返回 workflowID 的 current Run 的状态；没有 current Run 时返回的错误满足
+// errors.Is(err, ErrRunNotFound)。
+func (s *Server) WorkflowRunStatus(namespace, workflowID string) (history.Status, error) {
+	current, err := s.mgr.GetCurrentRunID(protocol.NormalizeNamespace(namespace), workflowID)
+	if errors.Is(err, execution.ErrNoCurrentRun) {
+		return "", fmt.Errorf("%w: workflow %s/%s has no current run", execution.ErrRunNotFound, namespace, workflowID)
+	}
 	if err != nil {
 		return "", err
 	}

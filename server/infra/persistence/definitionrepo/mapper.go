@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/program"
 )
 
@@ -23,7 +24,7 @@ func unmarshalWorkflowConfig(data []byte) (*program.WorkflowConfig, error) {
 		return nil, nil
 	}
 	var value program.WorkflowConfig
-	if err := json.Unmarshal(data, &value); err != nil {
+	if err := jsonvalue.Unmarshal(data, &value); err != nil {
 		return nil, fmt.Errorf("unmarshal workflow config: %w", err)
 	}
 	return &value, nil

@@ -22,7 +22,7 @@ import (
 // - Happy Path: 初始化语句里的闭包经桥调度 Activity（calc.double），同一份源码用原生 Go 直接执行、
 //   用 sdkgen 产物在解释器里执行，每个输入的结果一致
 // - Edge Cases: 闭包在 if 初始化里被赋给变量、作为参数传给 helper（`if v, err := apply(..., func...); err != nil`），
-//   在 switch/for 初始化里被赋给变量后在分支与循环体里多次调用
+//   在 switch/for 初始化里被赋给变量后在分支与循环体里多次调用；桥调用新建的变量与实参引用的外层变量同名
 // ============================================
 
 // initClosureInputs 是每个 fixture 包的输入；覆盖各分支（if 条件真/假、switch 两个 case、for 零次/多次迭代）。
@@ -30,6 +30,7 @@ var initClosureInputs = map[string][]int{
 	"ifinit":     {-2, 0, 3},
 	"switchinit": {4, 7},
 	"forinit":    {0, 5, 200},
+	"samename":   {-3, 0, 4, 30},
 }
 
 func TestInitStatementClosuresMatchNativeGo(t *testing.T) {

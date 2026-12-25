@@ -51,9 +51,8 @@ if info.GetContinueAsNewSuggested() {
 | `GetCurrentHistoryLength()` | 当前 Workflow Task 开始时的 History Event 数 |
 | `GetCurrentHistorySize()` | 当前 Workflow Task 开始时的 History 字节数 |
 | `GetContinueAsNewSuggested()` | Server 是否建议切换 |
-| `GetContinueAsNewReasons()` | 建议原因列表 |
 
-原因取值：
+建议原因写在 `WorkflowTaskStarted` 事件里，供 Console 与排障查看；Workflow 代码只读 `GetContinueAsNewSuggested()`，读取原因列表时生成报错。原因取值：
 
 | 常量 | 值 |
 | --- | --- |
@@ -74,6 +73,12 @@ if info.GetContinueAsNewSuggested() {
 每次 Continue-As-New 产生的 Segment 都有独立 Run ID 和 Event History。Workflow ID 把这些 Segment 关联为线性 Run Chain。按 Workflow ID 发送的 Signal、Query 和 Update 解析到 current Run，即最新的 Segment。上一段的终态事件、它的关闭状态与下一段 Run 在同一个事务里提交，按 Workflow ID 的请求不会落到已关闭的上一段：请求在另一个 Server 副本提交 Continue-As-New 时解析到了上一段，Server 读到它已关闭后重新解析 current Run 并重试，最多 3 次。
 
 Console 和 Trace 提供上一段、当前段、下一段导航。
+
+## 版本策略与目标 Worker
+
+新类型与当前类型相同时，新 Run 沿用当前 Run 的版本策略、固定的目标 Worker 与首次执行版本。
+
+`ContinueAsNew` 换成另一个 Workflow Type 时，策略、目标 Worker（`target_worker_identity`）与首次执行版本（`original_workflow_config_version`）按新类型当前的定义取值。用 `set-policy` 为这个 Run 显式设置的策略（`policy_source=run_override`）沿用到新 Run。
 
 ## 搜索属性的继承
 

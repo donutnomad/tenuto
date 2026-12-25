@@ -39,7 +39,13 @@ func assembleServerDeps(mgr execution.ExecutionManager, wfQueue dispatch.TaskQue
 	}
 	deps.Configs = configs
 	deps.WorkerVersions = testActivityWorkerVersions()
-	deps.Schedules = memory.NewScheduleRepository()
+	if manager, ok := mgr.(interface {
+		Schedules() *memory.ScheduleRepository
+	}); ok {
+		deps.Schedules = manager.Schedules()
+	} else {
+		deps.Schedules = memory.NewScheduleRepository()
+	}
 	return deps
 }
 

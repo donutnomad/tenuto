@@ -10,6 +10,7 @@ import {
   type TraceLocation,
   type TraceNavigationSnapshot,
 } from "@/lib/trace-session"
+import { stringifyJSON } from "@/lib/json"
 import { useTraceLocation } from "@/lib/use-trace-location"
 import { type TraceEffect } from "@/lib/wasm-loader"
 import {
@@ -59,7 +60,7 @@ export default function TracePage() {
   const run = inspectedContext?.run
   const events = inspectedContext?.events
   const programJSON = inspectedContext?.programJSON
-  const eventsJSON = useMemo(() => (events ? JSON.stringify(events) : null), [events])
+  const eventsJSON = useMemo(() => (events ? stringifyJSON(events) : null), [events])
   const continuationRunID = inspectedContext ? nextContinuationRunID(inspectedContext) : null
 
   const cancelTransition = useCallback(() => {

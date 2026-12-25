@@ -255,6 +255,9 @@ type ExecutionTx interface {
 	// 记录时不写，返回记录里的 Run（加锁读，看得到其他事务已提交的记录）与 inserted=false；否则返回 runID 与
 	// inserted=true。死锁重放时再写一次，结果相同。
 	InsertExternalUpdateRun(requestID, runID string) (recordedRunID string, inserted bool, err error)
+	// RecordScheduleStart 把一次 Schedule 启动写到 Schedule 记录上（schedule.Repository.RecordStart 的事务内版本，
+	// L3 叶子）。记录不满足 start 的条件时本事务以 ErrScheduleStartConflict 回滚。
+	RecordScheduleStart(start ScheduleStart) error
 	// GetStickySessionForUpdate 返回 Run 的 sticky 会话（含本事务的写入）。会话与 execution state 在同一行：它先取这个
 	// Run 的 execution state 行锁（L1），不另加锁。
 	GetStickySessionForUpdate(runID string) (sticky.Session, error)

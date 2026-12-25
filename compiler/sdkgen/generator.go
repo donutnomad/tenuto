@@ -87,7 +87,8 @@ func collectWorkflowSources(src []byte, filename, dir, funcName string, activity
 
 // hostPackages 是 Worker 绑定的非标准库包：Workflow 代码只能调用这些包的函数与方法，
 // 以及 wlang 绑定的标准库函数。time 包的方法指 workflow.Now 返回的 time.Time 值的方法。
-var hostPackages = []string{workflowSDKPath, "time"}
+// protocol 包的方法指 workflow.Info（protocol.WorkflowInfo 的别名）的方法。
+var hostPackages = []string{workflowSDKPath, protocolPath, "time"}
 
 // generateWithExtraTypes 把 activity 契约的类型描述符并入产物 Types 后再算内容版本。注解
 // 生成路径需要它：activity 的 Input/Output 类型不一定出现在 workflow 入口签名里，必须显式
@@ -277,8 +278,12 @@ func foldTranslation(translated *go2wlang.Result, level capability.Level) (trans
 	if len(translated.Imports) == 0 {
 		timeAliases["time"] = true
 	}
+	duration := "int64"
+	if _, named := translated.Types["time.Duration"]; named {
+		duration = "time.Duration"
+	}
 	program, _ := raw["program"].([]any)
-	envelope.Program, _ = foldProgram(program, timeAliases, level).([]any)
+	envelope.Program, _ = foldProgram(program, timeAliases, duration, level).([]any)
 	raw["program"] = envelope.Program
 	imports, _ := raw["imports"].([]any)
 	kept := make([]any, 0, len(imports))

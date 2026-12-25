@@ -23,11 +23,11 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 ## 发布链
 
-从生产版本 `b599b4f4` 到最新版本经过下面的发布点，每个发布点是 `main` 上的一个合并提交。滚动升级逐个经过链上的版本；相邻两个版本之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它直接升级到 v1.2.8；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
 
 | 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
 | --- | --- | --- | --- | --- |
-| 0 | `b599b4f4` | 当前生产版本 | 0001、0002 | |
+| 0 | `b599b4f4` | 发布链的起点 | 0001、0002 | |
 | 1 | `ba3ceff5` | sticky 会话移出 reducer | `0003_sticky_session`（只加列与索引） | [Sticky 回落进到期队列](#sticky-回落进到期队列-n-无迁移-n-1-迁移-0007-drop-legacy-sticky-dispatch)。升级后每个有 sticky 绑定的 Run 在下一个 Workflow Task 走普通队列，Worker 冷恢复一次 |
 | 2 | `6445978e` | Buffered events 版本 N | `0004_buffered_events` | [Buffered events](#buffered-events-迁移-0004-buffered-events) |
 | 3 | `59678bf7` | Buffered events 版本 N+1 | 无 | 同上 |
@@ -38,15 +38,19 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 | 8 | `628c5504` | Sticky 版本 N+1 | `0007_drop_legacy_sticky_dispatch`（不可回滚的删列、删表） | Sticky 小节，先于任何 N+1 副本执行 |
 | 9 | `8f88d2a4` | Buffered events 版本 N+2 | 无 | Buffered events 小节，发布前的一次性检查必须为 0 |
 | 10 | `6b840c0c` | 投递意图版本 N+1 | 无 | 投递意图小节 |
-| 11 | `73e674bb`、`47bcd177`（最新） | wflang v2 语义级别；多副本冷启动、TaskQ 分区未归属映射 503、Reset 与批量 Reset 修复；入队 2 秒期限（Timer 延迟） | 无 | 见下文 |
+| 11 | `73e674bb`、`47bcd177`、v1.0.0 | wflang v2 语义级别；多副本冷启动、TaskQ 分区未归属映射 503、Reset 与批量 Reset 修复；入队 2 秒期限（Timer 延迟） | 无 | 见下文 |
+| 12 | v1.1.0、v1.2.0、v1.2.1 | 强类型子 Workflow；外部 Workflow 操作 | 无 | [外部 Workflow 操作](#外部-workflow-操作-v1-2-0-无迁移)、[v1.2.1](#v1-2-1-无迁移) |
+| 13 | v1.2.2 | 外部 Update 的去重记录 | `0008_external_update_runs` | [v1.2.2](#v1-2-2-迁移-0008-external-update-runs) |
+| 14 | v1.2.3 到 v1.2.7（当前生产版本） | 外部操作、Channel 与生成器的修复；v1.2.7 只改 SQL 日志的去向 | 无 | 各版本小节 |
+| 15 | v1.2.8（最新） | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
 
-`43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链的终点直接是最新版本：`6b840c0c` 之后的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到最新版本，滚动期间新旧副本互相兼容。
+`43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链直接到 v1.0.0：`6b840c0c` 与 v1.0.0 之间的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到 v1.0.0，滚动期间新旧副本互相兼容。
 
-`6b840c0c` 之后的版本：
+`6b840c0c` 到 v1.0.0 的版本：
 
 | 版本 | 混跑与回滚 |
 | --- | --- |
-| 最新版本（含 `fc4e053a`、`73e674bb`、`47bcd177` 的内容） | 与 `6b840c0c` 混跑、回滚到 `6b840c0c` 都安全，前提是没有注册 `-lang=v2` 的 Program：`6b840c0c` 与更早的版本在注册时拒绝 `wflang/v2`，不能运行 v2 Run。注册任何 v2 Program 之前，全部 Server 与 Worker 必须已是这个版本（见 [Run 版本策略](/develop/versioning#run-版本策略)的滚动升级顺序）。已注册 v2 Program 之后，回滚目标只能是仍然带 v2 的版本 |
+| v1.0.0（含 `fc4e053a`、`73e674bb`、`47bcd177` 的内容） | 与 `6b840c0c` 混跑、回滚到 `6b840c0c` 都安全，前提是没有注册 `-lang=v2` 的 Program：`6b840c0c` 与更早的版本在注册时拒绝 `wflang/v2`，不能运行 v2 Run。注册任何 v2 Program 之前，全部 Server 与 Worker 必须已是这个版本（见 [Run 版本策略](/develop/versioning#run-版本策略)的滚动升级顺序）。已注册 v2 Program 之后，回滚目标只能是仍然带 v2 的版本 |
 | `73e674bb` 相对 `fc4e053a` | 无迁移；改动在 Server 内部行为（冷启动探测、503 映射、Reset 与批量 Reset 的事务与计数），不改变存储格式 |
 | `47bcd177` 相对 `73e674bb` | 无迁移；Workflow Task 与 Activity 的入队加 2 秒期限，只影响投递时机 |
 
@@ -277,6 +281,160 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - `record not found` 不再记录。v1.2.6 在 TaskQ 分区配置行不存在时每 10 s 打一条。
 - SQL 错误记 `ERROR`、超过 200 ms 的查询记 `WARN`，消息都是 `SQL executed`，SQL 在 `trace.sql` 字段，只带占位符、不带参数值。按 gorm 原文本格式（`[200.123ms] [rows:1] SELECT ...`）匹配的日志告警需要改为匹配这条 JSON 记录。
 - 经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的句柄不变，仍用调用方的 gorm Logger。嵌入服务传入 Logger 的写法见[部署 Tenuto Server](/deploy/server#嵌入其他-go-服务)。
+
+### v1.2.8（迁移 `0009_schedule_last_workflow_id`）
+
+先用 v1.2.8 的二进制执行 `tenuto-server migrate`，再按上文的顺序升级：先全部 Server，再独立部署的 Workflow Worker，然后是使用 Client 的业务服务与 Activity Worker，最后是配套的 Console 与 replay WASM。库没有执行迁移时 v1.2.8 副本启动失败。下面有几项修复改变了 Workflow 代码的重放结果，升级 Workflow Worker 之前先处理存量 Run。
+
+#### 迁移 0009
+
+`tenuto_schedules` 增加 `last_workflow_id`，并从 `last_run_id` 与仍在运行的 Run 回填。`SKIP` 的 Schedule 用它找上一次启动的执行链，保留期回收了那条链较早的几代之后仍然找得到。
+
+- 耗时：加列只涉及 `tenuto_schedules`（每个 Schedule 一行），MySQL 8.0.29 起不重建表。回填读取 `tenuto_runs` 里运行中的 Run，执行期间短暂锁住这些行。5000 个 Schedule、10 万个 Run（其中 5 万个运行中）实测约 0.1 秒。
+- 等锁：有事务或备份正在读 `tenuto_schedules` 时加列要等它结束，最多等 10 秒，期间 Schedule 的读写排队；超时后重新执行 `migrate`，见[数据库 Schema](/deploy/server#数据库-schema)。
+- 混跑：v1.2.7 副本不读写这一列，迁移之后照常运行。它启动 Run 时没有新的互斥，`SKIP` 的保证在全部副本升级之后成立。
+- 回滚：可以回滚到 v1.2.7，它启动时对迁移 0009 只记警告；回滚期间失去这项保证。
+- 滚动期间（或回滚期间）由 v1.2.7 副本启动的执行链，运行时间超过保留期，或者启动之后副本退出、没有写成记录时，v1.2.8 找不到它，会并行启动第二条。在全部副本升级之后执行一次下面的语句即可纳入保证，可以重复执行：
+
+  ```sql
+  UPDATE tenuto_schedules s
+    JOIN (
+      SELECT namespace, SUBSTRING(workflow_id, 10, CHAR_LENGTH(workflow_id) - 30) AS schedule_id, MAX(workflow_id) AS workflow_id
+        FROM tenuto_runs
+       WHERE status = 'running' AND is_current AND workflow_id LIKE 'schedule-%Z' AND CHAR_LENGTH(workflow_id) > 30
+       GROUP BY namespace, schedule_id
+    ) r ON r.namespace = s.namespace AND r.schedule_id = s.id
+     SET s.last_workflow_id = r.workflow_id
+   WHERE s.last_workflow_id <> r.workflow_id;
+  ```
+
+#### 改变重放结果的修复
+
+没有兼容开关。升级时还没结束、History 里已经走过下面写法的 Run，在 v1.2.8 上重放时报非确定性错误：Workflow Task 失败，Run 显示 Blocked 并按退避重试，不再前进。内嵌部署里 Workflow Worker 就是 Server 副本。已经结束的 Run 不受影响。
+
+| 写法 | 修复后的行为 |
+| --- | --- |
+| 一条协程调用 `cancel()`，另一条协程用 `Selector` 等这个作用域里的 Future，旧版本在当时没有唤醒它（之后靠别的事件唤醒，或一直卡住），唤醒后它会发出命令 | `cancel()` 所在的 Workflow Task 里就唤醒 |
+| 用显式 `ActivityID` 调度 Activity，在同一个 Workflow Task 里 `cancel()` 它，再用同一个 `ActivityID` 调度一次；Run 之后在另一个 Worker 上（或 Worker 重启后）重放过。旧版本重放时第二次调用收不到结果，协程一直等待 | 第二次调用收到结果，继续执行 |
+| `Selector` 等两个以上的分支（Activity、子 Workflow、外部操作的 Future，Signal，`ctx.Done()`；没有 `ctx.Done()` 也算），其中一个的结果或 Signal 与 Run 的取消请求落在同一个 Workflow Task | 按事件到达的先后选中：结果或 Signal 先到时选中它，取消请求先到时按取消处理 |
+| Update 的返回值里有带 `omitempty` 的字段，值是指向 `false`、`0`、`""` 的指针（`v1`）、装着这类零值的 `any`（`v1`、`v2`），或非 nil 的空 slice、空 map | 按 `encoding/json` 的规则编码：指针与 `any` 只有 nil 才省略（`false`、`0`、`""` 保留），空 slice 与空 map 省略 |
+| 载荷（Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 的结果）里的 JSON 键与结构体字段名只有大小写不同，例如 `{"name":"a"}` 解进没有 tag 的 `Name`，代码按这个字段的值决定后续命令 | 与 `encoding/json` 一样匹配到字段；之前这个字段是零值。值的类型与字段不符时解码报错 |
+| `workflow.New*ApplicationError`、`NewCanceledError` 的 detail 编码不了（例如 `+Inf`），代码按这个错误的 `Type` 或文案分支，或把它作为 Workflow 结果返回 | 保留 message、`Type` 与是否可重试，去掉 details 与 cause；之前变成可重试的 `DataConversionError` |
+
+`omitempty` 一行的编码规则同样作用于 Activity 输入、子 Workflow 输入与 Workflow 结果：升级后下游收到的 JSON 按上表变化。
+
+下面的写法同样在 Workflow Worker 升级后改变结果，代码按这个结果决定后续命令时，存量 Run 重放失败：
+
+| 写法 | v1.2.7 | v1.2.8 |
+| --- | --- | --- |
+| `v1`：结构体或指向结构体的指针存进 `[]any`、`map[string]any`，取出后断言、type switch 或比较 | 丢失类型，断言不成立 | 断言回自己的类型成立 |
+| `v1`：两个内容相同的 `error` 用 `==`、`switch` 比较 | 相等 | 同一个 error 才相等 |
+| 函数返回的 nil `error` 装进 `any`，再断言成 `error` 或 type switch | 断言成立，命中 `case error` | 断言不成立，命中 `case nil` |
+| nil 指针装进 `any`，再 type switch | 命中 `case nil` | 命中 `case *T` |
+| `v1`：`l, _ := x.(Order)` 断言失败后比较 `l == Order{}` | `false` | `true` |
+| 把指针变量或指针字段传给 `Get`、`Receive` | 写入丢失 | 写回指针指向的变量 |
+| `&x` 传给形参类型为 `any` 的同包函数，函数内断言成 `*T` 后读写 | 断言不成立 | 断言成立，写入 `x` |
+| 对同一个失败的 Future 两次 `Get`，用 `==` 比较两个 error | 不相等 | 相等 |
+| Update 的返回值或应用错误的 details 里有 `[]uint8` 或具名 `uint8` slice | 数字数组 `[1,2,3]` | base64 字符串 `"AQID"`，与 `encoding/json` 相同 |
+
+`[]uint8` 的编码变化同样作用于 Activity 输入、子 Workflow 输入、发往外部 Workflow 的 Signal、`SideEffect` 记录与 Workflow 结果。Go 的 `[]byte` 字段两种形态都能解码；用其他语言读取这些载荷的下游要改为读 base64。
+
+用 v1.2.8 生成的 Program 在全部 Workflow Worker 升级之后再发布：其中一部分写法（例如 `f()[1:]`、指针形参写回）在 v1.2.7 的 Worker 上执行失败。
+
+生成器的修复只作用于用 v1.2.8 重新生成的 Program。已经发布的 Program 不变；源码含下面写法时，重新生成得到新的内容版本，`auto_upgrade` 的运行中 Run 换到新 Program 后按新结果重放，发布前用 `workflow.GetVersion` 保护，或让这个 Workflow 使用 `pinned`：
+
+| 写法 | v1.2.7 生成的 Program | v1.2.8 |
+| --- | --- | --- |
+| 复合赋值、`++`、`--` 的下标或右侧含函数调用：`xs[next()] += 1`、`total += add()`（`add` 改写 `total`） | 下标求值两次；左侧取调用之前的值 | 下标求值一次，先执行调用 |
+| `xs = append(xs, f())`，`f` 也改写 `xs`；`append` 的实参读取 `xs` 自身（`append(xs, 1, len(xs))`）；`a[f()], b = g()` | 丢失 `f` 的改写；后面的实参读到已追加的元素；次序不同 | 与 Go 相同 |
+| 同一条语句里先读变量、字段或元素，后面的函数调用改写它：`return out, fut.Get(ctx, &out)`、`a, b := total, add(5)`、`f(n, inc())`、`[]int{n, inc()}`、`if out.N < bump(&out)`、`for i < limit && limit > shrink()` | 读到调用之前的值 | 读到调用之后的值 |
+| 结构体字面量里两个以上字段的函数调用有副作用：`Row{B: next(), A: next()}` | 按字段名次序调用 | 按源码次序调用 |
+| 三段式 `for` 的循环体顶层重新声明循环变量：`for i := 0; i < 3; i++ { i := i * 10; ... }` | 写回循环计数器，循环次数不同 | 循环体里是新变量 |
+| 闭包（含 `defer` 的闭包）引用外层变量，同一个块在闭包之后声明同名变量；`undo := func() { undo(); ... }` 里调用外层的 `undo` | 闭包读写后声明的变量 | 闭包读写外层变量 |
+| `var x, y = 1, x`，第二个值读外层的 `x` | 读到新声明的 `x` | 读到外层的 `x` |
+| 调用桥新建的变量与实参引用的外层变量同名：`if page, err := CallList(ctx, Req{Token: page.Next}, opts); err == nil { ... }`、内层块里的 `out, err := CallCharge(ctx, Req{ID: out.ID}, opts)` | Activity 收到新变量的零值；两个变量类型不同时报 `E_TYPE` | Activity 收到外层变量的值 |
+| 切片表达式的操作数是函数调用：`f()[1:]`、`copy(f()[1:], src)` | `f` 执行两次 | `f` 执行一次 |
+| `v1`：裸块 `{ ... }` 里声明与外层同名的变量；`v1`、`v2`：只有 `default` 的 `switch` 里声明同名变量 | 改写外层变量 | 块内是新变量 |
+| `v1`：nil 指针装进 `any`，再写 `x == nil` 或 `switch x { case nil: }` | 等于 nil | 不等于 nil |
+| `any` 断言或 type switch 成 `byte`、`rune` | 不成立 | 与 `uint8`、`int32` 相同 |
+| 局部变量、形参、函数与内建函数、`true` / `false` / `nil`、预声明类型同名：`len := func(s string) int {...}` | 调用内建函数 | 调用本地声明 |
+
+`copy` 的目标是 `b[2:]`、`o.Data`，`defer delete(...)`，值为函数、slice、map 的 map，`make([]byte, n)`，经指针形参写回，`map[string]error`、`[]error{err, nil}`，以及 `[]byte` 载荷字段，在 v1.2.7 上生成失败或运行时失败（Run Blocked 或失败）；升级后可以使用，因此 Blocked 的 Run 继续执行。
+
+不兼容的 Run 不会在升级时立即显示出来：它要等下一个事件（Activity 结果、Timer、Signal）触发 Workflow Task，重放失败之后才显示 Blocked。等待 30 天 Timer 的 Run 可能 30 天后才停住，升级之后持续监控 Blocked，见[告警建议](/operations/observability#告警建议)。
+
+处理办法：
+
+- **升级前**：按源码找出命中上表的 Workflow，让它们运行中的 Run 在旧版本上结束后再升级。Tenuto 没有对存量 History 做命令比对的现成命令，Query 与 Console Trace 的重放不做这项比对。
+- **新旧 Worker 不混跑**：滚动升级期间同一个 Run 的 Workflow Task 会在两种 Worker 之间切换，新启动的 Run 也可能命中。先停掉全部旧 Workflow Worker 再启动新的（内嵌部署是一次性替换全部 Server 副本），或在低峰一次性替换。停机期间 Workflow Task 留在队列里。
+- **已经停住的 Run**：用 [Reset](/operations/reset) 回到第一个 Workflow Task，或终止后重新启动。
+
+  ```go
+  newRunID, err := c.ResetWorkflowExecution(ctx, client.ResetWorkflowExecutionOptions{
+      WorkflowID: workflowID,
+      RunID:      runID,
+      Reason:     "v1.2.8 replay mismatch",
+      ResetType:  client.ResetTypeFirstWorkflowTask,
+      RequestID:  "v128-" + runID,
+  })
+  ```
+
+  Reset 创建新 Run 并终止原 Run，第一个 Workflow Task 之后的步骤全部重新执行：Activity、子 Workflow、发往其他 Workflow 的 Signal 与 Update 都会再发生一次，执行前确认它们幂等。外部发来的 Signal 与 Update 缺省重新应用到新 Run。
+
+回滚到 v1.2.7 有同样的问题：在 v1.2.8 上走过上表写法的 Run，以及用过超长缺省 ID（见下文修复列表）的 Run，在 v1.2.7 上重放失败。用 `UpdateWithStart` 启动、第一个 Workflow Task 的 History 里有 `UpdatesFirst` Marker 的 Run 也一样，回滚前让它们结束。v1.2.8 能记下超出 64 位整数范围的整数值 `float64`（例如 Activity 返回 `1e20`），v1.2.7 解码不了这种 History，这些 Run 回滚后读不出来，重新升级后恢复。
+
+#### 对外行为变化
+
+| 变化 | 生效于 | 要做的动作 |
+| --- | --- | --- |
+| Update 结果与应用错误 details 解进 `any`、`map[string]any`、嵌套 map、命名 map 类型时，整数是 `int64`（超过 `int64` 的是 `uint64`），之前是 `float64` 或 `json.Number` | 业务服务升级 SDK | 把 `.(float64)`、`.(json.Number)` 断言改为 `.(int64)` |
+| `reset`、`reset-activity`、`set-policy`、`activity-states`、`get-config` 同时给出 `workflow_id` 与 `run_id` 而两者不匹配时返回 404，不再对 `run_id` 执行 | Server；Go SDK 调用方同时要升级 SDK（旧 SDK 在给了 `RunID` 时不发送 `workflow_id`） | 修正配错 ID 的调用方 |
+| `start-batch` 请求体里有不认识的字段（例如 `filter.workflow_type`）时返回 400，之前忽略该字段、按其余条件执行 | Server | 去掉多余字段；过滤条件见 [Batch Operation](/operations/batch-operations#选择哪些-run) |
+| 网关用 301 / 302 / 303 把 SDK 的请求重定向成 GET 时，SDK 返回错误；不带返回体的调用收到非 JSON 的 2xx 应答时也返回错误。之前 `Signal`、`Cancel`、`Terminate` 等返回成功而请求没有送达 | 业务服务与 Worker 升级 SDK | 检查网关的认证配置 |
+| 取消排队中或退避中的 Activity、并在同一个 Workflow Task 里以完成、取消或 Continue-As-New 结束 Run 时，History 有 `ActivityCancelRequested`，没有 `ActivityCancelled` | Server | 依赖这个事件的读取方改看 Run 的终态 |
+| Continue-As-New 换成另一个 Workflow Type 时，来自定义的版本策略、目标 Worker 与 `original_workflow_config_version` 按新类型取值；`set-policy` 设置的策略沿用。只影响升级后执行的 Continue-As-New | Server | 无 |
+| Run 结束后用同一个 request ID 重发 Signal，返回第一次的结果，之前返回 400 | Server | 无 |
+| `app`、`heartbeat_ttl`、`reset_type` 超过 64 字符，`weight` 超出 32 位整数，领取任务的 Worker identity 或 build id 超过 191 字符时返回 400（MySQL 后端之前应答 500）；`worker.New` 遇到超长的 identity、build id 直接报错 | Server；Worker 升级 SDK | 缩短超长的值 |
+| 原来无提示卡住的 Run（代码改动后重放走到 `ContinueAsNew`）显示非确定性错误 | Workflow Worker | 按[确定性约束](/develop/determinism)修复代码 |
+| 排队或退避中的 Activity 让取消无法生效的 Run，升级后自动以 canceled 结束 | Server | 无 |
+| Workflow 接触的类型里有 `json.Number` 或实现了 `MarshalText` / `UnmarshalText` 的类型时，生成失败并报出类型路径。之前生成成功，载荷按 Go 的底层类型编码，与 `encoding/json` 不同 | 用 v1.2.8 重新生成 | `json.Number` 改成 `int64`、`float64` 或 `string`；其余改成 `string`，在 Activity 里转换 |
+| 包里的手写代码与其他代码生成器（mock、gorm 等）的过时产物对不上时，生成失败并报出手写代码的位置。之前跳过这类错误 | 用 v1.2.8 重新生成 | 先运行其他生成器，再运行 `tenuto-workflow-gen` |
+| 包里有类型错误时 `tenuto-workflow-gen` 报出位置、以退出码 1 结束，`workflow.json` 保持不变。之前以 0 退出并写出新的 `workflow.json`，见[运行生成](/develop/code-generation#在-tenuto-仓库中) | 用 v1.2.8 重新生成 | 修正报出的类型错误 |
+
+#### 其他修复
+
+- `-lang=v2`：元素是 `time.Duration` 的 slice 与 map（`[]time.Duration{time.Second, in.Wait}`、`map[string]time.Duration`、`map[int]time.Duration`）在构造或取值后运算时报 `E_TYPE`，Run Blocked。重新生成后与 Go 相同；`map[int]time.Duration` 等整数 key 的 map 还需要 Workflow Worker 先升级到 v1.2.8。
+- `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点，History 记一条 `UpdatesFirst` Marker。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
+- `workflow.GetInfo(ctx)` 的 `GetContinueAsNewSuggested()`、`GetCurrentHistoryLength()`、`GetCurrentHistorySize()` 在 `tenuto-workflow-gen` 里报 `not bound by the host`，只能读字段。现在按文档的写法生成，`workflow.Info` 也可以传给同包函数。读取 `ContinueAsNewReasons` 之前能生成、执行时 Workflow Task 失败，现在生成时报错。调用 `GetInfo` 的 Workflow 重新生成后内容版本改变：类型表不再收录 `protocol.WorkflowInfo`，语句相同，运行中的 Run 换到新 Program 后重放结果相同。
+- Program 引用 `workflow.ErrCanceled` 时 Console 的 Trace 报 `already registered`，整个回放失败；Worker 执行不受影响。
+- `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
+- `SKIP` 的 Schedule 到期时读取上一次 Run 的状态失败一次（例如数据库连接断开），这个到期点就被跳过，没有计数。现在退避重试；手动触发返回读取错误，之前返回 409。
+- 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
+- 连接失效而没有关闭时，Worker 的长轮询、上报与路由心跳一直停在上面，Worker 不再领取任务。现在可以重发的请求有应答上限，到期后换连接重发，正在执行的 Activity 的结果与心跳在各自的期限之内送达，见[瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+- Activity 复用同一个 map 上报心跳时，Worker 可能以 `concurrent map read and map write` 崩溃。现在 `RecordHeartbeat` 返回之前就复制 details。
+- 开始 Activity 的请求在连接中断后重发，与原请求同时到达 Server 时，Worker 可能放弃这个 attempt，等到 StartToClose 超时才重跑。现在两个请求得到相同的开始结果。
+- Worker 确认 Activity 任务的请求不通时，Activity 函数最多晚 5 秒才开始，Start-To-Close 短的 Attempt 因此超时。现在确认与执行同时进行。
+- Activity 输入与心跳详情合计超过 4 MiB 时，确认与退回任务的请求被 413 拒绝，任务反复投递。现在这两个请求不带载荷。
+- 并发的 Worker 几乎每个请求都新建连接，满载时每个 Activity 约 5 条。现在复用空闲连接。
+- 数据库连接还在但不再应答时，Server 收到 `SIGTERM` 后超过 90 秒不退出。现在各组件最多用 15 秒停止，部署平台的终止宽限期要相应调整，见[优雅退出](/deploy/server#优雅退出)。
+- 刚停止或崩溃的副本还在成员表里时（最后一次心跳之后 20 秒内），新启动的 Server 可能报 `initialize TaskQ queue ... connection refused` 并退出。现在它重试到 `WORKFLOW_STARTUP_TIMEOUT`（缺省 30 秒）。
+- 内嵌部署停机时若有 TaskQ 请求还在途中，已停止的实例可能继续占着分区锁，直到进程退出，这期间该分区的任务由到期扫描补投。现在停止之后不再取得分区。
+- `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
+- 对已请求过取消的 Run 只按 Workflow ID 重复取消时，History 多记 `WorkflowCancellationRequested`。
+- MySQL 后端的 Schedule 输入里超过 2^53 的整数在触发时变成别的值；Console 的 Start、Signal、Schedule、Query 表单提交时改掉这类整数。已经启动的 Run 保留原来的输入。
+- 超出 64 位整数范围、绝对值小于 1e21 的整数值 `float64`（例如 Activity 结果里的 `1e20`）编码失败，Activity 反复执行。
+- UpdateID 接近 191 字符时，Handler 里 Activity、Timer、子 Workflow 等的缺省 ID 超长，Workflow Task 反复失败。超长的缺省 ID 现在用协程路径的哈希代替路径部分。
+- 对同一个失败的 Future 调用两次 `Get`，得到的两个 error 用 `==` 比较为 `false`。现在返回同一个 error，与 Go 相同。
+- MySQL + TaskQ 下 Activity 输入加心跳详情超过 4 MiB 时重试任务投不出去，Run 一直 running。TaskQ 单条消息上限现在是 16 MiB；外置 matching 要做同样配置，见[容量限制](/operations/capacity-limits#载荷大小)。
+- 超过 4 MiB 的 Activity 失败上报被丢弃，或 detail 不能编码成 JSON 时丢失 `Type` 与 `NonRetryable`，不可重试的失败因此重跑。现在去掉 details 与 cause 后上报，见[容量限制](/operations/capacity-limits#载荷大小)。
+- 超过 1024 字符的换版失败原因与配置错误写不进数据库，现在截短保存。
+- 迁移的第一条语句失败后 `tenuto-server migrate` 无法续跑。
+- `list-schedules` 给负的 `offset` 或超大的 `limit` 时应答 500。
+- Console Trace 里结构体变量显示 `{}`、超过 2^53 的整数走错分支、有类型的入参在变量 `input` 里显示成别的整数；Event History 里外部 Signal / Update 事件缺少来源 Workflow Task 链接。
+- Console 把 Run 输入、结果、事件、Query 与 Update 结果里超过 2^53 的整数显示、复制、导出成别的值。现在与原文逐字相同。
+- 最后一个 Workflow Task 还没完成时，Trace 对其中还没有记录的 `SideEffect`、`GetVersion`、`RandomUUID` 等报 `no cached marker`。现在停在该调用处，状态为 running。
+- 等待定时器、Signal、子 Workflow、Channel 或 Selector 的运行中 Run，Trace 右上角显示 `completed`。现在显示 `running`，并写明每条执行线在等什么。
+- Console 连不上 Server 时提示的是构建期地址。现在显示运行时配置的地址，构建 Console 不再需要 Server 地址。
 
 ## Capability 握手
 

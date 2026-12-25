@@ -155,7 +155,7 @@ Server 启动时不建表也不改表。表结构由二进制内嵌的版本化�
 ./bin/tenuto-server migrate
 ```
 
-或使用 `make migrate`。`migrate` 只读 `WORKFLOW_DB_DSN` 与 `TASKQ_DB_DSN`（默认与 `WORKFLOW_DB_DSN` 相同），其余 Server 配置不需要：
+或使用 `make migrate`；内嵌部署在调用 `app.Run` 之前调用 `app.Migrate(ctx, logger)`，执行同样的迁移。`migrate` 只读 `WORKFLOW_DB_DSN` 与 `TASKQ_DB_DSN`（默认与 `WORKFLOW_DB_DSN` 相同），其余 Server 配置不需要：
 
 | 库 | 执行的迁移 |
 | --- | --- |
@@ -168,6 +168,8 @@ Server 启动时不建表也不改表。表结构由二进制内嵌的版本化�
 - **幂等与并发**：已执行的迁移不再执行。多个进程同时执行 `migrate` 时，MySQL 命名锁（`GET_LOCK`，按库区分）让它们依次进行，后到的进程看到迁移已执行后直接退出。`migrate` 可以作为发布流水线里的一步或 Kubernetes Job 运行，也可以作为每个副本的 init container 运行。
 - **只向前**：没有回滚迁移。每个迁移保持上一个版本的 Server 可用（先加表、加列，下一个版本再删除旧列），滚动升级期间旧副本可以继续运行和重启，回滚二进制不需要回滚库。
 - **中途失败**：MySQL 的 DDL 隐式提交，一个迁移不能整体回滚。`migrate` 每执行成功一条语句记录一次进度；某条语句失败时报出迁移名与语句序号（如 `tenuto migration 0002_add_x failed at statement 2 of 3`），之前的语句已经生效。排除原因（例如清理违反新唯一键的数据）后重新执行 `migrate`，从失败的那条语句继续。
+- **等表锁**：`ALTER TABLE` 要等正在使用这张表的事务结束，等待期间这张表的其他读写排在它后面。`migrate` 最多等 10 秒，超时报 `Lock wait timeout exceeded`，这条语句没有生效；等长事务或备份结束后重新执行。
+- **中途退出**：`migrate` 被终止时，已经发给 MySQL 的语句会继续执行。重新执行 `migrate` 先等它结束，再接着执行；那条 `ALTER TABLE` 已经生效时直接记为完成。空库第一次执行时在 `CREATE TABLE` 中途退出，重新执行会报 `Error 1050 ... already exists`：`migrate` 不能确认已有的表是它自己建的，删除这个新库重新创建后再执行。
 
 Server 启动时比较库里的迁移记录与本二进制：
 
@@ -208,3 +210,5 @@ make run-server
 收到 `SIGTERM` 后，Server 会撤销 readiness、结束进行中的长轮询（`poll` 应答 204，`wait-closed` 应答 204，`update` 返回当前阶段，客户端照常重来）、取消内嵌 workflow worker 的 poll 与在途 Workflow Task、停止 reconciliation、Schedule 与 Batch Operation 驱动与 retention GC（处理到一半的 Batch 页不保存，由下一任驱动从游标重做），等各自的任务退出后释放 `tenuto_leader_lock` 里持有的锁，其他副本在下一次选主轮询（Schedule 与 Batch 驱动 5s，reconciliation 与 GC 10s）时接任，不等租约到期、排空 HTTP 请求、等待内嵌 workflow worker 退出（在途 lease 完成 ack/nack）、关闭 Timer、TaskQ Frontend、内嵌 matching（释放 7235）、membership 观察与数据库连接。被取消的 Workflow Task 经 nack 或超时重新投递，由其他副本执行。
 
 其余在途请求（Signal、Cancel、Activity 完成等写请求）不随停机取消，在 `WORKFLOW_HTTP_SHUTDOWN_TIMEOUT` 内照常做完并应答结果。请求在生效之前被取消（例如客户端断开时仍在等同一个 Workflow 的锁）时应答 `503` 与 `Retry-After`，没有写入任何内容；进入事务的请求要么提交并应答成功，要么不提交。Go SDK 把 2xx 空应答体当作传输错误重试，不当作成功。
+
+HTTP 请求排空之后，其余组件最多用 15 秒停止。数据库连接还在但不再应答时，它们停在自己的查询上，Server 到期记一条 ERROR `server components are still stopping; giving up` 并退出：没有提交的事务随连接断开回滚，leader 锁等租约到期后由其他副本接任。部署平台的终止宽限期大于 `WORKFLOW_HTTP_SHUTDOWN_TIMEOUT`（缺省 20 秒）加这 15 秒，再加 `TENUTO_OTEL_SHUTDOWN_TIMEOUT`（缺省 5 秒），例如 45 秒。

@@ -485,7 +485,7 @@ export interface Schedule {
   paused: boolean
   overlap_policy?: string
   // catchup_window 是纳秒；missed_catchup_window、buffer_dropped 与 start_failed 是跳过的到期点计数。
-  catchup_window: number
+  catchup_window: number | bigint
   last_run_at?: string
   next_run_at?: string
   last_run_id?: string

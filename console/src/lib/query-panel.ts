@@ -1,3 +1,4 @@
+import { parseJSON, stringifyJSON } from "./json"
 import type { WorkflowQueryResult } from "./types"
 
 export const BUILT_IN_QUERY_NAME = "__stack_trace"
@@ -112,7 +113,8 @@ export function validateQueryInput(text: string): QueryInputValidation {
 
   let parsed: unknown
   try {
-    parsed = JSON.parse(text)
+    JSON.parse(text)
+    parsed = parseJSON(text)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown JSON syntax error"
     return { ok: false, error: `Invalid JSON: ${message}` }
@@ -151,7 +153,7 @@ export function loadQueryHistory(
   try {
     const raw = storage.getItem(queryHistoryStorageKey(runID))
     if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
+    const parsed = parseJSON(raw)
     if (!Array.isArray(parsed)) return []
     return parsed.filter(isQueryHistoryEntry).slice(0, Math.max(0, limit))
   } catch {
@@ -166,7 +168,7 @@ export function saveQueryHistory(
   limit = QUERY_HISTORY_LIMIT,
 ): void {
   try {
-    storage.setItem(queryHistoryStorageKey(runID), JSON.stringify(history.slice(0, Math.max(0, limit))))
+    storage.setItem(queryHistoryStorageKey(runID), stringifyJSON(history.slice(0, Math.max(0, limit))))
   } catch {
     // Querying remains available when browser storage is disabled or full.
   }

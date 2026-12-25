@@ -2,6 +2,7 @@
 
 import { useMemo } from "react"
 import type { Step } from "@/lib/types"
+import { stringifyJSON } from "@/lib/json"
 import { formatTimestamp, formatTimestampWithAgo, formatDuration, timeAgo } from "@/lib/format"
 import { lastFailedAttempt as findLastFailedAttempt } from "@/lib/run-detail"
 import { useNow } from "@/lib/use-now"
@@ -93,7 +94,7 @@ export function PendingStepCard({
           <div className="min-w-0 flex-1">
             <span className="text-muted-foreground">Last heartbeat:</span>
             <pre className="mt-1 overflow-x-auto rounded bg-muted/50 p-2 font-mono text-xs">
-              {JSON.stringify(step.heartbeat, null, 2)}
+              {stringifyJSON(step.heartbeat, 2)}
             </pre>
           </div>
         </div>

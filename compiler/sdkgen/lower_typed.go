@@ -31,7 +31,7 @@ import (
 // 改写是 Go 到 Go 的等价变换，写在原来的行上，后续诊断的行号不变。一次类型检查算出全部改写；
 // 嵌套的改写（外层改写的操作数里还有改写）在拼外层文本时先应用内层。
 func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) error {
-	fset, files, info, pkgPath, err := loadPackage(sources.files, workflowFile, dir)
+	fset, files, info, pkgPath, typeErrors, err := loadPackage(sources.files, workflowFile, dir)
 	if err != nil {
 		return err
 	}
@@ -49,6 +49,9 @@ func lowerTyped(sources workflowSources, workflowFile, dir string, level capabil
 		decl := findFuncDecl(rewriter.file, fn.key)
 		if decl == nil || decl.Body == nil {
 			continue
+		}
+		if err := undefinedInWorkflow(decl, typeErrors); err != nil {
+			return err
 		}
 		rewriter.names = collectNames(decl)
 		rewriter.decl = decl
@@ -121,6 +124,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 				}
 				r.checkChannelReceive(call)
 				r.checkFutureGetTarget(call)
+			}
+			if sel, ok := node.(*ast.SelectorExpr); ok {
+				r.checkProtocolUse(sel)
 			}
 			stack = append(stack, node)
 			return true
@@ -230,6 +236,21 @@ func (r *typedRewriter) rewriteSwitch(s *ast.SwitchStmt, parent ast.Node) {
 	}
 	r.replace(s.Switch, s.Body.Lbrace, header)
 	r.needsWorkflowImport = true
+}
+
+// checkProtocolUse 限定 Workflow 代码对 protocol 包的使用：运行时只绑定了 workflow.Info（protocol.WorkflowInfo 的别名）的
+// 标量字段与方法。原因列表的元素是具名类型，解释器取不了它的 len、不能遍历，运行时才失败会让 Run 停住。
+func (r *typedRewriter) checkProtocolUse(sel *ast.SelectorExpr) {
+	if selection := r.info.Selections[sel]; selection != nil {
+		name := selection.Obj().Name()
+		if pkg := selection.Obj().Pkg(); pkg != nil && pkg.Path() == protocolPath && (name == "ContinueAsNewReasons" || name == "GetContinueAsNewReasons") {
+			r.fail(sel, "workflow 里读不了 %s；判断是否该 Continue-As-New 用 GetContinueAsNewSuggested()", name)
+		}
+		return
+	}
+	if fn, ok := r.info.Uses[sel.Sel].(*gotypes.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == protocolPath {
+		r.fail(sel, "workflow 里不能调用 protocol.%s；放进 Activity", fn.Name())
+	}
 }
 
 // checkChannelReceive 拒绝 Receive 到接口类型的目标（`var v any; ch.Receive(ctx, &v)`）：Channel 在内存里传递

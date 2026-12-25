@@ -1,0 +1,573 @@
+{
+  "type": "SemDurations",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "steps": {
+            "array": {
+              "elem": "time.Duration",
+              "items": [
+                {
+                  "type.retag": [
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1000000000"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "time.Duration"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "var": "in.Wait"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "steps"
+            },
+            {
+              "*": [
+                {
+                  "var": "in.Wait"
+                },
+                {
+                  "type.retag": [
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "2"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "time.Duration"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "expr": {
+          "arr.push": [
+            {
+              "var": "steps"
+            },
+            {
+              "type.retag": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "time.Duration"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "in.Waits"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "__wlang_tmp_2",
+          "do": [
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "steps"
+                  },
+                  {
+                    "var": "__wlang_tmp_2"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "__wlang_tmp_1"
+          }
+        }
+      },
+      {
+        "let": {
+          "more": {
+            "arr.make": [
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "time.Duration"
+                }
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.set": [
+            {
+              "var": "more"
+            },
+            {
+              "literal": {
+                "type": "int",
+                "value": "0"
+              }
+            },
+            {
+              "+": [
+                {
+                  "arr.get": [
+                    {
+                      "var": "steps"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type.retag": [
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "60000000000"
+                      }
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "time.Duration"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "byName": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "a"
+                    }
+                  },
+                  {
+                    "type.retag": [
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "1000000000"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "time.Duration"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "b"
+                    }
+                  },
+                  {
+                    "var": "in.Wait"
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "time.Duration"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "byName"
+            },
+            {
+              "literal": {
+                "type": "string",
+                "value": "c"
+              }
+            },
+            {
+              "+": [
+                {
+                  "map.value": [
+                    {
+                      "var": "byName"
+                    },
+                    {
+                      "literal": {
+                        "type": "string",
+                        "value": "c"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "+": [
+                    {
+                      "map.value": [
+                        {
+                          "var": "in.ByName"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "x"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "arr.get": [
+                        {
+                          "var": "steps"
+                        },
+                        {
+                          "literal": {
+                            "type": "int",
+                            "value": "2"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "longer": {
+            "fn": {
+              "do": [
+                {
+                  "if": {
+                    "cond": {
+                      "\u003e": [
+                        {
+                          "var": "a"
+                        },
+                        {
+                          "var": "b"
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "var": "a"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "var": "b"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "a",
+                  "time.Duration"
+                ],
+                [
+                  "b",
+                  "time.Duration"
+                ]
+              ],
+              "returns": [
+                "time.Duration"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "zero": "time.Duration"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "step",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "total": {
+                  "+": [
+                    {
+                      "var": "total"
+                    },
+                    {
+                      "call": {
+                        "args": [
+                          {
+                            "var": "step"
+                          },
+                          {
+                            "type.retag": [
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1000000"
+                                }
+                              },
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "time.Duration"
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "fn": {
+                          "var": "longer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "target": {
+            "var": "steps"
+          }
+        }
+      },
+      {
+        "let": {
+          "groups": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "more"
+                    }
+                  },
+                  {
+                    "var": "more"
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "array\u003ctime.Duration\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "map.value": [
+              {
+                "var": "groups"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "more"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "__wlang_tmp_4",
+          "do": [
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "steps"
+                  },
+                  {
+                    "var": "__wlang_tmp_4"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "__wlang_tmp_3"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.SemWaits",
+                {
+                  "ByName": {
+                    "var": "byName"
+                  },
+                  "Wait": {
+                    "var": "total"
+                  },
+                  "Waits": {
+                    "var": "steps"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]time.Duration": {
+        "id": "[]time.Duration",
+        "language_name": "array\u003ctime.Duration\u003e",
+        "kind": "slice",
+        "elem": "time.Duration",
+        "fingerprint": "ba436643a22c24612b91a015468294b9781caaa203f3fb32f6f128a8c8df98c1"
+      },
+      "bizprobe.SemWaits": {
+        "id": "bizprobe.SemWaits",
+        "language_name": "bizprobe.SemWaits",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Wait",
+            "json_name": "Wait",
+            "type_id": "time.Duration"
+          },
+          {
+            "go_name": "Waits",
+            "json_name": "Waits",
+            "type_id": "[]time.Duration"
+          },
+          {
+            "go_name": "ByName",
+            "json_name": "ByName",
+            "type_id": "map[string]time.Duration"
+          }
+        ],
+        "fingerprint": "fd7a8145a32ed8e96b4b7af163a78de4301a6507a3b7a421a56b9b76ed78d2d9"
+      },
+      "map[string][]time.Duration": {
+        "id": "map[string][]time.Duration",
+        "language_name": "map\u003cstring,array\u003ctime.Duration\u003e\u003e",
+        "kind": "map",
+        "elem": "[]time.Duration",
+        "key": "string",
+        "fingerprint": "b1a7f85995cde197384eaa568d3418df753007e9ff07a7272202bf80beefe7a4"
+      },
+      "map[string]time.Duration": {
+        "id": "map[string]time.Duration",
+        "language_name": "map\u003cstring,time.Duration\u003e",
+        "kind": "map",
+        "elem": "time.Duration",
+        "key": "string",
+        "fingerprint": "b0c327b9abce742c41fc34ca1fa2ea79323b3881bb185aa896df838720a19bae"
+      },
+      "time.Duration": {
+        "id": "time.Duration",
+        "language_name": "time.Duration",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "b6eed74437859cd4419db2e9e9d58383771629405b0e5f443f74db5a8e93ce25"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "bizprobe.SemWaits",
+      "output": "bizprobe.SemWaits"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

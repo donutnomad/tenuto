@@ -463,6 +463,25 @@
         }
       },
       {
+        "let": {
+          "__wlang_tmp_1": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "15"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "fib"
+              }
+            }
+          }
+        }
+      },
+      {
         "return": {
           "tuple": [
             {
@@ -510,19 +529,7 @@
                     ]
                   },
                   "N64": {
-                    "call": {
-                      "args": [
-                        {
-                          "literal": {
-                            "type": "int64",
-                            "value": "15"
-                          }
-                        }
-                      ],
-                      "fn": {
-                        "var": "fib"
-                      }
-                    }
+                    "var": "__wlang_tmp_1"
                   }
                 }
               ]

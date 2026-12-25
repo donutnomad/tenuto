@@ -175,7 +175,9 @@ return workflow.ContinueAsNew(ctx, "", state)
 
 ## Handler 缺失
 
-Update 到达时同名 Handler 还没有注册，这个 Update 排队等待：主流程在同一个 Workflow Task 里调用 `SetUpdateHandler` 注册它时，排队的 Update 立即执行（排在注册它的协程这次推进之后）。这个 Workflow Task 的所有协程都阻塞（或主流程返回）后仍没有注册时，Worker 用 `Failure{Type: "UnknownUpdate", Message: "no update handler registered for \"<name>\""}` 完成这个 Update，History 写入 `WorkflowUpdateCompleted`（failure）。调用端的 `handle.Get` 或 `WaitForStage=Completed` 得到 `*apperror.Error`，`Type()` 为 `UnknownUpdate`。
+Update 到达时同名 Handler 还没有注册，这个 Update 排队等待：主流程在同一个 Workflow Task 里调用 `SetUpdateHandler` 注册它时，主流程先运行到它的第一个阻塞点，排队 Update 的 Handler 随后运行。这个 Workflow Task 的所有协程都阻塞（或主流程返回）后仍没有注册时，Worker 用 `Failure{Type: "UnknownUpdate", Message: "no update handler registered for \"<name>\""}` 完成这个 Update，History 写入 `WorkflowUpdateCompleted`（failure）。调用端的 `handle.Get` 或 `WaitForStage=Completed` 得到 `*apperror.Error`，`Type()` 为 `UnknownUpdate`。
+
+Run 启动时就已到达的 Update（`UpdateWithStart`）还有一条规则：主流程在第一个 Workflow Task 里不阻塞就会返回或 Continue-As-New 时，Handler 先运行到第一个阻塞点，主流程再从 `SetUpdateHandler` 继续；这个次序在 History 里记为 `UpdatesFirst` Marker，重放时读回。上面“等计数归零后再结束”的写法因此对这些 Update 同样成立，Handler 改写的状态进入 Workflow 的结果或下一代的输入。等计数归零的 `Await` 紧挨着返回；中间还有 Activity 等阻塞步骤时，在返回之前再等一次。
 
 Handler 在主流程第一次阻塞之前注册，才能接到 Run 启动时就已到达的 Update。调用端和 Workflow 共享稳定的 Update Name。
 

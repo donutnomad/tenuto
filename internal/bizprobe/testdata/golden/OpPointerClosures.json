@@ -1,0 +1,338 @@
+{
+  "type": "OpPointerClosures",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_opAdd": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "l.Q": {
+                      "+": [
+                        {
+                          "var": "l.Q"
+                        },
+                        {
+                          "var": "n"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "l",
+                  "*bizprobe.OpLine"
+                ],
+                [
+                  "n",
+                  "int64"
+                ]
+              ],
+              "returns": []
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "fs": {
+            "array": {
+              "elem": "func\u003c()-\u003eint64\u003e",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "3"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "l": {
+                  "struct": [
+                    "bizprobe.OpLine",
+                    {
+                      "Q": {
+                        "var": "i"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "expr": {
+                "call": {
+                  "args": [
+                    {
+                      "out": "l"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "10"
+                      }
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_opAdd"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "fs"
+                  },
+                  {
+                    "fn": {
+                      "do": [
+                        {
+                          "expr": {
+                            "call": {
+                              "args": [
+                                {
+                                  "out": "l"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int64",
+                                    "value": "1"
+                                  }
+                                }
+                              ],
+                              "fn": {
+                                "var": "__wlang_func_opAdd"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "var": "l.Q"
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "int64"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "let": {
+          "out": {
+            "array": {
+              "elem": "int64",
+              "items": []
+            }
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "f",
+          "do": [
+            {
+              "let": {
+                "zzLoopStep2": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "call": {
+                  "args": [],
+                  "fn": {
+                    "var": "f"
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "n": {
+                  "call": {
+                    "args": [],
+                    "fn": {
+                      "var": "f"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "out"
+                  },
+                  {
+                    "var": "n"
+                  }
+                ]
+              }
+            }
+          ],
+          "target": {
+            "var": "fs"
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "var": "out"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "*github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "*bizprobe.OpLine",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "fingerprint": "55ce34685a7b07354240f82c8c2a633a097c33e63de7d75d18c51bc62bc74782"
+      },
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpLine": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpLine",
+        "language_name": "bizprobe.OpLine",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Q",
+            "json_name": "Q",
+            "type_id": "int64"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "Name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "3c375a8601b3fd0d8f570c3597654f72538eb3494e8a57b7d453985d13d6d950"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "c23d2d46284215d08a159f504bda37ef6190c4b7b2089436a2c5187778a45f50"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

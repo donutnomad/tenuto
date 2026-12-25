@@ -69,7 +69,7 @@ Workflow 函数规则：
 
 ## 运行生成
 
-业务模块先登记 tool：`go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@latest`（版本随 `require github.com/donutnomad/tenuto` 固定）。Workflow 包里写 `//go:generate go tool tenuto-workflow-gen generate .`，从模块根目录执行 `go generate ./...`；`go build` 不执行生成，产物与源码一起提交。
+业务模块先登记 tool：`go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@latest`（版本随 `require github.com/donutnomad/tenuto` 固定）。Workflow 包里写 `//go:generate go tool tenuto-workflow-gen generate .`，从模块根目录执行 `go generate ./...`；`go build` 不执行生成，产物与源码一起提交。手写代码引用其他生成器（mock、gorm 等）的产物时，先运行那些生成器，再运行 `tenuto-workflow-gen`：手写代码里的类型错误会让生成失败。
 
 ```bash
 # 只生成，不联网；可以一次传多个包目录
@@ -209,6 +209,7 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `X 只能用作 out, err := ...、out, err = ... 或 return ... 的完整右值` | 先赋给变量，再在表达式里用变量 |
 | `X 的返回值被丢弃` / `X 的输出与错误都被丢弃；必须接收 err` | 至少接收 `err` |
 | `activity X 的 marker Y 在翻译产物里是变量引用` | Workflow 函数体内有同名局部变量、参数或函数值遮蔽了 Activity 符号，改名；或包没通过类型检查，先让它编译 |
+| `workflow.go:12:9: cannot use ... as ... value`、`undefined: X`、`declared and not used: x` 等 Go 类型错误 | 包没有通过类型检查：先让手写代码编译通过再生成。其他函数里引用还没生成的 `WorkflowDefinition()` 不报错 |
 | `workflow 里不能用 ...；用 ...` | 见 `go-subset.md` |
 | `本包函数 X 不能作为值使用` / `方法 M 不能作为值使用` | 写闭包调用它 |
 | `<pkg>.<Func> is not supported` / `call of <pkg>.<Func> is not supported` / `type strings.Builder is not supported` | 换用 `go-subset.md` 清单里的标准库函数，或放进 Activity |

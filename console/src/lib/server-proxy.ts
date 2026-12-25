@@ -8,6 +8,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
+import { PROXY_TARGET_HEADER } from './constants'
 
 // PROXIED_PATH 是代理转发的唯一路径前缀：Console 只调用 Workflow 的 Runtime API。
 export const PROXIED_PATH = '/runtime/workflow/'
@@ -111,7 +112,7 @@ function plain(status: number, text: string): Response {
 
 // proxyRuntimeRequest 把 request 转发到 Server 并原样返回状态码、允许的应答头与应答体。应答体以流返回，
 // 长轮询（wait-closed 等）在 Server 应答之前一直挂起；浏览器断开时 request.signal 中止上游请求。
-// Server 连不上时返回没有 Content-Type 的 502，浏览器据此提示 Server 不可达。
+// Server 连不上时返回没有 Content-Type 的 502，浏览器据此提示 Server 不可达；应答头带上代理目标供提示显示。
 export function proxyRuntimeRequest(request: Request, segments: string[], config: ProxyConfig): Promise<Response> {
   const target = upstreamURL(config, segments, new URL(request.url).search)
   if (!target) {
@@ -139,7 +140,7 @@ export function proxyRuntimeRequest(request: Request, segments: string[], config
       if (!request.signal.aborted) {
         console.error(`tenuto console proxy: ${target.origin}${target.pathname}: ${error.message}`)
       }
-      resolve(new Response(null, { status: 502 }))
+      resolve(new Response(null, { status: 502, headers: { [PROXY_TARGET_HEADER]: target.origin } }))
     })
     if (request.body) {
       const body = Readable.fromWeb(request.body as NodeReadableStream<Uint8Array>)

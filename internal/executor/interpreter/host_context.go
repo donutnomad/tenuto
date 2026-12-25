@@ -123,6 +123,7 @@ func (s *cancelScope) cancel() {
 	for _, child := range children {
 		child.cancel()
 	}
+	s.executor.flushFutureBridges() // 被取消的 Future 唤醒等在 Selector 上的协程
 	// 在协程里调用 cancel 时让 RunBatch 再转一轮，等待 Done 与取消结果的协程在本批重查。
 	s.executor.progressed()
 }

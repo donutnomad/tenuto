@@ -81,6 +81,7 @@ if err != nil {
 ```
 
 - `IsApplicationError(err, type)`：Type 完全相等（大小写敏感）。普通 error 与旧数据（无 type）恒为 `false`。可以带 `!` 取反，也可以放进 `if/else`。
+- Activity 与 Workflow 侧构造的应用错误，某个 detail 编码不了（超过单个载荷上限，或 JSON 不能表示，例如 `+Inf`、`NaN`）时，错误保留 message、`Type` 与是否可重试，去掉全部 details 与 cause。
 - `ApplicationErrorDetailCount(err)`：details 个数。
 - `ApplicationErrorDetail(err, index, out)`：把第 index 个 detail 按 payload 解码到 `out`（非 nil 指针）。无 details、index 越界返回 `apperror.ErrNoDetails`；`out` 为 nil 或非指针返回 `apperror.ErrDetailTarget`；payload 与目标类型不匹配返回解码错误。
 

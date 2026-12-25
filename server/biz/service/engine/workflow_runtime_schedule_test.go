@@ -155,7 +155,7 @@ func TestStartWorkflowForCronDoesNotReplaceARunningRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := server.StartWorkflowForCron(ctx, "", "wf-cron-conflict", "schedule-x-2026-11-10T09:05:00Z", nil, nil); !errors.Is(err, execution.ErrCurrentRunConflict) {
+	if _, err := server.StartWorkflowForCron(ctx, "", "wf-cron-conflict", "schedule-x-2026-11-10T09:05:00Z", nil, nil, execution.ScheduleStart{}); !errors.Is(err, execution.ErrCurrentRunConflict) {
 		t.Fatalf("cron start: err = %v, want ErrCurrentRunConflict", err)
 	}
 	if status, _ := server.GetRunStatus(run.ID); status != history.StatusRunning {
@@ -171,18 +171,18 @@ func TestStartWorkflowForCronReturnsTheRunOfTheSameFireTime(t *testing.T) {
 	registerScheduleWorkflow(t, server, "wf-cron-dedupe")
 	const workflowID = "schedule-x-2026-11-10T09:10:00Z"
 
-	runID, err := server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil)
+	runID, err := server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil, execution.ScheduleStart{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil)
+	again, err := server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil, execution.ScheduleStart{})
 	if err != nil || again != runID {
 		t.Fatalf("repeated start while running = %s, %v; want %s", again, err, runID)
 	}
 	if err := server.TerminateWorkflow(ctx, "", "", runID, "done"); err != nil {
 		t.Fatal(err)
 	}
-	again, err = server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil)
+	again, err = server.StartWorkflowForCron(ctx, "", "wf-cron-dedupe", workflowID, nil, nil, execution.ScheduleStart{})
 	if err != nil || again != runID {
 		t.Fatalf("repeated start after the run closed = %s, %v; want %s", again, err, runID)
 	}
@@ -199,7 +199,7 @@ func TestCronRunStartedFindsTheRunOfTheSameFireTime(t *testing.T) {
 	if runID, err := server.CronRunStarted("", cronID); err != nil || runID != "" {
 		t.Fatalf("before any start = %q, %v; want empty", runID, err)
 	}
-	runID, err := server.StartWorkflowForCron(ctx, "", "wf-cron-lookup", cronID, nil, nil)
+	runID, err := server.StartWorkflowForCron(ctx, "", "wf-cron-lookup", cronID, nil, nil, execution.ScheduleStart{})
 	if err != nil {
 		t.Fatal(err)
 	}

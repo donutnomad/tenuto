@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { api, ApiError, errorMessage, ServerUnreachableError, UNAUTHENTICATED_MESSAGE } from "./api"
+import { api, ApiError, encodeBody, errorMessage, RawJSON, ServerUnreachableError, UNAUTHENTICATED_MESSAGE } from "./api"
 
 afterEach(() => vi.unstubAllGlobals())
 
 function captureRequest() {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+  const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => "{}" })
   vi.stubGlobal("fetch", fetch)
   return fetch
 }
@@ -22,6 +22,25 @@ describe("management request bodies", () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ namespace: "validation", workflow_type: "probe", input: { a: 1 } })
     await api.startWorkflow("validation", "probe", "order-1", {})
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ namespace: "validation", workflow_type: "probe", workflow_id: "order-1", input: {} })
+  })
+  // JavaScript 的 number 把 9007199254740993 变成 9007199254740992，用户输入的 JSON 因此按原文写进请求体。
+  it("sends JSON typed by the user byte for byte", async () => {
+    const fetch = captureRequest()
+    const input = new RawJSON('{ "id": 9007199254740993, "note": "a\\"b" }')
+    await api.startWorkflow("validation", "probe", "", input)
+    await api.signalWorkflow("validation", "run-1", "approve", input)
+    await api.queryWorkflow("validation", "run-1", "status", input)
+    await api.createSchedule({ namespace: "validation", workflow_type: "probe", cron_expression: "* * * * *", paused: false, input })
+    const bodies = fetch.mock.calls.map((call) => call[1].body as string)
+    expect(bodies).toHaveLength(4)
+    for (const body of bodies) {
+      expect(body).toContain(`"input":${input.text}`)
+      expect(JSON.parse(body)).toMatchObject({ namespace: "validation", input: { note: 'a"b' } })
+    }
+  })
+  it("encodes a body without raw JSON the way JSON.stringify does", () => {
+    const body = { text: 'a"b\n', omitted: undefined, nothing: null, list: [1, { a: undefined, b: 2 }], nested: { deep: { on: true, omitted: undefined } } }
+    expect(encodeBody(body)).toBe(JSON.stringify(body))
   })
   it("sends a batch operation in req", async () => {
     const fetch = captureRequest()
@@ -123,6 +142,22 @@ describe("unreachable server", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abort))
     await expect(api.getRun("default", "r1", controller.signal)).rejects.toBe(abort)
   })
+  it("names the address the Console proxy failed to reach", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 502, headers: { "x-tenuto-server": "http://tenuto.internal:7400" } })))
+    await expect(api.listNamespaces()).rejects.toThrow("Cannot connect to Tenuto Server at http://tenuto.internal:7400.")
+  })
+  it("names no address when the request never reached the Console proxy", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
+    await expect(api.listNamespaces()).rejects.toMatchObject({ message: "Cannot connect to Tenuto Server." })
+  })
+  it("names the requested server when NEXT_PUBLIC_API_URL connects directly", async () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://user:secret@tenuto.example:8443/base?key=1")
+    vi.resetModules()
+    const direct = await import("./api")
+    vi.unstubAllEnvs()
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
+    await expect(direct.api.listNamespaces()).rejects.toThrow("Cannot connect to Tenuto Server at http://tenuto.example:8443.")
+  })
   it("names the server address in the message", () => {
     expect(new ServerUnreachableError("http://127.0.0.1:7400").message).toBe("Cannot connect to Tenuto Server at http://127.0.0.1:7400.")
     expect(new ServerUnreachableError("").message).toBe("Cannot connect to Tenuto Server.")
@@ -134,7 +169,7 @@ describe("get-run response", () => {
     const failure = { message: "boom", type: "AppError" }
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ run: { id: "r1", status: "failed" }, blocked: { blocked: false }, terminal_failure: failure }),
+      text: async () => JSON.stringify({ run: { id: "r1", status: "failed" }, blocked: { blocked: false }, terminal_failure: failure }),
     }))
     await expect(api.getRun("default", "r1")).resolves.toMatchObject({ id: "r1", blocked: { blocked: false }, terminal_failure: failure })
   })

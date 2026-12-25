@@ -1,0 +1,393 @@
+{
+  "type": "OpScopes",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_opTrue": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "true": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "false"
+                      }
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "true"
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "boolean"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "literal": {
+              "type": "int",
+              "value": "1"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "literal": {
+              "type": "boolean",
+              "value": "true"
+            }
+          },
+          "then": [
+            {
+              "let": {
+                "total": {
+                  "literal": {
+                    "type": "int",
+                    "value": "100"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "total": {
+                  "+": [
+                    {
+                      "var": "total"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "literal": {
+              "type": "boolean",
+              "value": "true"
+            }
+          },
+          "then": [
+            {
+              "let": {
+                "total": {
+                  "literal": {
+                    "type": "int",
+                    "value": "7"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "total": {
+                  "+": [
+                    {
+                      "var": "total"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "fori": {
+          "cond": {
+            "\u003c": [
+              {
+                "var": "i"
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "2"
+                }
+              }
+            ]
+          },
+          "do": [
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "total": {
+                  "+": [
+                    {
+                      "var": "total"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "literal": {
+                    "type": "boolean",
+                    "value": "true"
+                  }
+                },
+                "then": [
+                  {
+                    "let": {
+                      "total": {
+                        "*": [
+                          {
+                            "var": "total"
+                          },
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "10"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "set": {
+                      "total": {
+                        "+": [
+                          {
+                            "var": "total"
+                          },
+                          {
+                            "literal": {
+                              "type": "int",
+                              "value": "1"
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "from": {
+            "literal": {
+              "type": "int",
+              "value": "0"
+            }
+          },
+          "post": [
+            {
+              "set": {
+                "i": {
+                  "+": [
+                    {
+                      "var": "i"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "var": "i"
+        }
+      },
+      {
+        "let": {
+          "len": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "literal": {
+                      "type": "int",
+                      "value": "42"
+                    }
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "s",
+                  "string"
+                ]
+              ],
+              "returns": [
+                "int"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "int64": {
+            "literal": {
+              "type": "int",
+              "value": "3"
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "array": {
+                      "elem": "int",
+                      "items": [
+                        {
+                          "var": "total"
+                        },
+                        {
+                          "call": {
+                            "args": [
+                              {
+                                "literal": {
+                                  "type": "string",
+                                  "value": "a"
+                                }
+                              }
+                            ],
+                            "fn": {
+                              "var": "len"
+                            }
+                          }
+                        },
+                        {
+                          "var": "int64"
+                        }
+                      ]
+                    }
+                  },
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "call": {
+                                "args": [],
+                                "fn": {
+                                  "var": "__wlang_func_opTrue"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          }
+        ],
+        "fingerprint": "c6bc6052ec7c3ad9bd6e4af5a4c38304873ce29616f9a7dd9d3224f66cb9eb02"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

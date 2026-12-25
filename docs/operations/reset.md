@@ -22,7 +22,7 @@ Reset 用于从历史中的安全边界重新执行。Workflow Reset 创建新 R
 
 显式 Event ID 必须指向 Workflow Task 边界事件：`WorkflowTaskStarted`、`WorkflowTaskCompleted`、`WorkflowTaskFailed` 或 `WorkflowTaskTimedOut`。指向 `WorkflowTaskStarted` 时保留到该事件为止的 History，重新执行这一轮及之后的步骤；指向后三种关闭事件时映射到同一轮的 `WorkflowTaskStarted`。其他事件类型返回 `reset_event_id N is not a valid reset point: must be a workflow task boundary event (WorkflowTaskStarted/Completed/Failed/TimedOut)`；ID 不存在返回 `reset_event_id N not found`，超过最大事件 ID 返回 `reset_event_id N exceeds max event id M`。
 
-全部校验（定位解析、重置点上未结束的子 Workflow 与外部 Workflow 操作）在终止原 Run 之前完成；校验失败时原 Run 继续运行。重置点上未结束的 Activity 与 Timer 不阻止 Reset，处理方式见[分叉点上未结束的 Activity 与 Timer](#分叉点上未结束的-activity-与-timer)。
+全部校验（定位解析、重置点上未结束的子 Workflow 与外部 Workflow 操作）在终止原 Run 之前完成；校验失败时原 Run 继续运行。同时给出 Workflow ID 与 Run ID 时两者必须匹配，不匹配返回 404，Run 不受影响。重置点上未结束的 Activity 与 Timer 不阻止 Reset，处理方式见[分叉点上未结束的 Activity 与 Timer](#分叉点上未结束的-activity-与-timer)。
 
 ```text
 original branch: 1 ─ 2 ─ 3 ─ 4 ─ 5

@@ -1,0 +1,469 @@
+{
+  "type": "OrdDurationByAttempt",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "waits": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1000000000"
+                    }
+                  }
+                ],
+                [
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "2"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1500000000"
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "int64",
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "waits"
+            },
+            {
+              "literal": {
+                "type": "int64",
+                "value": "3"
+              }
+            },
+            {
+              "+": [
+                {
+                  "map.value": [
+                    {
+                      "var": "waits"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "*": [
+                    {
+                      "map.value": [
+                        {
+                          "var": "waits"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "2"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "2"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "made": {
+            "map": {
+              "entries": [],
+              "type": [
+                "int32",
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "made"
+            },
+            {
+              "literal": {
+                "type": "int32",
+                "value": "4"
+              }
+            },
+            {
+              "+": [
+                {
+                  "map.value": [
+                    {
+                      "var": "made"
+                    },
+                    {
+                      "literal": {
+                        "type": "int32",
+                        "value": "4"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "60000000000"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "var": "waits"
+          }
+        }
+      },
+      {
+        "foreach": {
+          "as": "__wlang_tmp_2",
+          "do": [
+            {
+              "if": {
+                "cond": {
+                  "!": [
+                    {
+                      "map.has": [
+                        {
+                          "var": "__wlang_tmp_1"
+                        },
+                        {
+                          "var": "__wlang_tmp_2"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "continue": true
+                  }
+                ]
+              }
+            },
+            {
+              "let": {
+                "wait": {
+                  "map.value": [
+                    {
+                      "var": "__wlang_tmp_1"
+                    },
+                    {
+                      "var": "__wlang_tmp_2"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "let": {
+                "zzLoopStep1": {
+                  "literal": {
+                    "type": "int64",
+                    "value": "0"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "total": {
+                  "+": [
+                    {
+                      "var": "total"
+                    },
+                    {
+                      "var": "wait"
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "target": {
+            "map.keys": [
+              {
+                "var": "__wlang_tmp_1"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": [
+          [
+            "missing",
+            "ok"
+          ],
+          {
+            "map.get": [
+              {
+                "var": "waits"
+              },
+              {
+                "literal": {
+                  "type": "int64",
+                  "value": "9"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OrdOut",
+                {
+                  "List": {
+                    "array": {
+                      "elem": "string",
+                      "items": [
+                        {
+                          "Sprint": [
+                            {
+                              "pkg": "fmt"
+                            },
+                            {
+                              "var": "ok"
+                            },
+                            {
+                              "map.len": [
+                                {
+                                  "var": "waits"
+                                }
+                              ]
+                            },
+                            {
+                              "\u003e": [
+                                {
+                                  "map.value": [
+                                    {
+                                      "var": "waits"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "2"
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "map.value": [
+                                    {
+                                      "var": "waits"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "int64",
+                                        "value": "1"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "Waits": {
+                    "array": {
+                      "elem": "int64",
+                      "items": [
+                        {
+                          "map.value": [
+                            {
+                              "var": "waits"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "waits"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "2"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "waits"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "3"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "waits"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "7"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "map.value": [
+                            {
+                              "var": "made"
+                            },
+                            {
+                              "literal": {
+                                "type": "int32",
+                                "value": "4"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "var": "total"
+                        },
+                        {
+                          "var": "missing"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut",
+        "language_name": "bizprobe.OrdOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          },
+          {
+            "go_name": "Waits",
+            "json_name": "Waits",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "af05d8c23e8cdec91deb930012abecf91c7af89e970abcbcd4a80d016fee7ffc"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

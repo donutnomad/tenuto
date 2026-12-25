@@ -94,9 +94,9 @@ func TestRuntimeWorkflowAPI_GetInfoReturnsDefensiveCopy(t *testing.T) {
 		ContinueAsNewReasons: []workflow.ContinueAsNewReason{workflow.ContinueAsNewReasonHistoryEventCount},
 	}
 	api := runtimeWorkflowAPI{executor: executor}
-	first := api.GetInfo(workflowContext{})
+	first := api.GetInfo(workflowContext{}).Go().(workflow.Info)
 	first.ContinueAsNewReasons[0] = workflow.ContinueAsNewReasonHistorySizeBytes
-	second := api.GetInfo(workflowContext{})
+	second := api.GetInfo(workflowContext{}).Go().(workflow.Info)
 	if second.CurrentHistoryLength != 12 || second.CurrentHistorySize != 345 ||
 		second.ContinueAsNewReasons[0] != workflow.ContinueAsNewReasonHistoryEventCount {
 		t.Fatalf("GetInfo leaked mutable snapshot state: %+v", second)
@@ -119,11 +119,11 @@ func TestWorkflowInfoSnapshot_AdvancesOnlyAtActivationBoundary(t *testing.T) {
 	started.ID = 2
 	executor.applyBatch([]history.Event{start, started})
 	api := &runtimeWorkflowAPI{executor: executor}
-	before := api.GetInfo(workflowContext{})
+	before := api.GetInfo(workflowContext{}).Go().(workflow.Info)
 	completed := history.NewWorkflowTaskCompletedEvent(1, "worker")
 	completed.ID = 3
 	executor.applyBatch([]history.Event{completed})
-	during := api.GetInfo(workflowContext{})
+	during := api.GetInfo(workflowContext{}).Go().(workflow.Info)
 	if before.CurrentHistoryLength != 2 || during.CurrentHistoryLength != before.CurrentHistoryLength || during.CurrentHistorySize != before.CurrentHistorySize {
 		t.Fatalf("activation snapshot changed during commit: before=%+v during=%+v", before, during)
 	}

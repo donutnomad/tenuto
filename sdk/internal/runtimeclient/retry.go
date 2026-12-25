@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -60,9 +61,10 @@ type retryMode int
 
 const (
 	// retryIdempotent：重发不会重复生效的调用（读取、长轮询、按 ID 或 request ID 去重的写入、task token 定界的
-	// Worker 调用）。连接失败与中断、429、502、503、504 都重试。
+	// Worker 调用）。连接失败与中断（含 HTTP/2 流重置）、429、502、503、504 都重试。
 	retryIdempotent retryMode = iota
-	// retryUnsent：重发会重复生效的调用。只在请求确定没有被处理时重试：连接没有建立、429、503。
+	// retryUnsent：重发会重复生效的调用。只在请求确定没有被处理时重试：连接没有建立、HTTP/2 的 REFUSED_STREAM 与
+	// 未处理请求的 GOAWAY、429、503。
 	retryUnsent
 )
 
@@ -72,10 +74,45 @@ type transportError struct{ err error }
 func (e *transportError) Error() string { return e.err.Error() }
 func (e *transportError) Unwrap() error { return e.err }
 
-// unsent 报告请求确定没有到达 Server：连接（含 DNS 解析）没有建立。
+// h2StreamError 与 golang.org/x/net/http2.StreamError 同构。net/http 内置 HTTP/2 的 stream error 类型未导出，它的 As
+// 方法把自己转成这种结构的目标类型。
+type h2StreamError struct {
+	StreamID uint32
+	Code     uint32
+	Cause    error
+}
+
+func (e h2StreamError) Error() string {
+	return fmt.Sprintf("stream error: stream ID %d; code %d", e.StreamID, e.Code)
+}
+
+// h2RefusedStream 是 RST_STREAM 的 REFUSED_STREAM：对端声明它没有处理这个请求（RFC 9113 8.7）。
+const h2RefusedStream = 0x7
+
+// HTTP/2 的 GOAWAY 错误没有可匹配的类型，按 net/http 的错误文本识别。
+const (
+	// 请求所在的 stream 编号大于 GOAWAY 的 last stream ID，对端没有处理它。
+	h2GoAwayUnprocessed      = "http2: Transport received Server's graceful shutdown GOAWAY"
+	h2GoAwayUnprocessedFirst = "http2: Transport received GOAWAY from server"
+	// 对端发出 GOAWAY 后关闭连接时仍在等应答的请求，可能已经处理。
+	h2GoAwayClosed = "http2: server sent GOAWAY and closed the connection"
+	// ping 没有得到应答、连接按失效关闭时仍在等应答的请求，可能已经处理。
+	h2ConnectionLost = "http2: client connection lost"
+)
+
+// unsent 报告请求确定没有被 Server 处理：连接（含 DNS 解析）没有建立，或 HTTP/2 对端以 REFUSED_STREAM、GOAWAY
+// 声明没有处理它。
 func (e *transportError) unsent() bool {
 	var opErr *net.OpError
-	return errors.As(e.err, &opErr) && opErr.Op == "dial"
+	if errors.As(e.err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	var streamErr h2StreamError
+	if errors.As(e.err, &streamErr) {
+		return streamErr.Code == h2RefusedStream
+	}
+	message := e.err.Error()
+	return strings.Contains(message, h2GoAwayUnprocessed) || strings.Contains(message, h2GoAwayUnprocessedFirst)
 }
 
 // tlsRejected 报告 TLS 握手被拒：本地不信任 Server 证书，或 Server 以 TLS alert 拒绝了连接（没有出示或出示了
@@ -103,12 +140,14 @@ func (e *transportError) connection() bool {
 		err = urlErr.Err
 	}
 	var netErr net.Error
-	if errors.As(err, &netErr) {
+	var streamErr h2StreamError
+	if errors.As(err, &netErr) || errors.As(err, &streamErr) {
 		return true
 	}
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+	return errors.Is(err, errUnanswered) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) ||
-		strings.Contains(err.Error(), "server closed idle connection")
+		strings.Contains(err.Error(), "server closed idle connection") || strings.Contains(err.Error(), h2GoAwayClosed) ||
+		strings.Contains(err.Error(), h2ConnectionLost)
 }
 
 func retryable(err error, mode retryMode) bool {

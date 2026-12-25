@@ -15,6 +15,8 @@ import (
 // workflowSDKPath 是 workflow 编排 SDK 的 import path。
 const workflowSDKPath = "github.com/donutnomad/tenuto/sdk/workflow"
 
+const protocolPath = "github.com/donutnomad/tenuto/protocol"
+
 // rewriteResult 是一次工作流函数体重写的结果。
 type rewriteResult struct {
 	Source []byte
@@ -48,7 +50,7 @@ func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath s
 		fset:      fset,
 		file:      file,
 		filename:  filename,
-		defs:      shortVarDefs(fset, file),
+		info:      fileObjects(fset, file),
 		used:      map[string]Contract{},
 		rewritten: map[*ast.CallExpr]bool{},
 	}
@@ -214,8 +216,8 @@ type rewriter struct {
 	usedOrder []Contract
 	// names 是函数体里已出现的标识符，用于给临时变量取名。
 	names map[string]bool
-	// defs 是文件里由 `:=` 新声明的标识符；决定重写后该用 := 还是 =。
-	defs      map[*ast.Ident]gotypes.Object
+	// info 是文件里标识符的声明与引用；决定重写后该用 := 还是 =，以及实参是否引用外层同名变量。
+	info      *gotypes.Info
 	rewritten map[*ast.CallExpr]bool
 	edits     []sourceEdit
 	err       error
@@ -224,20 +226,20 @@ type rewriter struct {
 	inElseIf bool
 }
 
-// shortVarDefs 返回文件里由 `:=` 新声明的标识符集合（go/types 的 Defs）。
+// fileObjects 返回文件里标识符的声明与引用（go/types 的 Defs 与 Uses）。
 //
-// 为什么需要它：`out, err := Call(...)` 重写成 `var out T; <call>` 后，赋值运算符不能
+// 为什么需要 Defs：`out, err := Call(...)` 重写成 `var out T; <call>` 后，赋值运算符不能
 // 再无条件用 `:=`——Go 要求 `:=` 左侧至少有一个新变量。第二个 `out, err :=`（err 已在
 // 作用域里）重写后就是 `no new variables on left side of :=`，整包类型检查失败（下游
 // 翻译会因此看不到同包其它文件的包级函数，marker 退化成变量）。
 //
 // 单文件类型检查就够：局部变量是否由本语句新建只取决于本文件的词法作用域。跨文件包级
 // 符号解析失败不影响 Defs 记录，因此这里忽略所有类型错误。
-func shortVarDefs(fset *token.FileSet, file *ast.File) map[*ast.Ident]gotypes.Object {
-	info := &gotypes.Info{Defs: map[*ast.Ident]gotypes.Object{}}
+func fileObjects(fset *token.FileSet, file *ast.File) *gotypes.Info {
+	info := &gotypes.Info{Defs: map[*ast.Ident]gotypes.Object{}, Uses: map[*ast.Ident]gotypes.Object{}}
 	conf := gotypes.Config{Error: func(error) {}}
 	_, _ = conf.Check(file.Name.Name, fset, []*ast.File{file}, info)
-	return info.Defs
+	return info
 }
 
 // walkStmts 递归处理语句列表；容器语句（if/for/switch）的 Init 在 Go 语法里不允许
@@ -392,6 +394,28 @@ func (w *rewriter) rewriteAssign(stmt *ast.AssignStmt, call *ast.CallExpr, contr
 	// `var` 只在本条 := 真正新建变量时补：变量已在作用域里时再声明会重复声明。
 	declaredOut := define && w.shortVarNew(stmt.Lhs[0])
 	declaredErr := define && w.shortVarNew(stmt.Lhs[1])
+	assignOp := "="
+	if errName != "_" && declaredErr {
+		assignOp = ":="
+	}
+	if declaredOut && w.readsOuter(call, outName) {
+		// 实参引用外层的同名变量：新变量在调用之后才声明，否则实参读到它的零值。
+		receiver, result := w.freeName("bridgeOut"), w.freeName("bridgeErr")
+		before := []string{
+			"var " + receiver + " " + outputType,
+			result + " := " + w.executeBridge(call, contract, qualifier, "&"+receiver),
+			outName + " := " + receiver,
+		}
+		if inInit {
+			for _, statement := range before {
+				prefix(statement)
+			}
+			before = nil
+		}
+		w.recordUse(contract, qualifier)
+		w.replace(stmt, strings.Join(append(before, errName+" "+assignOp+" "+result), "; "))
+		return
+	}
 	var parts []string
 	receiver := outName
 	switch {
@@ -409,13 +433,32 @@ func (w *rewriter) rewriteAssign(stmt *ast.AssignStmt, call *ast.CallExpr, contr
 			parts = append(parts, "var "+outName+" "+outputType)
 		}
 	}
-	assignOp := "="
-	if define && errName != "_" && declaredErr {
-		assignOp = ":="
-	}
 	parts = append(parts, errName+" "+assignOp+" "+w.executeBridge(call, contract, qualifier, "&"+receiver))
 	w.recordUse(contract, qualifier)
 	w.replace(stmt, strings.Join(parts, "; "))
+}
+
+// readsOuter 报告调用里是否引用了在调用之外声明的 name；字段名、方法名与闭包自己的同名变量不算。
+func (w *rewriter) readsOuter(call *ast.CallExpr, name string) bool {
+	found := false
+	selected := map[*ast.Ident]bool{}
+	ast.Inspect(call, func(node ast.Node) bool {
+		switch x := node.(type) {
+		case *ast.SelectorExpr:
+			selected[x.Sel] = true
+		case *ast.Ident:
+			if x.Name != name || selected[x] || w.info.Defs[x] != nil {
+				break
+			}
+			object := w.info.Uses[x]
+			variable, _ := object.(*gotypes.Var)
+			field := variable != nil && variable.IsField()
+			inner := object != nil && call.Pos() <= object.Pos() && object.Pos() < call.End()
+			found = found || !field && !inner
+		}
+		return !found
+	})
+	return found
 }
 
 // shortVarNew 报告 id 是否由当前这条 `:=` 语句新建（go/types 的 Defs 结果）。
@@ -424,7 +467,7 @@ func (w *rewriter) shortVarNew(id ast.Expr) bool {
 	if !ok || ident == nil {
 		return false
 	}
-	return w.defs[ident] != nil
+	return w.info.Defs[ident] != nil
 }
 
 // rewriteReturn 处理 `return Call`：临时变量接收输出后原样返回。

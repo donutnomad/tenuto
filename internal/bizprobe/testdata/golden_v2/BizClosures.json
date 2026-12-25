@@ -463,6 +463,25 @@
         }
       },
       {
+        "let": {
+          "__wlang_tmp_1": {
+            "call": {
+              "args": [
+                {
+                  "literal": {
+                    "type": "int",
+                    "value": "15"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "fib"
+              }
+            }
+          }
+        }
+      },
+      {
         "return": {
           "tuple": [
             {
@@ -512,19 +531,7 @@
                   "N64": {
                     "num.convert": [
                       {
-                        "call": {
-                          "args": [
-                            {
-                              "literal": {
-                                "type": "int",
-                                "value": "15"
-                              }
-                            }
-                          ],
-                          "fn": {
-                            "var": "fib"
-                          }
-                        }
+                        "var": "__wlang_tmp_1"
                       },
                       {
                         "literal": {

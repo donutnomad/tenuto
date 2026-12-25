@@ -9,7 +9,12 @@ import (
 
 	"github.com/donutnomad/taskq/matching"
 	"github.com/donutnomad/taskq/membership"
+	"google.golang.org/grpc"
 )
+
+// taskQMaxMessageBytes 是与 matching 之间单条 gRPC 消息的上限。Activity 重试任务同时带输入与心跳详情，两者各自受载荷上限
+// 约束，合起来会超过 gRPC 缺省的 4 MiB 接收上限。
+const taskQMaxMessageBytes = 16 << 20
 
 // matchingConfig 把 TaskQ 配置映射成 matching.Config。listenAddr 是已经确定的实际监听地址
 // （含实际端口）；广播地址见 advertisedAddr，写入 membership 表供其它副本与 frontend 拨号。
@@ -25,6 +30,7 @@ func matchingConfig(cfg Config, listenAddr string, monitor membership.Monitor, s
 		ListenAddr:    listenAddr,
 		BroadcastAddr: broadcast,
 		LeaseOwner:    cfg.NodeID,
+		GRPCOptions:   []grpc.ServerOption{grpc.MaxRecvMsgSize(taskQMaxMessageBytes), grpc.MaxSendMsgSize(taskQMaxMessageBytes)},
 	}, nil
 }
 

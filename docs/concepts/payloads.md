@@ -46,7 +46,9 @@ type CreateOrderResult struct {
 
 - Workflow 的输入与结果、Signal 与 Query 的参数、Query 的结果是 JSON 对象，传结构体或 map。
 - Update 的参数与结果、应用错误的 details 是 `json/plain-v1` payload，每个参数一个。
-- 解码时整数是 `int64`（超过 `int64` 的是 `uint64`），带小数的是 `float64`，2^53 以上的整数不丢精度。
+- 解进 `any` 与 map（含嵌套 map、命名 map 类型）时整数是 `int64`（超过 `int64` 的是 `uint64`），带小数点或指数的是 `float64`，2^53 以上的整数不丢精度。Update 结果与应用错误 details 同样如此。
+- 超出 64 位范围、又写成不带指数的整数：文本与 Go `encoding/json` 编码某个 `float64` 的结果一致时（例如 `float64(1e20)`）解为 `float64`，其余报错。
+- 解进具体类型（`int64`、`float64` 字段等）时按目标类型。
 
 结果的解码目标必须是非空指针：
 

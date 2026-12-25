@@ -351,19 +351,36 @@ describe("frontierSentinelText", () => {
     expect(frontierSentinelText(l)).toContain("定时器")
   })
 
-  it("Happy Path: kind=signal / update / child 分别替换主体名词", () => {
-    // 三种非 activity 等待对象，期望文案主体分别为 信号 / update / 子工作流
-    const mk = (kind: string) =>
+  it("names every wait kind and omits an empty name or ID", () => {
+    const text = (kind: string, type = "", activity_id = "", runKind = "running") =>
       frontierSentinelText(
-        lane({
-          end_kind: "pending-frontier",
-          pending_frontier: true,
-          waiting_activity: { activity_id: "x", type: "y", kind },
-        }),
+        lane({ end_kind: "pending-frontier", pending_frontier: true, waiting_activity: { activity_id, type, kind } }),
+        runKind,
       )
-    expect(mk("signal")).toContain("信号")
-    expect(mk("update")).toContain("update")
-    expect(mk("child")).toContain("子工作流")
+    const labels = {
+      signal: "信号",
+      child: "子工作流",
+      external: "外部工作流操作",
+      channel: "Channel",
+      selector: "Selector",
+      await: "Await",
+      "wait-group": "WaitGroup",
+    }
+    for (const [kind, label] of Object.entries(labels)) {
+      expect(text(kind)).toContain(label)
+      expect(text(kind)).not.toContain("（")
+    }
+    expect(text("timer", "", "#t1")).toBe("⏸ 此处正在等待 定时器（#t1），这是 workflow 当前执行前沿")
+    expect(text("signal", "go")).toBe("⏸ 此处正在等待 信号 go，这是 workflow 当前执行前沿")
+    expect(text("signal", "go", "", "completed")).toBe("⏸ workflow 已结束，这里停在原处，当时正在等待 信号 go")
+  })
+
+  it("describes a frontier that waits for the next Workflow Task", () => {
+    expect(frontierSentinelText({
+      lane_id: "main", lane_kind: "main", end_kind: "pending-frontier", pending_frontier: true,
+      waiting_activity: { activity_id: "", type: "", kind: "workflow-task" },
+      start_line: 0, end_line: 4, step_count: 3,
+    })).toContain("下一个 Workflow Task")
   })
 
   it("Edge Case: pending-frontier 但缺 waiting_activity 仍产出通用哨兵", () => {

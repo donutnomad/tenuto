@@ -357,12 +357,13 @@ func TestSchedule_AllowsStart(t *testing.T) {
 		previous    history.Status
 		previousErr error
 		want        bool
+		wantErr     error
 	}{
 		{name: "Happy Path: SKIP starts after the chain finished", policy: "SKIP", lastRunID: "run-1", previous: history.StatusCompleted, want: true},
 		{name: "Happy Path: SKIP skips while the chain is running", policy: "SKIP", lastRunID: "run-1", previous: history.StatusRunning},
 		{name: "Edge Case: SKIP starts when the chain ended by continue-as-new into a failed run", policy: "SKIP", lastRunID: "run-1", previous: history.StatusFailed, want: true},
 		{name: "Edge Case: SKIP starts when the last run no longer exists", policy: "SKIP", lastRunID: "run-1", previousErr: execution.ErrRunNotFound, want: true},
-		{name: "Error Case: SKIP skips when the chain cannot be read", policy: "SKIP", lastRunID: "run-1", previousErr: storageErr},
+		{name: "Error Case: SKIP reports that the chain cannot be read", policy: "SKIP", lastRunID: "run-1", previousErr: storageErr, wantErr: storageErr},
 		{name: "Edge Case: SKIP starts the first fire", policy: "SKIP", want: true},
 		{name: "Happy Path: ALLOW_ALL starts while the chain is running", policy: "ALLOW_ALL", lastRunID: "run-1", previous: history.StatusRunning, want: true},
 		{name: "Edge Case: ALLOW_ALL ignores read errors", policy: "ALLOW_ALL", lastRunID: "run-1", previousErr: storageErr, want: true},
@@ -373,7 +374,9 @@ func TestSchedule_AllowsStart(t *testing.T) {
 			entity.LastRunID = tt.lastRunID
 
 			assert.Equal(t, tt.lastRunID != "" && tt.policy == "SKIP", entity.ChecksPreviousRun())
-			assert.Equal(t, tt.want, entity.AllowsStart(tt.previous, tt.previousErr))
+			got, err := entity.AllowsStart(tt.previous, tt.previousErr)
+			assert.Equal(t, tt.want, got)
+			assert.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }
@@ -391,28 +394,25 @@ func TestSchedule_RunWorkflowID(t *testing.T) {
 	assert.NotEqual(t, entity.RunWorkflowID(testNow), entity.RunWorkflowID(testNow.Add(time.Minute)))
 }
 
-func TestSchedule_RecordRun(t *testing.T) {
-	// Happy Path: 记录触发结果只标记三个运行字段，UpdatedAt 由 Touch 单独刷新。
-	entity := newSchedule(t, schedule.NewParams{})
-	at := testNow.Add(time.Minute)
+// NoteStart 让实体跟上已写入存储的启动记录，不产生待保存变更：之后的 UpdateSchedule 不会用实体里的值覆盖存储。
+func TestSchedule_NoteStart(t *testing.T) {
+	entity := &schedule.Schedule{ID: "sch-1", Namespace: "ns", OverlapPolicy: "SKIP", RunCount: 2, LastWorkflowID: "wf-0", LastRunID: "run-0"}
+	at := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 
-	entity.RecordRun("run-1", at)
+	start := entity.NewStart("wf-1", at)
+	assert.Equal(t, execution.ScheduleStart{
+		Namespace: "ns", ScheduleID: "sch-1", WorkflowID: "wf-1", At: at,
+		Exclusive: true, PreviousWorkflowID: "wf-0", PreviousRunID: "run-0",
+	}, start)
+	start.RunID = "run-1"
+	entity.NoteStart(start)
 
-	require.NotNil(t, entity.LastRunAt)
-	assert.True(t, entity.LastRunAt.Equal(at))
+	assert.Equal(t, "wf-1", entity.LastWorkflowID)
 	assert.Equal(t, "run-1", entity.LastRunID)
-	assert.Equal(t, 1, entity.RunCount)
-	assert.Equal(t, testNow, entity.UpdatedAt)
+	assert.Equal(t, 3, entity.RunCount)
+	assert.Equal(t, at, *entity.LastRunAt)
 	patch := entity.ExportPatch()
-	assert.True(t, patch.LastRunAt.IsPresent())
-	assert.True(t, patch.LastRunID.IsPresent())
-	assert.True(t, patch.RunCount.IsPresent())
-	assert.False(t, patch.UpdatedAt.IsPresent())
-
-	entity.Touch(at)
-
-	assert.Equal(t, at, entity.UpdatedAt)
-	assert.True(t, entity.ExportPatch().UpdatedAt.IsPresent())
+	assert.False(t, patch.LastRunID.IsPresent() || patch.RunCount.IsPresent() || patch.LastRunAt.IsPresent())
 }
 
 // 启动重试的退避从 1s 起翻倍，最长 60s（Temporal scheduler 本地 Activity 的 RetryPolicy）。

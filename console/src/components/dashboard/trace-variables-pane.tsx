@@ -16,6 +16,7 @@ function debuggerValueType(data: unknown): string {
     const valueTypes = [...new Set(Object.values(data as Record<string, unknown>).map(debuggerValueType))]
     return `map[string]${valueTypes.length === 1 ? valueTypes[0] : "any"}`
   }
+  if (typeof data === "bigint") return "int"
   if (typeof data === "number") return Number.isInteger(data) ? "int" : "float64"
   return typeof data
 }
@@ -24,7 +25,7 @@ function DebuggerPrimitiveValue({ data }: { data: unknown }) {
   if (data === null) return <span className="text-[#CB7832]">nil</span>
   if (data === undefined) return <span className="text-[#7a7e85]">undefined</span>
   if (typeof data === "string") return <span className="text-[#6A8759]">&quot;{data}&quot;</span>
-  if (typeof data === "number") return <span className="text-[#6897BB]">{String(data)}</span>
+  if (typeof data === "number" || typeof data === "bigint") return <span className="text-[#6897BB]">{String(data)}</span>
   if (typeof data === "boolean") return <span className="text-[#cf8e6d]">{String(data)}</span>
   return <span className="text-[#bcbec4]">{String(data)}</span>
 }

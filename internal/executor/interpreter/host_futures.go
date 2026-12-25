@@ -6,7 +6,6 @@ import (
 
 	"github.com/donutnomad/tenuto/internal/executor"
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
-	"github.com/donutnomad/tenuto/sdk/apperror"
 
 	"github.com/donutnomad/tenuto/sdk/workflow"
 )
@@ -74,9 +73,6 @@ func (f ActivityFuture) Get(ctx workflowContext, out *map[string]any) error {
 	for {
 		if output, failure, ready := f.poll(); ready {
 			f.executor.emitDebugEffect(f.debugEffect("resolved"))
-			if f.executor.debugWaitingActivities != nil && f.executor.sched != nil {
-				delete(f.executor.debugWaitingActivities, f.executor.sched.CurrentRoutineID())
-			}
 			if failure != nil { // 历史里这一步已经【失败】→ 返回带 type/details 的结构化错误。
 				if activity := f.call.debug; activity != nil {
 					activity.Status = "failed"
@@ -96,15 +92,7 @@ func (f ActivityFuture) Get(ctx workflowContext, out *map[string]any) error {
 			f.executor.progressed()
 			return nil
 		}
-		if f.executor.debugWaitingActivities != nil && f.executor.sched != nil {
-			f.executor.debugWaitingActivities[f.executor.sched.CurrentRoutineID()] = executor.DebugWaitingActivity{
-				ActivityID: f.call.id,
-				Type:       f.activityType,
-			}
-		}
-		// 尚未 ready（已由 ExecuteActivity 调度、等待调度事件或结果）→ yield 挂起，
-		// 被下一轮 resume 后回循环顶重查（照 Temporal 的 yield → 循环重试）。
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitActivity, f.call.id, f.activityType)
 	}
 }
 
@@ -123,7 +111,7 @@ func (f ActivityFuture) poll() (out map[string]any, failure error, ready bool) {
 	}
 	if failed, ok := f.executor.failed[f.call.scheduledEventID]; ok {
 		// 以事实表存在性判失败，不以 Message 非空判失败：typed error 允许 message 为空。
-		return nil, apperror.FromFailure(*failed, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(failed), true
 	}
 	return nil, nil, false
 }
@@ -194,7 +182,7 @@ func (f SignalFuture) Get(ctx workflowContext, out *map[string]any) error {
 		}
 		// 没有对应 Signal 时，本轮决策停在等待点，等待新事件触发下一轮 replay。
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitSignal, "", f.name)
 	}
 }
 
@@ -259,7 +247,7 @@ func (f ChildWorkflowFuture) poll() (out map[string]any, failure error, ready bo
 	if failure, ok := f.executor.childFailures[f.childID]; ok {
 		// 子工作流失败以事实表存在性判定，空 message 也视为失败；结构化载荷与 Activity 失败同一条
 		// 还原路径，父 run 的 errors.As / workflow.IsApplicationError / details 读取因此同样可用。
-		return nil, apperror.FromFailure(*failure, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(failure), true
 	}
 	return nil, nil, false
 }
@@ -297,6 +285,6 @@ func (f ChildWorkflowFuture) Get(ctx workflowContext, out *map[string]any) error
 			return nil
 		}
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitChild, f.childID, f.workflowType)
 	}
 }

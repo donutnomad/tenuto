@@ -76,6 +76,8 @@ type WorkflowExecutor struct {
 	childStarted   map[string]history.Event
 	childCompleted map[string]map[string]any
 	childFailures  map[string]*protocol.Failure
+	// failureErrors 保存每条失败事实还原出的 error：同一个 Future 的多次 Get 返回同一个值。
+	failureErrors map[*protocol.Failure]error
 	// externalInitiated、externalResults 与 externalCanceled 是外部 Workflow 操作（SignalExternalWorkflow、
 	// UpdateWithStartWorkflow）的事实表，按调用位置 ExternalID 索引：Initiated 已在历史里、结果已写回、Workflow 代码一侧
 	// 已按取消结束。
@@ -96,11 +98,17 @@ type WorkflowExecutor struct {
 	replayBatchStart int
 	// spawnedUpdates 是已经起过 handler 协程的 UpdateID 集合，保证每个 update 只起一个协程。
 	spawnedUpdates map[string]bool
-	// queuedUpdates 是本批到达、name 尚未登记 handler 的 update，按事件顺序排队；SetUpdateHandler 登记时立即起它们的
+	// queuedUpdates 是本批到达、name 尚未登记 handler 的 update，按事件顺序排队；SetUpdateHandler 登记时起它们的
 	// handler 协程，本批收敛后仍未登记的以 UnknownUpdate 失败（对标 Temporal Go SDK 的 QueueUpdate 与
 	// DrainUnhandledUpdates）。
 	queuedUpdates []history.WorkflowUpdateRecord
-	evalErr       error
+	// startingUpdates 是已由 SetUpdateHandler 起协程、还没有开始运行的排队 update 数；mainOutranUpdates 表示 main 结束时
+	// 它不为 0。updatesFirst 与 ranBatch 见 decideUpdateOrder。
+	startingUpdates   int
+	mainOutranUpdates bool
+	updatesFirst      bool
+	ranBatch          bool
+	evalErr           error
 	// workflowReturnErr 是 main body 返回非 nil error 时的错误消息。
 	workflowReturnErr string
 	// workflowReturnFailed 标记 body 返回了非 nil error。失败判定用它，
@@ -128,6 +136,9 @@ type WorkflowExecutor struct {
 	// replay 批里命令进 replayCommands；SideEffect / RandomUUID / RandomInt 缺 marker 视为
 	// 非确定性并 panic，GetVersion 缺 marker 返回 DefaultVersion。
 	isReplay bool
+
+	// debugTrailing 在只读调试回放执行未提交的决策批时为 true。
+	debugTrailing bool
 
 	// queryHandler 在 query handler 求值期间为 true：handler 在调用方 goroutine 上执行一次，
 	// 阻塞原语与 workflow.Go 以 errQueryHandlerBlocked 拒绝。
@@ -159,9 +170,9 @@ type WorkflowExecutor struct {
 	activeAPI *runtimeWorkflowAPI
 	stepHook  wlruntime.StepHook
 	// batchSteps 是当前决策批已执行的 WLang 语句数，runDecisionBatch 开始时清零（见 workflowMaxBatchSteps）。
-	batchSteps             int64
-	debugEffectHook        executor.DebugEffectHook
-	debugWaitingActivities map[uint64]executor.DebugWaitingActivity
+	batchSteps      int64
+	debugEffectHook executor.DebugEffectHook
+	debugWaits      map[uint64]executor.DebugWait
 	// debugActivities 按调用顺序记录调试回放里的每次 ExecuteActivity；为 nil 时不记录。
 	debugActivities []*executor.DebugActivity
 
@@ -195,6 +206,20 @@ func (e *WorkflowExecutor) emitDebugEffect(effect executor.DebugEffect) {
 		effect.RoutineID = e.sched.CurrentRoutineID()
 	}
 	e.debugEffectHook(effect)
+}
+
+// parkOn 是等待外部条件的挂起原语的出口：只读调试回放在协程停住期间记下它在等什么，回放结束时
+// 仍停着的协程就留在表里。其他执行路径等同于 park。
+func (e *WorkflowExecutor) parkOn(kind executor.DebugWaitKind, id, name string) {
+	if e.debugWaits == nil || e.sched == nil {
+		e.park()
+		return
+	}
+	routine := e.sched.CurrentRoutineID()
+	e.debugWaits[routine] = executor.DebugWait{Kind: kind, ID: id, Name: name}
+	// 不用 defer：回收停着的协程时经 runtime.Goexit 展开，记录要留下。
+	e.park()
+	delete(e.debugWaits, routine)
 }
 
 // park 挂起当前协程，是所有挂起原语的唯一出口：把控制权交还 Scheduler，下一次 RunBatch
@@ -279,6 +304,7 @@ func NewWorkflowExecutorWithContext(ctx context.Context, workflow *program.Workf
 		childStarted:        make(map[string]history.Event),
 		childCompleted:      make(map[string]map[string]any),
 		childFailures:       make(map[string]*protocol.Failure),
+		failureErrors:       make(map[*protocol.Failure]error),
 		externalInitiated:   make(map[string]bool),
 		externalUpdateNames: make(map[string]string),
 		externalResults:     make(map[string]externalResult),
@@ -362,6 +388,7 @@ func (e *WorkflowExecutor) replayReadOnly(advanceTrailing bool) (*runtimeWorkflo
 		e.runDecisionBatch(batch, true)
 	}
 	if advanceTrailing {
+		e.debugTrailing = true
 		e.runDecisionBatch(batches[committed], true)
 	} else {
 		e.isReplay = true
@@ -380,6 +407,7 @@ func (e *WorkflowExecutor) startScheduler() {
 	e.sched = coroutine2.NewScheduler()
 	e.sched.Spawn("main", func(yield func()) {
 		defer func() {
+			e.mainOutranUpdates = e.startingUpdates > 0
 			if r := recover(); r != nil {
 				// 非确定性 panic 原样透传，使 Workflow Task 以可辨识的原因失败；其余 panic 统一包装。
 				if nd, ok := r.(executor.NonDeterministicError); ok {
@@ -404,10 +432,6 @@ func (e *WorkflowExecutor) restore(committed [][]history.Event) error {
 		e.runDecisionBatch(batch, true)
 		if err := e.executionError(); err != nil {
 			return err
-		}
-		// 重放中执行到 ContinueAsNew 的 Run 已经结束，本批及之后的命令不参与比对。
-		if e.canInReplay() {
-			return nil
 		}
 		var historyCommands []history.Event
 		for _, event := range batch {
@@ -482,6 +506,7 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 	}
 	e.applyBatch(batch[:cut])
 	if e.cancellationRequested && (replay || !e.terminated) {
+		e.flushFutureBridges() // 取消请求之前已完成的 Future 先送达
 		e.rootScope.cancel()
 	}
 	e.applyBatch(batch[cut:])
@@ -496,6 +521,10 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 		return
 	}
 	e.flushFutureBridges()
+	if !e.ranBatch {
+		e.ranBatch = true
+		e.decideUpdateOrder(batch)
+	}
 	e.spawnUpdateHandlers()
 	e.sched.RunBatch()
 	if len(e.queuedUpdates) > 0 {
@@ -504,6 +533,38 @@ func (e *WorkflowExecutor) runDecisionBatch(batch []history.Event, replay bool) 
 		}
 		e.queuedUpdates = nil
 		e.sched.RunBatch()
+	}
+}
+
+// updatesFirstMarker 是 updatesFirst 在 History 里的记录。
+const updatesFirstMarker = "UpdatesFirst"
+
+// decideUpdateOrder 决定首个批里排队的 update（UpdateWithStart）与 main 的次序。
+//
+// 缺省次序是登记 handler 的协程先运行到阻塞点，handler 在它之后。main 不阻塞就结束时 handler 赶不上：它写的状态进不了
+// Workflow 的结果或下一代的输入，它阻塞时 update 随 Run 结束而失败。这种批让 handler 先运行到阻塞点，main 再继续。
+//
+// 首次执行时用一个临时 executor 按缺省次序试跑这个批来判断，并把“handler 先运行”记成 marker；重放只读 marker。
+// 重放时再试跑得不到同样的结论：试跑走过的分支没有进入 History，其中的 GetVersion、SideEffect 与随机值无从读回。
+func (e *WorkflowExecutor) decideUpdateOrder(batch []history.Event) {
+	if value, ok := e.marker(updatesFirstMarker, ""); ok {
+		e.shadowMarker(updatesFirstMarker, "", value)
+		e.updatesFirst = true
+		return
+	}
+	// 未提交的批在只读调试回放里也以 isReplay 运行，它的次序还没有记录。
+	if e.isReplay && !e.debugTrailing ||
+		!slices.ContainsFunc(batch, func(event history.Event) bool { return event.WorkflowUpdateAccepted != nil }) {
+		return
+	}
+	trial := NewWorkflowExecutorWithContext(e.ctx, e.workflow, nil)
+	trial.ranBatch, trial.debugTrailing = true, e.debugTrailing
+	trial.startScheduler()
+	defer trial.sched.Reclaim()
+	trial.runDecisionBatch(batch, e.isReplay)
+	if trial.mainOutranUpdates {
+		e.updatesFirst = true
+		e.recordMarker(updatesFirstMarker, "", map[string]any{"value": true})
 	}
 }
 

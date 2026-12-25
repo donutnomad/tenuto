@@ -43,7 +43,7 @@ func (m *historyReadCountingManager) GetEventsRange(runID string, afterExclusive
 func TestUpdateLookupAndWaitDoNotReadWholeHistory(t *testing.T) {
 	ctx := context.Background()
 	mgr := &historyReadCountingManager{ExecutionManager: memory.NewExecutionManager()}
-	server, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	run := &execution.Run{ID: "run-update-index", WorkflowID: "wf-update-index", WorkflowType: "wf-update-index", Namespace: protocol.DefaultNamespace, Status: history.StatusRunning}
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) }); err != nil {
 		t.Fatal(err)
@@ -95,13 +95,19 @@ func TestUpdateLookupAndWaitDoNotReadWholeHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.runWatch.Notify(run.ID)
-	select {
-	case got := <-waiter:
-		if got.err != nil || got.result.Stage != protocol.UpdateReachedStageEnums.Completed || got.result.Outcome == nil || got.result.Outcome.Success == nil {
-			t.Fatalf("update result = %+v, err = %v", got.result, got.err)
+	// 等待方读完状态、还没登记时发出的 Notify 由 runWatch 的定时读取补上：推进时钟触发它。
+	var got outcome
+	waitFor(t, "the update waiter to see the completion", func() bool {
+		clk.Advance(runWatchPollInterval)
+		select {
+		case got = <-waiter:
+			return true
+		default:
+			return false
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("update waiter did not see the completion")
+	})
+	if got.err != nil || got.result.Stage != protocol.UpdateReachedStageEnums.Completed || got.result.Outcome == nil || got.result.Outcome.Success == nil {
+		t.Fatalf("update result = %+v, err = %v", got.result, got.err)
 	}
 	if n := mgr.fullReads.Load(); n != 0 {
 		t.Fatalf("update lookup and wait read the whole history %d times", n)

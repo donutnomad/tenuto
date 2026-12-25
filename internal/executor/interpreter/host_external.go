@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/apperror"
@@ -72,7 +73,11 @@ func (api *runtimeWorkflowAPI) SignalExternalWorkflow(ctx workflowContext, workf
 
 // UpdateWithStartWorkflow 产 CmdUpdateWithStartWorkflow：args 按 handler 的业务参数顺序各编成一个 payload。
 func (api *runtimeWorkflowAPI) UpdateWithStartWorkflow(ctx workflowContext, opts workflow.UpdateWithStartWorkflowOptions, updateName string, args ...any) types.Value {
-	id := api.laneKey(ctx, "x")
+	limit := protocol.MaxActivityIDLength
+	if opts.UpdateID == "" {
+		limit = maxRunScopedIDLength // Server 用 "<RunID>/<ExternalID>" 作 UpdateID
+	}
+	id := api.laneKeyWithin(ctx, "x", limit)
 	command := history.Command{
 		Type: history.CmdUpdateWithStartWorkflow, ExternalID: id, Name: updateName,
 		TargetWorkflowID: opts.WorkflowID, WorkflowType: opts.WorkflowType,
@@ -132,7 +137,7 @@ func (f ExternalWorkflowFuture) poll() (out map[string]any, failure error, ready
 		return nil, nil, false
 	}
 	if result.failure != nil {
-		return nil, apperror.FromFailure(*result.failure, apperror.JSONDecoder), true
+		return nil, f.executor.failureError(result.failure), true
 	}
 	return result.out, nil, true
 }
@@ -164,7 +169,7 @@ func (f ExternalWorkflowFuture) Get(ctx workflowContext, out *map[string]any) er
 			return nil
 		}
 		f.executor.blocked = true
-		f.executor.park()
+		f.executor.parkOn(executor.DebugWaitExternal, f.id, f.executor.externalUpdateNames[f.id])
 	}
 }
 

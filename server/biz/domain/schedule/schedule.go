@@ -100,7 +100,9 @@ type Schedule struct {
 	LastRunAt     *time.Time    `json:"last_run_at,omitempty"`
 	NextRunAt     *time.Time    `json:"next_run_at,omitempty"`
 	LastRunID     string        `json:"last_run_id,omitempty"`
-	RunCount      int           `json:"run_count"`
+	// LastWorkflowID 是最近一次启动的 Workflow ID，它的 current Run 就是那条执行链的最新一代。没有记录时为空。
+	LastWorkflowID string `json:"-"`
+	RunCount       int    `json:"run_count"`
 	// MissedCatchupWindow 是因超出 catchup window 而没有触发的到期点数（Temporal ScheduleInfo.MissedCatchupWindow）。
 	MissedCatchupWindow int64 `json:"missed_catchup_window"`
 	// BufferDropped 是补触发时因超出 MaxBufferSize 而丢弃的到期点数（Temporal ScheduleInfo.BufferDropped）。
@@ -354,23 +356,34 @@ func (s *Schedule) DueForFire(now time.Time) bool {
 	return s.BufferDropFrom == nil || s.NextRunAt.Before(*s.BufferDropFrom)
 }
 
-// ChecksPreviousRun 报告触发前是否要读取上一次触发的 Run 的状态：SKIP 策略且触发过。
+// ChecksPreviousRun 报告触发前是否要读取上一次启动的执行链：SKIP 策略且启动过。
 func (s *Schedule) ChecksPreviousRun() bool {
-	return OverlapPolicy(s.OverlapPolicy) != OverlapPolicyEnums.AllowAll && s.LastRunID != ""
+	return OverlapPolicy(s.OverlapPolicy) != OverlapPolicyEnums.AllowAll && (s.LastWorkflowID != "" || s.LastRunID != "")
 }
 
-// AllowsStart 按 Overlap Policy 判定这次触发能否启动 Run。previous 是上一次触发的 Run（LastRunID）所在 Workflow ID 的
-// current Run 的状态：上一次的 Run 经 continue-as-new、重试或 reset 接续时是接续的那一代。previousErr 是读取它的错误。
+// AllowsStart 按 Overlap Policy 判定这次触发能否启动 Run。previous 是上一次启动的执行链最新一代（continue-as-new、重试
+// 或 reset 接续的那一代）的状态，previousErr 是读取它的错误：按 LastWorkflowID 与按 LastRunID 各读一次，两次都允许
+// 才启动。
 //   - ALLOW_ALL 总是启动；
-//   - SKIP 在那一代仍在运行时跳过；上一次的 Run 已不存在（execution.ErrRunNotFound）视为已结束；其他读取错误无法判定，跳过。
-func (s *Schedule) AllowsStart(previous history.Status, previousErr error) bool {
-	if !s.ChecksPreviousRun() {
-		return true
+//   - SKIP 在那一代仍在运行时跳过；要读的 Run 已不存在（execution.ErrRunNotFound）视为已结束；其他读取错误无法判定，
+//     原样返回。
+func (s *Schedule) AllowsStart(previous history.Status, previousErr error) (bool, error) {
+	if !s.ChecksPreviousRun() || errors.Is(previousErr, execution.ErrRunNotFound) {
+		return true, nil
 	}
 	if previousErr != nil {
-		return errors.Is(previousErr, execution.ErrRunNotFound)
+		return false, previousErr
 	}
-	return history.IsTerminalStatus(previous)
+	return history.IsTerminalStatus(previous), nil
+}
+
+// NewStart 返回在当前记录之上启动 workflowID 时要写入的内容；Run ID 由启动方填入。
+func (s *Schedule) NewStart(workflowID string, at time.Time) execution.ScheduleStart {
+	return execution.ScheduleStart{
+		Namespace: s.Namespace, ScheduleID: s.ID, WorkflowID: workflowID, At: at,
+		Exclusive:          OverlapPolicy(s.OverlapPolicy) != OverlapPolicyEnums.AllowAll,
+		PreviousWorkflowID: s.LastWorkflowID, PreviousRunID: s.LastRunID,
+	}
 }
 
 // StartRetryFor 返回到期点 fireTime 的启动重试状态：已失败的次数与下一次尝试的时刻。记下的重试属于别的到期点
@@ -399,16 +412,10 @@ func (s *Schedule) ClearStartRetry() {
 	s.setStartRetryAt(nil)
 }
 
-// RecordRun 记录一次成功触发。
-func (s *Schedule) RecordRun(runID string, at time.Time) {
-	s.setLastRunAt(&at)
-	s.setLastRunID(runID)
-	s.setRunCount(s.RunCount + 1)
-}
-
-// Touch 刷新 UpdatedAt。
-func (s *Schedule) Touch(at time.Time) {
-	s.setUpdatedAt(at)
+// NoteStart 让内存里的实体跟上已经随启动写入存储的记录（Repository.RecordStart 的同一组字段），不产生待保存变更。
+func (s *Schedule) NoteStart(start execution.ScheduleStart) {
+	s.LastWorkflowID, s.LastRunID, s.LastRunAt = start.WorkflowID, start.RunID, &start.At
+	s.RunCount++
 }
 
 // location 返回 Timezone 对应的时区；空或无法解析时为 nil（按 UTC 计算）。

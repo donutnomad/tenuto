@@ -1,4 +1,5 @@
 import { api } from "@/lib/api"
+import { stringifyJSON } from "@/lib/json"
 import type { Event, Run, WorkflowConfig } from "@/lib/types"
 import { getWlangProgram } from "@/lib/wlang-program"
 import { loadWasm, traceReplay, type Trace } from "@/lib/wasm-loader"
@@ -66,7 +67,7 @@ export async function loadTraceRunContext(
     events,
     workflowConfig,
     programJSON,
-    trace: traceReplay(programJSON, JSON.stringify(events)),
+    trace: traceReplay(programJSON, stringifyJSON(events)),
   }
 }
 

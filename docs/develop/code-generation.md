@@ -75,6 +75,8 @@ go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@lates
 //go:generate go tool tenuto-workflow-gen generate .
 ```
 
+手写代码引用其他生成器（mock、gorm 等）的产物时，先运行那些生成器，再运行 `tenuto-workflow-gen`：手写代码里的类型错误会让生成失败。
+
 生成器版本随 `require github.com/donutnomad/tenuto` 固定，与 SDK 一起升级。下文的命令在业务模块里把 `go run ./compiler/cmd/tenuto-workflow-gen` 换成 `go tool tenuto-workflow-gen`。完整流程见[接入已有项目](/quickstart/integrate)。
 
 ### 在 Tenuto 仓库中
@@ -121,6 +123,8 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
 Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKEN` 传 token（不提供命令行参数，参数会出现在进程列表里）：`TENUTO_AUTH_TOKEN=... tenuto-workflow-gen generate -url ...`。
 
 每个包生成完打印 `output: <dir> (content version <version>)`。`<version>` 是 `workflow.json` 规范化内容的版本，与服务端登记后在 `list-configs`、Console 里显示的版本相同，换行风格不影响它。
+
+包里有类型错误时生成失败：按 `file:line:col` 列出错误，退出码 1，`workflow.json` 保持不变。检查范围是包里的手写文件。未定义的名字在 Workflow 函数与它调用的同包函数里报错；其他函数可以引用还没生成的代码（`WorkflowDefinition()`、别的生成器的产物），它们由 `go build` 检查。导入的包自己的类型错误同样由 `go build` 检查。
 
 ## 生成产物
 

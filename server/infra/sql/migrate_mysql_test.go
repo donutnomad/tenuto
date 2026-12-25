@@ -2,13 +2,16 @@ package sql_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 	tenutosql "github.com/donutnomad/tenuto/server/infra/sql"
@@ -212,5 +215,168 @@ func TestMigrateResumesAfterAFailedStatement(t *testing.T) {
 	}
 	if _, err := migrations.Check(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestMigrateResumesAfterTheFirstStatementFailed：第 1 条语句失败时迁移记录是 statements_applied=0；排除原因后再次
+// 执行沿用这条记录，从第 1 条续跑并记下应用的语句数。
+func TestMigrateResumesAfterTheFirstStatementFailed(t *testing.T) {
+	ctx := context.Background()
+	migrations, err := tenutosql.LoadMigrations("resume_first_test", fstest.MapFS{
+		"m/0001_two_steps.sql": {Data: []byte("INSERT INTO missing_table VALUES (1);\nCREATE TABLE second_table (id INT);\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := mysqltest.NewEmptyDB(t)
+	applied := func() (n int) {
+		t.Helper()
+		if err := db.Raw("SELECT statements_applied FROM "+tenutosql.MigrationTable+" WHERE component = ? AND version = 1", migrations.Component).Scan(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// 原因排除之前再次执行，仍然报第 1 条语句的错误。
+	for range 2 {
+		if _, _, err := migrations.Migrate(ctx, db, discard); err == nil || !strings.Contains(err.Error(), "statement 1 of 2") {
+			t.Fatalf("migrate with a failing first statement: %v", err)
+		}
+	}
+	if n := applied(); n != 0 {
+		t.Fatalf("statements_applied after the failure = %d, want 0", n)
+	}
+	if err := db.Exec("CREATE TABLE missing_table (id INT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	names, _, err := migrations.Migrate(ctx, db, discard)
+	if err != nil || !slices.Equal(names, []string{"0001_two_steps"}) {
+		t.Fatalf("resumed migrate: applied = %v, err = %v", names, err)
+	}
+	if n := applied(); n != 2 {
+		t.Fatalf("statements_applied = %d, want 2", n)
+	}
+	if !db.Migrator().HasTable("second_table") {
+		t.Fatal("second_table was not created")
+	}
+	if _, err := migrations.Check(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMigrateInterruptedWhileWaitingForTheTableLock：长事务读过 tenuto_schedules，0009 的 ALTER 排队等元数据锁时 migrate 退出。
+// ALTER 留在 MySQL 里，长事务结束后生效，进度没有记录；再次执行 migrate 接着完成。
+func TestMigrateInterruptedWhileWaitingForTheTableLock(t *testing.T) {
+	all := tenutosql.TenutoMigrations
+	db := mysqltest.NewEmptyDB(t)
+	if _, _, err := (tenutosql.Migrations{Component: all.Component, List: all.List[:8]}).Migrate(t.Context(), db, discard); err != nil {
+		t.Fatal(err)
+	}
+	reader := db.Begin()
+	defer reader.Rollback()
+	if err := reader.Exec("SELECT COUNT(*) FROM tenuto_schedules").Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, _, err := all.Migrate(ctx, db, discard); err == nil {
+		t.Fatal("migrate finished while another transaction held the table")
+	}
+	if err := reader.Commit().Error; err != nil {
+		t.Fatal(err)
+	}
+	applied, _, err := all.Migrate(t.Context(), db, discard)
+	if err != nil || !slices.Equal(applied, []string{"0009_schedule_last_workflow_id"}) {
+		t.Fatalf("resumed migrate: applied = %v, err = %v", applied, err)
+	}
+	if _, err := all.Check(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestMigrateReportsAnExistingColumnOnTheFirstRun：没有中断过的迁移遇到同名列时报错。
+func TestMigrateReportsAnExistingColumnOnTheFirstRun(t *testing.T) {
+	migrations, err := tenutosql.LoadMigrations("existing_column_test", fstest.MapFS{
+		"m/0001_add_column.sql": {Data: []byte("ALTER TABLE existing ADD COLUMN extra INT;\n")},
+	}, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := mysqltest.NewEmptyDB(t)
+	if err := db.Exec("CREATE TABLE existing (id INT, extra INT)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := migrations.Migrate(t.Context(), db, discard); err == nil || !strings.Contains(err.Error(), "Duplicate column name") {
+		t.Fatalf("migrate: %v, want the duplicate column error", err)
+	}
+}
+
+// TestMigrateBackfillsScheduleLastWorkflowID：0009 按 last_run_id 的 Run 回填 last_workflow_id，Run 已回收与从未启动过的
+// 行留空；加列之后回填之前中断时，续跑只执行回填，已经有值的行保持不变。
+func TestMigrateBackfillsScheduleLastWorkflowID(t *testing.T) {
+	ctx := context.Background()
+	all := tenutosql.TenutoMigrations
+	before := tenutosql.Migrations{Component: all.Component, List: all.List[:8]}
+	// interrupted 是中断前已执行的语句数。
+	for _, interrupted := range []int{0, 1, 2} {
+		t.Run(fmt.Sprintf("interrupted=%d", interrupted), func(t *testing.T) {
+			db := mysqltest.NewEmptyDB(t)
+			if _, _, err := before.Migrate(ctx, db, discard); err != nil {
+				t.Fatal(err)
+			}
+			exec := func(statement string, args ...any) {
+				t.Helper()
+				if err := db.Exec(statement, args...).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, run := range []struct{ id, namespace, workflowID, status string }{
+				{"run-kept", "default", "schedule-kept-2026-11-10T09:00:00Z", "completed"},
+				// 第一代已回收、执行链还在运行：两条链重叠时取最晚启动的一条。
+				{"run-chain-1", "default", "schedule-chain-9-2026-11-10T09:00:00Z", "running"},
+				{"run-chain-2", "default", "schedule-chain-9-2026-11-11T09:00:00Z", "running"},
+				// 启动后没有记下 last_run_id 的链。
+				{"run-unrecorded", "default", "schedule-unrecorded-2026-11-11T09:00:00Z", "running"},
+				{"run-first", "default", "schedule-first-2026-11-11T09:00:00Z", "running"},
+				{"run-before", "default", "schedule-unrecorded-2026-11-10T09:00:00Z", "completed"},
+				// 同名的其他 Schedule、已结束的链与用户自己的 Workflow ID 不取。
+				{"run-other-ns", "tenant-a", "schedule-reclaimed-2026-11-10T09:00:00Z", "running"},
+				{"run-prefix", "default", "schedule-chain-2026-11-12T09:00:00Z", "running"},
+				{"run-ended", "default", "schedule-reclaimed-2026-11-10T09:00:00Z", "completed"},
+				{"run-user", "default", "schedule-Z", "running"},
+			} {
+				exec("INSERT INTO tenuto_runs (id, namespace, workflow_id, is_current, workflow_type, status, workflow_config_version, created_at) VALUES (?, ?, ?, 1, 'wf', ?, 'v1', NOW(3))", run.id, run.namespace, run.workflowID, run.status)
+			}
+			for id, lastRunID := range map[string]string{"kept": "run-kept", "chain-9": "run-gone", "unrecorded": "run-before", "first": "", "reclaimed": "run-gone", "never": ""} {
+				exec("INSERT INTO tenuto_schedules (id, namespace, workflow_type, cron_expression, last_run_id, catchup_window_ns, created_at, updated_at) VALUES (?, 'default', 'wf', '* * * * *', ?, 1, NOW(3), NOW(3))", id, lastRunID)
+			}
+			if interrupted > 0 {
+				step := all.List[8]
+				for _, statement := range tenutosql.Statements(step.Script)[:interrupted] {
+					exec(statement)
+				}
+				exec("INSERT INTO "+tenutosql.MigrationTable+" (component, version, name, checksum, statements_applied) VALUES (?, ?, ?, ?, ?)",
+					all.Component, step.Version, step.Name, step.Checksum, interrupted)
+			}
+			through9 := tenutosql.Migrations{Component: all.Component, List: all.List[:9]}
+			for _, want := range [][]string{{"0009_schedule_last_workflow_id"}, nil} {
+				applied, _, err := through9.Migrate(ctx, db, discard)
+				if err != nil || !slices.Equal(applied, want) {
+					t.Fatalf("migrate: applied = %v, want %v, err = %v", applied, want, err)
+				}
+			}
+			var rows []struct{ ID, LastWorkflowID string }
+			if err := db.Raw("SELECT id, last_workflow_id FROM tenuto_schedules ORDER BY id").Scan(&rows).Error; err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, row := range rows {
+				got[row.ID] = row.LastWorkflowID
+			}
+			want := map[string]string{"kept": "schedule-kept-2026-11-10T09:00:00Z", "chain-9": "schedule-chain-9-2026-11-11T09:00:00Z",
+				"unrecorded": "schedule-unrecorded-2026-11-11T09:00:00Z", "first": "schedule-first-2026-11-11T09:00:00Z", "reclaimed": "", "never": ""}
+			if !maps.Equal(got, want) {
+				t.Fatalf("last_workflow_id = %v, want %v", got, want)
+			}
+		})
 	}
 }

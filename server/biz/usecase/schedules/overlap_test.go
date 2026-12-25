@@ -118,3 +118,41 @@ func TestFireDueKeepsTheDuePointWhenItsRunIsAlreadyRunning(t *testing.T) {
 		t.Fatalf("next_run_at = %v, want advanced past %v", stored.NextRunAt, due)
 	}
 }
+
+// SKIP 读不到上一次执行链的状态：保留到期点并退避重试，恢复后照常启动；手动触发返回读取错误。
+func TestSkipRetriesWhenTheLastRunCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	uc, firer, clk, created := newOverlapUseCase(t, "SKIP")
+	_, firstRunID, err := uc.Trigger(ctx, "default", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firer.runStatuses[firstRunID] = history.StatusCompleted
+	due := *created.NextRunAt
+	clk.Advance(due.Sub(clk.Now()))
+	readErr := errors.New("invalid connection")
+	firer.runStatusErr = readErr
+
+	uc.FireDue(ctx)
+	if _, _, err := uc.Trigger(ctx, "default", created.ID); !errors.Is(err, readErr) || errors.Is(err, schedule.ErrOverlapSkipped) {
+		t.Fatalf("trigger: err = %v, want the read error", err)
+	}
+	stored, err := uc.Get("default", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firer.startCallCount() != 1 || !stored.NextRunAt.Equal(due) || stored.StartRetryAttempts != 1 {
+		t.Fatalf("while unreadable: start calls = %d next_run_at = %v retry attempts = %d, want 1, %v, 1", firer.startCallCount(), stored.NextRunAt, stored.StartRetryAttempts, due)
+	}
+
+	firer.runStatusErr = nil
+	clk.Advance(time.Second)
+	uc.FireDue(ctx)
+	stored, err = uc.Get("default", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firer.startCallCount() != 2 || !stored.NextRunAt.After(due) || stored.StartFailed != 0 {
+		t.Fatalf("after recovery: start calls = %d next_run_at = %v start_failed = %d", firer.startCallCount(), stored.NextRunAt, stored.StartFailed)
+	}
+}

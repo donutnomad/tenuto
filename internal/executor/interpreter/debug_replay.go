@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -41,18 +42,22 @@ func ReplayWLangForDebug(
 	if len(effectHooks) > 0 && effectHooks[0] != nil {
 		replay.debugEffectHook = enrichDebugEffectHook(events, effectHooks[0])
 	}
-	replay.debugWaitingActivities = make(map[uint64]executor.DebugWaitingActivity)
+	replay.debugWaits = make(map[uint64]executor.DebugWait)
 	replay.debugActivities = []*executor.DebugActivity{}
 	_, _, err := replay.replayReadOnly(true)
 	debugActivities := make([]executor.DebugActivity, 0, len(replay.debugActivities))
 	for _, activity := range replay.debugActivities {
 		debugActivities = append(debugActivities, *activity)
 	}
+	continuedAsNew := slices.ContainsFunc(replay.replayCommands, func(command history.Command) bool {
+		return command.Type == history.CmdContinueAsNew
+	}) || slices.ContainsFunc(events, func(event history.Event) bool { return event.WorkflowContinuedAsNew != nil })
 	return executor.DebugReplayResult{
-		Blocked:           replay.blocked || len(replay.debugWaitingActivities) > 0,
-		WaitingActivities: replay.debugWaitingActivities,
-		Activities:        debugActivities,
-		Info:              replay.activationInfo,
+		Blocked:    replay.blocked || len(replay.debugWaits) > 0,
+		Waits:      replay.debugWaits,
+		Closed:     replay.mainReturned || replay.terminated || continuedAsNew,
+		Activities: debugActivities,
+		Info:       replay.activationInfo,
 	}, err
 }
 
@@ -80,6 +85,7 @@ func enrichDebugEffectHook(events []history.Event, hook executor.DebugEffectHook
 	}
 }
 
+// collectDebugSymbols 收集 Program 引用的符号，作为 Activity 登记；SDK 的常量与变量已经由运行时登记。
 func collectDebugSymbols(v any, out map[string]program.ActivityRef) {
 	switch value := v.(type) {
 	case []any:
@@ -88,7 +94,9 @@ func collectDebugSymbols(v any, out map[string]program.ActivityRef) {
 		}
 	case map[string]any:
 		if symbol, ok := value["symbol"].(string); ok && symbol != "" {
-			out[symbol] = program.ActivityRef{Type: symbol}
+			if _, sdk := hostSymbols[symbol]; !sdk {
+				out[symbol] = program.ActivityRef{Type: symbol}
+			}
 		}
 		for _, item := range value {
 			collectDebugSymbols(item, out)

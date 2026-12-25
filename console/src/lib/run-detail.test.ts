@@ -61,6 +61,8 @@ describe("run detail semantics", () => {
     expect(RUN_DETAIL_EVENT_CATEGORIES.Update).toEqual([
       "workflowUpdateAccepted",
       "workflowUpdateCompleted",
+      "externalWorkflowUpdateInitiated",
+      "externalWorkflowUpdateCompleted",
     ])
     expect(RUN_DETAIL_EVENT_CATEGORIES.Workflow).toContain("workflowContinuedAsNew")
     expect(RUN_DETAIL_EVENT_CATEGORIES.Timer).toEqual(["timerScheduled", "timerFired", "timerCancelled"])

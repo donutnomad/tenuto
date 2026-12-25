@@ -44,7 +44,7 @@ Event 是已经发生并提交的事实。每个 Run/Branch 的 Event ID 从 1 �
 | `ActivityFailed` | Call 重试耗尽终态 |
 | `ActivityReset` | 人工 Reset 审计与 Heartbeat 策略 |
 | `ActivityCancelRequested` | Workflow 请求取消这个 Activity（`RequestCancelActivity` 命令事件）：activityId、scheduledEventId |
-| `ActivityCancelled` | Activity 按取消结束的终态：取消时尚未开始（与请求同事务写入），或 Worker 确认取消；包含 cancelRequestedEventId、attempt 与 Activity 确认取消时的 details |
+| `ActivityCancelled` | Activity 按取消结束的终态：取消时尚未开始（与请求同事务写入；同一个 Workflow Task 以完成、取消或 Continue-As-New 结束 Run 时不写），或 Worker 确认取消；包含 cancelRequestedEventId、attempt 与 Activity 确认取消时的 details |
 
 Heartbeat 不写 History（与 Temporal 相同）：最后一次心跳的详情与时间记在 Activity 状态里（`activity-states` 的 `lastHeartbeat`、`lastHeartbeatAt`），Heartbeat 超时从这个时间起算；Attempt 超时时详情随 `ActivityTimedOut` 写入 History。
 
@@ -64,7 +64,7 @@ Timer 使用 `TimerScheduled`、`TimerFired`、`TimerCancelled`（Workflow 取�
 | `SignalExternalWorkflowFailed` | Signal 没有送达：failure 的 type 为 `ExternalWorkflowNotFound`、`ExternalWorkflowClosed` 或 `ExternalWorkflowRequestRejected` |
 | `ExternalWorkflowUpdateInitiated` | Workflow 对另一个 Workflow 执行 Update-With-Start（命令事件）：externalId、workflowId、workflowType、input、updateName、updateId、args |
 | `ExternalWorkflowUpdateCompleted` | Update 的结果：scheduledEventId、runId（执行 Update 的 Run，请求被拒绝时为空）、Success/Failure outcome。调用方 Run 结束后才得到的结果不写 |
-| `MarkerRecorded` | Side Effect、GetVersion 和确定性随机值 |
+| `MarkerRecorded` | Side Effect、GetVersion、确定性随机值，以及 `UpdatesFirst`（[Run 启动时已到达的 Update 先于主流程运行](/develop/updates#handler-缺失)） |
 | `SearchAttributesUpserted` | 业务索引字段更新 |
 
 Event 字段的 JSON wire 由 [Runtime HTTP API](/reference/http-api) 返回，业务代码通过 SDK 和 Console 使用其稳定语义。

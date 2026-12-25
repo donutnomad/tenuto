@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/donutnomad/gsql"
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	infradb "github.com/donutnomad/tenuto/server/infra/db"
 	"github.com/samber/mo"
@@ -45,7 +47,7 @@ func scheduleToRow(sch *schedule.Schedule) (*SchedulePO, error) {
 func rowToSchedule(row *SchedulePO) (*schedule.Schedule, error) {
 	var input map[string]any
 	if len(row.InputJSON) > 0 {
-		if err := json.Unmarshal(row.InputJSON, &input); err != nil {
+		if err := jsonvalue.Unmarshal(row.InputJSON, &input); err != nil {
 			return nil, fmt.Errorf("schedule unmarshal input: %w", err)
 		}
 	}
@@ -62,6 +64,7 @@ func rowToSchedule(row *SchedulePO) (*schedule.Schedule, error) {
 		LastRunAt:           row.LastRunAt,
 		NextRunAt:           row.NextRunAt,
 		LastRunID:           row.LastRunID,
+		LastWorkflowID:      row.LastWorkflowID,
 		RunCount:            row.RunCount,
 		CatchupWindow:       row.CatchupWindow,
 		MissedCatchupWindow: row.MissedCatchupWindow,
@@ -201,6 +204,36 @@ func (s *Repository) ListDueSchedules(now time.Time) ([]*schedule.Schedule, erro
 		result = append(result, sch)
 	}
 	return result, nil
+}
+
+// RecordStart 用一条 UPDATE 记录一次启动；Exclusive 时上一次启动的两列是比较条件。
+func (s *Repository) RecordStart(start execution.ScheduleStart) error {
+	namespace := protocol.NormalizeNamespace(start.Namespace)
+	query := gsql.From[SchedulePO](ScheduleSchema).
+		Where(
+			ScheduleSchema.Namespace.Eq(namespace),
+			ScheduleSchema.ID.Eq(start.ScheduleID),
+		)
+	if start.Exclusive {
+		query = query.Where(
+			ScheduleSchema.LastWorkflowID.Eq(start.PreviousWorkflowID),
+			ScheduleSchema.LastRunID.Eq(start.PreviousRunID),
+		)
+	}
+	result := query.Update(s.db, map[string]any{
+		"last_workflow_id": start.WorkflowID,
+		"last_run_id":      start.RunID,
+		"last_run_at":      start.At,
+		"run_count":        gorm.Expr("run_count + 1"),
+		"updated_at":       start.At,
+	})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("%w: %s/%s", execution.ErrScheduleStartConflict, namespace, start.ScheduleID)
+	}
+	return nil
 }
 
 // UpdateScheduleNextRunAtCAS 使用 CAS 原子推进 next_run_at，防止并发双触发。

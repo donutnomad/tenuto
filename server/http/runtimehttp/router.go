@@ -107,7 +107,12 @@ func abortText(c *gin.Context, status int, text string) error {
 // 带小数的是 float64。超过 2^53 的整数因此原样保留。
 func onGinBind(c *gin.Context, val any, _ string) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, protocol.MaxRuntimeRequestBody)
-	if err := jsonvalue.Decode(c.Request.Body, val); err != nil {
+	decode := jsonvalue.Decode
+	if _, ok := val.(*runtimeapi.WorkflowRuntimeStartBatchRequest); ok {
+		// 批量操作按过滤条件终止、取消或 reset Run：不认识的过滤字段被忽略会扩大作用范围，所以直接拒绝。
+		decode = jsonvalue.DecodeStrict
+	}
+	if err := decode(c.Request.Body, val); err != nil {
 		if maxBytes := (*http.MaxBytesError)(nil); errors.As(err, &maxBytes) {
 			http.Error(c.Writer, fmt.Sprintf("request body exceeds %d bytes", protocol.MaxRuntimeRequestBody), http.StatusRequestEntityTooLarge)
 			return false

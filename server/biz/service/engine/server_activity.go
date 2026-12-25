@@ -94,7 +94,7 @@ func (s *Server) startActivityAttempt(task protocol.Task, branch runBranch, star
 	} {
 		ref := activityTimerRef(kind, runID, scheduledEventID)
 		if timeout > 0 {
-			s.timers.Arm(ref, now.Add(timeout))
+			s.armNear(ref, now.Add(timeout))
 		} else {
 			s.timers.Stop(ref)
 		}
@@ -468,7 +468,7 @@ func (s *Server) HandleActivityHeartbeat(runID string, scheduledEventID int64, a
 	}
 	// 心跳截止时间以持久化状态为准（LastHeartbeatAt + HeartbeatTimeout）。
 	if deadline, ok := execution.ActivityTimeoutDeadline(st, activityTimeoutKinds[timerActivityHeartbeat]); ok {
-		s.timers.Arm(activityTimerRef(timerActivityHeartbeat, runID, scheduledEventID), deadline)
+		s.armNear(activityTimerRef(timerActivityHeartbeat, runID, scheduledEventID), deadline)
 	}
 	return nil
 }

@@ -331,6 +331,31 @@ func TestChildCancelRequestIsRecovered(t *testing.T) {
 	}
 }
 
+// 只带 Workflow ID 重复取消同样只写一次 WorkflowCancellationRequested。
+func TestCancelWorkflowByWorkflowIDIsIdempotent(t *testing.T) {
+	srv, mgr := newServerForTest(t)
+	ref, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "cancel-by-id", Program: programtest.Noop()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := srv.StartWorkflow(context.Background(), "", ref.WorkflowType, "cancel-by-id-1", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := srv.CancelWorkflow(context.Background(), "", "cancel-by-id-1", "", "stop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := mgr.GetEvents(run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countEngineEvents(events, historypkg.EventWorkflowCancellationRequested); n != 1 {
+		t.Fatalf("WorkflowCancellationRequested count = %d, want 1", n)
+	}
+}
+
 // 重复的取消请求只写一次 WorkflowCancellationRequested；已关闭的 Run 拒绝取消请求。
 func TestCancelWorkflowIsIdempotentAndRejectsClosedRun(t *testing.T) {
 	srv, mgr := newServerForTest(t)

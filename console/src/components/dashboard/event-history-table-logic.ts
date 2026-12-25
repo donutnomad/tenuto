@@ -1,3 +1,4 @@
+import { parseJSON } from "@/lib/json"
 import type { Event, EventType } from "@/lib/types"
 import { RUN_DETAIL_EVENT_CATEGORIES } from "@/lib/run-detail"
 
@@ -91,7 +92,7 @@ export function eventDisplayName(eventType: string): string {
 
 function appendSearchableScalars(value: unknown, values: string[], seen: WeakSet<object>): void {
   if (value == null) return
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
     values.push(String(value))
     return
   }
@@ -156,6 +157,8 @@ export const COMMAND_EVENT_TYPES = new Set<string>([
   "markerRecorded",
   "childWorkflowStarted",
   "childWorkflowCancelRequested",
+  "signalExternalWorkflowInitiated",
+  "externalWorkflowUpdateInitiated",
   "workflowContinuedAsNew",
   "workflowCompleted",
   "workflowFailed",
@@ -223,7 +226,7 @@ export function decodePayloads(value: unknown): unknown {
   ) {
     try {
       const bytes = Uint8Array.from(atob(record.data), (char) => char.charCodeAt(0))
-      return JSON.parse(new TextDecoder().decode(bytes))
+      return parseJSON(new TextDecoder().decode(bytes))
     } catch {
       return value
     }

@@ -1,0 +1,658 @@
+{
+  "type": "OpCompound",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "xs": {
+            "array": {
+              "elem": "int64",
+              "items": [
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "2"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "3"
+                  }
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "4"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "i": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "next": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "i": {
+                      "+": [
+                        {
+                          "var": "i"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "var": "i"
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_1": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "next"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.set": [
+            {
+              "var": "xs"
+            },
+            {
+              "var": "__wlang_tmp_1"
+            },
+            {
+              "+": [
+                {
+                  "arr.get": [
+                    {
+                      "var": "xs"
+                    },
+                    {
+                      "var": "__wlang_tmp_1"
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "100"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "next"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.set": [
+            {
+              "var": "xs"
+            },
+            {
+              "var": "__wlang_tmp_2"
+            },
+            {
+              "+": [
+                {
+                  "arr.get": [
+                    {
+                      "var": "xs"
+                    },
+                    {
+                      "var": "__wlang_tmp_2"
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "replace": {
+            "fn": {
+              "do": [
+                {
+                  "expr": {
+                    "arr.set": [
+                      {
+                        "var": "xs"
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "0"
+                        }
+                      },
+                      {
+                        "literal": {
+                          "type": "int64",
+                          "value": "50"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "1"
+                    }
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_3": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "replace"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "arr.set": [
+            {
+              "var": "xs"
+            },
+            {
+              "literal": {
+                "type": "int64",
+                "value": "0"
+              }
+            },
+            {
+              "+": [
+                {
+                  "arr.get": [
+                    {
+                      "var": "xs"
+                    },
+                    {
+                      "literal": {
+                        "type": "int64",
+                        "value": "0"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "var": "__wlang_tmp_3"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "keys": {
+            "literal": {
+              "type": "int64",
+              "value": "0"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "key": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "keys": {
+                      "+": [
+                        {
+                          "var": "keys"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "1"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "Sprint": [
+                      {
+                        "pkg": "fmt"
+                      },
+                      {
+                        "literal": {
+                          "type": "string",
+                          "value": "k"
+                        }
+                      },
+                      {
+                        "var": "keys"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "string"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "m": {
+            "map": {
+              "entries": [
+                [
+                  {
+                    "literal": {
+                      "type": "string",
+                      "value": "k2"
+                    }
+                  },
+                  {
+                    "literal": {
+                      "type": "int64",
+                      "value": "500"
+                    }
+                  }
+                ]
+              ],
+              "type": [
+                "string",
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_4": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "key"
+              }
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "map.set": [
+            {
+              "var": "m"
+            },
+            {
+              "var": "__wlang_tmp_4"
+            },
+            {
+              "+": [
+                {
+                  "map.value": [
+                    {
+                      "var": "m"
+                    },
+                    {
+                      "var": "__wlang_tmp_4"
+                    }
+                  ]
+                },
+                {
+                  "literal": {
+                    "type": "int64",
+                    "value": "1"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_5": {
+            "map.value": [
+              {
+                "var": "m"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "k1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_6": {
+            "map.value": [
+              {
+                "var": "m"
+              },
+              {
+                "literal": {
+                  "type": "string",
+                  "value": "k2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "let": {
+          "a": {
+            "var": "__wlang_tmp_5"
+          }
+        }
+      },
+      {
+        "let": {
+          "b": {
+            "var": "__wlang_tmp_6"
+          }
+        }
+      },
+      {
+        "let": {
+          "total": {
+            "literal": {
+              "type": "int64",
+              "value": "1"
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "add": {
+            "fn": {
+              "do": [
+                {
+                  "set": {
+                    "total": {
+                      "+": [
+                        {
+                          "var": "total"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "10"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "return": {
+                    "literal": {
+                      "type": "int64",
+                      "value": "5"
+                    }
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "int64"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_7": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "add"
+              }
+            }
+          }
+        }
+      },
+      {
+        "set": {
+          "total": {
+            "+": [
+              {
+                "var": "total"
+              },
+              {
+                "var": "__wlang_tmp_7"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OpOut",
+                {
+                  "Ints": {
+                    "array": {
+                      "elem": "int64",
+                      "items": [
+                        {
+                          "arr.get": [
+                            {
+                              "var": "xs"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "0"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "xs"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "1"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "xs"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "2"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "arr.get": [
+                            {
+                              "var": "xs"
+                            },
+                            {
+                              "literal": {
+                                "type": "int64",
+                                "value": "3"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "var": "i"
+                        },
+                        {
+                          "var": "a"
+                        },
+                        {
+                          "var": "b"
+                        },
+                        {
+                          "var": "keys"
+                        },
+                        {
+                          "var": "total"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "imports": {
+      "fmt": "fmt"
+    },
+    "types": {
+      "[]int64": {
+        "id": "[]int64",
+        "language_name": "array\u003cint64\u003e",
+        "kind": "slice",
+        "elem": "int64",
+        "fingerprint": "0b20449e485e0423b4878e3ac0a4b6c03ec45999294a2724f683dd199b280f9a"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OpOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut",
+        "language_name": "bizprobe.OpOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int64"
+          }
+        ],
+        "fingerprint": "c23d2d46284215d08a159f504bda37ef6190c4b7b2089436a2c5187778a45f50"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OpOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

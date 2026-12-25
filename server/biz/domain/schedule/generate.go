@@ -23,6 +23,7 @@ type SchedulePatch struct {
 	LastRunAt           mo.Option[*time.Time]
 	NextRunAt           mo.Option[*time.Time]
 	LastRunID           mo.Option[string]
+	LastWorkflowID      mo.Option[string]
 	RunCount            mo.Option[int]
 	MissedCatchupWindow mo.Option[int64]
 	BufferDropped       mo.Option[int64]
@@ -99,6 +100,11 @@ func (s *Schedule) setNextRunAt(nextRunAt *time.Time) {
 func (s *Schedule) setLastRunID(lastRunID string) {
 	s.LastRunID = lastRunID
 	s.patch.LastRunID = mo.Some(lastRunID)
+}
+
+func (s *Schedule) setLastWorkflowID(lastWorkflowID string) {
+	s.LastWorkflowID = lastWorkflowID
+	s.patch.LastWorkflowID = mo.Some(lastWorkflowID)
 }
 
 func (s *Schedule) setRunCount(runCount int) {

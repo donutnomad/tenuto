@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
 import { api } from "@/lib/api"
+import { stringifyJSON } from "@/lib/json"
 import type { ActivityState, Event, Run, WorkflowConfig, WorkflowConfigListResult } from "@/lib/types"
 import { REFRESH_INTERVAL_DETAIL } from "@/lib/constants"
 import { fullHistoryIsBehind, historyPageProgress, mergeHistoryPages, runHistoryEvents } from "@/lib/history-pagination"
@@ -109,8 +110,8 @@ export function useRunDetail(namespace: string, runID: string) {
 
   // Replay 需要完整历史：分页还没拉全时为 null。
   const eventsJSON = useMemo(() => {
-    if (fullHistory) return JSON.stringify(fullHistory)
-    if (!historyProgress.hasMore && events.length > 0) return JSON.stringify(events)
+    if (fullHistory) return stringifyJSON(fullHistory)
+    if (!historyProgress.hasMore && events.length > 0) return stringifyJSON(events)
     return null
   }, [events, fullHistory, historyProgress.hasMore])
 

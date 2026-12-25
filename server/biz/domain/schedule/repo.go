@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
 
 var (
@@ -37,6 +38,11 @@ type Repository interface {
 	// UpdateScheduleNextRunAtCAS 仅在存储中的 NextRunAt 等于 oldNextRunAt 时写入 NextRunAt 与 UpdatedAt，
 	// 返回 false 表示已被其他写入方推进。oldNextRunAt 为 nil 时匹配未设置的 NextRunAt。
 	UpdateScheduleNextRunAtCAS(schedule *Schedule, oldNextRunAt *time.Time) (bool, error)
+	// RecordStart 记录一次启动：写入 LastWorkflowID、LastRunID、LastRunAt 与 UpdatedAt，RunCount 加一。
+	// start.Exclusive 时只在存储里的 LastWorkflowID、LastRunID 等于 start 的 Previous 值时写入。条件不满足或
+	// Schedule 不存在时不写入，返回满足 errors.Is(err, execution.ErrScheduleStartConflict) 的错误。
+	// 启动 Run 的事务经 execution.ExecutionTx.RecordScheduleStart 调用它。
+	RecordStart(start execution.ScheduleStart) error
 }
 
 // Firer 是触发 Schedule 时用到的执行域能力。消费方是 usecase/schedules。
@@ -45,7 +51,10 @@ type Firer interface {
 	// 去重：workflowID 的 current Run（运行中或已结束）由同一个 workflowID 的 Cron 启动创建时返回这个 Run，不启动新 Run。
 	// current Run 是其他启动创建、仍在运行时不启动，返回满足 errors.Is(err, execution.ErrCurrentRunConflict) 的错误；
 	// 已结束时新 Run 接替它。
-	StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, searchAttributes map[string]string) (string, error)
+	// 启动新 Run 时，record（WorkflowID、RunID 由实现填入）与 Run 在同一个事务里写到 Schedule 记录上；写不成时 Run 不
+	// 创建，返回满足 errors.Is(err, execution.ErrScheduleStartConflict) 的错误。返回已有的 Run 时不写记录；record.ScheduleID 为空时
+	// 没有要写的记录。
+	StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, searchAttributes map[string]string, record execution.ScheduleStart) (string, error)
 	// CronRunStarted 返回 workflowID 的 current Run 由同一个 workflowID 的 Cron 启动创建时的 runID（失败重试与
 	// continue-as-new 派生的 Run 同样算），没有时返回空串。StartWorkflowForCron 返回错误、但启动其实已经提交（提交后
 	// 入队失败或应答丢失）时，用它确认这次启动的结果。
@@ -53,4 +62,7 @@ type Firer interface {
 	// CurrentRunStatus 返回 runID 所在 Workflow ID 的 current Run 的状态：runID 经 continue-as-new、重试或 reset 接续时
 	// 是接续的那一代。runID 不存在时返回满足 errors.Is(err, execution.ErrRunNotFound) 的错误。
 	CurrentRunStatus(runID string) (history.Status, error)
+	// WorkflowRunStatus 返回 workflowID 的 current Run 的状态；没有 current Run 时返回满足
+	// errors.Is(err, execution.ErrRunNotFound) 的错误。
+	WorkflowRunStatus(namespace, workflowID string) (history.Status, error)
 }

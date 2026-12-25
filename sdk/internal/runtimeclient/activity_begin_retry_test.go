@@ -70,7 +70,7 @@ func TestBeginRetryAfterLostResponseExecutesAttempt(t *testing.T) {
 	httpServer := httptest.NewServer(runtimehttp.NewRuntimeHTTPHandler(server))
 	defer httpServer.Close()
 	transport := &dropFirstBeginResponse{next: http.DefaultTransport}
-	client := runtimeclient.NewActivityRuntimeHTTPClient(httpServer.URL, &http.Client{Transport: transport}, runtimeclient.RuntimeHTTPClientOptions{PollTimeout: 5 * time.Second})
+	client := runtimeclient.NewActivityRuntimeHTTPClient(httpServer.URL, &http.Client{Transport: transport}, runtimeclient.RuntimeHTTPClientOptions{PollTimeout: 30 * time.Second})
 
 	run, err := server.StartWorkflow(ctx, "", "begin-retry", "begin-retry", "", nil)
 	if err != nil {
