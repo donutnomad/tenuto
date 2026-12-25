@@ -91,14 +91,14 @@
               "do": [
                 {
                   "let": {
-                    "__wlang_tmp_5": {
+                    "__wlang_tmp_6": {
                       "var": "b.Q"
                     }
                   }
                 },
                 {
                   "let": {
-                    "__wlang_tmp_6": {
+                    "__wlang_tmp_7": {
                       "var": "a.Q"
                     }
                   }
@@ -106,14 +106,14 @@
                 {
                   "set": {
                     "a.Q": {
-                      "var": "__wlang_tmp_5"
+                      "var": "__wlang_tmp_6"
                     }
                   }
                 },
                 {
                   "set": {
                     "b.Q": {
-                      "var": "__wlang_tmp_6"
+                      "var": "__wlang_tmp_7"
                     }
                   }
                 }
@@ -499,6 +499,62 @@
         }
       },
       {
+        "let": {
+          "__wlang_tmp_5": {
+            "Sprint": [
+              {
+                "pkg": "fmt"
+              },
+              {
+                "call": {
+                  "args": [
+                    {
+                      "out": "a"
+                    },
+                    {
+                      "out": "a"
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_opSame"
+                  }
+                }
+              },
+              {
+                "call": {
+                  "args": [
+                    {
+                      "out": "a"
+                    },
+                    {
+                      "out": "b"
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_opSame"
+                  }
+                }
+              },
+              {
+                "call": {
+                  "args": [
+                    {
+                      "var": "kept.Next"
+                    },
+                    {
+                      "out": "a"
+                    }
+                  ],
+                  "fn": {
+                    "var": "__wlang_func_opSame"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
         "return": {
           "tuple": [
             {
@@ -541,56 +597,7 @@
                           "var": "swapped"
                         },
                         {
-                          "Sprint": [
-                            {
-                              "pkg": "fmt"
-                            },
-                            {
-                              "call": {
-                                "args": [
-                                  {
-                                    "out": "a"
-                                  },
-                                  {
-                                    "out": "a"
-                                  }
-                                ],
-                                "fn": {
-                                  "var": "__wlang_func_opSame"
-                                }
-                              }
-                            },
-                            {
-                              "call": {
-                                "args": [
-                                  {
-                                    "out": "a"
-                                  },
-                                  {
-                                    "out": "b"
-                                  }
-                                ],
-                                "fn": {
-                                  "var": "__wlang_func_opSame"
-                                }
-                              }
-                            },
-                            {
-                              "call": {
-                                "args": [
-                                  {
-                                    "var": "kept.Next"
-                                  },
-                                  {
-                                    "out": "a"
-                                  }
-                                ],
-                                "fn": {
-                                  "var": "__wlang_func_opSame"
-                                }
-                              }
-                            }
-                          ]
+                          "var": "__wlang_tmp_5"
                         }
                       ]
                     }

@@ -31,6 +31,14 @@ func TestBizFlowSaga(t *testing.T) {
 	}
 }
 
+func TestBizFlowReturnFuture(t *testing.T) {
+	w := newBizWorld(t, "BizReturnFuture", `{"ID": "o1"}`)
+	w.wft()
+	w.complete("reserve", 0, `{"ID": "r-1", "Amount": 5}`)
+	w.wft()
+	w.check("BizReturnFuture", semtest.CanonicalJSON(BizRes{ID: "r-1", Amount: 5}))
+}
+
 func TestBizFlowFanOut(t *testing.T) {
 	w := newBizWorld(t, "BizFanOut", `{"Regions": ["eu", "us", "ap"]}`)
 	w.wft()

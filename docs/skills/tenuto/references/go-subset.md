@@ -106,16 +106,17 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 翻译产物与 Go 源码行为一致；做不到一致的写法在生成期报错。
 
 - 变量：`var x = expr`、`var x T`、`x := expr`、`x = expr`、`a, b := call()`、`a, b = call()`（更新已有变量）、`_ = expr`。
+- 求值次序与 Go 编译器相同：一条语句的调用从左到右执行，变量、字段、元素在最后一个调用之后读取。`return out, fut.Get(ctx, &out)` 返回写入后的 `out`；`a, b := total, add(5)`、`f(n, inc())`、`if out.N < bump(&out)` 读到调用改写后的值。装进 `any` 的 bool、结构体字面量与 map 元素例外，轮到它时取值：`[]any{n == 1, inc()}` 比较的是调用之前的 `n`。直接写 `workflow.ExecuteActivity(ctx, …)` 等 SDK 调用时实参都在最后一个调用之后读取，选项里的调用会改写输入用到的变量时先把输入存进变量。
 - 多值赋值：`a, b := x, y`、`a, b = b, a`、`i, xs[i] = 1, 9`：先求值左侧下标与全部右值，再依次赋值。
 - 复合赋值 `+=` `-=` `*=` `/=` `%=`；`i++`、`i--`；map 元素缺失 key 从零值开始（`totals[k] += v`、`counts[k]++`）。
 - `return`，包括多返回值和命名返回值。
 - `if` / `else` / `else if` / `if init; cond`（`init` 的变量只在该 `if` 内可见）。
 - 表达式 `switch`（tag 只求值一次）、条件 `switch`、类型 `switch`；`case` 里的 `break` 退出 `switch`。
-- 三段式循环 `for i := from; cond; post`：每轮求值 `cond`，`post` 是任意简单语句，循环体对 `i` 的写入带入下一轮，闭包捕获每轮自己的 `i`。
+- 三段式循环 `for i := from; cond; post`：每轮求值 `cond`，`post` 是任意简单语句，循环体对 `i` 的写入带入下一轮，闭包捕获每轮自己的 `i`，循环体里的 `i := i * 10` 是新变量。
 - `for i := range xs`（`i` 是下标）、`for i, item := range xs`、`for _, item := range xs`、`for range xs`、`for i := range n`（`n` 是任意整数类型）。
 - `for k, v := range m`：按 key 升序遍历，每次执行与重放顺序相同。
 - `break`、`continue`，包括带标签的形式。
-- `panic(expr)`、`defer` 调用（含 `defer delete/copy/panic`，实参在 `defer` 处求值）；裸块 `{ ... }` 有自己的作用域；局部变量、形参、本包函数可以与内建函数、`true`/`false`/`nil`、预声明类型同名（包级类型不行，生成期报错）。
+- `panic(expr)`、`defer` 调用（含 `defer delete/copy/panic`，实参在 `defer` 处求值）；裸块 `{ ... }` 有自己的作用域；闭包引用写下它时可见的变量，之后声明的同名变量是另一个变量；局部变量、形参、本包函数可以与内建函数、`true`/`false`/`nil`、预声明类型同名（包级类型不行，生成期报错）。
 - 复合赋值的下标只求值一次，右侧的函数调用先执行：`xs[next()] += f()`、`m[k()]++` 与 Go 相同。
 - 内联函数字面量（闭包），可以赋值给变量再调用；`var f func(int) int` 先声明再赋值（递归闭包），调用 nil 函数 panic。
 
@@ -158,7 +159,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - Workflow 代码接触到的每个数据类型都登记进类型表，嵌套深度不限，包括只出现在子 Workflow / Activity / continue-as-new 实参或 Query 结果字面量里的 struct。
 - 当前包与契约包、DTO 包的 struct、具名基础类型、具名 slice/map 可用；具名基础类型（`type Status string`、`type Prio int`）与具名 slice / map（`type Tags []string`、`type Stock map[string]int`）按底层类型表示，载荷解进结构体后与常量的比较、`switch`、有序比较、算术，以及 `range`、`append`、map 读写、零值与方法都与 Go 相同；递归与互相递归类型经指针、slice 或 map 递归即可；`any` 字段可以持有 struct 值。
 - 定长数组（`[N]T`、`[...]T{}`、底层是数组的具名类型、数组字段）生成期报错（`file:line`）：Go 数组是值、WLang 只有共享的 slice；改用 `[]T`。
-- 生成期报错（带 `file:line` 与路径，如 `ChildInput.Items[].Meta (chan int): channels cannot cross workflow boundaries`）：channel、函数、有方法的接口、匿名 struct、嵌入字段（改成具名字段）、未导出字段、泛型类型实例化、非字符串 map 键、自定义 JSON 编解码、`complex` / `uintptr`。
+- 生成期报错（带 `file:line` 与路径，如 `ChildInput.Items[].Meta (chan int): channels cannot cross workflow boundaries`）：channel、函数、有方法的接口、匿名 struct、嵌入字段（改成具名字段）、未导出字段、泛型类型实例化、非字符串 map 键、自带编码的类型（实现 `MarshalJSON`、`MarshalText` 等方法的类型与 `json.Number`；改成 `string`、`int64` 或 `float64`，在 Activity 里转换）、`complex` / `uintptr`。
 
 ## SDK 调用的形态约束
 

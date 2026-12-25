@@ -331,6 +331,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | `v1`：两个内容相同的 `error` 用 `==`、`switch` 比较 | 相等 | 同一个 error 才相等 |
 | 函数返回的 nil `error` 装进 `any`，再断言成 `error` 或 type switch | 断言成立，命中 `case error` | 断言不成立，命中 `case nil` |
 | nil 指针装进 `any`，再 type switch | 命中 `case nil` | 命中 `case *T` |
+| `v1`：`l, _ := x.(Order)` 断言失败后比较 `l == Order{}` | `false` | `true` |
 | 把指针变量或指针字段传给 `Get`、`Receive` | 写入丢失 | 写回指针指向的变量 |
 | `&x` 传给形参类型为 `any` 的同包函数，函数内断言成 `*T` 后读写 | 断言不成立 | 断言成立，写入 `x` |
 | 对同一个失败的 Future 两次 `Get`，用 `==` 比较两个 error | 不相等 | 相等 |
@@ -346,6 +347,12 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | --- | --- | --- |
 | 复合赋值、`++`、`--` 的下标或右侧含函数调用：`xs[next()] += 1`、`total += add()`（`add` 改写 `total`） | 下标求值两次；左侧取调用之前的值 | 下标求值一次，先执行调用 |
 | `xs = append(xs, f())`，`f` 也改写 `xs`；`append` 的实参读取 `xs` 自身（`append(xs, 1, len(xs))`）；`a[f()], b = g()` | 丢失 `f` 的改写；后面的实参读到已追加的元素；次序不同 | 与 Go 相同 |
+| 同一条语句里先读变量、字段或元素，后面的函数调用改写它：`return out, fut.Get(ctx, &out)`、`a, b := total, add(5)`、`f(n, inc())`、`[]int{n, inc()}`、`if out.N < bump(&out)`、`for i < limit && limit > shrink()` | 读到调用之前的值 | 读到调用之后的值 |
+| 结构体字面量里两个以上字段的函数调用有副作用：`Row{B: next(), A: next()}` | 按字段名次序调用 | 按源码次序调用 |
+| 三段式 `for` 的循环体顶层重新声明循环变量：`for i := 0; i < 3; i++ { i := i * 10; ... }` | 写回循环计数器，循环次数不同 | 循环体里是新变量 |
+| 闭包（含 `defer` 的闭包）引用外层变量，同一个块在闭包之后声明同名变量；`undo := func() { undo(); ... }` 里调用外层的 `undo` | 闭包读写后声明的变量 | 闭包读写外层变量 |
+| `var x, y = 1, x`，第二个值读外层的 `x` | 读到新声明的 `x` | 读到外层的 `x` |
+| 调用桥新建的变量与实参引用的外层变量同名：`if page, err := CallList(ctx, Req{Token: page.Next}, opts); err == nil { ... }`、内层块里的 `out, err := CallCharge(ctx, Req{ID: out.ID}, opts)` | Activity 收到新变量的零值；两个变量类型不同时报 `E_TYPE` | Activity 收到外层变量的值 |
 | 切片表达式的操作数是函数调用：`f()[1:]`、`copy(f()[1:], src)` | `f` 执行两次 | `f` 执行一次 |
 | `v1`：裸块 `{ ... }` 里声明与外层同名的变量；`v1`、`v2`：只有 `default` 的 `switch` 里声明同名变量 | 改写外层变量 | 块内是新变量 |
 | `v1`：nil 指针装进 `any`，再写 `x == nil` 或 `switch x { case nil: }` | 等于 nil | 不等于 nil |
@@ -390,22 +397,28 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 | `app`、`heartbeat_ttl`、`reset_type` 超过 64 字符，`weight` 超出 32 位整数，领取任务的 Worker identity 或 build id 超过 191 字符时返回 400（MySQL 后端之前应答 500）；`worker.New` 遇到超长的 identity、build id 直接报错 | Server；Worker 升级 SDK | 缩短超长的值 |
 | 原来无提示卡住的 Run（代码改动后重放走到 `ContinueAsNew`）显示非确定性错误 | Workflow Worker | 按[确定性约束](/develop/determinism)修复代码 |
 | 排队或退避中的 Activity 让取消无法生效的 Run，升级后自动以 canceled 结束 | Server | 无 |
+| Workflow 接触的类型里有 `json.Number` 或实现了 `MarshalText` / `UnmarshalText` 的类型时，生成失败并报出类型路径。之前生成成功，载荷按 Go 的底层类型编码，与 `encoding/json` 不同 | 用 v1.2.8 重新生成 | `json.Number` 改成 `int64`、`float64` 或 `string`；其余改成 `string`，在 Activity 里转换 |
+| 包里的手写代码与其他代码生成器（mock、gorm 等）的过时产物对不上时，生成失败并报出手写代码的位置。之前跳过这类错误 | 用 v1.2.8 重新生成 | 先运行其他生成器，再运行 `tenuto-workflow-gen` |
 | 包里有类型错误时 `tenuto-workflow-gen` 报出位置、以退出码 1 结束，`workflow.json` 保持不变。之前以 0 退出并写出新的 `workflow.json`，见[运行生成](/develop/code-generation#在-tenuto-仓库中) | 用 v1.2.8 重新生成 | 修正报出的类型错误 |
 
 #### 其他修复
 
-- `-lang=v2`：元素是 `time.Duration` 的 slice 与 map（`[]time.Duration{time.Second, in.Wait}`、`map[string]time.Duration`）在构造或取值后运算时报 `E_TYPE`，Run Blocked。重新生成后与 Go 相同。
+- `-lang=v2`：元素是 `time.Duration` 的 slice 与 map（`[]time.Duration{time.Second, in.Wait}`、`map[string]time.Duration`、`map[int]time.Duration`）在构造或取值后运算时报 `E_TYPE`，Run Blocked。重新生成后与 Go 相同；`map[int]time.Duration` 等整数 key 的 map 还需要 Workflow Worker 先升级到 v1.2.8。
 - `UpdateWithStart` 启动的 Run，主流程登记 Handler 后不阻塞就返回或 Continue-As-New 时，Update 随 Run 结束而失败，或者返回成功而 Handler 改写的状态没有进入结果与下一代的输入。现在 Handler 先运行到阻塞点，History 记一条 `UpdatesFirst` Marker。主流程会阻塞的 Run 执行次序不变，存量 Run 的重放不受影响，见 [Handler 缺失](/develop/updates#handler-缺失)。
-- `workflow.GetInfo(ctx)` 的 `GetContinueAsNewSuggested()`、`GetCurrentHistoryLength()`、`GetCurrentHistorySize()` 在 `tenuto-workflow-gen` 里报 `not bound by the host`，只能读字段。现在按文档的写法生成，`workflow.Info` 也可以传给同包函数。读取 `ContinueAsNewReasons` 之前能生成、执行时 Workflow Task 失败，现在生成时报错。
+- `workflow.GetInfo(ctx)` 的 `GetContinueAsNewSuggested()`、`GetCurrentHistoryLength()`、`GetCurrentHistorySize()` 在 `tenuto-workflow-gen` 里报 `not bound by the host`，只能读字段。现在按文档的写法生成，`workflow.Info` 也可以传给同包函数。读取 `ContinueAsNewReasons` 之前能生成、执行时 Workflow Task 失败，现在生成时报错。调用 `GetInfo` 的 Workflow 重新生成后内容版本改变：类型表不再收录 `protocol.WorkflowInfo`，语句相同，运行中的 Run 换到新 Program 后重放结果相同。
 - Program 引用 `workflow.ErrCanceled` 时 Console 的 Trace 报 `already registered`，整个回放失败；Worker 执行不受影响。
 - `SKIP` 的 Schedule 在三种情况下并行启动第二条执行链：上一条链的第一代被保留期回收、启动之后没有写成记录、手动触发与到期触发同时发生。启动与记录现在在同一个事务里提交，并发触发时 `run_count` 不再少计。
 - `SKIP` 的 Schedule 到期时读取上一次 Run 的状态失败一次（例如数据库连接断开），这个到期点就被跳过，没有计数。现在退避重试；手动触发返回读取错误，之前返回 409。
 - 经 HTTP/2 访问 Server 时，流被重置或收到 `GOAWAY` 的调用不重试。
-- 连接失效而没有关闭时，Worker 的长轮询、上报与路由心跳一直停在上面，Worker 不再领取任务。现在可以重发的请求有单次应答上限，到期后换连接重发，见[瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+- 连接失效而没有关闭时，Worker 的长轮询、上报与路由心跳一直停在上面，Worker 不再领取任务。现在可以重发的请求有应答上限，到期后换连接重发，正在执行的 Activity 的结果与心跳在各自的期限之内送达，见[瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+- Activity 复用同一个 map 上报心跳时，Worker 可能以 `concurrent map read and map write` 崩溃。现在 `RecordHeartbeat` 返回之前就复制 details。
+- 开始 Activity 的请求在连接中断后重发，与原请求同时到达 Server 时，Worker 可能放弃这个 attempt，等到 StartToClose 超时才重跑。现在两个请求得到相同的开始结果。
 - Worker 确认 Activity 任务的请求不通时，Activity 函数最多晚 5 秒才开始，Start-To-Close 短的 Attempt 因此超时。现在确认与执行同时进行。
 - Activity 输入与心跳详情合计超过 4 MiB 时，确认与退回任务的请求被 413 拒绝，任务反复投递。现在这两个请求不带载荷。
 - 并发的 Worker 几乎每个请求都新建连接，满载时每个 Activity 约 5 条。现在复用空闲连接。
 - 数据库连接还在但不再应答时，Server 收到 `SIGTERM` 后超过 90 秒不退出。现在各组件最多用 15 秒停止，部署平台的终止宽限期要相应调整，见[优雅退出](/deploy/server#优雅退出)。
+- 刚停止或崩溃的副本还在成员表里时（最后一次心跳之后 20 秒内），新启动的 Server 可能报 `initialize TaskQ queue ... connection refused` 并退出。现在它重试到 `WORKFLOW_STARTUP_TIMEOUT`（缺省 30 秒）。
+- 内嵌部署停机时若有 TaskQ 请求还在途中，已停止的实例可能继续占着分区锁，直到进程退出，这期间该分区的任务由到期扫描补投。现在停止之后不再取得分区。
 - `SignalWithStart`、`UpdateWithStart` 与同一 Workflow ID 的另一个启动请求并发时返回 409、Signal 或 Update 没有写入。
 - 对已请求过取消的 Run 只按 Workflow ID 重复取消时，History 多记 `WorkflowCancellationRequested`。
 - MySQL 后端的 Schedule 输入里超过 2^53 的整数在触发时变成别的值；Console 的 Start、Signal、Schedule、Query 表单提交时改掉这类整数。已经启动的 Run 保留原来的输入。

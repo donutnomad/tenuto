@@ -191,4 +191,11 @@ var Cases = []Case{
 	{OpAnyContainers, []string{`{}`}},
 	{OpByteSlices, []string{`{}`, `{"Raw": "AQID", "Hash": [9, 8], "List": ["/w==", [1], null], "Named": {"k": "AA=="}}`}},
 	{OpErrorContainers, []string{`{}`}},
+	// 同一语句里的读取与调用、重新声明的同名变量（evalorder.go）
+	{OrdStatements, []string{`{}`}},
+	{OrdConditions, []string{`{}`}},
+	{OrdLiteralFields, []string{`{}`}},
+	{OrdLoopVariables, []string{`{}`}},
+	{OrdLateShadow, []string{`{}`, `{"a": 1}`}},
+	{OrdDurationByAttempt, []string{`{}`}},
 }

@@ -73,6 +73,13 @@ func BizSaga(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 	return BizFlowOut{Text: "ok", Amount: charge.Amount}, nil
 }
 
+// BizReturnFuture 在同一条 return 里返回变量并由 Get 写入它：返回的是写入后的值。
+func BizReturnFuture(ctx workflow.Context, in BizFlowIn) (BizRes, error) {
+	var res BizRes
+	future := workflow.ExecuteActivity(ctx, "reserve", in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
+	return res, future.Get(ctx, &res)
+}
+
 // Saga 的另一种常见写法：只用一个补偿闭包变量，不放进 slice。
 func BizSagaSingle(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 	var res BizRes

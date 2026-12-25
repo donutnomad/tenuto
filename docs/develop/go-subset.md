@@ -131,18 +131,19 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 翻译产物与 Go 源码行为一致：下面的写法在 WLang 里得到和 Go 相同的结果，做不到一致的写法在生成期报错（见[生成期拒绝的语法](#生成期拒绝的语法)）。
 
 - 变量：`var x = expr`、`var x T`、`x := expr`、`x = expr`、`a, b := call()`、`a, b = call()`、`_ = expr`。`a, b = call()` 与 `v, ok = m[k]` 更新已有变量。
+- 求值次序：一条语句里的函数调用按源码从左到右执行，变量、字段与元素在最后一个调用之后读取，与 Go 编译器的结果相同。`return out, fut.Get(ctx, &out)` 返回写入后的 `out`，`a, b := total, add(5)`、`f(n, inc())`、`[]int{n, inc()}`、`if out.N < bump(&out)` 读到调用改写后的值。`&&`、`||` 右侧、`case` 与 `for` 条件里的调用在求值到它们时执行。装进 `any` 的 bool、结构体字面量与 map 元素例外，轮到它时取值：`[]any{n == 1, inc()}` 比较的是调用之前的 `n`。直接写 `workflow.ExecuteActivity(ctx, …)`、`workflow.ExecuteChildWorkflow(ctx, …)` 等 SDK 调用时，实参都在最后一个调用之后读取：选项里的调用会改写输入用到的变量时，先把输入存进变量。Go 语言规范没有规定变量读取与调用的先后，想让读者一眼看懂就把调用放到单独一行。
 - 多值赋值：`a, b := x, y`、`a, b = b, a`、`i, xs[i] = 1, 9`，先求值左侧下标与全部右值，再依次赋值。
 - 复合赋值：`+=`、`-=`、`*=`、`/=`、`%=`；`i++`、`i--`。map 元素同样可以：key 不存在时从元素类型的零值开始（`totals[k] += v`、`counts[k]++`）。下标只求值一次，右侧的函数调用在读取左侧的值之前执行（`xs[next()] += f()`），与 Go 相同。
 - `return`，包括多返回值和命名返回值。
 - `if` / `else` / `else if` / `if init; cond`，`init` 声明的变量只在该 `if` 内可见。
 - 表达式 `switch`（tag 只求值一次）、条件 `switch`、类型 `switch`；`case` 里的 `break` 退出 `switch`。
-- 三段式循环 `for i := from; cond; post`：每轮重新求值 `cond`，`post` 可以是任意简单语句（`i++`、`i += 2`、`i = i * 2`），循环体对 `i` 的写入带入下一轮，闭包捕获每轮自己的 `i`。
+- 三段式循环 `for i := from; cond; post`：每轮重新求值 `cond`，`post` 可以是任意简单语句（`i++`、`i += 2`、`i = i * 2`），循环体对 `i` 的写入带入下一轮，闭包捕获每轮自己的 `i`。循环体里的 `i := i * 10` 声明新变量，循环计数器不变。
 - `for i := range xs`（`i` 是下标）、`for i, item := range xs`、`for _, item := range xs`、`for range xs`。迭代次数在循环开始时固定，元素在每轮开始时读取。
 - `for i := range n`：`n` 可以是任意整数类型，`i` 与 `n` 同类型。
 - `for k, v := range m`：按 key 升序遍历，见[确定性：Map 与迭代顺序](/develop/determinism#map-与迭代顺序)。
 - `break`、`continue`，包括带标签的形式。
 - `panic(expr)`、`defer` 调用（参数在 `defer` 处求值，按后进先出执行，可修改命名返回值），包括 `defer delete(m, k)`、`defer copy(dst, src)` 与 `defer panic(v)`。
-- 裸块 `{ ... }` 有自己的作用域，块内 `x := 2` 不影响外层的 `x`。
+- 裸块 `{ ... }` 有自己的作用域，块内 `x := 2` 不影响外层的 `x`。闭包（含 `defer` 的闭包）引用写下它时可见的变量，同一个块之后声明的同名变量是另一个变量。
 - 局部变量、形参与本包函数可以与内建函数、`true` / `false` / `nil`、预声明类型同名（`len := 3`、`func copy(...)`）。包级类型与预声明类型同名在生成期报错。
 - 内联函数字面量（闭包），可以赋值给变量再调用；`var f func(int) int` 先声明、再赋值闭包，用于递归闭包与按条件选择闭包。函数变量的零值是 nil，调用 nil 函数与 Go 一样 panic（`workflow_panic`）。
 
@@ -220,6 +221,8 @@ type Node struct {
 | 泛型类型实例化（`Pair[int]`） | `generic type instantiations are not supported; declare a non-generic type` |
 | 非字符串底层的 map 键 | `json/plain-v1 map keys must be string` |
 | 实现 `MarshalJSON` / `UnmarshalJSON` 的类型 | `custom JSON codec on ... requires a dedicated payload encoding` |
+| 实现 `MarshalText` / `UnmarshalText` 的类型（字符串枚举、`netip.Addr`） | `custom text codec on ... requires a dedicated payload encoding`，字段声明成 `string`，在 Activity 里转换 |
+| `json.Number` | `json.Number is a JSON number held as a string`，声明成 `int64`、`float64` 或 `string` |
 | `complex64`、`uintptr` 等 | `type ... is outside json/plain-v1` |
 
 ## 并发用 SDK 原语

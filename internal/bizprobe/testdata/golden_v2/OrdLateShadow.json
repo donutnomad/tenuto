@@ -1,0 +1,572 @@
+{
+  "type": "OrdLateShadow",
+  "name": "",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v2",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_ordAppend": {
+            "fn": {
+              "do": [
+                {
+                  "expr": {
+                    "arr.push": [
+                      {
+                        "var": "xs"
+                      },
+                      {
+                        "var": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "var": "xs"
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "xs",
+                  "array\u003cint\u003e"
+                ],
+                [
+                  "x",
+                  "int"
+                ]
+              ],
+              "returns": [
+                "array\u003cint\u003e"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "ints": {
+            "zero": "array\u003cint\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "list": {
+            "zero": "array\u003cstring\u003e"
+          }
+        }
+      },
+      {
+        "let": {
+          "x": {
+            "literal": {
+              "type": "int",
+              "value": "1"
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "==": [
+              {
+                "map.len": [
+                  {
+                    "var": "in"
+                  }
+                ]
+              },
+              {
+                "literal": {
+                  "type": "int",
+                  "value": "0"
+                }
+              }
+            ]
+          },
+          "then": [
+            {
+              "let": {
+                "get": {
+                  "fn": {
+                    "do": [
+                      {
+                        "return": {
+                          "var": "x"
+                        }
+                      }
+                    ],
+                    "params": [],
+                    "returns": [
+                      "int"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "set": {
+                  "fn": {
+                    "do": [
+                      {
+                        "set": {
+                          "x": {
+                            "var": "v"
+                          }
+                        }
+                      }
+                    ],
+                    "params": [
+                      [
+                        "v",
+                        "int"
+                      ]
+                    ],
+                    "returns": []
+                  }
+                }
+              }
+            },
+            {
+              "let": {
+                "x_2": {
+                  "literal": {
+                    "type": "int",
+                    "value": "50"
+                  }
+                }
+              }
+            },
+            {
+              "expr": {
+                "call": {
+                  "args": [
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "7"
+                      }
+                    }
+                  ],
+                  "fn": {
+                    "var": "set"
+                  }
+                }
+              }
+            },
+            {
+              "set": {
+                "x_2": {
+                  "+": [
+                    {
+                      "var": "x_2"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "1"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "ints"
+                  },
+                  {
+                    "call": {
+                      "args": [],
+                      "fn": {
+                        "var": "get"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "expr": {
+                "arr.push": [
+                  {
+                    "var": "ints"
+                  },
+                  {
+                    "var": "x_2"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "let": {
+          "name": {
+            "literal": {
+              "type": "string",
+              "value": "outer"
+            }
+          }
+        }
+      },
+      {
+        "expr": {
+          "call": {
+            "args": [],
+            "fn": {
+              "fn": {
+                "do": [
+                  {
+                    "defer": {
+                      "call": {
+                        "args": [],
+                        "fn": {
+                          "fn": {
+                            "do": [
+                              {
+                                "expr": {
+                                  "arr.push": [
+                                    {
+                                      "var": "list"
+                                    },
+                                    {
+                                      "var": "name"
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "params": [],
+                            "returns": []
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "name_2": {
+                        "array": {
+                          "elem": "string",
+                          "items": [
+                            {
+                              "literal": {
+                                "type": "string",
+                                "value": "inner"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "__wlang_tmp_1": {
+                        "var": "name_2"
+                      }
+                    }
+                  },
+                  {
+                    "foreach": {
+                      "as": "__wlang_tmp_2",
+                      "do": [
+                        {
+                          "expr": {
+                            "arr.push": [
+                              {
+                                "var": "list"
+                              },
+                              {
+                                "var": "__wlang_tmp_2"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "target": {
+                        "var": "__wlang_tmp_1"
+                      }
+                    }
+                  }
+                ],
+                "params": [],
+                "returns": []
+              }
+            }
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "literal": {
+              "type": "boolean",
+              "value": "true"
+            }
+          },
+          "then": [
+            {
+              "let": {
+                "v": {
+                  "var": "x"
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "\u003e": [
+                    {
+                      "var": "v"
+                    },
+                    {
+                      "literal": {
+                        "type": "int",
+                        "value": "0"
+                      }
+                    }
+                  ]
+                },
+                "then": [
+                  {
+                    "defer": {
+                      "call": {
+                        "args": [],
+                        "fn": {
+                          "fn": {
+                            "do": [
+                              {
+                                "set": {
+                                  "x": {
+                                    "var": "v"
+                                  }
+                                }
+                              }
+                            ],
+                            "params": [],
+                            "returns": []
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "let": {
+                      "get": {
+                        "fn": {
+                          "do": [
+                            {
+                              "return": {
+                                "*": [
+                                  {
+                                    "var": "v"
+                                  },
+                                  {
+                                    "literal": {
+                                      "type": "int",
+                                      "value": "10"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "params": [],
+                          "returns": [
+                            "int"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "if": {
+                      "cond": {
+                        "literal": {
+                          "type": "boolean",
+                          "value": "true"
+                        }
+                      },
+                      "then": [
+                        {
+                          "let": {
+                            "v": {
+                              "+": [
+                                {
+                                  "var": "v"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "1"
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "if": {
+                            "cond": {
+                              "\u003e": [
+                                {
+                                  "var": "v"
+                                },
+                                {
+                                  "literal": {
+                                    "type": "int",
+                                    "value": "0"
+                                  }
+                                }
+                              ]
+                            },
+                            "then": [
+                              {
+                                "expr": {
+                                  "arr.push": [
+                                    {
+                                      "var": "ints"
+                                    },
+                                    {
+                                      "call": {
+                                        "args": [],
+                                        "fn": {
+                                          "var": "get"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "expr": {
+                                  "arr.push": [
+                                    {
+                                      "var": "ints"
+                                    },
+                                    {
+                                      "var": "v"
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "return": {
+          "tuple": [
+            {
+              "struct": [
+                "bizprobe.OrdOut",
+                {
+                  "Ints": {
+                    "call": {
+                      "args": [
+                        {
+                          "var": "ints"
+                        },
+                        {
+                          "var": "x"
+                        }
+                      ],
+                      "fn": {
+                        "var": "__wlang_func_ordAppend"
+                      }
+                    }
+                  },
+                  "List": {
+                    "var": "list"
+                  }
+                }
+              ]
+            },
+            {
+              "literal": {
+                "type": "null",
+                "value": null
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "types": {
+      "[]int": {
+        "id": "[]int",
+        "language_name": "array\u003cint\u003e",
+        "kind": "slice",
+        "elem": "int",
+        "fingerprint": "31c79fb846a12d61c2c05a786317fdb6e5cbcb924a6f852013315414d2429215"
+      },
+      "[]string": {
+        "id": "[]string",
+        "language_name": "array\u003cstring\u003e",
+        "kind": "slice",
+        "elem": "string",
+        "fingerprint": "4ec30bdab15306cee0eef0df683332bbc66965be6374d5d57caa403dc0a67a5e"
+      },
+      "[]time.Duration": {
+        "id": "[]time.Duration",
+        "language_name": "array\u003ctime.Duration\u003e",
+        "kind": "slice",
+        "elem": "time.Duration",
+        "fingerprint": "ba436643a22c24612b91a015468294b9781caaa203f3fb32f6f128a8c8df98c1"
+      },
+      "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut": {
+        "id": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut",
+        "language_name": "bizprobe.OrdOut",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "List",
+            "json_name": "List",
+            "type_id": "[]string"
+          },
+          {
+            "go_name": "Ints",
+            "json_name": "Ints",
+            "type_id": "[]int"
+          },
+          {
+            "go_name": "Waits",
+            "json_name": "Waits",
+            "type_id": "[]time.Duration"
+          }
+        ],
+        "fingerprint": "1e0c383f814e8ac6413b4154535e9dded0a9a04d2ffbb47c2b81a93bac9f0b35"
+      },
+      "time.Duration": {
+        "id": "time.Duration",
+        "language_name": "time.Duration",
+        "kind": "alias",
+        "underlying": "int64",
+        "fingerprint": "b6eed74437859cd4419db2e9e9d58383771629405b0e5f443f74db5a8e93ce25"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "output": "github.com/donutnomad/tenuto/internal/bizprobe.OrdOut"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  }
+}

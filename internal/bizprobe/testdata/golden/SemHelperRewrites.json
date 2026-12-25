@@ -217,6 +217,44 @@
         }
       },
       {
+        "let": {
+          "__wlang_tmp_1": {
+            "call": {
+              "args": [
+                {
+                  "var": "input"
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_semDecide"
+              }
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_tmp_2": {
+            "call": {
+              "args": [
+                {
+                  "var": "m"
+                },
+                {
+                  "literal": {
+                    "type": "string",
+                    "value": "x"
+                  }
+                }
+              ],
+              "fn": {
+                "var": "__wlang_func_semLookup"
+              }
+            }
+          }
+        }
+      },
+      {
         "return": {
           "tuple": [
             {
@@ -224,34 +262,10 @@
                 "bizprobe.SemOut",
                 {
                   "Count": {
-                    "call": {
-                      "args": [
-                        {
-                          "var": "m"
-                        },
-                        {
-                          "literal": {
-                            "type": "string",
-                            "value": "x"
-                          }
-                        }
-                      ],
-                      "fn": {
-                        "var": "__wlang_func_semLookup"
-                      }
-                    }
+                    "var": "__wlang_tmp_2"
                   },
                   "Text": {
-                    "call": {
-                      "args": [
-                        {
-                          "var": "input"
-                        }
-                      ],
-                      "fn": {
-                        "var": "__wlang_func_semDecide"
-                      }
-                    }
+                    "var": "__wlang_tmp_1"
                   }
                 }
               ]
