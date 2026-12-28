@@ -201,7 +201,7 @@ Console 的构建与部署（详见 `docs/console/index.md` 的「构建与部�
 - `pnpm --dir console build` / `dev` 先执行 `make wasm`（需要 Go 与 make），直接运行 `next build` 会跳过。页面与 replay WASM 整体部署；`Failed to load replay.wasm (HTTP 404)` 表示两者来自不同构建。Trace 右上角的 `wasm: <版本>` 取自构建时的 `git describe`，make 变量 `WASM_VERSION` 可覆盖。
 - `TENUTO_CONSOLE_BASE_PATH=/tenuto` 设路径前缀（`/` 开头、末尾不带 `/`），服务端模式构建与 `start` 传相同的值；`TENUTO_CONSOLE_OUTPUT=export` 导出静态文件到 `console/out`。两者在构建时写入页面。
 - 静态导出没有 Console 服务端，`TENUTO_SERVER_*` 不生效：反向代理把 `POST <前缀>/runtime/workflow/*` 转发到 Server 并加 `Authorization: Bearer <token>`，401 时页面提示 `Tenuto Server rejected the request (HTTP 401).`。
-- 静态服务器把 `/<ns>/<页面>` 映射到 `_/<页面>`，`/<ns>/runs/<runID>[/...]` 映射到 `_/runs/_[/...]`（`runs/start` 保持），按原名找不到再加 `.html`，`.txt` 请求规则相同；Go `embed` 用 `all:out`。
+- 静态服务器把 `/<ns>/<页面>` 映射到 `_/<页面>`，`/<ns>/runs/<runID>[/...]` 映射到 `_/runs/_[/...]`（`runs/start` 与 `runs/__next.*` 保持，后者是 Runs 列表页的数据），按原名找不到再加 `.html`，`.txt` 请求规则相同；Go `embed` 用 `all:out`。
 
 ## 生产就绪
 

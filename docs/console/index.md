@@ -98,6 +98,7 @@ TENUTO_CONSOLE_OUTPUT=export TENUTO_CONSOLE_BASE_PATH=/tenuto pnpm --dir console
 | `/<ns>/<页面>` | `_/<页面>` |
 | `/<ns>/runs/<runID>[/...]` | `_/runs/_[/...]` |
 | `/<ns>/runs/start` | `_/runs/start` |
+| `/<ns>/runs/__next.*` | `_/runs/__next.*`（Runs 列表页的数据，`__next.` 开头的段不是 runID） |
 
 - 映射后的路径先按原名找文件，找不到再加 `.html`。
 - 站内跳转还请求同名的 `.txt`（如 `/demo/runs/<runID>.txt`、`/demo/runs/<runID>/__next._tree.txt`），映射规则相同；取不到 `.txt` 时浏览器退回整页加载。
@@ -128,7 +129,7 @@ server {
 
   location /tenuto/ {
     rewrite ^/tenuto/[^/]+/runs/start((?:\.txt|/.*)?)$ /tenuto/_/runs/start$1 break;
-    rewrite ^/tenuto/[^/]+/runs/[^/]+?((?:\.txt|/.*)?)$ /tenuto/_/runs/_$1 break;
+    rewrite ^/tenuto/[^/]+/runs/(?!__next\.)[^/]+?((?:\.txt|/.*)?)$ /tenuto/_/runs/_$1 break;
     rewrite ^/tenuto/[^/]+/(.+)$ /tenuto/_/$1 break;
     try_files $uri $uri.html =404;
     add_header Cache-Control "no-cache";
@@ -175,6 +176,7 @@ func consoleHandler(dist fs.FS) http.Handler {
 }
 
 // exportedFile 把 URL 路径里的 namespace 与 runID 换成导出时的占位参数 _。
+// runs/ 下 __next. 开头的文件是 Runs 列表页的数据，保持原名。
 func exportedFile(path string) string {
 	segments := strings.Split(path, "/")
 	if path == "" {
@@ -184,7 +186,7 @@ func exportedFile(path string) string {
 		return path
 	}
 	segments[0] = "_"
-	if len(segments) > 2 && segments[1] == "runs" {
+	if len(segments) > 2 && segments[1] == "runs" && !strings.HasPrefix(segments[2], "__next.") {
 		if id, isPayload := strings.CutSuffix(segments[2], ".txt"); id != "start" {
 			segments[2] = "_"
 			if isPayload && len(segments) == 3 {
