@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { useParams } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api, errorMessage } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { Event, Run } from "@/lib/types"
@@ -48,9 +48,7 @@ function getEventDetails(event: Event): Record<string, unknown> | null {
 }
 
 export default function EventsPage() {
-  const params = useParams<{ namespace: string; runID: string }>()
-  const namespace = params.namespace ?? "default"
-  const runID = params.runID ?? ""
+  const { namespace, runID } = useRouteParams()
 
   const [typeFilter, setTypeFilter] = useState("")
   const [expandedRow, setExpandedRow] = useState<number | null>(null)

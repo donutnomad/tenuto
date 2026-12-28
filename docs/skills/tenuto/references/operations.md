@@ -196,6 +196,13 @@ HTTP：`start-batch` 的 body 是 `{"req":{"namespace","type","filter","reason",
 
 Console（缺省端口 7401）提供同样的信息与操作：Run 列表与 History、Trace 调试台、Reset、Batch、`ConfigError` 红色横幅与 `UpgradeError` 黄色横幅及对应的恢复按钮、失败 Run 的 Failure 卡片（`terminal_failure` 与 timeout 类型）、Pending 页签（取自 `activity-states` 的当前尝试、Worker、心跳、最近失败与下一次重试时间）。事件详情里的 `json/plain-v1` 载荷解码为 JSON 显示。超过 2^53 的整数在页面、复制、导出、搜索与 Trace 中与 Server 应答原文相同。Trace 在主流程结束前显示 `running`，停在阻塞调用上的每条执行线标为执行前沿并写明在等什么（Activity、定时器、信号、子 Workflow、外部操作、Channel、Selector、`Await`、`WaitGroup`）；主流程返回、`ContinueAsNew` 或 Run 被终止后显示 `completed`。Trace 在最后一个尚未完成的 Workflow Task 里遇到还没有记录的 `SideEffect` / `MutableSideEffect` / `GetVersion` / `RandomUUID` / `RandomInt` 时停在该处并显示 `running`。Schedule 列表显示 Overlap Policy。浏览器只访问 Console 的 `/runtime/workflow/*`，由 Console 服务端转发到 `TENUTO_SERVER_URL`，并加上 `TENUTO_SERVER_AUTH_TOKEN` 与 `TENUTO_SERVER_TLS_*` 的客户端证书（只在服务端读取）；Console 没有用户登录，对外开放时放在 SSO 之后。Server 连不上时页面提示 `Cannot connect to Tenuto Server at <地址>.`（代理运行时的目标或直连的 `NEXT_PUBLIC_API_URL`，只含协议、主机与端口）并给出 Retry；Server 应答 401 时提示 Console 的凭证被拒（`Tenuto Server rejected the Console's credentials (HTTP 401).`，检查 `TENUTO_SERVER_AUTH_TOKEN`）；Server 返回的其他错误（含 500）照原文显示。侧边栏导航叫 Runs（Run 列表）与 Definitions（Workflow 定义），宽度 768px 以下收进菜单按钮。
 
+Console 的构建与部署（详见 `docs/console/index.md` 的「构建与部署」）：
+
+- `pnpm --dir console build` / `dev` 先执行 `make wasm`（需要 Go 与 make），直接运行 `next build` 会跳过。页面与 replay WASM 整体部署；`Failed to load replay.wasm (HTTP 404)` 表示两者来自不同构建。Trace 右上角的 `wasm: <版本>` 取自构建时的 `git describe`，make 变量 `WASM_VERSION` 可覆盖。
+- `TENUTO_CONSOLE_BASE_PATH=/tenuto` 设路径前缀（`/` 开头、末尾不带 `/`），服务端模式构建与 `start` 传相同的值；`TENUTO_CONSOLE_OUTPUT=export` 导出静态文件到 `console/out`。两者在构建时写入页面。
+- 静态导出没有 Console 服务端，`TENUTO_SERVER_*` 不生效：反向代理把 `POST <前缀>/runtime/workflow/*` 转发到 Server 并加 `Authorization: Bearer <token>`，401 时页面提示 `Tenuto Server rejected the request (HTTP 401).`。
+- 静态服务器把 `/<ns>/<页面>` 映射到 `_/<页面>`，`/<ns>/runs/<runID>[/...]` 映射到 `_/runs/_[/...]`（`runs/start` 保持），按原名找不到再加 `.html`，`.txt` 请求规则相同；Go `embed` 用 `all:out`。
+
 ## 生产就绪
 
 文档 `operations/production-readiness` 汇总上线判断依据：

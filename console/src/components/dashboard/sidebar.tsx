@@ -2,7 +2,8 @@
 
 import { useEffect } from "react"
 import Link from "next/link"
-import { useParams, usePathname } from "next/navigation"
+import { usePathname } from "next/navigation"
+import { useRouteParams } from "@/lib/route-params"
 import { cn } from "@/lib/utils"
 import {
   Play,
@@ -26,9 +27,8 @@ const navItems = [
 
 // Sidebar 在 md 及以上常驻；窄屏下隐藏，open 时作为抽屉盖在页面上，点链接、遮罩或按 Esc 关闭。
 export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const params = useParams<{ namespace: string }>()
   const pathname = usePathname()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   useEffect(() => {
     if (!open) return

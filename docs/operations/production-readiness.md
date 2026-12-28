@@ -37,7 +37,7 @@ description: Tenuto 的正确性保证、生产必需配置、多副本故障注
 | DSN | Server 强制设置 `parseTime=true`、`loc=UTC`、`interpolateParams=true`；连接字符集 `utf8mb4` | [必需配置](/deploy/server#必需配置) |
 | 连接池 | `副本数 × 2 × WORKFLOW_DB_MAX_OPEN_CONNS + 余量 < max_connections`（每个副本 Workflow 与 TaskQ 两个池） | [数据库连接数](/deploy/production#数据库连接数) |
 | 认证 | 开启 `WORKFLOW_HTTP_AUTH_TOKEN`（或 `_FILE`）与 / 或 mTLS（`WORKFLOW_HTTP_TLS_CLIENT_CA_FILE`）；开启 mTLS 时配置明文的 `WORKFLOW_HEALTH_ADDR` 供探针使用；HTTPS 用 `WORKFLOW_HTTP_TLS_CERT_FILE` / `_KEY_FILE` | [安全部署](/deploy/security) |
-| Console | 放在你自己的 SSO 或鉴权代理之后；Server 凭证只配在 Console 服务端（`TENUTO_SERVER_AUTH_TOKEN`、`TENUTO_SERVER_TLS_*`），不用 `NEXT_PUBLIC_API_URL` | [Console 权限](/deploy/security#console-权限) |
+| Console | 放在你自己的 SSO 或鉴权代理之后；Server 凭证只配在 Console 服务端（`TENUTO_SERVER_AUTH_TOKEN`、`TENUTO_SERVER_TLS_*`），不用 `NEXT_PUBLIC_API_URL`；静态导出时凭证只配在托管它的反向代理上 | [Console 权限](/deploy/security#console-权限) |
 | 跨副本密钥 | `WORKFLOW_TASK_TOKEN_SECRET` 与 `WORKFLOW_HISTORY_PAGE_TOKEN_KEY_BASE64` 在所有副本相同；`WORKFLOW_NODE_ID` 每个副本唯一 | [Server 副本](/deploy/production#server-副本) |
 | matching 地址 | 副本之间可达 matching 端口（默认 7235）；经 NAT、代理或 Kubernetes Service 才能到达时设 `TASKQ_MATCHING_ADVERTISE_ADDR` | [Server 副本](/deploy/production#server-副本) |
 | 保留期 | 设置 `WORKFLOW_RETENTION`（至少 `1h`），并对 `tenuto.retention.gc.backlog.oldest_age` 告警 | [Retention GC](/reference/configuration#retention-gc) |

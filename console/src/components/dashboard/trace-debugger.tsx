@@ -312,10 +312,10 @@ export function TraceDebugger({
           if (!programJSON) throw new Error("wlang program is required")
           await loadWasm()
           if (cancelled) return
-          setWasmVersion(getWasmVersion())
           t = traceReplay(programJSON, eventsJSON)
         }
         if (cancelled) return
+        setWasmVersion(getWasmVersion())
         setTrace(t)
         if (hydratedNavigationKey.current !== hydrationKey) {
           hydratedNavigationKey.current = hydrationKey

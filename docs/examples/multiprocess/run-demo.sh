@@ -165,9 +165,7 @@ log "app-2 ready"
 CONSOLE_URL=""
 if [[ "$CONSOLE" == "1" && -f "$ROOT/console/node_modules/next/dist/bin/next" ]]; then
 	log "构建 console wasm 并启动 console（进程 4）：:$CONSOLE_PORT"
-	if [[ ! -f "$ROOT/console/public/replay.wasm" ]]; then
-		(cd "$ROOT/console/wasm" && GOOS=js GOARCH=wasm GOWORK=off go build -o ../public/replay.wasm .) >>"$LOGS/console.log" 2>&1
-	fi
+	make -C "$ROOT" wasm >>"$LOGS/console.log" 2>&1
 	(
 		cd "$ROOT/console"
 		NEXT_PUBLIC_API_PORT="$API_PORT" WATCHPACK_POLLING=true exec node node_modules/next/dist/bin/next dev -H "$LISTEN_HOST" -p "$CONSOLE_PORT"

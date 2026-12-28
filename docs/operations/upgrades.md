@@ -19,7 +19,7 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 5. 对存量 History 执行 Replay 和增量 activation 验证。
 6. 滚动发布全部 Worker。
 7. 发布新 Workflow Program。
-8. 发布匹配版本的 Console 与 replay WASM。
+8. 发布匹配版本的 Console。页面与 replay WASM 是同一次构建的产物，整体部署。
 
 ## 发布链
 

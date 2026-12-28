@@ -22,7 +22,10 @@ import type {
   WorkerListResult,
 } from './types'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || ''
+// DIRECT_URL 是浏览器直连的 Server 地址。为空时请求发到 Console 自己的路径前缀下，由 Console 服务端转发；
+// 静态导出没有服务端，由托管它的反向代理转发。
+const DIRECT_URL = process.env.NEXT_PUBLIC_API_URL || ''
+const API_BASE = DIRECT_URL || process.env.TENUTO_CONSOLE_BASE_PATH || ''
 
 // ApiError 携带 HTTP 状态码；message 是服务端返回的错误文本。
 export class ApiError extends Error {
@@ -39,7 +42,7 @@ export function errorMessage(error: unknown, fallback: string): string {
 
 // directAddress 是直连时浏览器实际请求的 Server 地址（scheme、host、port）。经 Console 代理时目标地址只有代理知道，返回空串。
 function directAddress(): string {
-  return API_BASE ? new URL(API_BASE, globalThis.location?.href).origin : ''
+  return DIRECT_URL ? new URL(DIRECT_URL, globalThis.location?.href).origin : ''
 }
 
 // ServerUnreachableError 表示请求没有到达 Tenuto Server：网络失败，或代理返回了 Server 之外的 5xx。
@@ -58,10 +61,12 @@ function fromTenutoServer(res: Response): boolean {
 }
 
 // UNAUTHENTICATED_MESSAGE 是 Server 应答 401 时给用户看的文本：Server 开启了 WORKFLOW_HTTP_AUTH_TOKEN，
-// Console 代理没有带 token 或带的 token 不对。NEXT_PUBLIC_API_URL 直连时浏览器不带 token。
-export const UNAUTHENTICATED_MESSAGE = API_BASE
+// Console 代理（静态导出时是托管它的反向代理）没有带 token 或带的 token 不对。NEXT_PUBLIC_API_URL 直连时浏览器不带 token。
+export const UNAUTHENTICATED_MESSAGE = DIRECT_URL
   ? 'Tenuto Server rejected the request (HTTP 401): it requires a token, and NEXT_PUBLIC_API_URL sends requests without one. Remove NEXT_PUBLIC_API_URL and set TENUTO_SERVER_AUTH_TOKEN on the Console server.'
-  : "Tenuto Server rejected the Console's credentials (HTTP 401). Set TENUTO_SERVER_AUTH_TOKEN on the Console server to one of the Server's WORKFLOW_HTTP_AUTH_TOKEN values and restart the Console."
+  : process.env.TENUTO_CONSOLE_OUTPUT === 'export'
+    ? "Tenuto Server rejected the request (HTTP 401). Configure the reverse proxy in front of the Console to send Authorization: Bearer <token> with one of the Server's WORKFLOW_HTTP_AUTH_TOKEN values."
+    : "Tenuto Server rejected the Console's credentials (HTTP 401). Set TENUTO_SERVER_AUTH_TOKEN on the Console server to one of the Server's WORKFLOW_HTTP_AUTH_TOKEN values and restart the Console."
 
 // RawJSON 是用户输入的 JSON 原文，已用 JSON.parse 校验过语法。直接写进请求体：经过 JS number 会改掉超过 2^53 的整数。
 export class RawJSON {

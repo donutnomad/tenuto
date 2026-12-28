@@ -10,6 +10,8 @@ VERSION ?= dev
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 GO_ENV ?= GOWORK=off
+# Trace 页面显示的 replay.wasm 版本。
+WASM_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
 # 额外的 Console dev 环境变量，例如文件监听失效时传 CONSOLE_DEV_ENV=WATCHPACK_POLLING=true。
 CONSOLE_DEV_ENV ?=
 # 仅供本地 demo 使用的 task token 签名密钥。
@@ -43,9 +45,7 @@ check: tidy-check generate
 	$(MAKE) test
 
 # Start Tenuto Console.
-# 依赖 wasm：replay.wasm 是构建产物、不在版本库里（见 .gitignore），
-# 新 clone 不先构建的话 replay 页面会 404。
-dev-console: wasm
+dev-console:
 	@rm -rf console/.next
 	cd console && $(CONSOLE_DEV_ENV) NEXT_PUBLIC_API_PORT=$(APP_PORT) pnpm dev -H 0.0.0.0 -p $(UI_PORT)
 
@@ -111,16 +111,16 @@ start-dev-backend: build-server build-demo
 	@echo "demo worker: background (log: $(RUN_DIR)/tenuto-demo.log)"
 
 # Start Tenuto Server, demo worker/seeder, and Console.
-# 依赖 wasm：同 dev-console，replay.wasm 不在版本库里。
-dev: wasm stop start-dev-backend
+dev: stop start-dev-backend
 	@rm -rf console/.next
 	@echo "Starting Tenuto Console on :$(UI_PORT)..."
 	cd console && $(CONSOLE_DEV_ENV) NEXT_PUBLIC_API_PORT=$(APP_PORT) pnpm dev -H 0.0.0.0 -p $(UI_PORT)
 
 # Build the Console WASM replay module.
+# console 的 dev 与 build 脚本每次先执行它，WASM 与页面总是来自同一份源码。
 wasm:
-	cd console/wasm && $(GO_ENV) GOOS=js GOARCH=wasm go build -o ../public/replay.wasm .
-	cp -f "$$($(GO_ENV) go env GOROOT)/lib/wasm/wasm_exec.js" console/public/wasm_exec.js
+	cd console/wasm && $(GO_ENV) GOOS=js GOARCH=wasm go build -trimpath -ldflags "-X main.wasmVersion=$(WASM_VERSION)" -o dist/replay.wasm .
+	cp -f "$$($(GO_ENV) go env GOROOT)/lib/wasm/wasm_exec.js" console/wasm/dist/wasm_exec.js
 
 # Stop the background server and demo worker started by dev-backend (tracked by PID files).
 stop:

@@ -1,9 +1,10 @@
 "use client"
 
 import { Suspense, useState, useCallback } from "react"
-import { useParams, useRouter, useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api, errorMessage } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { BatchOperationType, ResetType, RunListItem, RunStatus } from "@/lib/types"
@@ -81,10 +82,9 @@ export default function RunsPage() {
 }
 
 function RunsPageContent() {
-  const params = useParams<{ namespace: string }>()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   // Run Detail 的 Workflow ID 链接带 ?workflow_id=，作为初始筛选。
   const [workflowFilter, setWorkflowFilter] = useState(() => searchParams.get("workflow_id") ?? "")

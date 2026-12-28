@@ -91,26 +91,30 @@ export interface Trace {
 
 let wasmReady: Promise<void> | null = null
 
+// 部署的页面与 WASM 来自不同的构建时，文件名里的哈希不同，加载得到 404。
+const MISMATCHED_BUILD = "Reload the page; if it still fails, deploy all files of one Console build together."
+
+// wasm/dist 由 `make wasm` 生成。打包器把两个文件按内容哈希输出到 _next/static/media，地址自动带路径前缀，
+// 页面只会加载同一次构建的 WASM。
 export function loadWasm(): Promise<void> {
   if (wasmReady) return wasmReady
 
   wasmReady = new Promise<void>((resolve, reject) => {
     const script = document.createElement("script")
-    script.src = "/wasm_exec.js"
+    script.src = new URL("../../wasm/dist/wasm_exec.js", import.meta.url).href
     script.onload = async () => {
       try {
         const go = new (window as any).Go()
-        const result = await WebAssembly.instantiateStreaming(
-          fetch(`/replay.wasm?v=${Date.now()}`),
-          go.importObject,
-        )
+        const response = await fetch(new URL("../../wasm/dist/replay.wasm", import.meta.url))
+        if (!response.ok) throw new Error(`Failed to load replay.wasm (HTTP ${response.status}). ${MISMATCHED_BUILD}`)
+        const result = await WebAssembly.instantiateStreaming(response, go.importObject)
         go.run(result.instance)
         resolve()
       } catch (err) {
         reject(err)
       }
     }
-    script.onerror = () => reject(new Error("failed to load wasm_exec.js"))
+    script.onerror = () => reject(new Error(`Failed to load wasm_exec.js. ${MISMATCHED_BUILD}`))
     document.head.appendChild(script)
   })
 

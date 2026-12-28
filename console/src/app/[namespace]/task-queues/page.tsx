@@ -1,7 +1,7 @@
 "use client"
 
-import { useParams } from "next/navigation"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { TaskQueueInfo } from "@/lib/types"
@@ -19,8 +19,7 @@ import { Loader2 } from "lucide-react"
 const TASK_QUEUE_REFRESH_INTERVAL = 5000
 
 export default function TaskQueuesPage() {
-  const params = useParams<{ namespace: string }>()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const { data, isLoading, error, mutate } = useSWR(
     ["task-queues", namespace],

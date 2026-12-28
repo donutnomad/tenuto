@@ -1,8 +1,9 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { useRouteParams } from "@/lib/route-params"
 import { HISTORY_PAGE_SIZE, formatByteSize } from "@/lib/history-pagination"
 import { buildStepTree } from "@/lib/build-step-tree"
 import { useRunDetail } from "@/lib/use-run-detail"
@@ -72,10 +73,8 @@ import {
 } from "lucide-react"
 
 export default function RunDetailPage() {
-  const params = useParams<{ namespace: string; runID: string }>()
   const router = useRouter()
-  const namespace = params.namespace ?? "default"
-  const runID = params.runID ?? ""
+  const { namespace, runID } = useRouteParams()
 
   const [signalOpen, setSignalOpen] = useState(false)
   const [historySortDesc, setHistorySortDesc] = useState(false)

@@ -1,9 +1,9 @@
 "use client"
 
 import { useState, useCallback, type ReactNode } from "react"
-import { useParams } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api, errorMessage, RawJSON } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { Schedule, CreateScheduleRequest } from "@/lib/types"
@@ -61,8 +61,7 @@ const EMPTY_FORM: CreateScheduleRequest = {
 }
 
 export default function SchedulesPage() {
-  const params = useParams<{ namespace: string }>()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const [workflowFilter, setWorkflowFilter] = useState("")
   const [statusFilter, setStatusFilter] = useState<ScheduleStatus | "">("")

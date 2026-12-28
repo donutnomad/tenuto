@@ -1,31 +1,9 @@
-"use client"
+import { NamespaceShell } from "@/components/dashboard/namespace-shell"
 
-import { useCallback, useState } from "react"
-import { usePathname } from "next/navigation"
-import { Sidebar } from "@/components/dashboard/sidebar"
-import { Header } from "@/components/dashboard/header"
+// 静态导出时每个动态段用占位参数 `_` 生成一份页面，真实值由 useRouteParams 从地址读取。
+export const generateStaticParams =
+  process.env.TENUTO_CONSOLE_OUTPUT === "export" ? () => [{ namespace: "_" }] : undefined
 
-export default function NamespaceLayout({
-  children,
-}: {
-  children: React.ReactNode
-}) {
-  const pathname = usePathname()
-  const isTraceConsole = /\/runs\/[^/]+\/trace\/?$/.test(pathname ?? "")
-  const [navOpen, setNavOpen] = useState(false)
-  const closeNav = useCallback(() => setNavOpen(false), [])
-
-  if (isTraceConsole) {
-    return <div className="h-dvh overflow-hidden bg-[#1e1f22]">{children}</div>
-  }
-
-  return (
-    <div className="flex h-full">
-      <Sidebar open={navOpen} onClose={closeNav} />
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Header navOpen={navOpen} onOpenNav={() => setNavOpen(true)} />
-        <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">{children}</main>
-      </div>
-    </div>
-  )
+export default function NamespaceLayout({ children }: { children: React.ReactNode }) {
+  return <NamespaceShell>{children}</NamespaceShell>
 }

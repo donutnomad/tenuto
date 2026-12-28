@@ -1,8 +1,8 @@
 "use client"
 
 import { Fragment, useState, useCallback, useMemo } from "react"
-import { useParams } from "next/navigation"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api, errorMessage } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { BatchOperation, BatchOperationType, ResetType, RunStatus } from "@/lib/types"
@@ -97,8 +97,7 @@ function ProgressBar({ op }: { op: BatchOperation }) {
 }
 
 export default function BatchOperationsPage() {
-  const params = useParams<{ namespace: string }>()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const [expandedID, setExpandedID] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)

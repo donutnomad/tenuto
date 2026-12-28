@@ -14,7 +14,8 @@ import (
 	"github.com/donutnomad/wlang/wflang"
 )
 
-const wasmVersion = "2026-07-13.v4"
+// wasmVersion 是构建时的 Tenuto 版本，由 `make wasm` 用 -ldflags 写入，显示在 Trace 页面上。
+var wasmVersion = "dev"
 
 func main() {
 	js.Global().Set("initReplay", js.FuncOf(jsInitReplay))

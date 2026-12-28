@@ -68,17 +68,24 @@ curl -sS -X POST http://tenuto-server:7400/runtime/workflow/capabilities \
 
 ## Trace 无法加载
 
-检查：
+按报错文本处理：
+
+| 报错 | 原因 | 处理 |
+| --- | --- | --- |
+| `Failed to load replay.wasm (HTTP 404). Reload the page; if it still fails, deploy all files of one Console build together.`（`Failed to load wasm_exec.js. ...` 同理） | 页面与 WASM 来自不同构建：只部署了一部分文件，或浏览器里是部署之前打开的旧页面 | 刷新页面；仍失败时整体部署同一次构建的全部文件 |
+| `"[object Object]" is not valid JSON` | 旧版 Console 的 `pnpm build` 沿用磁盘上的旧 `replay.wasm` | 用当前源码执行 `pnpm --dir console build` 并整体部署 |
+
+继续检查：
 
 1. Run 配置中包含 WLang Program 和源码 metadata。
-2. `console/public/replay.wasm` 与当前 Server artifact capability 对齐。
+2. Trace 右上角的 `wasm: <版本>` 与部署的 Tenuto 版本一致。
 3. Event History 分页完整加载。
-4. 浏览器 Console 中的 WASM 初始化错误。
+4. 静态导出时 `.wasm` 的 `Content-Type` 是 `application/wasm`。
+5. 浏览器 Console 中的 WASM 初始化错误。
 
-重新构建 WASM：
+重新构建（先执行 `make wasm`，需要 Go 与 make；静态导出与路径前缀的变量与原构建相同）：
 
 ```bash
-make wasm
 pnpm --dir console build
 ```
 

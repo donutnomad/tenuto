@@ -104,10 +104,13 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Unit tests
         run: pnpm test
-      - name: Build replay WASM
+      # Both builds run `make wasm` first. The static export fails when a dynamic route has no placeholder params.
+      - name: Build static export
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        working-directory: .
-        run: make wasm
+        env:
+          TENUTO_CONSOLE_OUTPUT: export
+          TENUTO_CONSOLE_BASE_PATH: /tenuto
+        run: pnpm build
       # next build also writes next-env.d.ts, which the standalone type check needs.
       - name: Build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

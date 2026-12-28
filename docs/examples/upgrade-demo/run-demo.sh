@@ -157,9 +157,7 @@ log "tenuto-server ready"
 if [[ "${UD_CONSOLE:-0}" == "1" ]]; then
 	[[ -f "$ROOT/console/node_modules/next/dist/bin/next" ]] || { echo "缺少 Console 依赖，请在 console 目录执行 pnpm install" >&2; exit 1; }
 	log "启动 console：http://${LISTEN_HOST}:${CONSOLE_PORT}/${NAMESPACE}/runs"
-	if [[ ! -f "$ROOT/console/public/replay.wasm" ]]; then
-		(cd "$ROOT/console/wasm" && GOOS=js GOARCH=wasm GOWORK=off go build -o ../public/replay.wasm .) >>"$LOGS/console.log" 2>&1
-	fi
+	make -C "$ROOT" wasm >>"$LOGS/console.log" 2>&1
 	(
 		cd "$ROOT/console"
 		NEXT_PUBLIC_API_PORT="$API_PORT" WATCHPACK_POLLING=true exec node node_modules/next/dist/bin/next dev -H "$LISTEN_HOST" -p "$CONSOLE_PORT"

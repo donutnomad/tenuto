@@ -1,14 +1,14 @@
 "use client"
 
 import { useState } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useRouter } from "next/navigation"
+import { useRouteParams } from "@/lib/route-params"
 import { Menu, Search } from "lucide-react"
 
 // onOpenNav 打开窄屏下的导航抽屉；菜单按钮只在 md 以下显示。
 export function Header({ navOpen, onOpenNav }: { navOpen: boolean; onOpenNav: () => void }) {
-  const params = useParams<{ namespace: string }>()
   const router = useRouter()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
   const [runIdQuery, setRunIdQuery] = useState("")
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {

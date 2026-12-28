@@ -1,8 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { useParams } from "next/navigation"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { WorkflowConfigSummary } from "@/lib/types"
@@ -17,8 +17,7 @@ import {
 import { Loader2 } from "lucide-react"
 
 export default function WorkflowsPage() {
-  const params = useParams<{ namespace: string }>()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const { data, isLoading, error, mutate } = useSWR(
     ["workflow-configs", namespace],

@@ -1,9 +1,10 @@
 "use client"
 
 import { useState, useMemo } from "react"
-import { useParams, useRouter } from "next/navigation"
+import { useRouter } from "next/navigation"
 import Link from "next/link"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api, RawJSON } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
@@ -17,9 +18,8 @@ import {
 import { ArrowLeft, Play, Loader2 } from "lucide-react"
 
 export default function StartWorkflowPage() {
-  const params = useParams<{ namespace: string }>()
   const router = useRouter()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const [workflowType, setWorkflowType] = useState("")
   const [workflowID, setWorkflowID] = useState("")

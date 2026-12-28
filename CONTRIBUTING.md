@@ -33,13 +33,13 @@ pnpm --dir docs install
 | `make test` | `go test -timeout 30m ./...` and the Console unit tests |
 | `make tidy-check` | Fails when `go mod tidy` would change `go.mod` or `go.sum` in the root module, `console/wasm` or `examples/shop` |
 | `make check` | `tidy-check`, `generate`, fails on any resulting diff, then `vet` and `test` |
-| `make dev` | Builds the WASM module and starts the server, the demo worker/seeder and the Console |
+| `make dev` | Starts the server, the demo worker/seeder and the Console (`pnpm dev` builds the WASM module first) |
 | `make dev-backend` | Starts only the server and the demo worker/seeder in the background |
 | `make dev-server` | Runs the server in the foreground with the memory backend |
 | `make dev-demo` | Runs the demo worker/seeder against a running server |
-| `make dev-console` | Builds the WASM module and runs the Console dev server |
+| `make dev-console` | Runs the Console dev server (`pnpm dev` builds the WASM module first) |
 | `make stop` | Stops the background processes started by `dev-backend` (PID files in `.run/`) |
-| `make wasm` | Builds `console/public/replay.wasm` and copies `wasm_exec.js` |
+| `make wasm` | Builds `console/wasm/dist/replay.wasm` and copies `wasm_exec.js` next to it; the Console `dev` and `build` scripts run it first |
 | `make build-server` | Builds `bin/tenuto-server` |
 | `make build-demo` | Builds `bin/tenuto-demo` |
 | `make build-example` | Generates and builds the startup-workflow example worker |

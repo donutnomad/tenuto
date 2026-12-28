@@ -34,7 +34,7 @@ pnpm --dir console install
 make dev
 ```
 
-`make dev` 构建 Console 的 WASM 重放模块，在后台启动内存后端的 Tenuto Server（`http://localhost:7400`）与 Demo Worker/Seeder，再在前台启动 Console（`http://localhost:7401`）。Demo 在 `demo` Namespace 下创建线性流程、并发 fan-out、重试、Child Workflow 与 Trace 样例，日志写入 `.run/`。`make stop` 停止后台进程。
+`make dev` 在后台启动内存后端的 Tenuto Server（`http://localhost:7400`）与 Demo Worker/Seeder，再在前台启动 Console（`http://localhost:7401`，启动前先构建 WASM 重放模块）。Demo 在 `demo` Namespace 下创建线性流程、并发 fan-out、重试、Child Workflow 与 Trace 样例，日志写入 `.run/`。`make stop` 停止后台进程。
 
 另开一个终端运行下面的示例 Worker，再启动一次 Run：
 

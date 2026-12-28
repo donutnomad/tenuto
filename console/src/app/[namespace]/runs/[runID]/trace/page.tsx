@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useParams } from "next/navigation"
 import { ArrowLeft, ChevronRight, Loader2, X } from "lucide-react"
 import {
   emptyTraceNavigation,
@@ -10,6 +9,7 @@ import {
   type TraceLocation,
   type TraceNavigationSnapshot,
 } from "@/lib/trace-session"
+import { useRouteParams } from "@/lib/route-params"
 import { stringifyJSON } from "@/lib/json"
 import { useTraceLocation } from "@/lib/use-trace-location"
 import { type TraceEffect } from "@/lib/wasm-loader"
@@ -38,9 +38,7 @@ import {
 } from "@/components/dashboard/trace-boundaries"
 
 export default function TracePage() {
-  const params = useParams<{ namespace: string; runID: string }>()
-  const namespace = params.namespace ?? "default"
-  const rootRunID = params.runID ?? ""
+  const { namespace, runID: rootRunID } = useRouteParams()
   const [activeRunID, setActiveRunID] = useState(rootRunID)
   const [inspectedRunID, setInspectedRunID] = useState(rootRunID)
   const [boundaries, setBoundaries] = useState<WorkflowBoundary[]>([])

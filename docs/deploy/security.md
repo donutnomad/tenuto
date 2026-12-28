@@ -114,3 +114,5 @@ Workflow 输入、Activity 结果、Signal、Update 和 Search Attributes 可能
 Console 没有用户登录。浏览器调用 Console 自己的 `/runtime/workflow/*`，Console 的服务端把请求转发到固定的 `TENUTO_SERVER_URL`，并加上 `Authorization: Bearer $TENUTO_SERVER_AUTH_TOKEN` 与可选的 mTLS 客户端证书。token 与证书只在 Console 服务端进程里，不进入浏览器；代理不转发浏览器的 Cookie 与 Authorization 头，只转发 `/runtime/workflow/` 下的 POST，目标主机固定，请求路径不能改变它。
 
 Console 因此持有 Server 的凭证：能打开 Console 的人就拥有 Runtime API 的全部 Workflow 权限（终止、Reset、登记 Program 等）。对外开放的 Console 必须放在你自己的 SSO 或鉴权代理之后。Trace 支持查看变量、Activity 输入输出和子 Workflow 栈；需要拆分只读观测、Run 控制、Reset 和终止权限时，在 Console 前面的代理按上面的路径分组授权，并记录每次人工操作。`NEXT_PUBLIC_API_URL` 让浏览器直连 Server、绕过这个代理，Server 开启认证后不能使用。
+
+[静态导出](/console/#静态导出)的 Console 没有服务端代理：由托管它的反向代理转发 `POST <前缀>/runtime/workflow/*` 并加上 `Authorization` 头，token 只放在反向代理里。

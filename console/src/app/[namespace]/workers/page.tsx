@@ -1,7 +1,7 @@
 "use client"
 
-import { useParams } from "next/navigation"
 import useSWR from "swr"
+import { useRouteParams } from "@/lib/route-params"
 import { api } from "@/lib/api"
 import { LoadError } from "@/components/dashboard/load-error"
 import type { WorkerListItem } from "@/lib/types"
@@ -22,8 +22,7 @@ import { Loader2 } from "lucide-react"
 const WORKER_REFRESH_INTERVAL = 5000
 
 export default function WorkersPage() {
-  const params = useParams<{ namespace: string }>()
-  const namespace = params.namespace ?? "default"
+  const { namespace } = useRouteParams()
 
   const { data, isLoading, error, mutate } = useSWR(
     ["workers", namespace],
