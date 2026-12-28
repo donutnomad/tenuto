@@ -45,6 +45,7 @@ func newUpdateWaitTestEnv(t *testing.T, runID string) *updateWaitTestEnv {
 
 // driveUpdateComplete 后台驱动：等待 accepted 事件出现的 updateID，用给定 output 落 completed（提交后 runWatch.Notify 唤醒等待方）。
 // 模拟 handler 在下一次 WFT 里完成 update。返回一个可等待 driver 退出的 channel。
+// 等待方在 runWatch 登记之后才落 completed：登记之前的完成由 runWatch 的定时读取发现，而假时钟不推进、读取不会发生。
 func (e *updateWaitTestEnv) driveUpdateComplete(t *testing.T, ctx context.Context, output map[string]any) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -80,7 +81,7 @@ func (e *updateWaitTestEnv) driveUpdateComplete(t *testing.T, ctx context.Contex
 					pendingUpdateID = ev.WorkflowUpdateAccepted.UpdateID
 				}
 			}
-			if pendingUpdateID == "" || scheduledEventID == 0 {
+			if pendingUpdateID == "" || scheduledEventID == 0 || e.server.runWatch.EntryCount() == 0 {
 				time.Sleep(time.Millisecond)
 				continue
 			}
