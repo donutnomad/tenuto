@@ -48,6 +48,15 @@ type LengthOutput struct {
 | `type` | 是 | Activity Type，Workflow 调度和 Worker 注册共用的稳定名称 |
 | `queue` | 否 | Activity Task Queue；省略时定义不声明队列，由 Server 按 Worker 的登记选择（Worker 在 `ActivityTaskQueues` 上提供它，不写时是 `default`），见[Activity 的队列如何决定](/operations/namespaces-task-queues#activity-的队列如何决定) |
 
+需要数据库、客户端等依赖时，把注解写在结构体方法上，Workflow 里的调用方式不变，Worker 登记时传入实例，见[结构体方法](/develop/code-generation#结构体方法)：
+
+```go
+type Warehouse struct{ db *sql.DB }
+
+// @Activity(type="warehouse.reserve",queue="warehouse")
+func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) { ... }
+```
+
 实现位于其他服务的 Activity 用 `@RemoteActivity` 标在命名函数类型上，key 与 `@Activity` 相同，见下文「远程 Activity 契约」。
 
 `@Workflow` 编排、`@Activity` 实现与 DTO 可以放在同一个包的多个文件里。完整的注解规则见 [注解与代码生成](/develop/code-generation)。
@@ -158,6 +167,14 @@ activityWorker, err := worker.New(c, worker.Options{
     Activities:         registry,
     // ...
 })
+```
+
+结构体方法由它的登记函数传入实例：
+
+```go
+if err := inventory.RegisterWarehouseActivities(registry, &inventory.Warehouse{...}); err != nil {
+    return err
+}
 ```
 
 Worker 在 `Start` 时把 registry 里的全部契约随路由一起上报。`@RemoteActivity` 契约没有本地实现，不进入 `RegisterActivities`。

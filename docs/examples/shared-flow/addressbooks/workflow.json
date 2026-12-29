@@ -977,7 +977,7 @@
                                               "var": "bridgeCtx1"
                                             },
                                             {
-                                              "symbol": "addressbooks.PrepareAdd"
+                                              "symbol": "addressbooks.PrepareAddActivityMarker"
                                             },
                                             {
                                               "var": "bridgeIn1"
@@ -1099,7 +1099,7 @@
                                               "var": "bridgeCtx2"
                                             },
                                             {
-                                              "symbol": "addressbooks.ApproveAdd"
+                                              "symbol": "addressbooks.ApproveAddActivityMarker"
                                             },
                                             {
                                               "var": "bridgeIn2"
@@ -1221,7 +1221,7 @@
                                               "var": "bridgeCtx3"
                                             },
                                             {
-                                              "symbol": "addressbooks.RejectAdd"
+                                              "symbol": "addressbooks.RejectAddActivityMarker"
                                             },
                                             {
                                               "var": "bridgeIn3"
@@ -1412,20 +1412,20 @@
     "handler_abi_schema": "workflow/update-handler-abi/v1"
   },
   "activities": {
-    "addressbooks.ApproveAdd": {
-      "symbol": "addressbooks.ApproveAdd",
+    "addressbooks.ApproveAddActivityMarker": {
+      "symbol": "addressbooks.ApproveAddActivityMarker",
       "type": "shared-flow.address-book.approve-add",
       "input": "wire:439916c06611950e5a1fcdec69c99c3f",
       "output": "wire:22fa5027fe247ca7c28d511160681125"
     },
-    "addressbooks.PrepareAdd": {
-      "symbol": "addressbooks.PrepareAdd",
+    "addressbooks.PrepareAddActivityMarker": {
+      "symbol": "addressbooks.PrepareAddActivityMarker",
       "type": "shared-flow.address-book.prepare-add",
       "input": "wire:439916c06611950e5a1fcdec69c99c3f",
       "output": "wire:41b26f954998536bf41f5edadd4b4e6c"
     },
-    "addressbooks.RejectAdd": {
-      "symbol": "addressbooks.RejectAdd",
+    "addressbooks.RejectAddActivityMarker": {
+      "symbol": "addressbooks.RejectAddActivityMarker",
       "type": "shared-flow.address-book.reject-add",
       "input": "wire:439916c06611950e5a1fcdec69c99c3f",
       "output": "wire:22fa5027fe247ca7c28d511160681125"

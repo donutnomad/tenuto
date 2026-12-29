@@ -70,7 +70,7 @@ type workflowSources struct {
 
 // collectWorkflowSources 找出 workflow 函数调用的同包函数，并读入它们所在的文件。files 是入口文件的内容，搬动了共用
 // 函数时还有改写过与新增的文件（见 movedSources），其中的内容代替磁盘。
-func collectWorkflowSources(pkg loadedPackage, files map[string][]byte, filename, funcName string, activityImpls map[string]bool, workflows map[string]string) (workflowSources, error) {
+func collectWorkflowSources(pkg loadedPackage, files map[string][]byte, filename, funcName string, activityImpls, workflows map[string]string) (workflowSources, error) {
 	helpers, err := workflowHelpers(pkg, filename, funcName, activityImpls, workflows)
 	if err != nil {
 		return workflowSources{}, err

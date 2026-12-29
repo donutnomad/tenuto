@@ -114,7 +114,7 @@ func Notify(_ context.Context, in NotifyInput) (NotifyOutput, error) {
 签名规则：
 
 - Workflow：`func(workflow.Context, In) (Out, error)`。
-- Activity：`func(context.Context, In) (Out, error)`，包级普通函数。
+- Activity：`func(context.Context, In) (Out, error)`，包级普通函数，或持有依赖的[结构体方法](/develop/code-generation#结构体方法)。
 - `In` 与 `Out` 是结构体（或 `map[string]any`），在线上编码为 JSON 对象。
 - 每个 Activity 调用都设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`，缺少时生成器报出调用点。
 
@@ -142,7 +142,7 @@ go generate ./...
 
 两类注册都在 Worker 启动时完成：
 
-- **Activity**：生成的 `RegisterActivities(registry)` 一次登记本包全部 `@Activity` 实现。也可以逐个登记：`activity.RegisterActivityOnQueue(registry, "orders", "orders.charge", Charge)`。Worker 启动时把每个 Activity 的契约（type、输入输出指纹）随路由上报给 Server。
+- **Activity**：生成的 `RegisterActivities(registry)` 一次登记本包全部 `@Activity` 函数；结构体方法用 `Register<结构体名>Activities(registry, 实例)`。也可以逐个登记：`activity.RegisterActivityOnQueue(registry, "orders", "orders.charge", Charge)`。Worker 启动时把每个 Activity 的契约（type、输入输出指纹）随路由上报给 Server。
 - **Workflow**：把 `WorkflowDefinition()` 放进 `worker.Options.Workflows`，`Start` 时登记到 Client 的 Namespace。版本按 `workflow.json` 的内容 hash 区分：新内容首次登记时成为该 Workflow Type 的 latest，新 Run 使用 latest；同一内容重复登记幂等，latest 保持不变。
 
 ```go

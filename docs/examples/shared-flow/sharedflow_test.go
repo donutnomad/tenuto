@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +66,19 @@ func TestSharedFlow(t *testing.T) {
 			decide(t, ctx, c, run, tc.approve, tc.want, tc.wantSteps)
 		})
 	}
+	if address, _ := savedAddresses.Load("o1"); address != "addr" {
+		t.Fatalf("store has %v for order o1, want addr", address)
+	}
+}
+
+// savedAddresses 是注入 addressbooks.Service 的存储：订单号 → 地址。
+var savedAddresses = &addressStore{}
+
+type addressStore struct{ sync.Map }
+
+func (s *addressStore) Save(_ context.Context, orderID, address string) error {
+	s.Store(orderID, address)
+	return nil
 }
 
 // 第一个 Worker 在 Run 等待审批时停止，第二个 Worker 按 History 从头重放后继续。
@@ -120,7 +134,8 @@ func startWorker(t *testing.T, ctx context.Context, c client.Client, identity st
 	if err := riskscreens.RegisterActivities(registry); err != nil {
 		t.Fatal(err)
 	}
-	if err := addressbooks.RegisterActivities(registry); err != nil {
+	// addressbooks 的 Activity 是结构体方法：登记时传入带依赖的实例。
+	if err := addressbooks.RegisterServiceActivities(registry, &addressbooks.Service{Store: savedAddresses}); err != nil {
 		t.Fatal(err)
 	}
 	w, err := worker.New(c, worker.Options{

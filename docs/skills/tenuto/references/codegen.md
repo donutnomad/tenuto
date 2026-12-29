@@ -46,13 +46,28 @@ Workflow 函数规则：
 | 形态 | 写法 | 生成内容 |
 | --- | --- | --- |
 | 本地实现 | `@Activity` 标在包级函数上 | 桥 `CallX` 与 `FuncX`、`activity.Caller` 与 `activity.Handler` 签名断言、进入 `RegisterActivities` |
+| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`，非泛型） | 桥 `CallX` 与 `FuncX`、标记函数 `<X>ActivityMarker`、登记函数 `Register<结构体名>Activities(registry, receiver)` |
 | 远程契约 | `@RemoteActivity` 标在 `type X func(context.Context, In) (Out, error)` 上 | 桥 `CallX`、`FuncX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`）；实现由拥有它的 Worker 用 `activity.RegisterActivityOnQueue` 登记 |
 
 约束：
 
 - 签名固定 `func(context.Context, In) (Out, error)`；`In` / `Out` 是 struct 或 `map[string]any`。
-- 实现是包级函数，方法被拒绝；命名函数类型用 `@RemoteActivity`，写 `@Activity` 报错。
+- 实现是包级函数，或本包非泛型类型的方法；命名函数类型用 `@RemoteActivity`，写 `@Activity` 报错。
 - 一个声明只带一条 `@Activity` 或 `@RemoteActivity`；同一批契约里 `type` 唯一、桥名唯一。
+
+结构体方法（依赖放进结构体，示例 `docs/examples/shared-flow/addressbooks`）：
+
+```go
+// @Activity(type="warehouse.reserve",queue="warehouse")
+func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) { ... }
+
+// Workflow：out, err := CallReserve(ctx, in, options)，与普通函数相同
+// Worker：err := inventory.RegisterWarehouseActivities(registry, &inventory.Warehouse{...})
+```
+
+- `RegisterActivities` 只登记普通函数；包里只有方法时不生成。
+- 桥名与标记函数名取自 `type`，方法、结构体改名不改变 `workflow.json`；普通函数改成方法会改变内容版本。
+- Workflow 里写 `w.Reserve(...)` 或 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 在生成期报错；需要 Future 时传 `pkg.ReserveActivityMarker`。
 
 ### 桥名
 
@@ -222,7 +237,10 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `@Workflow 函数名 A 与 ... 生成同一个产物文件` | 改函数名 |
 | `X 是 @Workflow，不能直接调用` / `不能直接调用 @Workflow 函数` | 用 `ExecuteXxxChild` |
 | `其他包的变量` / `其他包的函数 ... 不能作为值使用` / `不能调用其他包` / `包未导出的类型` | 见 `go-subset.md` 的「其他包的函数」 |
-| `@Workflow 函数不能是方法` / `@Activity 实现必须是普通函数，不能是方法` | 改成包级函数 |
+| `@Workflow 函数不能是方法` | 改成包级函数 |
+| `方法 T.M 是 @Activity，Workflow 里没有它的接收者` | 用报错里写出的桥 `CallX` |
+| `@Activity 方法的接收者必须是本包的非泛型类型` | 去掉类型参数，或用 `@RemoteActivity` 声明契约后手动登记 |
+| `要为方法 T.M 生成的函数 ... 同名` / `登记函数都叫 ...` | 给自己的声明或类型改名 |
 | `@RemoteActivity 只能标注命名函数类型` / `命名函数类型 X 是远端契约，用 @RemoteActivity 标注`  | 实现函数用 `@Activity`，命名函数类型用 `@RemoteActivity` |
 | `activity 契约必须有两个参数 (ctx, in)` / `第一个参数必须是 context.Context` / `必须返回 (out, error)` | 改成固定签名 |
 | `@Activity type="..." 的输入类型 X 不是 JSON object；Activity 的输入输出必须是 struct 或 map[string]any` | 包进 struct 字段 |

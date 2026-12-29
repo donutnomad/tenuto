@@ -328,7 +328,7 @@ func loadSharedPackages(plan Plan) (*sharedPackages, error) {
 
 // move 按类型信息找出 spec 实际可达的其他包函数并搬进 Workflow 包，各参与文件的 import 改用统一的别名。没有要搬的
 // 函数、参与文件的包名也与翻译器一致时返回 nil。
-func (s *sharedPackages) move(spec workflowSpec, activityImpls map[string]bool) (*movedSources, error) {
+func (s *sharedPackages) move(spec workflowSpec, activityImpls map[string]string) (*movedSources, error) {
 	m := &mover{sharedPackages: s, reached: map[*ast.FuncDecl]bool{}, renamed: map[string]string{},
 		imported: map[string]string{}, aliases: map[string]string{},
 		edits: map[string][]moveEdit{}, needs: map[string]map[string]bool{}}
@@ -416,7 +416,7 @@ func (s *sharedPackages) filename(file *ast.File) string {
 }
 
 // reach 从 Workflow 函数出发沿调用关系找出可达函数，返回其中要搬动的其他包函数。
-func (m *mover) reach(entry string, activityImpls map[string]bool) ([]movedFunc, error) {
+func (m *mover) reach(entry string, activityImpls map[string]string) ([]movedFunc, error) {
 	first, ok := m.funcs[m.own.PkgPath+"."+entry]
 	if !ok {
 		return nil, fmt.Errorf("%s: 找不到函数 %s", m.own.PkgPath, entry)
@@ -447,8 +447,7 @@ func (m *mover) reach(entry string, activityImpls map[string]bool) ([]movedFunc,
 				key = named.Obj().Name() + "." + key
 			}
 			target, ok := m.funcs[path+"."+key]
-			if !ok || m.reached[target.decl] || m.activityImpl(path, fn.Name()) != nil ||
-				path == m.own.PkgPath && fn.Signature().Recv() == nil && activityImpls[key] {
+			if !ok || m.reached[target.decl] || activityImpls[path+"."+key] != "" {
 				return true
 			}
 			if path != m.own.PkgPath {

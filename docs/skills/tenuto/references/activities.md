@@ -23,6 +23,7 @@ func Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 - `In` / `Out` 是 struct 或 `map[string]any`。`string`、`int`、切片、指针在生成期报错，手写注册时 `activity.RegisterActivity` 报 `activity "<type>": input type string is not a JSON object; use a struct or map[string]any (wrap a single value in a struct field)`。
 - 字段名取 `json` tag。DTO 支持的字段类型见 `codegen.md` 的「契约与 wire 指纹」。
 - `@Workflow`、`@Activity` 与 DTO 可以放在同一个包的多个文件里（示例：`docs/examples/saga-workflow/`）。
+- 需要依赖（数据库、客户端）时注解写在结构体方法上：`func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error)`；Workflow 仍用 `CallReserve`，Worker 用 `RegisterWarehouseActivities(registry, w)` 登记，见 `codegen.md`。
 
 ## 从 Workflow 调度
 
@@ -75,7 +76,7 @@ if err := f2.Get(ctx, &r2); err != nil {
 
 | 指向 | Activity Type | Task Queue | 契约 | 输入 |
 | --- | --- | --- | --- | --- |
-| 带 `@Activity` 的函数，或 remote 标记函数 `XRemoteActivity` | 注解的 `type` | 注解的 `queue` | 注解声明，调度时对照 | struct 或 `map[string]any` |
+| 带 `@Activity` 的函数、方法的标记函数 `XActivityMarker`，或 remote 标记函数 `XRemoteActivity` | 注解的 `type` | 注解的 `queue` | 注解声明，调度时对照 | struct 或 `map[string]any` |
 | 没有注解的函数 | 符号文本 `pkg.Func`（如 `activities.CheckBalance`） | 这次调用的 `ActivityOptions.TaskQueue`；省略时由 Server 按 Worker 的登记选路 | 无声明，不对照 | struct 或 `map[string]any` |
 
 没有注解的实现用符号文本登记：`activity.RegisterActivity(registry, "activities.CheckBalance", CheckBalance)`。新代码一律加 `@Activity`。
@@ -140,7 +141,8 @@ if err := activity.RegisterActivityOnQueue(registry, "payments", "payments.settl
 | 函数 | 用途 |
 | --- | --- |
 | `activity.NewRegistry() *Registry` | 一个 Worker 进程一个注册表 |
-| `<pkg>.RegisterActivities(registry) error` | 生成：登记本包全部本地 `@Activity` 实现、契约与 `queue` |
+| `<pkg>.RegisterActivities(registry) error` | 生成：登记本包全部本地 `@Activity` 函数、契约与 `queue` |
+| `<pkg>.Register<结构体名>Activities(registry, receiver) error` | 生成：登记这个结构体上全部 `@Activity` 方法，执行时调用传入的实例 |
 | `activity.RegisterActivityOnQueue[I, O](reg, queue, type, fn) error` | 登记强类型实现及其 Task Queue；指纹从 `I`、`O` 算出 |
 | `activity.RegisterActivity[I, O](reg, type, fn) error` | 同上，不指定 Task Queue |
 | `reg.Register(type, fn) error` | 登记 `func(context.Context, map[string]any) (map[string]any, error)`；输入输出指纹取自 `map[string]any` |

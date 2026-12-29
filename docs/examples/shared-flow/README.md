@@ -9,7 +9,7 @@
 | `approvalflow/approvalflow.go` | 手写源码：流程函数 `Run`、共用的 DTO 与 `Options()`，没有 `@Workflow` |
 | `riskscreens/workflow.go` | 手写源码：同一个包里的 `CreateRiskScreen`、`UpdateRiskScreen` 两个 `@Workflow` |
 | `riskscreens/activities.go` | 手写源码：两条流程的 `@Activity` 实现 |
-| `addressbooks/` | 手写源码：一个 `@Workflow` 与它的 Activity，用同一个流程 |
+| `addressbooks/` | 手写源码：一个 `@Workflow`，用同一个流程；Activity 是 `Service` 的方法，存储由 Worker 注入（`RegisterServiceActivities`） |
 | `*/zz_*_gen.go`、`*/workflow*.json` | 生成：调用桥与可登记的定义 |
 | `sharedflow_test.go` | 内存版 Server 加真实 Worker 的端到端测试 |
 

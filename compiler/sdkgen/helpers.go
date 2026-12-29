@@ -28,7 +28,8 @@ type helperFunc struct {
 
 // workflowHelpers 对 workflow 所在包做类型检查，按调用关系从 funcName 出发找出可达的
 // 同包函数与值接收者方法，顺序与发现顺序一致。生成文件里的函数（桥 CallX、remote marker）
-// 与 @Activity 实现（activityImpls）不是 helper：前者由重写替换，后者由重写报错。
+// 与 @Activity 实现（activityImpls，见 activityImplementations）不是 helper：前者由重写替换；直接调用实现函数由重写
+// 报错，用到实现方法在这里报错。
 //
 // 同时拒绝把同包函数当成值使用：程序里只有被调用的 helper，函数值在运行期没有对应符号。
 // 唯一的例外是 workflow.ExecuteActivity 的 Activity 参数，它是 Activity 的 marker。
@@ -36,7 +37,7 @@ type helperFunc struct {
 // 其他包的变量、函数值与本模块其他包的方法同样拒绝：程序里没有它们。
 //
 // workflows 是本包 @Workflow 函数名 → 启动它的写法：直接调用其他 Workflow 函数时报错。
-func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls map[string]bool, workflows map[string]string) ([]helperFunc, error) {
+func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls, workflows map[string]string) ([]helperFunc, error) {
 	fset, files, info, pkgPath := pkg.fset, pkg.files, pkg.info, pkg.path
 	if err := sourceTypeErrors(files, pkg.typeErrors); err != nil {
 		return nil, err
@@ -88,7 +89,7 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 					}
 				}
 				decl := calledDecl(info, decls, callee, pkgPath)
-				if decl == nil || seen[decl] || generated[decl] || (decl.Recv == nil && activityImpls[decl.Name.Name]) {
+				if decl == nil || seen[decl] || generated[decl] || activityImpls[pkgPath+"."+funcKey(decl)] != "" {
 					return true
 				}
 				if start, ok := workflows[decl.Name.Name]; ok && decl.Recv == nil {
@@ -104,6 +105,9 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 				}
 			case *ast.SelectorExpr:
 				selection := info.Selections[x]
+				if walkErr = rejectActivityMethod(pkg, x, selection, activityImpls); walkErr != nil {
+					return false
+				}
 				if !markers[x] {
 					walkErr = rejectForeignUse(pkg, x, allowed[x])
 					if walkErr != nil {
@@ -124,6 +128,42 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 		}
 	}
 	return helpers, nil
+}
+
+// activityImplementations 是全部可见的本地 @Activity 实现 → 生成的桥名，键为 "<import path>.<函数名或 Type.Method>"。
+func activityImplementations(contracts map[string][]Contract) map[string]string {
+	out := map[string]string{}
+	for path, list := range contracts {
+		for key, contract := range indexActivityImplementations(list) {
+			out[path+"."+key] = contract.CallName
+		}
+	}
+	return out
+}
+
+// rejectActivityMethod 拒绝用到 @Activity 方法，包括写成 workflow.ExecuteActivity 的参数：Workflow 程序里没有接收者
+// 实例，Activity 由生成的桥调度。
+func rejectActivityMethod(pkg loadedPackage, sel *ast.SelectorExpr, selection *gotypes.Selection, activityImpls map[string]string) error {
+	if selection == nil {
+		return nil
+	}
+	fn, ok := selection.Obj().(*gotypes.Func)
+	if !ok || fn.Pkg() == nil {
+		return nil
+	}
+	named, ok := gotypes.Unalias(derefType(fn.Signature().Recv().Type())).(*gotypes.Named)
+	if !ok {
+		return nil
+	}
+	bridge := activityImpls[fn.Pkg().Path()+"."+named.Obj().Name()+"."+fn.Name()]
+	if bridge == "" {
+		return nil
+	}
+	if fn.Pkg().Path() != pkg.path {
+		bridge = fn.Pkg().Name() + "." + bridge
+	}
+	return fmt.Errorf("%s: 方法 %s.%s 是 @Activity，Workflow 里没有它的接收者；用生成的桥 %s 调度",
+		pkg.fset.Position(sel.Pos()), named.Obj().Name(), fn.Name(), bridge)
 }
 
 // rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法。宿主包与

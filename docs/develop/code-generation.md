@@ -33,15 +33,41 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 | 形态 | 写法 | 生成内容 |
 | --- | --- | --- |
 | 本地实现 | `@Activity` 标在普通函数上 | 桥 `CallX` 与 `FuncX`、签名断言、进入 `RegisterActivities` |
+| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`） | 桥 `CallX` 与 `FuncX`、签名断言、标记函数 `<X>ActivityMarker`、登记函数 `Register<结构体名>Activities` |
 | 远程契约 | `@RemoteActivity` 标在命名函数类型上 | 桥 `CallX`、`FuncX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`），实现由拥有该 Activity 的 Worker 注册 |
 
 约束（均由生成器检查）：
 
 - 签名固定为 `func(context.Context, In) (Out, error)`：两个参数，第一个是 `context.Context`；两个返回值，第二个是 `error`，第一个是数据类型。
-- 实现是包级普通函数，方法上的注解被拒绝。
+- 实现是包级普通函数，或本包非泛型类型的方法。
 - `@RemoteActivity` 只能标在 `type X func(...)` 上；命名函数类型上写 `@Activity` 报错。
 - 一个声明只带一条 `@Activity` 或 `@RemoteActivity`；同一批契约里 `type` 唯一，生成的桥名唯一。
 - `@Activity` 写了 `queue` 时，`workflow.json` 声明这个队列，生成的 `RegisterActivities` 用 `activity.RegisterActivityOnQueue` 一起登记，Worker 据此决定拉取的队列。省略时两边都不带队列：Server 按 Worker 的登记选路，Worker 在 `ActivityTaskQueues`（不写时是 `default`）上提供它。
+
+### 结构体方法
+
+Activity 需要数据库、客户端等依赖时，把依赖放进结构体，注解写在方法上：
+
+```go
+type Warehouse struct{ db *sql.DB }
+
+// @Activity(type="warehouse.reserve",queue="warehouse")
+func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) { ... }
+```
+
+Workflow 里的写法与普通函数相同：`CallReserve(ctx, in, options)`、`FuncReserve(ctx, in, options)`。Worker 用生成的登记函数传入实例，这个结构体上全部 `@Activity` 方法一次登记：
+
+```go
+func RegisterWarehouseActivities(registry *activity.Registry, receiver *Warehouse) error
+```
+
+- 任何一个 `@Activity` 方法的接收者是指针时，参数是指针；全部是值接收者时，参数是值。
+- `RegisterActivities(registry)` 只登记普通函数；包里只有方法时不生成它。
+- 桥名、标记函数名取自 `type`：方法与结构体改名不改变 `workflow.json`。把普通函数改成方法会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
+- Workflow 里没有接收者实例：调用 `w.Reserve(...)`、写 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 都在生成期报错并写出该用的桥。需要 Future 时传标记函数：`workflow.ExecuteActivity(ctx, warehouse.ReserveActivityMarker, in, options)`。
+- 同一结构体要用几个实例分别提供不同的 Activity 时，用 `@RemoteActivity` 声明契约，再用 `activity.RegisterActivityOnQueue(registry, queue, type, w.Reserve)` 逐个登记。
+
+示例：`docs/examples/shared-flow/addressbooks`。
 
 ### 桥名的派生
 
@@ -269,6 +295,7 @@ var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 | 其他包的方法、变量、当值使用的函数 | `不能调用其他包 <包路径> 的方法 M` / `其他包的变量 lib.Limit 在 Workflow 里读不到` / `其他包的函数 lib.Double 不能作为值使用` |
 | 共用函数里的未导出类型或字段 | `共用函数里用到了 <包名> 包未导出的类型 X` |
 | 直接调用 `@Workflow` 函数 | 提示用 `ExecuteXxxChild` 启动子 Workflow |
+| 用到 `@Activity` 方法（调用、当值、作 `ExecuteActivity` 的参数） | `方法 Warehouse.Reserve 是 @Activity，Workflow 里没有它的接收者；用生成的桥 CallReserve 调度` |
 
 ## 启动自动登记
 

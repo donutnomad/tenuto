@@ -165,7 +165,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
 - `zz_*_gen.go`、`workflow*.json`（含 `.gz`）由生成器维护，改源码后重新生成：手改会让内容 hash、契约指纹与代码不一致。
-- `@Workflow` / `@Activity` 写在包级函数的 `//` 行注释里：方法、块注释、未知 key 都被拒绝。
+- `@Workflow` 写在包级函数、`@Activity` 写在包级函数或结构体方法的 `//` 行注释里：`@Workflow` 方法、块注释、未知 key 都被拒绝。`@Activity` 方法用 `Register<结构体名>Activities(registry, 实例)` 登记。
 - 每个 Activity 调用设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`：attempt 开始后 Worker 立即确认队列租约，attempt 的存活只由这两个超时与 `HeartbeatTimeout` 判定，Worker 消失后靠 StartToClose（或 heartbeat）超时重试。缺少时生成器报出调用点；选项来自变量时由 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败。
 - Activity 至少执行一次（at-least-once），不保证只执行一次：已开始的 attempt 不会因队列重投再执行，但超时重试、Worker 在上报结果前崩溃、Worker 停止时交还 attempt 都会让同一业务操作再执行。每个 Activity 都必须幂等。
 - Activity 要可取消就必须 Heartbeat：取消只经 `activity.RecordHeartbeat` 的响应送达，不 Heartbeat 的 Activity 只在返回或超时时结束。Worker 对心跳节流（最小间隔为 `HeartbeatTimeout` 的 80%，未设置时 30s，上限 60s；间隔内只发最新 details，失败/取消/交还结束时补发），可以频繁调用。Heartbeat 不写 History，只更新 Activity 状态（`activity-states` 的 `lastHeartbeat`）；超时的 Attempt 的最后一次详情在 `ActivityTimedOut.lastHeartbeatDetails`，被 Workflow Reset 打断的在新 Run 的 `ActivityFailed.lastHeartbeatDetails`（Console 的 Attempt 详情显示为 Last Heartbeat）。收到 Workflow 的取消后返回 `ctx.Err()` 或取消错误即确认取消（`ActivityCancelled`）。

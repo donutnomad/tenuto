@@ -3,6 +3,8 @@
 package addressbooks
 
 import (
+	"context"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 
@@ -12,12 +14,18 @@ import (
 // CallApproveAdd 调度 activity shared-flow.address-book.approve-add（queue 未声明，由 Worker 登记决定）。
 func CallApproveAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
-	err := workflow.ExecuteActivity(ctx, ApproveAdd, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, ApproveAddActivityMarker, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 var _ activity.Caller[AddInput, approvalflow.StepOutput] = CallApproveAdd
-var _ activity.Handler[AddInput, approvalflow.StepOutput] = ApproveAdd
+var _ func(*Service, context.Context, AddInput) (approvalflow.StepOutput, error) = (*Service).ApproveAdd
+
+// ApproveAddActivityMarker 在 Workflow 程序里代表方法 (*Service).ApproveAdd：runtime 只按该符号 BindSymbol 到
+// shared-flow.address-book.approve-add，从不调用它。实现由 RegisterServiceActivities 登记。
+func ApproveAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.StepOutput, error) {
+	panic("activity marker ApproveAddActivityMarker is bound by symbol only")
+}
 
 // FuncApproveAdd 绑定参数，返回调度 activity shared-flow.address-book.approve-add 的函数。
 func FuncApproveAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
@@ -27,12 +35,18 @@ func FuncApproveAdd(ctx workflow.Context, in AddInput, opts ...workflow.Activity
 // CallPrepareAdd 调度 activity shared-flow.address-book.prepare-add（queue 未声明，由 Worker 登记决定）。
 func CallPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.PrepareOutput, error) {
 	var out approvalflow.PrepareOutput
-	err := workflow.ExecuteActivity(ctx, PrepareAdd, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, PrepareAddActivityMarker, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 var _ activity.Caller[AddInput, approvalflow.PrepareOutput] = CallPrepareAdd
-var _ activity.Handler[AddInput, approvalflow.PrepareOutput] = PrepareAdd
+var _ func(*Service, context.Context, AddInput) (approvalflow.PrepareOutput, error) = (*Service).PrepareAdd
+
+// PrepareAddActivityMarker 在 Workflow 程序里代表方法 (*Service).PrepareAdd：runtime 只按该符号 BindSymbol 到
+// shared-flow.address-book.prepare-add，从不调用它。实现由 RegisterServiceActivities 登记。
+func PrepareAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.PrepareOutput, error) {
+	panic("activity marker PrepareAddActivityMarker is bound by symbol only")
+}
 
 // FuncPrepareAdd 绑定参数，返回调度 activity shared-flow.address-book.prepare-add 的函数。
 func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) {
@@ -42,12 +56,18 @@ func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.Activity
 // CallRejectAdd 调度 activity shared-flow.address-book.reject-add（queue 未声明，由 Worker 登记决定）。
 func CallRejectAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
-	err := workflow.ExecuteActivity(ctx, RejectAdd, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, RejectAddActivityMarker, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 var _ activity.Caller[AddInput, approvalflow.StepOutput] = CallRejectAdd
-var _ activity.Handler[AddInput, approvalflow.StepOutput] = RejectAdd
+var _ func(*Service, context.Context, AddInput) (approvalflow.StepOutput, error) = (*Service).RejectAdd
+
+// RejectAddActivityMarker 在 Workflow 程序里代表方法 (*Service).RejectAdd：runtime 只按该符号 BindSymbol 到
+// shared-flow.address-book.reject-add，从不调用它。实现由 RegisterServiceActivities 登记。
+func RejectAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.StepOutput, error) {
+	panic("activity marker RejectAddActivityMarker is bound by symbol only")
+}
 
 // FuncRejectAdd 绑定参数，返回调度 activity shared-flow.address-book.reject-add 的函数。
 func FuncRejectAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
@@ -64,18 +84,16 @@ func ExecuteAddAddressChild(ctx workflow.Context, in AddInput, opts ...workflow.
 
 var _ func(workflow.Context, AddInput) (approvalflow.Output, error) = AddAddress
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
-func RegisterActivities(registry *activity.Registry) error {
-	if err := activity.RegisterActivity(registry, "shared-flow.address-book.approve-add", ApproveAdd); err != nil {
+// RegisterServiceActivities 把 Service 上全部 @Activity 方法登记到 registry，执行时调用 receiver 的方法。
+// 一个 registry 只登记一个实例：Activity 由 type 识别，重复登记返回错误。
+func RegisterServiceActivities(registry *activity.Registry, receiver *Service) error {
+	if err := activity.RegisterActivity(registry, "shared-flow.address-book.approve-add", receiver.ApproveAdd); err != nil {
 		return err
 	}
-	if err := activity.RegisterActivity(registry, "shared-flow.address-book.prepare-add", PrepareAdd); err != nil {
+	if err := activity.RegisterActivity(registry, "shared-flow.address-book.prepare-add", receiver.PrepareAdd); err != nil {
 		return err
 	}
-	if err := activity.RegisterActivity(registry, "shared-flow.address-book.reject-add", RejectAdd); err != nil {
+	if err := activity.RegisterActivity(registry, "shared-flow.address-book.reject-add", receiver.RejectAdd); err != nil {
 		return err
 	}
 	return nil

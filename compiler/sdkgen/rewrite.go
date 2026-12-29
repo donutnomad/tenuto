@@ -289,16 +289,15 @@ func indexBinds(contracts []Contract) map[string]Contract {
 	return out
 }
 
-// indexActivityImplementations 索引本地 @Activity 实现函数名（MarkerName），
+// indexActivityImplementations 按实现名（函数名，方法为 "Type.Method"）索引本地 @Activity，
 // 用于识别“直调实现函数”这种无法调度的写法。remote 契约的 marker 是生成函数，
 // 用户直调不属于 activity 调用，不索引。
 func indexActivityImplementations(contracts []Contract) map[string]Contract {
 	out := make(map[string]Contract, len(contracts))
 	for _, contract := range contracts {
-		if contract.Remote || contract.MarkerName == "" {
-			continue
+		if key := contract.implementationKey(); key != "" {
+			out[key] = contract
 		}
-		out[contract.MarkerName] = contract
 	}
 	return out
 }

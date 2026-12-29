@@ -207,10 +207,7 @@ func Generate(plan Plan) (PackageResult, error) {
 	if len(plan.Specs) == 0 {
 		return PackageResult{}, fmt.Errorf("%s: 没有 @Workflow", plan.Dir)
 	}
-	impls := map[string]bool{}
-	for name := range indexActivityImplementations(plan.Contracts[plan.ImportPath]) {
-		impls[name] = true
-	}
+	impls := activityImplementations(plan.Contracts)
 	// starts 是本包 @Workflow 函数名 → 启动它的写法，直接调用时写进报错。
 	starts := map[string]string{}
 	for _, spec := range plan.Specs {
@@ -280,7 +277,7 @@ func packageNamesDiffer(own loadedPackage, specs []workflowSpec) bool {
 
 // generateSpec 找出一条 @Workflow 要翻译的源码并翻译。own 是 Workflow 包的类型检查结果；shared 在需要搬动其他包函数
 // 或统一别名时加载，否则为 nil。
-func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *sharedPackages, impls map[string]bool, starts map[string]string) (*programpkg.WorkflowConfig, error) {
+func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *sharedPackages, impls, starts map[string]string) (*programpkg.WorkflowConfig, error) {
 	moved, pkg := &movedSources{files: map[string][]byte{spec.File: spec.Source}}, own
 	if shared != nil {
 		result, err := shared.move(spec, impls)
