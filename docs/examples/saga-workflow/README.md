@@ -9,8 +9,7 @@
 | `workflow.go` | 手写源码：`@Workflow` 编排（`PlaceOrder`） |
 | `activities.go` | 手写源码：5 个 `@Activity` 实现与幂等键常量 |
 | `types.go` | 手写源码：入参、输出与各 Activity 的 DTO |
-| `zz_sagaflow_contract_gen.go` | 生成：`CallReserveInventory` 等调用桥、`RegisterActivities` |
-| `zz_sagaflow_artifacts_gen.go` | 生成：`WorkflowDefinition()`（embed `workflow.json`） |
+| `zz_sagaflow_contract_gen.go` | 生成：`CallReserveInventory` 等调用桥、`RegisterActivities`、`WorkflowDefinition()`（embed `workflow.json`） |
 | `workflow.json` | 生成：可注册的配置（含程序与 Activity 契约） |
 | `sagaflow_test.go` | 真实 WLang 解释器的行为矩阵测试 |
 | `worker/main.go` | 真实双 Worker 启动顺序（Activity 先，Workflow 后） |

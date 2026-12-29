@@ -3,17 +3,29 @@
 package v1
 
 import (
+	"embed"
+
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 
 	activities "github.com/donutnomad/tenuto/docs/examples/versioned-workflow/activities"
 )
 
-// ExecuteLifecycleDemoChild 启动子 Workflow lifecycle-demo 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "lifecycle-demo", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Lifecycle ========================
+
+var _ func(workflow.Context, Input) (activities.NotifyOutput, error) = Lifecycle
+
 func ExecuteLifecycleDemoChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (activities.NotifyOutput, error) {
 	var out activities.NotifyOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "lifecycle-demo", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, Input) (activities.NotifyOutput, error) = Lifecycle
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}

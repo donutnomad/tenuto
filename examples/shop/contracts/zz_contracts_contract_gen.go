@@ -9,13 +9,9 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallCharge 调度 activity payments.charge（queue payments）。
-// 稳定 marker：ChargeRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 payments.charge，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ChargeRemoteActivity(_ context.Context, _ ChargeInput) (ChargeOutput, error) {
-	panic("activity marker ChargeRemoteActivity is bound by symbol only")
-}
+// ======================== Charge ========================
+
+var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
 
 func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) (ChargeOutput, error) {
 	var out ChargeOutput
@@ -23,20 +19,17 @@ func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 	return out, err
 }
 
-var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
-
-// FuncCharge 绑定参数，返回调度 activity payments.charge 的函数。
 func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
 	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
 }
 
-// CallRelease 调度 activity warehouse.release（queue warehouse）。
-// 稳定 marker：ReleaseRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 warehouse.release，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ReleaseRemoteActivity(_ context.Context, _ ReleaseInput) (ReleaseOutput, error) {
-	panic("activity marker ReleaseRemoteActivity is bound by symbol only")
+func ChargeRemoteActivity(_ context.Context, _ ChargeInput) (ChargeOutput, error) {
+	panic("activity marker ChargeRemoteActivity is bound by symbol only")
 }
+
+// ======================== Release ========================
+
+var _ activity.Caller[ReleaseInput, ReleaseOutput] = CallRelease
 
 func CallRelease(ctx workflow.Context, in ReleaseInput, opts ...workflow.ActivityOptions) (ReleaseOutput, error) {
 	var out ReleaseOutput
@@ -44,20 +37,17 @@ func CallRelease(ctx workflow.Context, in ReleaseInput, opts ...workflow.Activit
 	return out, err
 }
 
-var _ activity.Caller[ReleaseInput, ReleaseOutput] = CallRelease
-
-// FuncRelease 绑定参数，返回调度 activity warehouse.release 的函数。
 func FuncRelease(ctx workflow.Context, in ReleaseInput, opts ...workflow.ActivityOptions) func() (ReleaseOutput, error) {
 	return func() (ReleaseOutput, error) { return CallRelease(ctx, in, opts...) }
 }
 
-// CallReserve 调度 activity warehouse.reserve（queue warehouse）。
-// 稳定 marker：ReserveRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 warehouse.reserve，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ReserveRemoteActivity(_ context.Context, _ ReserveInput) (ReserveOutput, error) {
-	panic("activity marker ReserveRemoteActivity is bound by symbol only")
+func ReleaseRemoteActivity(_ context.Context, _ ReleaseInput) (ReleaseOutput, error) {
+	panic("activity marker ReleaseRemoteActivity is bound by symbol only")
 }
+
+// ======================== Reserve ========================
+
+var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
 	var out ReserveOutput
@@ -65,20 +55,17 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 	return out, err
 }
 
-var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
-
-// FuncReserve 绑定参数，返回调度 activity warehouse.reserve 的函数。
 func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
 	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
 }
 
-// CallShip 调度 activity warehouse.ship（queue warehouse）。
-// 稳定 marker：ShipRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 warehouse.ship，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ShipRemoteActivity(_ context.Context, _ ShipInput) (ShipOutput, error) {
-	panic("activity marker ShipRemoteActivity is bound by symbol only")
+func ReserveRemoteActivity(_ context.Context, _ ReserveInput) (ReserveOutput, error) {
+	panic("activity marker ReserveRemoteActivity is bound by symbol only")
 }
+
+// ======================== Ship ========================
+
+var _ activity.Caller[ShipInput, ShipOutput] = CallShip
 
 func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) (ShipOutput, error) {
 	var out ShipOutput
@@ -86,9 +73,10 @@ func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 	return out, err
 }
 
-var _ activity.Caller[ShipInput, ShipOutput] = CallShip
-
-// FuncShip 绑定参数，返回调度 activity warehouse.ship 的函数。
 func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
 	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
+}
+
+func ShipRemoteActivity(_ context.Context, _ ShipInput) (ShipOutput, error) {
+	panic("activity marker ShipRemoteActivity is bound by symbol only")
 }

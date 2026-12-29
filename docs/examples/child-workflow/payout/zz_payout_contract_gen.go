@@ -3,15 +3,27 @@
 package payout
 
 import (
+	"embed"
+
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ExecutePayoutChild 启动子 Workflow payout 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "payout", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Payout ========================
+
+var _ func(workflow.Context, PayoutInput) (PayoutOutput, error) = Payout
+
 func ExecutePayoutChild(ctx workflow.Context, in PayoutInput, opts ...workflow.ChildWorkflowOptions) (PayoutOutput, error) {
 	var out PayoutOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "payout", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, PayoutInput) (PayoutOutput, error) = Payout
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}

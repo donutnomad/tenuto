@@ -9,13 +9,9 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallCharge 调度 activity ledger.charge（queue ledger）。
-// 稳定 marker：ChargeRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 ledger.charge，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ChargeRemoteActivity(_ context.Context, _ ChargeInput) (ChargeOutput, error) {
-	panic("activity marker ChargeRemoteActivity is bound by symbol only")
-}
+// ======================== Charge ========================
+
+var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
 
 func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) (ChargeOutput, error) {
 	var out ChargeOutput
@@ -23,20 +19,17 @@ func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 	return out, err
 }
 
-var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
-
-// FuncCharge 绑定参数，返回调度 activity ledger.charge 的函数。
 func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
 	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
 }
 
-// CallCheck 调度 activity inventory.check（queue inventory）。
-// 稳定 marker：CheckStockRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 inventory.check，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func CheckStockRemoteActivity(_ context.Context, _ CheckStockInput) (CheckStockOutput, error) {
-	panic("activity marker CheckStockRemoteActivity is bound by symbol only")
+func ChargeRemoteActivity(_ context.Context, _ ChargeInput) (ChargeOutput, error) {
+	panic("activity marker ChargeRemoteActivity is bound by symbol only")
 }
+
+// ======================== Check ========================
+
+var _ activity.Caller[CheckStockInput, CheckStockOutput] = CallCheck
 
 func CallCheck(ctx workflow.Context, in CheckStockInput, opts ...workflow.ActivityOptions) (CheckStockOutput, error) {
 	var out CheckStockOutput
@@ -44,20 +37,17 @@ func CallCheck(ctx workflow.Context, in CheckStockInput, opts ...workflow.Activi
 	return out, err
 }
 
-var _ activity.Caller[CheckStockInput, CheckStockOutput] = CallCheck
-
-// FuncCheck 绑定参数，返回调度 activity inventory.check 的函数。
 func FuncCheck(ctx workflow.Context, in CheckStockInput, opts ...workflow.ActivityOptions) func() (CheckStockOutput, error) {
 	return func() (CheckStockOutput, error) { return CallCheck(ctx, in, opts...) }
 }
 
-// CallHold 调度 activity inventory.hold（queue inventory）。
-// 稳定 marker：HoldStockRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 inventory.hold，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func HoldStockRemoteActivity(_ context.Context, _ HoldStockInput) (HoldStockOutput, error) {
-	panic("activity marker HoldStockRemoteActivity is bound by symbol only")
+func CheckStockRemoteActivity(_ context.Context, _ CheckStockInput) (CheckStockOutput, error) {
+	panic("activity marker CheckStockRemoteActivity is bound by symbol only")
 }
+
+// ======================== Hold ========================
+
+var _ activity.Caller[HoldStockInput, HoldStockOutput] = CallHold
 
 func CallHold(ctx workflow.Context, in HoldStockInput, opts ...workflow.ActivityOptions) (HoldStockOutput, error) {
 	var out HoldStockOutput
@@ -65,20 +55,17 @@ func CallHold(ctx workflow.Context, in HoldStockInput, opts ...workflow.Activity
 	return out, err
 }
 
-var _ activity.Caller[HoldStockInput, HoldStockOutput] = CallHold
-
-// FuncHold 绑定参数，返回调度 activity inventory.hold 的函数。
 func FuncHold(ctx workflow.Context, in HoldStockInput, opts ...workflow.ActivityOptions) func() (HoldStockOutput, error) {
 	return func() (HoldStockOutput, error) { return CallHold(ctx, in, opts...) }
 }
 
-// CallRelease 调度 activity inventory.release（queue inventory）。
-// 稳定 marker：ReleaseHoldRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 inventory.release，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ReleaseHoldRemoteActivity(_ context.Context, _ ReleaseHoldInput) (ReleaseHoldOutput, error) {
-	panic("activity marker ReleaseHoldRemoteActivity is bound by symbol only")
+func HoldStockRemoteActivity(_ context.Context, _ HoldStockInput) (HoldStockOutput, error) {
+	panic("activity marker HoldStockRemoteActivity is bound by symbol only")
 }
+
+// ======================== Release ========================
+
+var _ activity.Caller[ReleaseHoldInput, ReleaseHoldOutput] = CallRelease
 
 func CallRelease(ctx workflow.Context, in ReleaseHoldInput, opts ...workflow.ActivityOptions) (ReleaseHoldOutput, error) {
 	var out ReleaseHoldOutput
@@ -86,20 +73,17 @@ func CallRelease(ctx workflow.Context, in ReleaseHoldInput, opts ...workflow.Act
 	return out, err
 }
 
-var _ activity.Caller[ReleaseHoldInput, ReleaseHoldOutput] = CallRelease
-
-// FuncRelease 绑定参数，返回调度 activity inventory.release 的函数。
 func FuncRelease(ctx workflow.Context, in ReleaseHoldInput, opts ...workflow.ActivityOptions) func() (ReleaseHoldOutput, error) {
 	return func() (ReleaseHoldOutput, error) { return CallRelease(ctx, in, opts...) }
 }
 
-// CallReview 调度 activity risk.review（queue ledger）。
-// 稳定 marker：RiskReviewRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 risk.review，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func RiskReviewRemoteActivity(_ context.Context, _ RiskReviewInput) (RiskReviewOutput, error) {
-	panic("activity marker RiskReviewRemoteActivity is bound by symbol only")
+func ReleaseHoldRemoteActivity(_ context.Context, _ ReleaseHoldInput) (ReleaseHoldOutput, error) {
+	panic("activity marker ReleaseHoldRemoteActivity is bound by symbol only")
 }
+
+// ======================== Review ========================
+
+var _ activity.Caller[RiskReviewInput, RiskReviewOutput] = CallReview
 
 func CallReview(ctx workflow.Context, in RiskReviewInput, opts ...workflow.ActivityOptions) (RiskReviewOutput, error) {
 	var out RiskReviewOutput
@@ -107,20 +91,17 @@ func CallReview(ctx workflow.Context, in RiskReviewInput, opts ...workflow.Activ
 	return out, err
 }
 
-var _ activity.Caller[RiskReviewInput, RiskReviewOutput] = CallReview
-
-// FuncReview 绑定参数，返回调度 activity risk.review 的函数。
 func FuncReview(ctx workflow.Context, in RiskReviewInput, opts ...workflow.ActivityOptions) func() (RiskReviewOutput, error) {
 	return func() (RiskReviewOutput, error) { return CallReview(ctx, in, opts...) }
 }
 
-// CallSettle 调度 activity ledger.settle（queue ledger）。
-// 稳定 marker：SettleRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 ledger.settle，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func SettleRemoteActivity(_ context.Context, _ SettleInput) (SettleOutput, error) {
-	panic("activity marker SettleRemoteActivity is bound by symbol only")
+func RiskReviewRemoteActivity(_ context.Context, _ RiskReviewInput) (RiskReviewOutput, error) {
+	panic("activity marker RiskReviewRemoteActivity is bound by symbol only")
 }
+
+// ======================== Settle ========================
+
+var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
 
 func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) (SettleOutput, error) {
 	var out SettleOutput
@@ -128,9 +109,10 @@ func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityO
 	return out, err
 }
 
-var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
-
-// FuncSettle 绑定参数，返回调度 activity ledger.settle 的函数。
 func FuncSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) func() (SettleOutput, error) {
 	return func() (SettleOutput, error) { return CallSettle(ctx, in, opts...) }
+}
+
+func SettleRemoteActivity(_ context.Context, _ SettleInput) (SettleOutput, error) {
+	panic("activity marker SettleRemoteActivity is bound by symbol only")
 }

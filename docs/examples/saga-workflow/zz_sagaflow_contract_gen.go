@@ -3,99 +3,100 @@
 package sagaflow
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallChargePayment 调度 activity saga.charge-payment（queue saga）。
+// ======================== ChargePayment ========================
+
+var _ activity.Caller[ChargePaymentInput, ChargePaymentOutput] = CallChargePayment
+var _ activity.Handler[ChargePaymentInput, ChargePaymentOutput] = ChargePayment
+
 func CallChargePayment(ctx workflow.Context, in ChargePaymentInput, opts ...workflow.ActivityOptions) (ChargePaymentOutput, error) {
 	var out ChargePaymentOutput
 	err := workflow.ExecuteActivity(ctx, ChargePayment, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ChargePaymentInput, ChargePaymentOutput] = CallChargePayment
-var _ activity.Handler[ChargePaymentInput, ChargePaymentOutput] = ChargePayment
-
-// FuncChargePayment 绑定参数，返回调度 activity saga.charge-payment 的函数。
 func FuncChargePayment(ctx workflow.Context, in ChargePaymentInput, opts ...workflow.ActivityOptions) func() (ChargePaymentOutput, error) {
 	return func() (ChargePaymentOutput, error) { return CallChargePayment(ctx, in, opts...) }
 }
 
-// CallCreateShipment 调度 activity saga.create-shipment（queue saga）。
+// ======================== CreateShipment ========================
+
+var _ activity.Caller[CreateShipmentInput, CreateShipmentOutput] = CallCreateShipment
+var _ activity.Handler[CreateShipmentInput, CreateShipmentOutput] = CreateShipment
+
 func CallCreateShipment(ctx workflow.Context, in CreateShipmentInput, opts ...workflow.ActivityOptions) (CreateShipmentOutput, error) {
 	var out CreateShipmentOutput
 	err := workflow.ExecuteActivity(ctx, CreateShipment, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[CreateShipmentInput, CreateShipmentOutput] = CallCreateShipment
-var _ activity.Handler[CreateShipmentInput, CreateShipmentOutput] = CreateShipment
-
-// FuncCreateShipment 绑定参数，返回调度 activity saga.create-shipment 的函数。
 func FuncCreateShipment(ctx workflow.Context, in CreateShipmentInput, opts ...workflow.ActivityOptions) func() (CreateShipmentOutput, error) {
 	return func() (CreateShipmentOutput, error) { return CallCreateShipment(ctx, in, opts...) }
 }
 
-// CallRefundPayment 调度 activity saga.refund-payment（queue saga）。
+// ======================== RefundPayment ========================
+
+var _ activity.Caller[RefundPaymentInput, RefundPaymentOutput] = CallRefundPayment
+var _ activity.Handler[RefundPaymentInput, RefundPaymentOutput] = RefundPayment
+
 func CallRefundPayment(ctx workflow.Context, in RefundPaymentInput, opts ...workflow.ActivityOptions) (RefundPaymentOutput, error) {
 	var out RefundPaymentOutput
 	err := workflow.ExecuteActivity(ctx, RefundPayment, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[RefundPaymentInput, RefundPaymentOutput] = CallRefundPayment
-var _ activity.Handler[RefundPaymentInput, RefundPaymentOutput] = RefundPayment
-
-// FuncRefundPayment 绑定参数，返回调度 activity saga.refund-payment 的函数。
 func FuncRefundPayment(ctx workflow.Context, in RefundPaymentInput, opts ...workflow.ActivityOptions) func() (RefundPaymentOutput, error) {
 	return func() (RefundPaymentOutput, error) { return CallRefundPayment(ctx, in, opts...) }
 }
 
-// CallReleaseInventory 调度 activity saga.release-inventory（queue saga）。
+// ======================== ReleaseInventory ========================
+
+var _ activity.Caller[ReleaseInventoryInput, ReleaseInventoryOutput] = CallReleaseInventory
+var _ activity.Handler[ReleaseInventoryInput, ReleaseInventoryOutput] = ReleaseInventory
+
 func CallReleaseInventory(ctx workflow.Context, in ReleaseInventoryInput, opts ...workflow.ActivityOptions) (ReleaseInventoryOutput, error) {
 	var out ReleaseInventoryOutput
 	err := workflow.ExecuteActivity(ctx, ReleaseInventory, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ReleaseInventoryInput, ReleaseInventoryOutput] = CallReleaseInventory
-var _ activity.Handler[ReleaseInventoryInput, ReleaseInventoryOutput] = ReleaseInventory
-
-// FuncReleaseInventory 绑定参数，返回调度 activity saga.release-inventory 的函数。
 func FuncReleaseInventory(ctx workflow.Context, in ReleaseInventoryInput, opts ...workflow.ActivityOptions) func() (ReleaseInventoryOutput, error) {
 	return func() (ReleaseInventoryOutput, error) { return CallReleaseInventory(ctx, in, opts...) }
 }
 
-// CallReserveInventory 调度 activity saga.reserve-inventory（queue saga）。
+// ======================== ReserveInventory ========================
+
+var _ activity.Caller[ReserveInventoryInput, ReserveInventoryOutput] = CallReserveInventory
+var _ activity.Handler[ReserveInventoryInput, ReserveInventoryOutput] = ReserveInventory
+
 func CallReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts ...workflow.ActivityOptions) (ReserveInventoryOutput, error) {
 	var out ReserveInventoryOutput
 	err := workflow.ExecuteActivity(ctx, ReserveInventory, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ReserveInventoryInput, ReserveInventoryOutput] = CallReserveInventory
-var _ activity.Handler[ReserveInventoryInput, ReserveInventoryOutput] = ReserveInventory
-
-// FuncReserveInventory 绑定参数，返回调度 activity saga.reserve-inventory 的函数。
 func FuncReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts ...workflow.ActivityOptions) func() (ReserveInventoryOutput, error) {
 	return func() (ReserveInventoryOutput, error) { return CallReserveInventory(ctx, in, opts...) }
 }
 
-// ExecuteSagaOrderChild 启动子 Workflow saga-order 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "saga-order", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow PlaceOrder ========================
+
+var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
+
 func ExecuteSagaOrderChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {
 	var out OrderOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "saga-order", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "saga", "saga.charge-payment", ChargePayment); err != nil {
 		return err
@@ -113,4 +114,13 @@ func RegisterActivities(registry *activity.Registry) error {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

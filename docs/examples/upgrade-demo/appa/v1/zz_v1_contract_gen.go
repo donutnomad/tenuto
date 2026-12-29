@@ -3,99 +3,100 @@
 package v1
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallInspect 调度 activity fulfillment.inspect（queue fulfillment）。
+// ======================== Inspect ========================
+
+var _ activity.Caller[InspectInput, InspectOutput] = CallInspect
+var _ activity.Handler[InspectInput, InspectOutput] = Inspect
+
 func CallInspect(ctx workflow.Context, in InspectInput, opts ...workflow.ActivityOptions) (InspectOutput, error) {
 	var out InspectOutput
 	err := workflow.ExecuteActivity(ctx, Inspect, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[InspectInput, InspectOutput] = CallInspect
-var _ activity.Handler[InspectInput, InspectOutput] = Inspect
-
-// FuncInspect 绑定参数，返回调度 activity fulfillment.inspect 的函数。
 func FuncInspect(ctx workflow.Context, in InspectInput, opts ...workflow.ActivityOptions) func() (InspectOutput, error) {
 	return func() (InspectOutput, error) { return CallInspect(ctx, in, opts...) }
 }
 
-// CallQuote 调度 activity fulfillment.quote（queue fulfillment）。
+// ======================== Quote ========================
+
+var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
+var _ activity.Handler[QuoteInput, QuoteOutput] = Quote
+
 func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) (QuoteOutput, error) {
 	var out QuoteOutput
 	err := workflow.ExecuteActivity(ctx, Quote, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
-var _ activity.Handler[QuoteInput, QuoteOutput] = Quote
-
-// FuncQuote 绑定参数，返回调度 activity fulfillment.quote 的函数。
 func FuncQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) func() (QuoteOutput, error) {
 	return func() (QuoteOutput, error) { return CallQuote(ctx, in, opts...) }
 }
 
-// CallReserve 调度 activity fulfillment.reserve（queue fulfillment）。
+// ======================== Reserve ========================
+
+var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
+var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
+
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
 	var out ReserveOutput
 	err := workflow.ExecuteActivity(ctx, Reserve, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
-var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
-
-// FuncReserve 绑定参数，返回调度 activity fulfillment.reserve 的函数。
 func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
 	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
 }
 
-// CallRestock 调度 activity fulfillment.restock（queue fulfillment）。
+// ======================== Restock ========================
+
+var _ activity.Caller[RestockInput, RestockOutput] = CallRestock
+var _ activity.Handler[RestockInput, RestockOutput] = Restock
+
 func CallRestock(ctx workflow.Context, in RestockInput, opts ...workflow.ActivityOptions) (RestockOutput, error) {
 	var out RestockOutput
 	err := workflow.ExecuteActivity(ctx, Restock, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[RestockInput, RestockOutput] = CallRestock
-var _ activity.Handler[RestockInput, RestockOutput] = Restock
-
-// FuncRestock 绑定参数，返回调度 activity fulfillment.restock 的函数。
 func FuncRestock(ctx workflow.Context, in RestockInput, opts ...workflow.ActivityOptions) func() (RestockOutput, error) {
 	return func() (RestockOutput, error) { return CallRestock(ctx, in, opts...) }
 }
 
-// CallShip 调度 activity fulfillment.ship（queue fulfillment）。
+// ======================== Ship ========================
+
+var _ activity.Caller[ShipInput, ShipOutput] = CallShip
+var _ activity.Handler[ShipInput, ShipOutput] = Ship
+
 func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) (ShipOutput, error) {
 	var out ShipOutput
 	err := workflow.ExecuteActivity(ctx, Ship, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ShipInput, ShipOutput] = CallShip
-var _ activity.Handler[ShipInput, ShipOutput] = Ship
-
-// FuncShip 绑定参数，返回调度 activity fulfillment.ship 的函数。
 func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
 	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
 }
 
-// ExecuteReturnFlowChild 启动子 Workflow return-flow 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "return-flow", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow ReturnFlow ========================
+
+var _ func(workflow.Context, ReturnInput) (ReturnOutput, error) = ReturnFlow
+
 func ExecuteReturnFlowChild(ctx workflow.Context, in ReturnInput, opts ...workflow.ChildWorkflowOptions) (ReturnOutput, error) {
 	var out ReturnOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "return-flow", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, ReturnInput) (ReturnOutput, error) = ReturnFlow
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "fulfillment", "fulfillment.inspect", Inspect); err != nil {
 		return err
@@ -113,4 +114,13 @@ func RegisterActivities(registry *activity.Registry) error {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

@@ -3,42 +3,52 @@
 package order
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallCompute 调度 activity cluster.compute（queue cluster）。
+// ======================== Compute ========================
+
+var _ activity.Caller[ComputeInput, ComputeOutput] = CallCompute
+var _ activity.Handler[ComputeInput, ComputeOutput] = Compute
+
 func CallCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.ActivityOptions) (ComputeOutput, error) {
 	var out ComputeOutput
 	err := workflow.ExecuteActivity(ctx, Compute, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ComputeInput, ComputeOutput] = CallCompute
-var _ activity.Handler[ComputeInput, ComputeOutput] = Compute
-
-// FuncCompute 绑定参数，返回调度 activity cluster.compute 的函数。
 func FuncCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.ActivityOptions) func() (ComputeOutput, error) {
 	return func() (ComputeOutput, error) { return CallCompute(ctx, in, opts...) }
 }
 
-// ExecuteClusterOrderChild 启动子 Workflow cluster-order 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "cluster-order", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Order ========================
+
+var _ func(workflow.Context, Input) (Output, error) = Order
+
 func ExecuteClusterOrderChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {
 	var out Output
 	err := workflow.ExecuteChildWorkflow(ctx, "cluster-order", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, Input) (Output, error) = Order
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "cluster.compute", Compute); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

@@ -4,33 +4,31 @@ package v2
 
 import (
 	"context"
+	"embed"
 
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallPrice 调度 activity orders.price（queue orders）。
+// ======================== Price ========================
+
+var _ activity.Caller[PriceInput, PriceOutput] = CallPrice
+var _ activity.Handler[PriceInput, PriceOutput] = Price
+
 func CallPrice(ctx workflow.Context, in PriceInput, opts ...workflow.ActivityOptions) (PriceOutput, error) {
 	var out PriceOutput
 	err := workflow.ExecuteActivity(ctx, Price, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[PriceInput, PriceOutput] = CallPrice
-var _ activity.Handler[PriceInput, PriceOutput] = Price
-
-// FuncPrice 绑定参数，返回调度 activity orders.price 的函数。
 func FuncPrice(ctx workflow.Context, in PriceInput, opts ...workflow.ActivityOptions) func() (PriceOutput, error) {
 	return func() (PriceOutput, error) { return CallPrice(ctx, in, opts...) }
 }
 
-// CallQuote 调度 activity fulfillment.quote（queue fulfillment）。
-// 稳定 marker：QuoteRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 fulfillment.quote，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func QuoteRemoteActivity(_ context.Context, _ QuoteInput) (QuoteOutput, error) {
-	panic("activity marker QuoteRemoteActivity is bound by symbol only")
-}
+// ======================== Quote ========================
+
+var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
 
 func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) (QuoteOutput, error) {
 	var out QuoteOutput
@@ -38,20 +36,17 @@ func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOpt
 	return out, err
 }
 
-var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
-
-// FuncQuote 绑定参数，返回调度 activity fulfillment.quote 的函数。
 func FuncQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) func() (QuoteOutput, error) {
 	return func() (QuoteOutput, error) { return CallQuote(ctx, in, opts...) }
 }
 
-// CallQuoteTaxed 调度 activity fulfillment.quote-taxed（queue fulfillment）。
-// 稳定 marker：QuoteTaxedRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 fulfillment.quote-taxed，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func QuoteTaxedRemoteActivity(_ context.Context, _ QuoteInput) (QuoteOutput, error) {
-	panic("activity marker QuoteTaxedRemoteActivity is bound by symbol only")
+func QuoteRemoteActivity(_ context.Context, _ QuoteInput) (QuoteOutput, error) {
+	panic("activity marker QuoteRemoteActivity is bound by symbol only")
 }
+
+// ======================== QuoteTaxed ========================
+
+var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuoteTaxed
 
 func CallQuoteTaxed(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) (QuoteOutput, error) {
 	var out QuoteOutput
@@ -59,20 +54,17 @@ func CallQuoteTaxed(ctx workflow.Context, in QuoteInput, opts ...workflow.Activi
 	return out, err
 }
 
-var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuoteTaxed
-
-// FuncQuoteTaxed 绑定参数，返回调度 activity fulfillment.quote-taxed 的函数。
 func FuncQuoteTaxed(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) func() (QuoteOutput, error) {
 	return func() (QuoteOutput, error) { return CallQuoteTaxed(ctx, in, opts...) }
 }
 
-// CallReserve 调度 activity fulfillment.reserve（queue fulfillment）。
-// 稳定 marker：ReserveRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 fulfillment.reserve，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ReserveRemoteActivity(_ context.Context, _ ReserveInput) (ReserveOutput, error) {
-	panic("activity marker ReserveRemoteActivity is bound by symbol only")
+func QuoteTaxedRemoteActivity(_ context.Context, _ QuoteInput) (QuoteOutput, error) {
+	panic("activity marker QuoteTaxedRemoteActivity is bound by symbol only")
 }
+
+// ======================== Reserve ========================
+
+var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
 	var out ReserveOutput
@@ -80,20 +72,17 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 	return out, err
 }
 
-var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
-
-// FuncReserve 绑定参数，返回调度 activity fulfillment.reserve 的函数。
 func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
 	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
 }
 
-// CallShip 调度 activity fulfillment.ship（queue fulfillment）。
-// 稳定 marker：ShipRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 fulfillment.ship，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ShipRemoteActivity(_ context.Context, _ ShipInput) (ShipOutput, error) {
-	panic("activity marker ShipRemoteActivity is bound by symbol only")
+func ReserveRemoteActivity(_ context.Context, _ ReserveInput) (ReserveOutput, error) {
+	panic("activity marker ReserveRemoteActivity is bound by symbol only")
 }
+
+// ======================== Ship ========================
+
+var _ activity.Caller[ShipInput, ShipOutput] = CallShip
 
 func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) (ShipOutput, error) {
 	var out ShipOutput
@@ -101,20 +90,17 @@ func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 	return out, err
 }
 
-var _ activity.Caller[ShipInput, ShipOutput] = CallShip
-
-// FuncShip 绑定参数，返回调度 activity fulfillment.ship 的函数。
 func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
 	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
 }
 
-// CallShipV2 调度 activity fulfillment.ship-v2（queue fulfillment）。
-// 稳定 marker：ShipV2RemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 fulfillment.ship-v2，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func ShipV2RemoteActivity(_ context.Context, _ ShipV2Input) (ShipV2Output, error) {
-	panic("activity marker ShipV2RemoteActivity is bound by symbol only")
+func ShipRemoteActivity(_ context.Context, _ ShipInput) (ShipOutput, error) {
+	panic("activity marker ShipRemoteActivity is bound by symbol only")
 }
+
+// ======================== ShipV2 ========================
+
+var _ activity.Caller[ShipV2Input, ShipV2Output] = CallShipV2
 
 func CallShipV2(ctx workflow.Context, in ShipV2Input, opts ...workflow.ActivityOptions) (ShipV2Output, error) {
 	var out ShipV2Output
@@ -122,30 +108,38 @@ func CallShipV2(ctx workflow.Context, in ShipV2Input, opts ...workflow.ActivityO
 	return out, err
 }
 
-var _ activity.Caller[ShipV2Input, ShipV2Output] = CallShipV2
-
-// FuncShipV2 绑定参数，返回调度 activity fulfillment.ship-v2 的函数。
 func FuncShipV2(ctx workflow.Context, in ShipV2Input, opts ...workflow.ActivityOptions) func() (ShipV2Output, error) {
 	return func() (ShipV2Output, error) { return CallShipV2(ctx, in, opts...) }
 }
 
-// ExecuteOrderFlowChild 启动子 Workflow order-flow 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)。
+func ShipV2RemoteActivity(_ context.Context, _ ShipV2Input) (ShipV2Output, error) {
+	panic("activity marker ShipV2RemoteActivity is bound by symbol only")
+}
+
+// ======================== 子 Workflow OrderFlow ========================
+
+var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
+
 func ExecuteOrderFlowChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {
 	var out OrderOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "orders", "orders.price", Price); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

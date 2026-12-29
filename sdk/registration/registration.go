@@ -1,6 +1,6 @@
 // Package registration 携带随二进制发布的 Workflow 定义，并在 Worker 启动时登记。
 //
-// 生成器在 Workflow 源码包里写出 zz_<pkg>_artifacts_gen.go，把同目录的产物 JSON embed 进二进制；作者把生成的
+// 生成器在 Workflow 源码包里写出 zz_<pkg>_contract_gen.go，把同目录的产物 JSON embed 进二进制；作者把生成的
 // WorkflowDefinition()（包里多条 Workflow 时是 WorkflowDefinitions()）放进 worker.Options.Workflows（sdk/worker）。
 // 运行期不需要源码目录，也不需要磁盘上的 JSON。
 package registration

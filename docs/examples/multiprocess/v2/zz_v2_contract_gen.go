@@ -3,42 +3,52 @@
 package v2
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallFinalize 调度 activity orders.finalize（queue orders）。
+// ======================== Finalize ========================
+
+var _ activity.Caller[FinalizeInput, FinalizeOutput] = CallFinalize
+var _ activity.Handler[FinalizeInput, FinalizeOutput] = Finalize
+
 func CallFinalize(ctx workflow.Context, in FinalizeInput, opts ...workflow.ActivityOptions) (FinalizeOutput, error) {
 	var out FinalizeOutput
 	err := workflow.ExecuteActivity(ctx, Finalize, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[FinalizeInput, FinalizeOutput] = CallFinalize
-var _ activity.Handler[FinalizeInput, FinalizeOutput] = Finalize
-
-// FuncFinalize 绑定参数，返回调度 activity orders.finalize 的函数。
 func FuncFinalize(ctx workflow.Context, in FinalizeInput, opts ...workflow.ActivityOptions) func() (FinalizeOutput, error) {
 	return func() (FinalizeOutput, error) { return CallFinalize(ctx, in, opts...) }
 }
 
-// ExecuteOrderFlowChild 启动子 Workflow order-flow 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow OrderFlow ========================
+
+var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
+
 func ExecuteOrderFlowChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {
 	var out OrderOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "orders", "orders.finalize", Finalize); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

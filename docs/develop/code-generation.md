@@ -157,11 +157,25 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild` 与签名断言 |
-| `zz_<pkg>_artifacts_gen.go` | 把产物 embed 进二进制，导出 `WorkflowDefinition()`；多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
+| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
 | `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
-只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`。只含 `@Workflow` 的包也有 `zz_<pkg>_contract_gen.go`，里面只有子 Workflow 桥。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
+只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`。只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
+
+`zz_<pkg>_contract_gen.go` 按组排列，每组前有一行分隔，写明桥的名字和真正的实现：
+
+```go
+// ======================== PrepareAdd: (*Service).PrepareAdd ========================
+
+var _ activity.Caller[AddInput, approvalflow.PrepareOutput] = CallPrepareAdd
+var _ func(*Service, context.Context, AddInput) (approvalflow.PrepareOutput, error) = (*Service).PrepareAdd
+
+func CallPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.PrepareOutput, error) { ... }
+
+func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) { ... }
+```
+
+各个 Activity 之后依次是子 Workflow 桥、登记函数、Workflow 定义。v1.2.8 及更早的生成器把 Workflow 定义单独写在 `zz_<pkg>_artifacts_gen.go`，重新生成时它并入 `zz_<pkg>_contract_gen.go`，旧文件自动删除。
 
 ### 一个包多个 Workflow
 
@@ -179,7 +193,7 @@ worker.Options{Workflows: append(riskscreens.WorkflowDefinitions(), addressbooks
 - 每个 Workflow 有自己的内容版本，只取决于它用到的代码。
 - 任何一条生成失败时，整个包保留上次的产物。
 - 同包两条 `@Workflow` 的 `type` 相同、函数名只差大小写、一个直接调用另一个时报错；启动另一个 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)。
-- 在一条与多条之间切换时，生成器删除过期产物（以上次的 `zz_<pkg>_artifacts_gen.go` 记录的文件为准）。
+- 在一条与多条之间切换时，生成器删除过期产物（以上次的 `zz_<pkg>_contract_gen.go` 里 `//go:embed` 记录的文件为准）。
 - Server 按目录登记（[`WORKFLOW_ARTIFACTS`](/reference/configuration)）识别两种文件名；v1.2.8 的 Server 按目录登记只识别 `workflow.json`。Worker 启动登记适用于任何版本的 Server。
 
 ### 压缩产物
@@ -252,13 +266,13 @@ return approvalflow.Run(ctx, in.Order,
 func Transfer(ctx workflow.Context, in TransferInput) (TransferOutput, error)
 
 // 生成：
+var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
+
 func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workflow.ChildWorkflowOptions) (TransferOutput, error) {
     var out TransferOutput
     err := workflow.ExecuteChildWorkflow(ctx, "custodian.transfer", in, opts...).Get(ctx, &out)
     return out, err
 }
-
-var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 ```
 
 - 桥名是 `Execute` + Workflow Type 派生的名字 + `Child`，派生规则与 Activity 桥名相同（去掉末尾版本段，取最后一段转成驼峰）：`custodian.transfer` → `ExecuteTransferChild`，`custodian.risk-screen` → `ExecuteRiskScreenChild`，`orders.v2` → `ExecuteOrdersChild`。前缀与 Activity 桥的 `Call` 不同，同包的两类桥不冲突。
@@ -266,7 +280,7 @@ var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 - 签名断言让 Workflow 函数签名与桥的漂移在 Go 编译期暴露。
 - 输入输出类型来自其他包（`dto.Out`）时，桥文件按那个包的真实包名导入它：目录名与包名不同（`go-dto/` 里的 `package dto`、以 `/v2` 结尾的模块根）也一样。
 - 包里已经声明了同名的包级标识符（例如 v1.1.0 之前自己写的 `ExecuteTransferChild` helper）时不生成这个桥，生成器在 stderr 打出 `warning: ... 不生成子 Workflow 桥 ...`，其余产物照常生成。调用这个名字的代码调用的是自己的函数，按普通 Go 处理；要用生成的桥就把自己的声明改名。
-- 桥文件里的导入名不冲突：类型引用的包与 SDK 的 `context`、`activity`、`workflow` 同名（例如自己名为 `activity` 的 DTO 包），或与本包的包级声明同名时，SDK 的导入改用 `stdcontext`、`tenutoactivity`、`tenutoworkflow`；两个类型包同名时后一个加数字后缀。没有冲突时桥文件不变。
+- 桥文件里的导入名不冲突：类型引用的包与 `context`、`embed` 或 SDK 的 `activity`、`workflow`、`registration` 同名（例如自己名为 `activity` 的 DTO 包），或与本包的包级声明同名时，后者改用 `stdcontext`、`stdembed`、`tenutoactivity`、`tenutoworkflow`、`tenutoregistration`；两个类型包同名时后一个加数字后缀。
 
 父 Workflow 调用桥的写法与 Activity 桥相同（`out, err := ...`、`out, err = ...`、`return ...`、`if _, err := ...; err != nil`，协程闭包里同样可用），第三个参数起是可选的 `workflow.ChildWorkflowOptions`。生成器在翻译前把调用改写成 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`：
 

@@ -131,32 +131,31 @@ make build-example    # 先生成再构建示例二进制
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild` 与签名断言 |
-| `zz_<pkg>_artifacts_gen.go` | embed 产物，导出 `WorkflowDefinition() registration.Definition`；多条时 `WorkflowDefinitions() []registration.Definition` |
+| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
 | `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
-只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`；只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
+只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`；只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥与 Workflow 定义。每组前有一行 `// ======================== PrepareAdd: (*Service).PrepareAdd ========================`，写明桥名 X 与真正的实现，下面先是签名断言，再是 `CallX`、`FuncX`；v1.2.8 及更早单独生成的 `zz_<pkg>_artifacts_gen.go` 在重新生成时并入并删除。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
 
 ### 一个包多个 Workflow
 
 - 一条：`workflow.json`、`WorkflowDefinition()`。多条：包目录里每条一个 `workflow.<函数名>.json`，Worker 写 `Workflows: riskscreens.WorkflowDefinitions()`，与其他定义合并用 `append`。
 - 每个 Workflow 的内容版本只取决于它用到的代码；任何一条生成失败时整个包保留上次产物。
 - 拒绝：`type` 重复、函数名只差大小写、`@Workflow` 之间直接调用（用 `ExecuteXxxChild`）。
-- 一条与多条、`.json` 与 `.json.gz` 之间切换时，生成器删除上次 `zz_<pkg>_artifacts_gen.go` 记录的过期文件。
+- 一条与多条、`.json` 与 `.json.gz` 之间切换时，生成器删除上次 `zz_<pkg>_contract_gen.go` 里 `//go:embed` 记录的过期文件。
 - `-gzip`：产物压缩后 embed，Worker 加载时解压，内容版本不变。
 - Server 目录登记（`WORKFLOW_ARTIFACTS`）识别两种文件名及 `.gz`；v1.2.8 的 Server 目录登记只认 `workflow.json`。Worker 启动登记不需要升级 Server。
 
 生成的桥（来源：`docs/examples/startup-workflow/zz_startupflow_contract_gen.go`）：
 
 ```go
+var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
+var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
+
 func CallSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.ActivityOptions) (SayHelloOutput, error) {
     var out SayHelloOutput
     err := workflow.ExecuteActivity(ctx, SayHello, in, opts...).Get(ctx, &out)
     return out, err
 }
-
-var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
-var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
 
 func RegisterActivities(registry *activity.Registry) error {
     if err := activity.RegisterActivityOnQueue(registry, "startup", "startup.say-hello", SayHello); err != nil {
@@ -198,18 +197,18 @@ func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己包的 `zz_<pkg>_contract_gen.go` 里得到（来源：`docs/examples/child-workflow/transfer/zz_transfer_contract_gen.go`）：
 
 ```go
+var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
+
 func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workflow.ChildWorkflowOptions) (TransferOutput, error) {
     var out TransferOutput
     err := workflow.ExecuteChildWorkflow(ctx, "custodian.transfer", in, opts...).Get(ctx, &out)
     return out, err
 }
-
-var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 ```
 
 - 桥名 = `Execute` + Workflow Type 按 Activity 桥名规则派生的名字 + `Child`：`custodian.transfer` → `ExecuteTransferChild`，`custodian.risk-screen` → `ExecuteRiskScreenChild`。
 - 没有输入、只返回 `error` 或只返回数据的 Workflow、Type 派生不出标识符的 Workflow 不生成桥；用 `workflow.ExecuteChildWorkflow`。
-- 输入输出类型来自其他包时，桥文件按那个包的真实包名导入（目录名可以与包名不同，如 `go-dto/` 里的 `package dto`、`/v2` 模块根）。类型包或本包声明与 SDK 的 `context` / `activity` / `workflow` 同名时，桥文件给 SDK 导入换名（`stdcontext`、`tenutoactivity`、`tenutoworkflow`），两个类型包同名时后一个加数字后缀；没有冲突时桥文件不变。
+- 输入输出类型来自其他包时，桥文件按那个包的真实包名导入（目录名可以与包名不同，如 `go-dto/` 里的 `package dto`、`/v2` 模块根）。类型包或本包声明与 `context` / `embed` / `activity` / `workflow` / `registration` 同名时，桥文件给这些导入换名（`stdcontext`、`stdembed`、`tenutoactivity`、`tenutoworkflow`、`tenutoregistration`），两个类型包同名时后一个加数字后缀。
 - 包里已有同名的包级声明（自己写的 `ExecuteXxxChild` helper）时不生成这个桥，生成器在 stderr 打 `warning: ... 不生成子 Workflow 桥 ...`；调用这个名字的代码用的是自己的函数，要用桥就把自己的声明改名。
 - 父 Workflow 的调用形态与 `CallX` 相同（`out, err := ...`、`out, err = ...`、`return ...`、`if _, err := ...; err != nil`，协程闭包里也可以），生成器改写成 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`：Program、命令与 History 与手写这行相同，不进入 `activities`，不需要新 Server 或 Worker 能力。
 - 被调用包的定位：同包（递归）；同模块其他包（生成父 Workflow 时一并写出它的桥文件）；另一个 Go 模块（按 `go` 命令解析 `require` / `replace` 得到目录，只读它的 `@Workflow`，不写那个模块的文件，那个模块自己生成并发布桥）。只读取以 `alias.ExecuteXxxChild` 形式引用的包（`alias` 是导入别名或被导入包的真实包名）。输出类型在另一个包（契约包或只放类型的 DTO 包）时，父 Workflow 的文件要导入它，改写用这个文件里的导入名；没有导入时报出类型写法与包路径。

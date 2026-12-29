@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
 	"github.com/donutnomad/tenuto/sdk/registration"
@@ -65,31 +64,33 @@ func writeGzipIfChanged(path string, data []byte, stdout io.Writer) error {
 	return writeIfChanged(path, compressed.Bytes(), stdout)
 }
 
-// removeStaleArtifacts 删除上次生成记录过、本次不再产出的产物。记录是打包文件 record 的 //go:embed 行；
-// record 不存在或不是生成文件时保留全部文件。
-func removeStaleArtifacts(record string, current map[string]bool, stdout io.Writer) error {
-	source, err := os.ReadFile(record)
-	if os.IsNotExist(err) {
-		return nil
+// writeGenerated 写出一个生成文件，然后删除内容已并入它的旧文件。
+func writeGenerated(file sdkgen.GeneratedFile, stdout io.Writer) error {
+	if err := writeIfChanged(file.Path, file.Content, stdout); err != nil || file.Replaces == "" {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("读取 %s 失败: %w", record, err)
-	}
-	if !sdkgen.IsGeneratedSource(source) {
-		return nil
-	}
-	for line := range strings.Lines(string(source)) {
-		name, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:embed ")
-		if !ok || current[name] {
+	return removeFile(file.Replaces, stdout)
+}
+
+// removeStaleArtifacts 删除上次生成记录过、本次不再产出的产物。
+func removeStaleArtifacts(result sdkgen.PackageResult, current map[string]bool, stdout io.Writer) error {
+	for _, name := range sdkgen.EmbeddedArtifacts(result.Dir, result.PackageName) {
+		if current[name] {
 			continue
 		}
-		path := filepath.Join(filepath.Dir(record), name)
-		if err := os.Remove(path); os.IsNotExist(err) {
-			continue
-		} else if err != nil {
-			return fmt.Errorf("删除 %s 失败: %w", path, err)
+		if err := removeFile(filepath.Join(result.Dir, name), stdout); err != nil {
+			return err
 		}
-		fmt.Fprintf(stdout, "removed %s\n", path)
 	}
+	return nil
+}
+
+func removeFile(path string, stdout io.Writer) error {
+	if err := os.Remove(path); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("删除 %s 失败: %w", path, err)
+	}
+	fmt.Fprintf(stdout, "removed %s\n", path)
 	return nil
 }

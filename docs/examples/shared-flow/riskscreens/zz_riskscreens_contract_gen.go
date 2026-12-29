@@ -3,126 +3,127 @@
 package riskscreens
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 
 	approvalflow "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow"
 )
 
-// CallApproveCreate 调度 activity shared-flow.risk-screen.approve-create（queue 未声明，由 Worker 登记决定）。
+// ======================== ApproveCreate ========================
+
+var _ activity.Caller[CreateInput, approvalflow.StepOutput] = CallApproveCreate
+var _ activity.Handler[CreateInput, approvalflow.StepOutput] = ApproveCreate
+
 func CallApproveCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
 	err := workflow.ExecuteActivity(ctx, ApproveCreate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[CreateInput, approvalflow.StepOutput] = CallApproveCreate
-var _ activity.Handler[CreateInput, approvalflow.StepOutput] = ApproveCreate
-
-// FuncApproveCreate 绑定参数，返回调度 activity shared-flow.risk-screen.approve-create 的函数。
 func FuncApproveCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallApproveCreate(ctx, in, opts...) }
 }
 
-// CallApproveUpdate 调度 activity shared-flow.risk-screen.approve-update（queue 未声明，由 Worker 登记决定）。
+// ======================== ApproveUpdate ========================
+
+var _ activity.Caller[UpdateInput, approvalflow.StepOutput] = CallApproveUpdate
+var _ activity.Handler[UpdateInput, approvalflow.StepOutput] = ApproveUpdate
+
 func CallApproveUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
 	err := workflow.ExecuteActivity(ctx, ApproveUpdate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[UpdateInput, approvalflow.StepOutput] = CallApproveUpdate
-var _ activity.Handler[UpdateInput, approvalflow.StepOutput] = ApproveUpdate
-
-// FuncApproveUpdate 绑定参数，返回调度 activity shared-flow.risk-screen.approve-update 的函数。
 func FuncApproveUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallApproveUpdate(ctx, in, opts...) }
 }
 
-// CallPrepareCreate 调度 activity shared-flow.risk-screen.prepare-create（queue 未声明，由 Worker 登记决定）。
+// ======================== PrepareCreate ========================
+
+var _ activity.Caller[CreateInput, approvalflow.PrepareOutput] = CallPrepareCreate
+var _ activity.Handler[CreateInput, approvalflow.PrepareOutput] = PrepareCreate
+
 func CallPrepareCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) (approvalflow.PrepareOutput, error) {
 	var out approvalflow.PrepareOutput
 	err := workflow.ExecuteActivity(ctx, PrepareCreate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[CreateInput, approvalflow.PrepareOutput] = CallPrepareCreate
-var _ activity.Handler[CreateInput, approvalflow.PrepareOutput] = PrepareCreate
-
-// FuncPrepareCreate 绑定参数，返回调度 activity shared-flow.risk-screen.prepare-create 的函数。
 func FuncPrepareCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) {
 	return func() (approvalflow.PrepareOutput, error) { return CallPrepareCreate(ctx, in, opts...) }
 }
 
-// CallPrepareUpdate 调度 activity shared-flow.risk-screen.prepare-update（queue 未声明，由 Worker 登记决定）。
+// ======================== PrepareUpdate ========================
+
+var _ activity.Caller[UpdateInput, approvalflow.PrepareOutput] = CallPrepareUpdate
+var _ activity.Handler[UpdateInput, approvalflow.PrepareOutput] = PrepareUpdate
+
 func CallPrepareUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) (approvalflow.PrepareOutput, error) {
 	var out approvalflow.PrepareOutput
 	err := workflow.ExecuteActivity(ctx, PrepareUpdate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[UpdateInput, approvalflow.PrepareOutput] = CallPrepareUpdate
-var _ activity.Handler[UpdateInput, approvalflow.PrepareOutput] = PrepareUpdate
-
-// FuncPrepareUpdate 绑定参数，返回调度 activity shared-flow.risk-screen.prepare-update 的函数。
 func FuncPrepareUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) {
 	return func() (approvalflow.PrepareOutput, error) { return CallPrepareUpdate(ctx, in, opts...) }
 }
 
-// CallRejectCreate 调度 activity shared-flow.risk-screen.reject-create（queue 未声明，由 Worker 登记决定）。
+// ======================== RejectCreate ========================
+
+var _ activity.Caller[CreateInput, approvalflow.StepOutput] = CallRejectCreate
+var _ activity.Handler[CreateInput, approvalflow.StepOutput] = RejectCreate
+
 func CallRejectCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
 	err := workflow.ExecuteActivity(ctx, RejectCreate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[CreateInput, approvalflow.StepOutput] = CallRejectCreate
-var _ activity.Handler[CreateInput, approvalflow.StepOutput] = RejectCreate
-
-// FuncRejectCreate 绑定参数，返回调度 activity shared-flow.risk-screen.reject-create 的函数。
 func FuncRejectCreate(ctx workflow.Context, in CreateInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallRejectCreate(ctx, in, opts...) }
 }
 
-// CallRejectUpdate 调度 activity shared-flow.risk-screen.reject-update（queue 未声明，由 Worker 登记决定）。
+// ======================== RejectUpdate ========================
+
+var _ activity.Caller[UpdateInput, approvalflow.StepOutput] = CallRejectUpdate
+var _ activity.Handler[UpdateInput, approvalflow.StepOutput] = RejectUpdate
+
 func CallRejectUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
 	err := workflow.ExecuteActivity(ctx, RejectUpdate, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[UpdateInput, approvalflow.StepOutput] = CallRejectUpdate
-var _ activity.Handler[UpdateInput, approvalflow.StepOutput] = RejectUpdate
-
-// FuncRejectUpdate 绑定参数，返回调度 activity shared-flow.risk-screen.reject-update 的函数。
 func FuncRejectUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallRejectUpdate(ctx, in, opts...) }
 }
 
-// ExecuteCreateRiskScreenChild 启动子 Workflow shared-flow.create-risk-screen 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "shared-flow.create-risk-screen", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow CreateRiskScreen ========================
+
+var _ func(workflow.Context, CreateInput) (approvalflow.Output, error) = CreateRiskScreen
+
 func ExecuteCreateRiskScreenChild(ctx workflow.Context, in CreateInput, opts ...workflow.ChildWorkflowOptions) (approvalflow.Output, error) {
 	var out approvalflow.Output
 	err := workflow.ExecuteChildWorkflow(ctx, "shared-flow.create-risk-screen", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, CreateInput) (approvalflow.Output, error) = CreateRiskScreen
+// ======================== 子 Workflow UpdateRiskScreen ========================
 
-// ExecuteUpdateRiskScreenChild 启动子 Workflow shared-flow.update-risk-screen 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "shared-flow.update-risk-screen", in, opts...).Get(ctx, &out)。
+var _ func(workflow.Context, UpdateInput) (approvalflow.Output, error) = UpdateRiskScreen
+
 func ExecuteUpdateRiskScreenChild(ctx workflow.Context, in UpdateInput, opts ...workflow.ChildWorkflowOptions) (approvalflow.Output, error) {
 	var out approvalflow.Output
 	err := workflow.ExecuteChildWorkflow(ctx, "shared-flow.update-risk-screen", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, UpdateInput) (approvalflow.Output, error) = UpdateRiskScreen
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivity(registry, "shared-flow.risk-screen.approve-create", ApproveCreate); err != nil {
 		return err
@@ -143,4 +144,17 @@ func RegisterActivities(registry *activity.Registry) error {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.CreateRiskScreen.json
+//go:embed workflow.UpdateRiskScreen.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinitions() []registration.Definition {
+	return []registration.Definition{
+		{FS: tenutoWorkflowArtifacts, File: "workflow.CreateRiskScreen.json"},
+		{FS: tenutoWorkflowArtifacts, File: "workflow.UpdateRiskScreen.json"},
+	}
 }

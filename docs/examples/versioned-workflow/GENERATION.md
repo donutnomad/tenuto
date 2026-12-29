@@ -37,8 +37,7 @@ config JSON 的 sha256 内容版本。同一 `(namespace, workflow_type, 内容�
 | 文件 | 内容 |
 | --- | --- |
 | `workflow.json` | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type` / `task_queue` / `input` / `output` wire 指纹）、`policy` / `version` |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`（Code generated） |
-| `zz_<pkg>_artifacts_gen.go` | 把同目录 `workflow.json` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
+| `zz_<pkg>_contract_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`；`@Workflow` 包里把同目录 `workflow.json` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
 
 `input` / `output` 是 wire 指纹（`wire:<hash>`）：`config.WLangWireFingerprint` 把 WLang 类型描述符转成
 与 Go 包名/类型名无关的 JSON 结构指纹，worker 侧用 `activity.ContractOf[I, O]` 计算同一算法，因此
@@ -97,18 +96,19 @@ Worker 在 `Start` 时把 `registry.Contracts()` 随路由一起上报，Server 
 
 ## 启动自动登记（作者主路径）
 
-生成器除了写 5 份 JSON，还在 Workflow 源码包里写 `zz_<pkg>_artifacts_gen.go`：
+生成器写出 `workflow.json` 后，在 Workflow 源码包的 `zz_<pkg>_contract_gen.go` 末尾写：
 
 ```go
 //go:embed workflow.json
 var tenutoWorkflowArtifacts embed.FS
 
-func WorkflowDefinition() registration.Definition { return registration.Definition{FS: tenutoWorkflowArtifacts} }
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}
 ```
 
 只打包运行必需的 `workflow.json`（WLang 程序就在它的 `program` 字段里），不需要
-源码目录、其余 JSON 或运行期反射。文件名与 `zz_<pkg>_contract_gen.go` 同一命名族，内容只依赖包名，
-两次生成逐字节相同。
+源码目录、其余 JSON 或运行期反射。两次生成逐字节相同。
 
 作者在 Worker 配置里按包引用定义，一个包一行，`Start` 自动上传/登记：
 

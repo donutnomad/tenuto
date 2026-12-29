@@ -7,70 +7,68 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallCharge 调度 activity lifecycle.charge（queue lifecycle）。
+// ======================== Charge ========================
+
+var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
+var _ activity.Handler[ChargeInput, ChargeOutput] = Charge
+
 func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) (ChargeOutput, error) {
 	var out ChargeOutput
 	err := workflow.ExecuteActivity(ctx, Charge, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
-var _ activity.Handler[ChargeInput, ChargeOutput] = Charge
-
-// FuncCharge 绑定参数，返回调度 activity lifecycle.charge 的函数。
 func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
 	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
 }
 
-// CallChargeV2 调度 activity lifecycle.charge-v2（queue lifecycle）。
+// ======================== ChargeV2 ========================
+
+var _ activity.Caller[ChargeInput, ChargeOutput] = CallChargeV2
+var _ activity.Handler[ChargeInput, ChargeOutput] = ChargeV2
+
 func CallChargeV2(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) (ChargeOutput, error) {
 	var out ChargeOutput
 	err := workflow.ExecuteActivity(ctx, ChargeV2, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ChargeInput, ChargeOutput] = CallChargeV2
-var _ activity.Handler[ChargeInput, ChargeOutput] = ChargeV2
-
-// FuncChargeV2 绑定参数，返回调度 activity lifecycle.charge-v2 的函数。
 func FuncChargeV2(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
 	return func() (ChargeOutput, error) { return CallChargeV2(ctx, in, opts...) }
 }
 
-// CallNotify 调度 activity lifecycle.notify（queue lifecycle）。
+// ======================== Notify ========================
+
+var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
+var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
+
 func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) (NotifyOutput, error) {
 	var out NotifyOutput
 	err := workflow.ExecuteActivity(ctx, Notify, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
-var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
-
-// FuncNotify 绑定参数，返回调度 activity lifecycle.notify 的函数。
 func FuncNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) func() (NotifyOutput, error) {
 	return func() (NotifyOutput, error) { return CallNotify(ctx, in, opts...) }
 }
 
-// CallReserve 调度 activity lifecycle.reserve（queue lifecycle）。
+// ======================== Reserve ========================
+
+var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
+var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
+
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
 	var out ReserveOutput
 	err := workflow.ExecuteActivity(ctx, Reserve, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
-var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
-
-// FuncReserve 绑定参数，返回调度 activity lifecycle.reserve 的函数。
 func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
 	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
 }
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
+// ======================== 登记 ========================
+
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "lifecycle", "lifecycle.charge", Charge); err != nil {
 		return err

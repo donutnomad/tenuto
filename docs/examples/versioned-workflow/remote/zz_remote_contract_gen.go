@@ -9,13 +9,9 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallSettle 调度 activity payments.settle（queue payments）。
-// 稳定 marker：SettleRemoteActivity 是 remote 契约的可导出标记函数。
-// runtime 只按该符号 BindSymbol 到 payments.settle，从不调用它；
-// 必须是函数而非变量：go2wlang 只把包级函数翻译成 symbol。
-func SettleRemoteActivity(_ context.Context, _ SettleInput) (SettleOutput, error) {
-	panic("activity marker SettleRemoteActivity is bound by symbol only")
-}
+// ======================== Settle ========================
+
+var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
 
 func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) (SettleOutput, error) {
 	var out SettleOutput
@@ -23,9 +19,10 @@ func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityO
 	return out, err
 }
 
-var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
-
-// FuncSettle 绑定参数，返回调度 activity payments.settle 的函数。
 func FuncSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) func() (SettleOutput, error) {
 	return func() (SettleOutput, error) { return CallSettle(ctx, in, opts...) }
+}
+
+func SettleRemoteActivity(_ context.Context, _ SettleInput) (SettleOutput, error) {
+	panic("activity marker SettleRemoteActivity is bound by symbol only")
 }

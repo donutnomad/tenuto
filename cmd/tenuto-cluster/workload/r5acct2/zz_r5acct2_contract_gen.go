@@ -3,54 +3,55 @@
 package r5acct2
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallAudit 调度 activity r5.audit（queue cluster）。
+// ======================== Audit ========================
+
+var _ activity.Caller[BookInput, BookOutput] = CallAudit
+var _ activity.Handler[BookInput, BookOutput] = Audit
+
 func CallAudit(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) (BookOutput, error) {
 	var out BookOutput
 	err := workflow.ExecuteActivity(ctx, Audit, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[BookInput, BookOutput] = CallAudit
-var _ activity.Handler[BookInput, BookOutput] = Audit
-
-// FuncAudit 绑定参数，返回调度 activity r5.audit 的函数。
 func FuncAudit(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) func() (BookOutput, error) {
 	return func() (BookOutput, error) { return CallAudit(ctx, in, opts...) }
 }
 
-// CallBook 调度 activity r5.book（queue cluster）。
+// ======================== Book ========================
+
+var _ activity.Caller[BookInput, BookOutput] = CallBook
+var _ activity.Handler[BookInput, BookOutput] = Book
+
 func CallBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) (BookOutput, error) {
 	var out BookOutput
 	err := workflow.ExecuteActivity(ctx, Book, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[BookInput, BookOutput] = CallBook
-var _ activity.Handler[BookInput, BookOutput] = Book
-
-// FuncBook 绑定参数，返回调度 activity r5.book 的函数。
 func FuncBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) func() (BookOutput, error) {
 	return func() (BookOutput, error) { return CallBook(ctx, in, opts...) }
 }
 
-// ExecuteR5AcctChild 启动子 Workflow r5-acct 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Account ========================
+
+var _ func(workflow.Context, Input) (Output, error) = Account
+
 func ExecuteR5AcctChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {
 	var out Output
 	err := workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, Input) (Output, error) = Account
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r5.audit", Audit); err != nil {
 		return err
@@ -59,4 +60,13 @@ func RegisterActivities(registry *activity.Registry) error {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

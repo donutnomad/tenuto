@@ -3,42 +3,52 @@
 package r4hb
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallBeat 调度 activity r4.beat（queue cluster）。
+// ======================== Beat ========================
+
+var _ activity.Caller[BeatInput, BeatOutput] = CallBeat
+var _ activity.Handler[BeatInput, BeatOutput] = Beat
+
 func CallBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptions) (BeatOutput, error) {
 	var out BeatOutput
 	err := workflow.ExecuteActivity(ctx, Beat, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[BeatInput, BeatOutput] = CallBeat
-var _ activity.Handler[BeatInput, BeatOutput] = Beat
-
-// FuncBeat 绑定参数，返回调度 activity r4.beat 的函数。
 func FuncBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptions) func() (BeatOutput, error) {
 	return func() (BeatOutput, error) { return CallBeat(ctx, in, opts...) }
 }
 
-// ExecuteR4HbChild 启动子 Workflow r4-hb 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r4-hb", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Heartbeat ========================
+
+var _ func(workflow.Context, BeatInput) (BeatOutput, error) = Heartbeat
+
 func ExecuteR4HbChild(ctx workflow.Context, in BeatInput, opts ...workflow.ChildWorkflowOptions) (BeatOutput, error) {
 	var out BeatOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "r4-hb", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, BeatInput) (BeatOutput, error) = Heartbeat
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r4.beat", Beat); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -24,12 +25,12 @@ func main() {
 const usage = `usage: tenuto-workflow-gen generate [flags] <pkgdir>...
 
 从 <pkgdir> 里的 @Workflow/@Activity 注解生成 workflow.json（包里多条 @Workflow 时每条一个
-workflow.<函数名>.json），并写出契约桥文件 zz_<pkg>_contract_gen.go。
+workflow.<函数名>.json），并写出 zz_<pkg>_contract_gen.go：调用桥、登记函数与 Workflow 定义。
 
 flags:
   -lang <level>   程序的语义级别：wflang/v1（默认，输出与既有产物逐字节相同）或 wflang/v2
                   （解释器实现完整的 Go 值语义；v2 Program 只有声明 v2 能力的 Worker 能领取）
-  -gzip           产物写成 workflow.json.gz（紧凑 JSON 经 gzip 压缩），打包文件 embed 压缩产物
+  -gzip           产物写成 workflow.json.gz（紧凑 JSON 经 gzip 压缩），二进制里 embed 压缩产物
   -watch          监听依赖源码的内容哈希，保存后重新生成；失败保留上次成功产物
   -url <base>     生成成功后提交到该服务端（默认不联网）
   -namespace <ns> 提交使用的 namespace（默认 default）
@@ -140,7 +141,7 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 		}
 	}
 	for _, bridge := range plan.Bridges {
-		if err := writeIfChanged(bridge.Path, bridge.Content, options.stdout); err != nil {
+		if err := writeGenerated(bridge, options.stdout); err != nil {
 			return scanned, err
 		}
 	}
@@ -182,7 +183,7 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 	return result, nil
 }
 
-// writeArtifacts 写出各产物与打包文件，并删除过期的产物；内容相同时不重写。
+// writeArtifacts 写出各产物与 embed 它们的生成文件，并删除过期的产物；内容相同时不重写。
 func writeArtifacts(result sdkgen.PackageResult, stdout io.Writer) error {
 	contents := make([][]byte, len(result.Workflows))
 	current := map[string]bool{}
@@ -199,8 +200,8 @@ func writeArtifacts(result sdkgen.PackageResult, stdout io.Writer) error {
 		contents[i] = data
 		current[workflow.File] = true
 	}
-	// 要在打包文件被覆盖之前读它。先删后写：不区分大小写的文件系统上，只改函数名大小写时新旧文件名指向同一个文件。
-	if err := removeStaleArtifacts(result.Embedded.Path, current, stdout); err != nil {
+	// 要在生成文件的 embed 列表更新之前读它。先删后写：不区分大小写的文件系统上，只改函数名大小写时新旧文件名指向同一个文件。
+	if err := removeStaleArtifacts(result, current, stdout); err != nil {
 		return err
 	}
 	for i, workflow := range result.Workflows {
@@ -212,6 +213,11 @@ func writeArtifacts(result sdkgen.PackageResult, stdout io.Writer) error {
 			return err
 		}
 	}
-	// 打包文件把产物 embed 进二进制；作者构建后启动即携带定义。
-	return writeIfChanged(result.Embedded.Path, result.Embedded.Content, stdout)
+	// 写桥时已经带上同样的 embed 列表就不用再写。
+	for _, bridge := range result.Bridges {
+		if bridge.Path == result.Embedded.Path && bytes.Equal(bridge.Content, result.Embedded.Content) {
+			return nil
+		}
+	}
+	return writeGenerated(result.Embedded, stdout)
 }

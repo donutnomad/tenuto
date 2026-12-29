@@ -15,8 +15,8 @@ func TestRenderBridgeRegisterActivities(t *testing.T) {
 		{Type: "orders.beta", Queue: "orders", Input: "BetaInput", Output: "BetaOutput", MarkerName: "Beta", CallName: "CallBeta"},
 		{Type: "payments.settle", Remote: true, Input: "SettleInput", Output: "SettleOutput", MarkerName: "SettleRemoteActivity", CallName: "CallSettle"},
 	}
-	content := string(renderBridge("orders", contracts))
-	if content != string(renderBridge("orders", contracts)) {
+	content := string(renderBridge("", "orders", contracts, nil))
+	if content != string(renderBridge("", "orders", contracts, nil)) {
 		t.Fatal("同输入两次渲染必须逐字节相同")
 	}
 	for _, want := range []string{
@@ -38,7 +38,7 @@ func TestRenderBridgeRegisterActivities(t *testing.T) {
 	}
 
 	// remote-only 包不生成注册 helper：那里的实现由拥有该 activity 的 worker 注册。
-	remoteOnly := string(renderBridge("payments", contracts[2:]))
+	remoteOnly := string(renderBridge("", "payments", contracts[2:], nil))
 	if strings.Contains(remoteOnly, "RegisterActivities") {
 		t.Fatalf("remote-only 包不应生成注册 helper\n%s", remoteOnly)
 	}
@@ -49,9 +49,9 @@ func TestRenderBridgeRegisterActivities(t *testing.T) {
 
 // helper 把 activity.RegisterActivity 的错误（I/O 类型不受支持、activity type 重复登记）原样返回。
 func TestRenderBridgeRegisterActivitiesErrorHandling(t *testing.T) {
-	content := string(renderBridge("orders", []Contract{
+	content := string(renderBridge("", "orders", []Contract{
 		{Type: "orders.alpha", Input: "AlphaInput", Output: "AlphaOutput", MarkerName: "Alpha", CallName: "CallAlpha"},
-	}))
+	}, nil))
 	want := "\tif err := activity.RegisterActivity(registry, \"orders.alpha\", Alpha); err != nil {\n\t\treturn err\n\t}\n"
 	if !strings.Contains(content, want) {
 		t.Fatalf("helper 必须返回 RegisterActivity 的错误\n%s", content)
@@ -101,7 +101,7 @@ func Place(ctx workflow.Context, in In) (Out, error) { return CallNotify(ctx, in
 	if queues["orders.notify"] != "" || queues["orders.audit"] != "audit" {
 		t.Fatalf("queues = %v, want orders.notify without queue and orders.audit=audit", queues)
 	}
-	content := string(renderBridge("orders", contracts))
+	content := string(renderBridge("", "orders", contracts, nil))
 	for _, want := range []string{
 		`activity.RegisterActivity(registry, "orders.notify", Notify)`,
 		`activity.RegisterActivityOnQueue(registry, "audit", "orders.audit", Audit)`,

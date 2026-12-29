@@ -3,42 +3,52 @@
 package r4sig
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallSigdone 调度 activity r4.sigdone（queue cluster）。
+// ======================== Sigdone: Done ========================
+
+var _ activity.Caller[DoneInput, DoneOutput] = CallSigdone
+var _ activity.Handler[DoneInput, DoneOutput] = Done
+
 func CallSigdone(ctx workflow.Context, in DoneInput, opts ...workflow.ActivityOptions) (DoneOutput, error) {
 	var out DoneOutput
 	err := workflow.ExecuteActivity(ctx, Done, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[DoneInput, DoneOutput] = CallSigdone
-var _ activity.Handler[DoneInput, DoneOutput] = Done
-
-// FuncSigdone 绑定参数，返回调度 activity r4.sigdone 的函数。
 func FuncSigdone(ctx workflow.Context, in DoneInput, opts ...workflow.ActivityOptions) func() (DoneOutput, error) {
 	return func() (DoneOutput, error) { return CallSigdone(ctx, in, opts...) }
 }
 
-// ExecuteR4SigChild 启动子 Workflow r4-sig 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r4-sig", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Signals ========================
+
+var _ func(workflow.Context, SigInput) (SigOutput, error) = Signals
+
 func ExecuteR4SigChild(ctx workflow.Context, in SigInput, opts ...workflow.ChildWorkflowOptions) (SigOutput, error) {
 	var out SigOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "r4-sig", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, SigInput) (SigOutput, error) = Signals
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r4.sigdone", Done); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

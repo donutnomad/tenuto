@@ -3,15 +3,27 @@
 package riskscreen
 
 import (
+	"embed"
+
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ExecuteRiskScreenChild 启动子 Workflow custodian.risk-screen 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "custodian.risk-screen", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow RiskScreen ========================
+
+var _ func(workflow.Context, ScreenInput) (ScreenOutput, error) = RiskScreen
+
 func ExecuteRiskScreenChild(ctx workflow.Context, in ScreenInput, opts ...workflow.ChildWorkflowOptions) (ScreenOutput, error) {
 	var out ScreenOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "custodian.risk-screen", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, ScreenInput) (ScreenOutput, error) = RiskScreen
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}

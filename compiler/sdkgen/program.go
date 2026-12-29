@@ -29,7 +29,7 @@ import (
 type Plan struct {
 	Dir        string
 	ImportPath string
-	// PackageName 是工作流源码包的包名，用于渲染 zz_<pkg>_artifacts_gen.go。
+	// PackageName 是工作流源码包的包名，生成文件名由它得出。
 	PackageName string
 	// Specs 是包里的全部 @Workflow，按函数名排序；纯契约包为空。
 	Specs []workflowSpec
@@ -45,7 +45,7 @@ type Plan struct {
 	Warnings []string
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
 	Lang string
-	// Gzip 为 true 时产物文件名带 .gz，打包文件 embed 压缩产物；由调用方在 Scan 之后设置。
+	// Gzip 为 true 时产物文件名带 .gz，二进制里 embed 压缩产物；由调用方在 Scan 之后设置。
 	Gzip bool
 }
 
@@ -63,7 +63,7 @@ type PackageResult struct {
 	Bridges []GeneratedFile
 	// WatchFiles 是本次生成读过的源码。
 	WatchFiles []string
-	// Embedded 是随二进制发布的 zz_<pkg>_artifacts_gen.go（embed 各产物 JSON）。
+	// Embedded 是产物写出后本包 zz_<pkg>_contract_gen.go 的内容：桥加上 embed 各产物的 Workflow 定义。
 	Embedded GeneratedFile
 }
 
@@ -79,6 +79,8 @@ type WorkflowArtifact struct {
 type GeneratedFile struct {
 	Path    string
 	Content []byte
+	// Replaces 是内容已并入 Path 的旧生成文件，写出 Path 后删除；没有时为空。
+	Replaces string
 }
 
 // Scan 收集目录里的 @Workflow/@Activity 注解并渲染桥文件，不做翻译。
@@ -244,7 +246,7 @@ func Generate(plan Plan) (PackageResult, error) {
 	if plan.Gzip {
 		suffix = ".gz"
 	}
-	var funcNames []string
+	var artifacts []string
 	for _, spec := range plan.Specs {
 		workflow, err := generateSpec(plan, spec, own, shared, impls, starts)
 		if err != nil {
@@ -253,13 +255,13 @@ func Generate(plan Plan) (PackageResult, error) {
 		file := artifact.WorkflowFile
 		if len(plan.Specs) > 1 {
 			file = artifact.FuncWorkflowFile(spec.FuncName)
-			funcNames = append(funcNames, spec.FuncName)
 		} else {
 			result.Workflow = workflow
 		}
 		result.Workflows = append(result.Workflows, WorkflowArtifact{File: file + suffix, Workflow: workflow})
+		artifacts = append(artifacts, file+suffix)
 	}
-	result.Embedded = embeddedArtifactsFile(plan.Dir, plan.PackageName, suffix, funcNames...)
+	result.Embedded = packageFile(plan.Dir, plan.PackageName, plan.Contracts[plan.ImportPath], artifacts)
 	return result, nil
 }
 
@@ -744,7 +746,8 @@ func allContractsInOrder(byImportPath map[string][]Contract) []Contract {
 	return out
 }
 
-// bridgeFiles 按包渲染 `zz_<pkg>_contract_gen.go`，每个契约包一份。
+// bridgeFiles 按包渲染 `zz_<pkg>_contract_gen.go`，每个契约包一份。文件里已有的 embed 列表原样带上：
+// 此时新产物还没有写出，Generate 失败时包仍能编译。
 func bridgeFiles(contracts []Contract) []GeneratedFile {
 	grouped := map[string][]Contract{}
 	var dirs []string
@@ -760,12 +763,8 @@ func bridgeFiles(contracts []Contract) []GeneratedFile {
 	sort.Strings(dirs)
 	files := make([]GeneratedFile, 0, len(dirs))
 	for _, dir := range dirs {
-		pkgContracts := grouped[dir]
-		sort.Slice(pkgContracts, func(i, j int) bool { return pkgContracts[i].CallName < pkgContracts[j].CallName })
-		files = append(files, GeneratedFile{
-			Path:    filepath.Join(dir, "zz_"+pkgContracts[0].PkgName+"_contract_gen.go"),
-			Content: renderBridge(pkgContracts[0].PkgName, pkgContracts),
-		})
+		pkgName := grouped[dir][0].PkgName
+		files = append(files, packageFile(dir, pkgName, grouped[dir], EmbeddedArtifacts(dir, pkgName)))
 	}
 	return files
 }

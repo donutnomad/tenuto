@@ -3,15 +3,27 @@
 package transfer
 
 import (
+	"embed"
+
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ExecuteTransferChild 启动子 Workflow custodian.transfer 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "custodian.transfer", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Transfer ========================
+
+var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
+
 func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workflow.ChildWorkflowOptions) (TransferOutput, error) {
 	var out TransferOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "custodian.transfer", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}

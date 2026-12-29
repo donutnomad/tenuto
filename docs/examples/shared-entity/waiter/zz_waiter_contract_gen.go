@@ -3,15 +3,27 @@
 package waiter
 
 import (
+	"embed"
+
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ExecuteWaiterChild 启动子 Workflow slots.waiter 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "slots.waiter", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Waiter ========================
+
+var _ func(workflow.Context, Input) (Output, error) = Waiter
+
 func ExecuteWaiterChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {
 	var out Output
 	err := workflow.ExecuteChildWorkflow(ctx, "slots.waiter", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, Input) (Output, error) = Waiter
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
+}

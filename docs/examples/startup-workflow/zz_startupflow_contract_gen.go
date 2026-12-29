@@ -3,42 +3,52 @@
 package startupflow
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallSayHello 调度 activity startup.say-hello（queue startup）。
+// ======================== SayHello ========================
+
+var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
+var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
+
 func CallSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.ActivityOptions) (SayHelloOutput, error) {
 	var out SayHelloOutput
 	err := workflow.ExecuteActivity(ctx, SayHello, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
-var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
-
-// FuncSayHello 绑定参数，返回调度 activity startup.say-hello 的函数。
 func FuncSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.ActivityOptions) func() (SayHelloOutput, error) {
 	return func() (SayHelloOutput, error) { return CallSayHello(ctx, in, opts...) }
 }
 
-// ExecuteStartupGreetingChild 启动子 Workflow startup-greeting 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "startup-greeting", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow Greet ========================
+
+var _ func(workflow.Context, GreetInput) (GreetOutput, error) = Greet
+
 func ExecuteStartupGreetingChild(ctx workflow.Context, in GreetInput, opts ...workflow.ChildWorkflowOptions) (GreetOutput, error) {
 	var out GreetOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "startup-greeting", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, GreetInput) (GreetOutput, error) = Greet
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "startup", "startup.say-hello", SayHello); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }

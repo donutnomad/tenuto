@@ -3,42 +3,52 @@
 package orders
 
 import (
+	"embed"
+
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// CallNotify 调度 activity orders.notify（queue 未声明，由 Worker 登记决定）。
+// ======================== Notify ========================
+
+var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
+var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
+
 func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) (NotifyOutput, error) {
 	var out NotifyOutput
 	err := workflow.ExecuteActivity(ctx, Notify, in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
-var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
-
-// FuncNotify 绑定参数，返回调度 activity orders.notify 的函数。
 func FuncNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) func() (NotifyOutput, error) {
 	return func() (NotifyOutput, error) { return CallNotify(ctx, in, opts...) }
 }
 
-// ExecutePlaceOrderChild 启动子 Workflow place-order 并等待它的结果。
-// 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "place-order", in, opts...).Get(ctx, &out)。
+// ======================== 子 Workflow PlaceOrder ========================
+
+var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
+
 func ExecutePlaceOrderChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {
 	var out OrderOutput
 	err := workflow.ExecuteChildWorkflow(ctx, "place-order", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
-var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
+// ======================== 登记 ========================
 
-// RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
-// 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；
-// worker.Options.ActivityTaskQueues 为空时 Worker 拉取这些 queue。
-// remote 契约的实现在别的进程，由那个进程登记。
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivity(registry, "orders.notify", Notify); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ======================== Workflow 定义 ========================
+
+//go:embed workflow.json
+var tenutoWorkflowArtifacts embed.FS
+
+func WorkflowDefinition() registration.Definition {
+	return registration.Definition{FS: tenutoWorkflowArtifacts}
 }
