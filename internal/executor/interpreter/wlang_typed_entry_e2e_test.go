@@ -72,6 +72,7 @@ func OrderWorkflow(ctx workflow.Context, in OrderInput) (PaymentOutput, error) {
 // TestTypedEntryInputReachesBody 断言入口参数按 Entry.InputVar 绑定：body 用作者写的参数名 in
 // 读到字段，而不是报 [E_SYMBOL] variable path "in.Amount" not found。
 func TestTypedEntryInputReachesBody(t *testing.T) {
+	t.Parallel()
 	_, output, err := generateAndRun(t, typedWorkflowSrc, "OrderWorkflow", map[string]any{
 		"amount": 4200,
 		"label":  "x",
@@ -102,6 +103,7 @@ func TestTypedEntryInputReachesBody(t *testing.T) {
 // TestNonTypedWorkflowStillRuns 守住回落路径：非 typed workflow 的 Entry 是
 // 零值，不能因为改造而跑不起来。
 func TestNonTypedWorkflowStillRuns(t *testing.T) {
+	t.Parallel()
 	src := `package orders
 
 import "github.com/donutnomad/tenuto/sdk/workflow"
@@ -116,6 +118,7 @@ func BareWorkflow(ctx workflow.Context) error { return nil }`
 // TestTypedEntryDecodeFailureSurfaces：入参与 descriptor 不匹配时必须报出
 // 可识别的错误，而不是静默塞个空值继续跑。
 func TestTypedEntryDecodeFailureSurfaces(t *testing.T) {
+	t.Parallel()
 	_, _, err := generateAndRun(t, typedWorkflowSrc, "OrderWorkflow", map[string]any{
 		"amount": "not-a-number",
 	})
@@ -130,6 +133,7 @@ func TestTypedEntryDecodeFailureSurfaces(t *testing.T) {
 // TestEntryInputBindsUnderAnyParameterName：入口形参不叫 input 时 body 也能读到入参。
 // 此前 map[string]any 入参只绑定为 input，形参叫 req 时报 [E_SYMBOL] variable path "req" not found。
 func TestEntryInputBindsUnderAnyParameterName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, src string }{
 		{"map[string]any", `package orders
 

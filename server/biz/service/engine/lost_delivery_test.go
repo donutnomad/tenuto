@@ -64,6 +64,7 @@ func stickyWorkerContext(identity string) context.Context {
 // lease 之前，sticky 回落（队列负责回落时只清 sticky、不重投）清除了会话。修复前准备时按代数不匹配 Ack
 // 丢弃，WFT 没有任何投递，Run 永久停住。
 func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
+	t.Parallel()
 	srv, mgr, workflowTasks, _ := newLostDeliveryServer(t)
 	runID := startLostDeliveryRun(t, srv, "wf-sticky-cleared-in-flight")
 	if _, ok := takeQueued(workflowTasks); !ok {
@@ -124,6 +125,7 @@ func scanDue(t *testing.T, srv *Server) DueScanResult {
 
 // 队列丢失 open WFT 的投递（任何原因）：投递意图留到领取事务删除，扫描器在补投等待之后再投一份。
 func TestScanDueRedeliversLostWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr, workflowTasks, _, clk := newFakeClockLostDeliveryServer(t)
 	runID := startLostDeliveryRun(t, srv, "wf-lost-delivery")
@@ -177,6 +179,7 @@ func TestScanDueRedeliversLostWorkflowTask(t *testing.T) {
 // 早于投递意图的版本调度的 Activity（Scheduled、没有投递意图）：全量补偿补写意图，扫描器在补投等待之后投递；
 // 投递在队列里丢失时同样按翻倍的等待再投。
 func TestFullReconcileEnsuresIntentAndScanDeliversActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr, _, activityTasks, clk := newFakeClockLostDeliveryServer(t)
 	runID := startLostDeliveryRun(t, srv, "wf-lost-activity")
@@ -278,6 +281,7 @@ func (m *afterPrepareReadManager) GetStickySession(runID string) (sticky.Session
 
 // sticky 会话在准备 lease 之后、领取事务之前被清除：sticky 不参与 fence，这份投递照常开始，不需要放回队列重新准备。
 func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
+	t.Parallel()
 	mgr := &afterPrepareReadManager{ExecutionManager: memory.NewExecutionManager()}
 	mgr.afterRead = func(runID string, _ sticky.Session, _ *execution.WorkflowExecutionState) {
 		clearStickyForTest(t, mgr.ExecutionManager, runID)
@@ -368,6 +372,7 @@ func (q *cancelOnDequeueQueue) Nack(ctx context.Context, lease protocol.TaskLeas
 // poll 的期限在 lease 交出时到期：需要放回队列的投递仍立即放回。修复前 Nack 带着已结束的 ctx 失败，这份投递
 // 既不确认也不放回，要等可见性超时（TaskQ 默认 60s），无故障压测里由 reconciler 的兜底约 56 秒后补投。
 func TestPollDeadlineAfterDequeueStillRequeuesDelivery(t *testing.T) {
+	t.Parallel()
 	// 准备 lease 之后执行代数变了：领取事务的激活 fence 拒绝这份投递，它要立即放回队列。
 	mgr := &afterPrepareReadManager{}
 	mgr.ExecutionManager = memory.NewExecutionManager()

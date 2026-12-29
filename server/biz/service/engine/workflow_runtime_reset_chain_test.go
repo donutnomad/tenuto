@@ -31,6 +31,7 @@ func resetChainStep(t *testing.T, ctx context.Context, svc *Server, mgr executio
 }
 
 func TestResetWorkflow_ChainedReset(t *testing.T) {
+	t.Parallel()
 	// Happy Path: run1 reset→run2 reset→run3，三个 run 互不相同，ContinuedRunID 链正确
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -67,6 +68,7 @@ func TestResetWorkflow_ChainedReset(t *testing.T) {
 }
 
 func TestResetWorkflow_NoIdempotentEarlyReturn(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 同一 base run reset 两次返回两个不同的新 run，base.ResetRunID 指向最新
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()

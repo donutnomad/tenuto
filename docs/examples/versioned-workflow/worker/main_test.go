@@ -11,6 +11,7 @@ import (
 // TestWorkerReportsActivityContracts 锁住 worker 侧的契约元数据上报：
 // 实现按 workflow.json 里 activities 的符号注册，registry 里每个 activity 都带 Type/Input/Output。
 func TestWorkerReportsActivityContracts(t *testing.T) {
+	t.Parallel()
 	artifacts, err := artifact.LoadDir("../v2")
 	if err != nil {
 		t.Fatalf("加载 workflow.json 失败: %v", err)
@@ -60,6 +61,7 @@ func TestWorkerReportsActivityContracts(t *testing.T) {
 
 // TestWorkerRejectsMissingManifestSymbol 锁住「清单缺符号时快速失败」。
 func TestWorkerRejectsMissingManifestSymbol(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		if recover() == nil {
 			t.Fatal("缺少清单符号应 panic（fail fast）")

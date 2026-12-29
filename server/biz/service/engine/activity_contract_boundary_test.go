@@ -74,6 +74,7 @@ func waitForQueuedActivity(t *testing.T, queue *testTaskQueue, match func(protoc
 // Activity 已 scheduled、尚未 started 时部署契约 v2 worker：
 // 已入队任务与失败后的 retry 都只带队列，不带 build；Run 不因在途的契约变化暂停。
 func TestActivityContractScheduledBoundary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -123,6 +124,7 @@ func TestActivityContractScheduledBoundary(t *testing.T) {
 
 // Activity 已 started 时部署 v2 worker：v1 attempt 的完成照常入账。
 func TestActivityContractStartedBoundary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -159,6 +161,7 @@ func TestActivityContractStartedBoundary(t *testing.T) {
 
 // Activity 已 completed、随后部署 v2：结果复用；新 Run 声明 v2 契约，调度时由在线的 v2 满足。
 func TestActivityContractCompletedBoundary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -194,6 +197,7 @@ func TestActivityContractCompletedBoundary(t *testing.T) {
 
 // 调度时在线 Worker 的上报与声明不一致：Run 不暂停，任务照常入队，契约在领取时对照。
 func TestActivityContractMismatchAtScheduleEnqueuesWithoutPausing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()

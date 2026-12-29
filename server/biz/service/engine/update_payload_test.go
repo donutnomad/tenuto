@@ -9,6 +9,7 @@ import (
 )
 
 func TestJSONPayloadRoundTripsWithoutLosingNumberTokens(t *testing.T) {
+	t.Parallel()
 	input := json.RawMessage(`{"signed":9223372036854775807,"unsigned":18446744073709551615,"items":[null,true,"ok"]}`)
 	payload, err := protocol.NewJSONPayload(input)
 	if err != nil {
@@ -35,6 +36,7 @@ func TestJSONPayloadRoundTripsWithoutLosingNumberTokens(t *testing.T) {
 }
 
 func TestJSONPayloadPreservesSupportedShapes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		value any
@@ -59,6 +61,7 @@ func TestJSONPayloadPreservesSupportedShapes(t *testing.T) {
 }
 
 func TestUpdateOutcomeRequiresExactlyOneBranch(t *testing.T) {
+	t.Parallel()
 	payload, err := protocol.NewJSONPayload(nil)
 	if err != nil {
 		t.Fatal(err)

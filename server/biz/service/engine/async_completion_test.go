@@ -14,6 +14,7 @@ import (
 )
 
 func TestServerCompleteActivityByIDClosesOpenActivityAndSchedulesWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(8)
@@ -67,6 +68,7 @@ func TestServerCompleteActivityByIDClosesOpenActivityAndSchedulesWorkflowTask(t 
 // CompleteActivityByID 必须从 state 读真实 stamp(5) 透传，否则严格校验下会因 st.Stamp(5)!=0 把
 // 自己误判为 stale 丢弃、completion 不落库。本测试证明 CompleteActivityByID 不再被自己误丢弃。
 func TestServerCompleteActivityByIDPassesRealStampUnderStrictValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(8)
@@ -127,6 +129,7 @@ func TestServerCompleteActivityByIDPassesRealStampUnderStrictValidation(t *testi
 }
 
 func TestServerCompleteActivityByIDIsIdempotentForClosedActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
@@ -159,6 +162,7 @@ func TestServerCompleteActivityByIDIsIdempotentForClosedActivity(t *testing.T) {
 }
 
 func TestServerCompleteActivityAcceptsTaskToken(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(8)

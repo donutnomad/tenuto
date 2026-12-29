@@ -16,6 +16,7 @@ import (
 // TestConfigErrorPausesRun 固定确定性配置错误的暂停语义：记录 ConfigError、停止 WFT 推进，
 // 人工 set-policy 后清空并重新调度。
 func TestConfigErrorPausesRun(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	current := &execution.Run{
 		ID: "config-error-run", Namespace: "default", WorkflowID: "config-error-flow", WorkflowType: "config-error-flow",
@@ -63,6 +64,7 @@ func TestConfigErrorPausesRun(t *testing.T) {
 // TestAutoUpgradeTargetConflictPauses 固定 Run target 与新内容不兼容时的最小失败语义：
 // 不派发新内容、不改 target、记录 ConfigError；兼容内容仍可被选中。
 func TestAutoUpgradeTargetConflictPauses(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	if err := server.RegisterActivityWorkerVersion(context.Background(), protocol.ActivityWorkerVersion{
 		Namespace: "default", Identity: "pay-worker", BuildID: "b1",
@@ -163,6 +165,7 @@ func testContext() context.Context { return context.Background() }
 // [高熵密钥] 选版期发现 target 冲突时，本次 lease 必须被丢弃，
 // 不能用旧内容派发一个 WFT。
 func TestPollDropsWorkflowTaskWhenSelectionPauses(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	if err := server.RegisterActivityWorkerVersion(context.Background(), protocol.ActivityWorkerVersion{
 		Namespace: "default", Identity: "pay-worker", BuildID: "b1",
@@ -247,6 +250,7 @@ var errConfigErrorRecoverProbe = errors.New("config error recovery probe")
 // ConfigError 期间 poll ack 丢弃 lease 后必须释放 dispatch 记录，否则 set-policy
 // 复用同一 open WFT 时会被 Dispatched 去重门控挡住，恢复变成静默 no-op。
 func TestConfigErrorAckReleasesDispatchForSetPolicyRecovery(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	if _, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "config-error-recover-flow", Name: "A", Program: programtest.Noop()}); err != nil {
 		t.Fatal(err)

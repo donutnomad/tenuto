@@ -44,6 +44,7 @@ func (m *replayOnceManager) RunInTx(fn func(tx execution.ExecutionTx) error) err
 // 两次尝试之间另一个事务终止了它，重放读到 Run 已结束（父关闭策略的非 strict 终止直接返回）。这次调用没有写入
 // 终态，不能执行关闭的副作用（停掉这个 Run 在本进程的定时器、向父 Run 传播）。
 func TestReplayedTransactionDoesNotKeepFirstAttemptResult(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	inner := memory.NewExecutionManager()
 	mgr := &replayOnceManager{ExecutionManager: inner}

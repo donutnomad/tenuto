@@ -7,6 +7,7 @@ import (
 )
 
 func TestGenerateFromSource_TemporalUpdateHandlerSignature(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -42,6 +43,7 @@ func ApprovalWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestGenerateFromSource_RejectsInvalidUpdateHandlerSignatures(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		handler string
@@ -75,6 +77,7 @@ func Flow(ctx workflow.Context, input map[string]any) error {
 // Happy Path: 工作流注册 SetUpdateHandler 后，生成的 WLang 程序保留 SetUpdateHandler 宿主调用
 // （闭包登记）；handler 由 engine 协程在其 UpdateAccepted 所属批执行。
 func TestGenerateFromSource_SetUpdateHandler_KeepsClosure(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

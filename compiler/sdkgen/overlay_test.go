@@ -9,6 +9,7 @@ import (
 // TestChangedFilesKeepsOnlyContentThatDiffersFromDisk：与磁盘一致的内容不进 Overlay（非空的 Overlay 让
 // go/packages 从源码检查全部依赖），改写过的内容和磁盘上没有的文件保留。
 func TestChangedFilesKeepsOnlyContentThatDiffersFromDisk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	same, rewritten, added := filepath.Join(dir, "same.go"), filepath.Join(dir, "rewritten.go"), filepath.Join(dir, "added.go")
 	for _, name := range []string{same, rewritten} {

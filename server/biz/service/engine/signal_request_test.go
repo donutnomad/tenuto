@@ -14,6 +14,7 @@ import (
 // SignalWorkflow 按 request ID 在一个 Run 上去重：同一个 request ID 的第二次调用（按 Workflow ID 或按 Run ID 寻址）不再
 // 记 Signal，返回第一次的事件 ID；不同的 request ID 各记一条。
 func TestSignalWorkflowRequestIDRecordsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	wf := &program.WorkflowConfig{Type: "signal-request-id", Program: programtest.Noop()}
@@ -44,6 +45,7 @@ func TestSignalWorkflowRequestIDRecordsOnce(t *testing.T) {
 // 应答丢失后用同一个 requestID 重发，Run 已经结束时返回第一次记下的事件；没有记过的 requestID 返回 InvalidRequest。
 // Signal 第一次到达时进缓冲区的，Run 结束时写入 History，重发返回它的事件 ID。runID 为空时寻址 current Run。
 func TestSignalWorkflowRequestIDAfterRunClosed(t *testing.T) {
+	t.Parallel()
 	for _, buffered := range []bool{false, true} {
 		ctx := context.Background()
 		srv, mgr := newServerForTest(t)

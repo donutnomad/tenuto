@@ -7,6 +7,7 @@ import (
 )
 
 func TestRangeBodyActivityIsCollected(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -43,6 +44,7 @@ func OrderWorkflow(ctx workflow.Context, in OrderInput) error {
 // join 由 WaitGroup 显式做），go2wlang 透传成 host 调用 {"Go":[wg, ctx, {"fn":...}]}——不再报错。
 // 每条 lane 内联闭包会翻成 {"fn":...} 闭包实参，送入 host 方法 waitGroup.Go。
 func TestGenerateFromSource_WorkflowGo_TranspilesToHostCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -89,6 +91,7 @@ func OrderWorkflow(ctx workflow.Context) error {
 // 否则运行时 wlang 解释器求值 activities.X 会报 E_SYMBOL not found。历史 bug：
 // scanActivities 遇 lane Go 直接 return nil，跳过 lane 闭包，lane 内符号漏收集。
 func TestGenerateFromSource_WorkflowGo_LaneActivitiesRegistered(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

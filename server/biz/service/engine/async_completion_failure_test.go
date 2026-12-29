@@ -70,6 +70,7 @@ func singleActivityFailed(t *testing.T, history []historypkg.Event) historypkg.A
 // Happy Path + Error Case（token 路径）：带 Type/NonRetryable 且 Message 为空的结构化失败
 // 必须落成失败事件，不能被读成成功。
 func TestServerCompleteActivityStructuredFailureByToken(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const runID = "run-async-fail-token"
 	server, mgr, scheduledID := seedAsyncCompletionRun(t, runID)
@@ -108,6 +109,7 @@ func TestServerCompleteActivityStructuredFailureByToken(t *testing.T) {
 
 // Error Case（ByID 路径）：failure 决定失败 presence，空 Message 仍是失败。
 func TestServerCompleteActivityByIDStructuredFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const runID = "run-async-fail-byid"
 	server, mgr, _ := seedAsyncCompletionRun(t, runID)
@@ -132,6 +134,7 @@ func TestServerCompleteActivityByIDStructuredFailure(t *testing.T) {
 
 // Happy Path：failure == nil 是成功（两条路径都落 ActivityCompleted）。
 func TestServerCompleteActivityNilFailureCompletes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("token", func(t *testing.T) {

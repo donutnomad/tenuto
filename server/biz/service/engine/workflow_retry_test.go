@@ -26,6 +26,7 @@ import (
 
 // 1. Happy Path: CmdFailWorkflow + RetryPolicy(max=3) → 开新 run，attempt=2，Initiator=Retry
 func TestWorkflowRetry_BasicRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -89,6 +90,7 @@ func TestWorkflowRetry_BasicRetry(t *testing.T) {
 
 // 2. Happy Path: 重试的新 run 首个 WFT 延迟了 backoff 时长（不是立即跑）
 func TestWorkflowRetry_BackoffDelay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -134,6 +136,7 @@ func TestWorkflowRetry_BackoffDelay(t *testing.T) {
 
 // 3. Happy Path: 达到 MaxAttempts → 不再重试，落终态失败
 func TestWorkflowRetry_MaxAttempts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -182,6 +185,7 @@ func TestWorkflowRetry_MaxAttempts(t *testing.T) {
 
 // 4. Error Case: NonRetryable 错误 → 不重试，直接失败
 func TestWorkflowRetry_NonRetryable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -219,6 +223,7 @@ func TestWorkflowRetry_NonRetryable(t *testing.T) {
 
 // 5. Happy Path: run timeout 触发重试（对标 Temporal）
 func TestWorkflowRetry_RunTimeoutTriggerRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -265,6 +270,7 @@ func TestWorkflowRetry_RunTimeoutTriggerRetry(t *testing.T) {
 
 // 6. Error Case: execution timeout 总闸 → 不重试（即使 attempt 没用完）
 func TestWorkflowRetry_ExecutionTimeoutNoRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -305,6 +311,7 @@ func TestWorkflowRetry_ExecutionTimeoutNoRetry(t *testing.T) {
 
 // 7. Edge Case: backoff 后超过 execution deadline → 不重试，RetryState=Timeout
 func TestWorkflowRetry_BackoffExceedsDeadline(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -350,6 +357,7 @@ func TestWorkflowRetry_BackoffExceedsDeadline(t *testing.T) {
 
 // 8. Happy Path: 重试链上每代新 run 的 DeadlineAt == 第一代（绝对 deadline 透传）
 func TestWorkflowRetry_DeadlineInheritedAcrossRetries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -404,6 +412,7 @@ func TestWorkflowRetry_DeadlineInheritedAcrossRetries(t *testing.T) {
 
 // 9. Happy Path: 崩溃恢复 — 重试的"延迟首 WFT" timer，重启后续上
 func TestWorkflowRetry_CrashRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	clk := clocktest.NewFake(testClockStart)
@@ -480,6 +489,7 @@ func TestWorkflowRetry_CrashRecovery(t *testing.T) {
 
 // 10. Edge Case: 并发幂等 — 两路失败同时触发，只开一个新 run
 func TestWorkflowRetry_ConcurrentIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -520,6 +530,7 @@ func TestWorkflowRetry_ConcurrentIdempotent(t *testing.T) {
 
 // 11. Happy Path: 不配 RetryPolicy → 失败直接终态（现状不回退）
 func TestWorkflowRetry_NoRetryPolicy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -550,6 +561,7 @@ func TestWorkflowRetry_NoRetryPolicy(t *testing.T) {
 
 // 12. Edge Case: cancel/terminate 不重试（即使配了 RetryPolicy）
 func TestWorkflowRetry_CancelNoRetry(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()

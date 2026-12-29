@@ -47,6 +47,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 `
 
 func TestExecutionBudgetCountsPerWorkflowTask(t *testing.T) {
+	t.Parallel()
 	session := NewExecutionSession(context.Background(), compileSource(t, perSignalSumSrc), 1)
 	t.Cleanup(func() { _ = session.Close() })
 	if _, err := session.Restore(context.Background(), NewSliceHistoryIterator(nil)); err != nil {
@@ -102,6 +103,7 @@ func TestExecutionBudgetCountsPerWorkflowTask(t *testing.T) {
 
 // 一个 Workflow Task 里执行的语句超过上限时以 E_BUDGET 失败，Workflow Task 按 workflow_panic 失败（Run Blocked）。
 func TestExecutionBudgetExceededInOneWorkflowTask(t *testing.T) {
+	t.Parallel()
 	requireBudgetBlocked(t, `
 	total := 0
 	for i := 0; i < 2000000; i++ {
@@ -113,6 +115,7 @@ func TestExecutionBudgetExceededInOneWorkflowTask(t *testing.T) {
 // 死循环每轮都计入步数：生成器给每个循环体插入一条语句，翻译后为空的循环体同样计数，触顶后 E_BUDGET，
 // 不会让 Worker 永远执行。
 func TestEmptyLoopBodyCountsSteps(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		"for i := 0; i < 1; {\n\t}\n\treturn Out{}, nil",
 		"for range 1 << 62 {\n\t}\n\treturn Out{}, nil",

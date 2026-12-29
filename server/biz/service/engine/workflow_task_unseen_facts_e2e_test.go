@@ -40,6 +40,7 @@ func (s slowReadServer) GetWorkflowActivation(ctx context.Context, request histo
 }
 
 func TestSteadySignalsDoNotStallWorkflowTasks(t *testing.T) {
+	t.Parallel()
 	for _, sticky := range []bool{false, true} {
 		name := "full-history"
 		if sticky {

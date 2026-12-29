@@ -155,6 +155,7 @@ func normalizeDDL(ddl string) string {
 // TestMysqlCreateTableMatchesSchemaSQL 断言每个 PO 的 MysqlCreateTable() 与 schema.sql 里同名表的语句
 // 除注释、反引号、IF NOT EXISTS 与空白外逐字相同。
 func TestMysqlCreateTableMatchesSchemaSQL(t *testing.T) {
+	t.Parallel()
 	statements := schemaSQLStatements(t)
 	for _, model := range poModels {
 		table := model.(tableNamer).TableName()
@@ -177,6 +178,7 @@ func TestMysqlCreateTableMatchesSchemaSQL(t *testing.T) {
 // TestSchemaSQLTablesHavePOs 断言 schema.sql 的每张表都有 PO 或登记在 schemaOnlyTables，
 // 每个 PO 的表都在 schema.sql 里，白名单里的表也都还在 schema.sql 里。
 func TestSchemaSQLTablesHavePOs(t *testing.T) {
+	t.Parallel()
 	statements := schemaSQLStatements(t)
 	poTables := make(map[string]bool, len(poModels))
 	for _, model := range poModels {
@@ -206,6 +208,7 @@ func TestSchemaSQLTablesHavePOs(t *testing.T) {
 // （否则读写报 Unknown column），表里的每一列也都有 PO 字段（否则是废弃列或漏映射的字段，
 // 确属预期时登记进 schemaOnlyColumns）。
 func TestPOColumnsMatchSchemaSQL(t *testing.T) {
+	t.Parallel()
 	schemaCols := schemaSQLTableColumns(t)
 	for table, poCols := range poTableColumns(t) {
 		got, ok := schemaCols[table]

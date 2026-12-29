@@ -58,6 +58,7 @@ func idLimit(id string) int {
 }
 
 func TestIDsDerivedFromLongUpdateIDStayWithinServerLimits(t *testing.T) {
+	t.Parallel()
 	for name, updateID := range map[string]string{
 		"ascii at the limit":      strings.Repeat("k", protocol.MaxUpdateIDLength),
 		"multibyte at the limit":  strings.Repeat("键", protocol.MaxUpdateIDLength),
@@ -85,6 +86,7 @@ func TestIDsDerivedFromLongUpdateIDStayWithinServerLimits(t *testing.T) {
 
 // 没超限的 ID 逐字保持原样。上限按字符数计算：活动类 ID 191，接在 RunID 之后的 ID 154。
 func TestIDsWithinServerLimitsAreUnchanged(t *testing.T) {
+	t.Parallel()
 	// "update:" + 144 + "#c1" = 154
 	for name, updateID := range map[string]string{
 		"short":     "u1",

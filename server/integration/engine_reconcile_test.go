@@ -18,6 +18,7 @@ import (
 // 内嵌的 Engine 重启后不重建进程内 timer：远期 timer 由 Engine 运行的到期扫描（engine.DueScanner，每
 // DefaultDueScanInterval 一轮）在进入窗口时挂上，并在截止时间准点触发。
 func TestEngineRestartFiresTimerFromDueScan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	stores := newWorkflowStores(t)
 	clk := clocktest.NewFake(time.Now().UTC().Truncate(time.Millisecond))

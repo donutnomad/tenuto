@@ -12,6 +12,7 @@ import (
 // TaskQ 的表是 utf8mb4_0900_bin：只差大小写或尾随空格的 queue name 是各自的分区，读不到对方的任务，
 // 确认（DELETE task_id <= ack level）也不删对方的任务。
 func TestTaskQQueueNamesCompareByBytesOnMySQL(t *testing.T) {
+	t.Parallel()
 	store, err := taskqgormstore.New(mysqltest.NewTaskQDB(t), taskqgormstore.Config{})
 	if err != nil {
 		t.Fatal(err)

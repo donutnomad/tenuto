@@ -85,6 +85,7 @@ func Flow(ctx workflow.Context) error {
 // A 的旧 History 在发布 B 后由 B 完整 replay，旧步骤 3 的结果复用而不是重跑，
 // GetVersion 缺 marker 时走旧分支 3，再推进 4；新 Run 在 B 上记录 marker 并执行 6。
 func TestAutoUpgradeReplaysOldHistoryWithNewProgram(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-replay"
@@ -150,6 +151,7 @@ func TestAutoUpgradeReplaysOldHistoryWithNewProgram(t *testing.T) {
 
 // TestPinnedRunReplaysOriginalProgram 证明 Pinned 发布 B 后仍走 A 的 3→4。
 func TestPinnedRunReplaysOriginalProgram(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "pinned-replay"
@@ -300,6 +302,7 @@ func Flow(ctx workflow.Context) error {
 // A 的 history 发布不兼容 B 后，WFT 失败并自动退避重试；重试不重复业务 Activity，
 // current/original/target 保持 A；发布兼容 C 后仅凭正常重试完成，无需 set-policy/signal/额外 start。
 func TestAutoUpgradeReplayFailureRetriesAndCompletes(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-retry-recover"
@@ -486,6 +489,7 @@ func countEventType(events []historypkg.Event, eventType string) int {
 // TestGetVersionPublishesSearchableChangeVersion 验证 live 首见写入的版本可按列表成员查询，
 // 带版本索引事件的 History 后续重放保持确定性，并跑到完成。
 func TestGetVersionPublishesSearchableChangeVersion(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "change-version-search"

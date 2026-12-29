@@ -10,6 +10,7 @@ import (
 // workflow.NewApplicationError 会 panic，期望值按 Go 的规则单独算出（BizTime 的 workflow.Now 取 Started 事件的时间，
 // BizErrorWrap 按 fmt.Errorf 与 Temporal ApplicationError.Error() 只返回 message），解释器经冷重放与 sticky 各执行一次。
 func TestBizSDKDependentDifferential(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, input, want string
 	}{

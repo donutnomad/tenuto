@@ -11,6 +11,7 @@ import (
 )
 
 func TestPointerParameterFillsCallerVariable(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -102,6 +103,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 指向宿主结构体（ActivityOptions）的指针形参，以及指向基础类型的指针放进容器。
 func TestPointerParameterToHostValues(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

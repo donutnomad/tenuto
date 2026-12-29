@@ -28,6 +28,7 @@ func bindRecordAt(t *testing.T, level capability.Level, fields ...types.FieldDes
 }
 
 func TestTypedRecordDecodeMatrixV2MatchesV1(t *testing.T) {
+	t.Parallel()
 	amount := types.FieldDescriptor{GoName: "Amount", JSONName: "amount", TypeID: types.TInt64}
 	cases := []struct {
 		name    string
@@ -71,6 +72,7 @@ func TestTypedRecordDecodeMatrixV2MatchesV1(t *testing.T) {
 // v2 独有：any 字段里的 JSON 数字是 float64（v1 是 int64），DecodeTypedJSONAt 的规范化不改变这一点；record 的 any 字段
 // 经 ExportGo 是纯 Go 值；独立的 int 字段载体是 Go 的 int。
 func TestTypedRecordDecodeV2AnyAndIntFields(t *testing.T) {
+	t.Parallel()
 	reg := bindRecordAt(t, capability.V2,
 		types.FieldDescriptor{GoName: "V", JSONName: "v", TypeID: types.TAny},
 		types.FieldDescriptor{GoName: "N", JSONName: "n", TypeID: types.TInt},

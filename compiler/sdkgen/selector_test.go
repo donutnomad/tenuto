@@ -20,6 +20,7 @@ import (
 // Happy Path: sel.AddReceive/AddSend/AddDefault/Select 经 go2wlang 透传成 host 调用；
 // selector 变量被识别、操作不进 Activities 表、不报 unsupported；回调翻成内联 fn。
 func TestGenerateFromSource_Selector_TranspilesToHostCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -71,6 +72,7 @@ func SelectorWorkflow(ctx workflow.Context) error {
 
 // 回归: 链式赋值形态 sel = sel.AddReceive(...) 也被识别（覆盖 default 分支的 isSelectorOpCall + 链式 record）。
 func TestGenerateFromSource_Selector_Chained_Recognized(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -104,6 +106,7 @@ func ChainedSelectorWorkflow(ctx workflow.Context) error {
 // Happy Path: sel.AddFuture(ctx, f, cb) 放行翻译、
 // future 变量标 used（无「must be awaited with Get」误报）、activity 符号收进 Activities 表。
 func TestGenerate_SelectorAddFuture(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -143,6 +146,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // → 放行翻译 + 符号进 Activities 表（内联无变量 → 无 used 检查问题；符号由放行点
 // collectGoLaneActivities 全树收集）。v2 修订：旧的「内联报错拒绝」边界已被本方案取代。
 func TestGenerate_SelectorAddFuture_InlineExecuteActivity_Allowed(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -170,6 +174,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // AddFuture 的第 2 参可以是任意 ActivityFuture 表达式（切片元素、变量）；种类由 Go 类型检查保证。
 func TestGenerate_SelectorAddFuture_SliceElement_Allowed(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

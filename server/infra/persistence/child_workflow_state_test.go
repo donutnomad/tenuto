@@ -9,6 +9,7 @@ import (
 
 // Happy Path: gorm 全字段往返——Input/Output map（JSON 列）、Status、CreatedAt/UpdatedAt。
 func TestChildWorkflowStateGormRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	st := &execution.ChildWorkflowState{
@@ -50,6 +51,7 @@ func TestChildWorkflowStateGormRoundTrip(t *testing.T) {
 
 // Happy Path: List 按 run 升序；Delete 按 run。
 func TestChildWorkflowStateGormListDelete(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	for _, id := range []int64{20, 10} {
 		_ = store.Executions.UpsertChildWorkflowState(&execution.ChildWorkflowState{RunID: "parent-1", ScheduledEventID: id, ChildID: "c", WorkflowType: "wf", Status: execution.ChildWorkflowStatusEnums.Initiated})

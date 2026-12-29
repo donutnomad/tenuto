@@ -25,6 +25,7 @@ func (m *historyReadCountingManager) GetEvents(runID string) ([]history.Event, e
 }
 
 func TestListRunsProjectionDoesNotReadEventHistory(t *testing.T) {
+	t.Parallel()
 	mgr := &historyReadCountingManager{ExecutionManager: memory.NewExecutionManager()}
 	seedRuns(t, mgr.ExecutionManager, 50)
 	runtime := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(64), ActivityRouter: memory.NewActivityQueueRouter(64)})

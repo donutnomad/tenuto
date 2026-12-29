@@ -77,6 +77,7 @@ func longPollProbe(t *testing.T, writeTimeout, pollDuration time.Duration) error
 // 用缩放后的时长跑（poll=600ms，WriteTimeout 按同样比例取 2x）以保持测试快速；
 // 比例与生产配置一致：defaultWriteTimeout = 2 * runtimehttp.MaxRuntimePollTimeout。
 func TestHTTPWriteTimeoutDoesNotInterruptLongPoll(t *testing.T) {
+	t.Parallel()
 	const pollDuration = 600 * time.Millisecond
 
 	if err := longPollProbe(t, 2*pollDuration, pollDuration); err != nil {
@@ -91,6 +92,7 @@ func TestHTTPWriteTimeoutDoesNotInterruptLongPoll(t *testing.T) {
 // 这条测试是上面那条的对照组——它证明 longPollProbe 真的能观测到打断，而不是因为探针
 // 本身失灵才恒过。没有它，上面那条测试可能在任何配置下都"通过"，从而毫无价值。
 func TestHTTPWriteTimeoutBelowPollDurationBreaksLongPoll(t *testing.T) {
+	t.Parallel()
 	const pollDuration = 600 * time.Millisecond
 
 	if err := longPollProbe(t, pollDuration/3, pollDuration); err == nil {
@@ -103,6 +105,7 @@ func TestHTTPWriteTimeoutBelowPollDurationBreaksLongPoll(t *testing.T) {
 // 上面两条测试用的是缩放时长；这条直接断言**真实生产默认值**满足同一不变式，
 // 防止有人调小 defaultWriteTimeout 或调大 MaxRuntimePollTimeout 时只有生产才发现。
 func TestDefaultWriteTimeoutExceedsLongPollBound(t *testing.T) {
+	t.Parallel()
 	if defaultWriteTimeout <= runtimeapi.MaxRuntimePollTimeout {
 		t.Fatalf("defaultWriteTimeout = %s must exceed the long poll bound %s",
 			defaultWriteTimeout, runtimeapi.MaxRuntimePollTimeout)
@@ -115,6 +118,7 @@ func TestDefaultWriteTimeoutExceedsLongPollBound(t *testing.T) {
 // TestValidateRejectsWriteTimeoutBelowLongPollBound 断言配错会在**启动期**被拦下，
 // 而不是等生产上长轮询被神秘掐断才发现。
 func TestValidateRejectsWriteTimeoutBelowLongPollBound(t *testing.T) {
+	t.Parallel()
 	cfg := validTimeoutConfig()
 	cfg.HTTP.WriteTimeout = runtimeapi.MaxRuntimePollTimeout // 相等也不行：必须严格大于
 	if err := cfg.Validate(); err == nil {

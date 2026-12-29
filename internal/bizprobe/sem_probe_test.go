@@ -16,6 +16,7 @@ import (
 // TestNamedBasicTypesInResults：Activity 与子 Workflow 的结果解进结构体，具名字符串、具名整数字段与常量比较、
 // switch、有序比较的分支与 Go 相同。
 func TestNamedBasicTypesInResults(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"SemActivityStatusBranch", "SemChildStatusBranch"} {
 		result := mustGenerate(t, name)
 		for _, payload := range []string{`{"Status": "paid"}`, `{"Status": "paid", "Prio": 2}`, `{"Status": "pending"}`, `{"Status": "void"}`, `{}`, `{"Status": null}`} {
@@ -30,6 +31,7 @@ func TestNamedBasicTypesInResults(t *testing.T) {
 
 // TestNamedBasicTypesInSignal：Signal 解进结构体，具名类型字段的分支与 Go 相同。
 func TestNamedBasicTypesInSignal(t *testing.T) {
+	t.Parallel()
 	result := mustGenerate(t, "SemSignalStatusBranch")
 	for _, payload := range []string{`{"Status": "paid", "Prio": 2}`, `{"Status": "pending"}`, `{}`} {
 		want := semtest.CanonicalJSON(SemOut{Text: nativeRoute(t, payload)})
@@ -42,6 +44,7 @@ func TestNamedBasicTypesInSignal(t *testing.T) {
 
 // TestNamedBasicTypesInUpdate：Update 参数解进结构体，具名类型字段的分支与具名整数的算术与 Go 相同。
 func TestNamedBasicTypesInUpdate(t *testing.T) {
+	t.Parallel()
 	result := mustGenerate(t, "SemUpdateStatusBranch")
 	for _, payload := range []string{`{"Status": "paid", "Prio": 2}`, `{"Status": "paid", "Prio": 1}`, `{"Status": "pending"}`, `{"Status": null}`} {
 		var task SemTask
@@ -60,6 +63,7 @@ func TestNamedBasicTypesInUpdate(t *testing.T) {
 // workflow_panic 失败（Run Blocked），不产生 Update 完成命令；参数解码失败是数据错误，Update 以 DataConversionError 失败、
 // Workflow Task 正常完成。冷重放与 sticky 两条路径相同。
 func TestUpdateHandlerErrorClassification(t *testing.T) {
+	t.Parallel()
 	result := mustGenerate(t, "SemUpdateDerefPointer")
 	for _, tc := range []struct{ args, wantPrefix string }{
 		{`{"N": 3}`, "defect: E_TYPE"},
@@ -74,6 +78,7 @@ func TestUpdateHandlerErrorClassification(t *testing.T) {
 
 // TestActivityResultDecodeErrorFailsRun：Activity 结果解不进 Get 目标的声明类型（Prio 是 int）是数据错误，Run 失败。
 func TestActivityResultDecodeErrorFailsRun(t *testing.T) {
+	t.Parallel()
 	cold, sticky := runResultWorkflow(t, mustGenerate(t, "SemActivityStatusBranch"), `{"Status": "paid", "Prio": "high"}`)
 	for _, got := range []string{cold, sticky} {
 		if !strings.HasPrefix(got, "run-failed: ") || !strings.Contains(got, "decode ") {
@@ -140,6 +145,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 // TestSideEffectMapValueLiveMatchesReplay：SideEffect 的值 Get 进 map[string]any 时，sticky（live 执行闭包）与
 // 冷重放（读回持久化后的 marker）都与 Go 一样得到 float64（Temporal SDK 语义：值经 JSON 编码后由 Get 解码）。
 func TestSideEffectMapValueLiveMatchesReplay(t *testing.T) {
+	t.Parallel()
 	result, err := sdkgen.GenerateFromSource([]byte(sideEffectMapSrc), sdkgen.Options{WorkflowType: "W", FuncName: "W", Filename: "flows.go"})
 	if err != nil {
 		t.Fatal(err)

@@ -41,6 +41,7 @@ func writeRun(w http.ResponseWriter) {
 }
 
 func TestRetryTransientStatusThenSucceed(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusGatewayTimeout} {
 		server, attempts := statusServer(t, status, 2, writeRun)
 		client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: fastRetry})
@@ -55,6 +56,7 @@ func TestRetryTransientStatusThenSucceed(t *testing.T) {
 }
 
 func TestRetryDoesNotRepeatClientErrors(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError} {
 		server, attempts := statusServer(t, status, 100, writeRun)
 		client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: fastRetry})
@@ -71,6 +73,7 @@ func TestRetryDoesNotRepeatClientErrors(t *testing.T) {
 
 // 502/504 时请求可能已被处理：重发会再执行一次的调用不重试；503/429 表示没有被处理，照常重试。
 func TestRetryUnsentCallOnlyOnUnprocessedStatus(t *testing.T) {
+	t.Parallel()
 	server, attempts := statusServer(t, http.StatusBadGateway, 100, func(w http.ResponseWriter) {})
 	client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: fastRetry})
 	if _, err := client.ResetWorkflow(context.Background(), runtimeapi.WorkflowRuntimeResetRequest{RunID: "run-1"}); err == nil {
@@ -93,6 +96,7 @@ func TestRetryUnsentCallOnlyOnUnprocessedStatus(t *testing.T) {
 
 // 带 request_id 的 Reset 重发返回第一次 reset 出的 Run：502/504 与连接中断照常重试。
 func TestRetryResetWithRequestIDAsIdempotent(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
 		server, attempts := statusServer(t, status, 2, func(w http.ResponseWriter) {
 			_ = json.NewEncoder(w).Encode(runtimeapi.WorkflowRuntimeResetResponse{RunID: "run-2"})
@@ -110,6 +114,7 @@ func TestRetryResetWithRequestIDAsIdempotent(t *testing.T) {
 
 // 连接没有建立（拒绝连接）时请求确定没有到达 Server：重发会再执行一次的调用也重试。
 func TestRetryUnsentCallOnDialFailure(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(runtimeapi.WorkflowRuntimeResetResponse{RunID: "run-2"})
 	}))
@@ -132,6 +137,7 @@ func TestRetryUnsentCallOnDialFailure(t *testing.T) {
 
 // 调用方 RoundTripper 自己的错误（鉴权、配置）不是瞬时错误，不重试。
 func TestRetryIgnoresRoundTripperErrors(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int64
 	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls.Add(1)
@@ -148,6 +154,7 @@ func TestRetryIgnoresRoundTripperErrors(t *testing.T) {
 
 // Server 证书不受信任是配置错误：握手失败不重试（Server 拒绝客户端证书的 alert 见 sdk/client 的 mTLS 测试）。
 func TestRetryDoesNotRepeatTLSVerificationFailure(t *testing.T) {
+	t.Parallel()
 	var handshakes atomic.Int64
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { writeRun(w) }))
 	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
@@ -176,6 +183,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 // ctx 有 deadline 时重试到 deadline 为止，返回最后一次的错误；没有 deadline 时重试 MaximumElapsed。
 func TestRetryStopsAtDeadlineOrMaximumElapsed(t *testing.T) {
+	t.Parallel()
 	server, attempts := statusServer(t, http.StatusServiceUnavailable, 1<<30, writeRun)
 
 	client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: fastRetry})
@@ -206,6 +214,7 @@ func TestRetryStopsAtDeadlineOrMaximumElapsed(t *testing.T) {
 }
 
 func TestRetryDisabled(t *testing.T) {
+	t.Parallel()
 	server, attempts := statusServer(t, http.StatusServiceUnavailable, 1, writeRun)
 	client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: RetryPolicy{Disabled: true}})
 	if _, err := client.GetRun(context.Background(), runtimeapi.WorkflowRuntimeRunRequest{RunID: "run-1"}); err == nil {
@@ -218,6 +227,7 @@ func TestRetryDisabled(t *testing.T) {
 
 // Worker 的长轮询遇到连接断开（副本重启）时重发，拿到下一个副本给出的任务。
 func TestPollRetriesDroppedConnection(t *testing.T) {
+	t.Parallel()
 	var attempts atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if attempts.Add(1) == 1 {

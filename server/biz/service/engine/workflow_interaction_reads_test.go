@@ -41,6 +41,7 @@ func (m *historyReadCountingManager) GetEventsRange(runID string, afterExclusive
 
 // Update 的去重与结果查找按 update ID 的去重键读取，等待循环只读新增的事件，都不读整份 History。
 func TestUpdateLookupAndWaitDoNotReadWholeHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &historyReadCountingManager{ExecutionManager: memory.NewExecutionManager()}
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -150,6 +151,7 @@ func (m *afterDedupeReadManager) GetEventsByDedupeKeys(runID string, keys []stri
 // Update handler 与 main 在同一个 Workflow Task 里返回：WorkflowUpdateCompleted 与 WorkflowCompleted 同批提交，
 // 正好落在等待方按去重键读取之后。等待方拿到的必须是 handler 的结果，不能是「Run 结束了这个 Update」的失败。
 func TestUpdateWaitSeesCompletionCommittedWithRunClose(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &afterDedupeReadManager{ExecutionManager: memory.NewExecutionManager()}
 	server, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -218,6 +220,7 @@ func (e *blockingQueryEvaluator) EvaluateQuery(context.Context, *program.Workflo
 
 // Server 侧重放 Query 受并发上限约束，超出的请求立即以 ResourceExhausted 失败；每个 Query 只读一次 History。
 func TestQueryReplayIsLimitedAndReadsHistoryOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &historyReadCountingManager{ExecutionManager: memory.NewExecutionManager()}
 	evaluator := &blockingQueryEvaluator{entered: make(chan struct{}, 4), release: make(chan struct{})}

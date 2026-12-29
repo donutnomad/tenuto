@@ -12,6 +12,7 @@ import (
 // Happy Path（崩溃恢复）: 写入 ActivityState 后"重启"（新建 Server 复用同一 mgr，内存 timer 清空），
 // recovery 直接从 state 表读回并重建 timer/重派——不依赖事件历史。
 func TestRecoveryRebuildsFromState(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager() // 同一持久化 mgr 跨"重启"复用（engine 包内真原子）
 	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr)

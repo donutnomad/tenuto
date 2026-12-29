@@ -18,6 +18,7 @@ import (
 // 列表页沿 idx_run_search_attributes_lookup 的顺序读，tenuto_runs 与其余 term 走主键；出现 filesort、临时表或全表扫描都失败。
 // BlockedOnly 不在其中：blocked 的 Run 很少时优化器从 idx_workflow_execution_states_blocked 读起再排序，代价与 blocked 数成正比。
 func TestRunListAttributeQueryPlans(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	if err := db.Exec("SET SESSION cte_max_recursion_depth = 300000").Error; err != nil {
 		t.Fatal(err)

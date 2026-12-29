@@ -13,6 +13,7 @@ import (
 )
 
 func TestRuntimePostKeepsExactNumbersInResponses(t *testing.T) {
+	t.Parallel()
 	// 应答里的用户载荷（Query 结果、Update 结果、Activity 输入）保留数字的精确值。
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"result":{"amount":9007199254740993,"rate":0.25}}`))
@@ -34,6 +35,7 @@ func TestRuntimePostKeepsExactNumbersInResponses(t *testing.T) {
 
 // 2xx 空 body 不是成功：不解析应答体的调用（Signal、Cancel、Activity 完成）也要报错，幂等调用照常重试。
 func TestRuntimePostTreatsEmptySuccessBodyAsTransportError(t *testing.T) {
+	t.Parallel()
 	var attempts atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if attempts.Add(1) <= 2 {
@@ -59,6 +61,7 @@ func TestRuntimePostTreatsEmptySuccessBodyAsTransportError(t *testing.T) {
 // 心跳应答 404（Server 上没有这份登记）映射成 protocol.ErrActivityWorkerVersionNotRegistered，Worker 据此重新登记；
 // 其他失败不映射。
 func TestHeartbeatActivityWorkerVersionMapsNotFoundToNotRegistered(t *testing.T) {
+	t.Parallel()
 	status := http.StatusNotFound
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "activity worker version is not registered: default/pod-1/v1", status)

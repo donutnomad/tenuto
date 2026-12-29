@@ -23,6 +23,7 @@ import (
 // CRUD、分页、过滤与触发编排的单元测试在 server/biz/usecase/schedules。
 
 func TestTriggerSchedule(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 每次触发启动一个 Workflow ID 为 schedule-<Schedule ID>-<触发时刻> 的 Run，并记录 lastRunAt/lastRunID/runCount
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -70,6 +71,7 @@ func TestTriggerSchedule(t *testing.T) {
 // SKIP 按上一次触发所在 Workflow ID 的 current Run 判定：上一次的 Run continue-as-new 之后，接续的 Run 仍在运行时
 // 到期与手动触发都跳过；它结束之后下一个到期点启动新 Run。
 func TestScheduleSkipFollowsTheContinuedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -119,6 +121,7 @@ func TestScheduleSkipFollowsTheContinuedRun(t *testing.T) {
 
 // ALLOW_ALL 的触发与仍在运行的 Run 并行：各有自己的 Workflow ID，先启动的 Run 仍是它那个 Workflow ID 的 current。
 func TestScheduleAllowAllRunsInParallel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -146,6 +149,7 @@ func TestScheduleAllowAllRunsInParallel(t *testing.T) {
 
 // 同一个到期点的 Workflow ID 已有其他启动创建、运行中的 Run 时，Schedule 的启动不接替它：返回 ErrCurrentRunConflict。
 func TestStartWorkflowForCronDoesNotReplaceARunningRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()
@@ -165,6 +169,7 @@ func TestStartWorkflowForCronDoesNotReplaceARunningRun(t *testing.T) {
 
 // 同一个到期点重复触发（启动已提交、推进 NextRunAt 之前进程退出）返回已启动的 Run：运行中与已结束时都不启动第二个 Run。
 func TestStartWorkflowForCronReturnsTheRunOfTheSameFireTime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()
@@ -190,6 +195,7 @@ func TestStartWorkflowForCronReturnsTheRunOfTheSameFireTime(t *testing.T) {
 
 // CronRunStarted 只认同一个到期点的 Cron 启动：其他启动创建的 Run 与不存在的 Workflow ID 返回空串。
 func TestCronRunStartedFindsTheRunOfTheSameFireTime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()
@@ -253,6 +259,7 @@ func assertScheduleRun(t *testing.T, mgr execution.ExecutionManager, runID, work
 }
 
 func TestTriggerSchedule_Paused(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 暂停状态的 schedule 仍可手动触发，但 nextRunAt 保持 nil
 	ctx := context.Background()
 	server := newTestServer()
@@ -304,6 +311,7 @@ func TestTriggerSchedule_Paused(t *testing.T) {
 // Schedule 启动的 Run 带 TemporalScheduledById 与 TemporalScheduledStartTime；按 Schedule ID 过滤的列表与批量操作
 // 只命中这个 Schedule 的 Run，调用端不能写这两个键。
 func TestScheduleRunsCarryScheduleSearchAttributes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

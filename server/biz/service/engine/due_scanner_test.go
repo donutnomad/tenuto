@@ -13,6 +13,7 @@ import (
 // 兜底扫描按 state 判定陈旧：WFT 已关闭或不存在、Run 暂停、Activity 不存在或 attempt / stamp 与 state 不同的投递意图
 // 删除且不投递；仍待领取的照常投递。
 func TestScanDueDeletesStaleIntents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr, workflowTasks, activityTasks, clk := newFakeClockLostDeliveryServer(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "scan-stale", Program: programtest.Noop()})
@@ -70,6 +71,7 @@ func TestScanDueDeletesStaleIntents(t *testing.T) {
 // 不认识种类的行（更新版本的副本写下的）不删、不投递，推后 unknownRunTaskKindDelay，不堵在到期列表的队头；推后过的行
 // 再投递不算投递丢失。
 func TestScanDueDefersUnknownKind(t *testing.T) {
+	t.Parallel()
 	srv, mgr, _, _, clk := newFakeClockLostDeliveryServer(t)
 	key := execution.RunTaskKey{RunID: "run-newer", Kind: "future_kind", ScheduledEventID: 9}
 	if _, err := mgr.EnsureRunTask(&execution.RunTask{RunTaskKey: key, FireAt: clk.Now()}); err != nil {

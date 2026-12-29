@@ -148,6 +148,7 @@ func (a *blockClassifyWorkerAPI) TerminateWorkflow(runID, reason string) error {
 
 // Happy Path: non-det 错误 → Block 路径（HandleWorkflowTaskFailed），不产 CmdFailWorkflow。
 func TestWorkerClassifiesNonDeterministicError(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -189,6 +190,7 @@ func BlockGuardFlow(ctx workflow.Context, input map[string]any) error {
 
 // Error Case（对照）: 普通用户错误（return err）→ Fail 路径（CmdFailWorkflow），不走 Block。
 func TestWorkerKeepsFailWorkflowForOrdinaryError(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -224,6 +226,7 @@ func OrdinaryErrorFlow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWorkerNacksUnsupportedProgramArtifactBeforeExecution(t *testing.T) {
+	t.Parallel()
 	program := programpkg.WLangProgram{
 		Schema:           programpkg.WLangProgramSchemaV2,
 		Lang:             programpkg.WLangLanguageV1,

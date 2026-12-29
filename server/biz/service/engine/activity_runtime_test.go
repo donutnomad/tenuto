@@ -26,6 +26,7 @@ func seedCancelRequestedActivityState(t *testing.T, mgr execution.ExecutionManag
 // Workflow 的取消请求交给 Workflow 代码，本身不取消 Activity；Workflow 对 Activity 发出取消命令后，
 // 心跳返回 activity_cancel_requested。
 func TestActivityRuntimeHeartbeatReportsActivityCancellationOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -93,6 +94,7 @@ func TestActivityRuntimeHeartbeatReportsActivityCancellationOnly(t *testing.T) {
 }
 
 func TestActivityRuntimeRecordsActivityStartedWorkerInfo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -145,6 +147,7 @@ func TestActivityRuntimeRecordsActivityStartedWorkerInfo(t *testing.T) {
 }
 
 func TestActivityRuntimeSkipsStartedAttemptDuplicate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -198,6 +201,7 @@ func TestActivityRuntimeSkipsStartedAttemptDuplicate(t *testing.T) {
 }
 
 func TestActivityRuntimeBeginReturnsStartEventWriteError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	mgr.failOn(historypkg.EventActivityStarted)
@@ -241,6 +245,7 @@ func TestActivityRuntimeBeginReturnsStartEventWriteError(t *testing.T) {
 // ============================================
 
 func TestActivityRuntimeHeartbeatSavesDetailsBeforeCancelCheck(t *testing.T) {
+	t.Parallel()
 	// Happy Path: Workflow 已请求取消 Activity 时，heartbeat details 先被持久化，
 	// 然后返回 CancelRequested=true。
 	// 这确保重试时可通过 LastHeartbeatDetails 恢复进度。

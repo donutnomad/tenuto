@@ -15,6 +15,7 @@ import (
 // encoding/json 把 nil slice、nil map 编码成 null）在解释器里与原生 Go 一样是 nil：len 为 0、range 不执行、
 // 读 map 得到零值。冷重放与 sticky 会话两条路径的结果都与原生 Go 相同。结果解进 map[string]any 时 null 的键保留。
 func TestResultNullCollectionsDifferential(t *testing.T) {
+	t.Parallel()
 	typed := func(raw string) string {
 		var r DiffResult
 		if err := json.Unmarshal([]byte(raw), &r); err != nil {
@@ -108,6 +109,7 @@ func runResultWorkflow(t *testing.T, result sdkgen.Result, resultJSON string) (c
 // TestUpdateArgumentAnyNumbersDifferential：Update 参数是结构体时，any 字段与 map[string]any 字段里的 JSON 数字
 // 与 Go 的 encoding/json 一样是 float64。
 func TestUpdateArgumentAnyNumbersDifferential(t *testing.T) {
+	t.Parallel()
 	result, err := generate(t, "DiffUpdateAny")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +132,7 @@ func TestUpdateArgumentAnyNumbersDifferential(t *testing.T) {
 // encoding/json 一样是 float64：`d["amount"].(float64)` 成立，`d["amount"] == 1` 为 false，再编码不变。
 // 载荷按存储读回 History 的方式（jsonvalue，整数是 int64）进入解释器。
 func TestMapPayloadNumbersDifferential(t *testing.T) {
+	t.Parallel()
 	generate := func(name string) sdkgen.Result {
 		result, err := generate(t, name)
 		if err != nil {
@@ -176,6 +179,7 @@ func TestMapPayloadNumbersDifferential(t *testing.T) {
 // TestSignalNestedPayloadDifferential：Signal 载荷里的嵌套数组与嵌套对象按 x.([]any)、x.(map[string]any) 与
 // type switch 读取，结果与 Go 相同。
 func TestSignalNestedPayloadDifferential(t *testing.T) {
+	t.Parallel()
 	result, err := generate(t, "DiffSignalNested")
 	if err != nil {
 		t.Fatal(err)

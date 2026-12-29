@@ -270,12 +270,15 @@ type loadedPackage struct {
 
 // loadPackage 加载 filename 所在包的语法树、类型信息与类型错误，files（路径 → 内容）覆盖磁盘上的同名文件。
 // dir 为空时只检查 filename 这一个文件，解析不了非标准库的依赖，不返回类型错误。
-func loadPackage(files map[string][]byte, filename, dir string) (loadedPackage, error) {
+func (l *packageLoader) loadPackage(files map[string][]byte, filename, dir string) (loadedPackage, error) {
 	fset := token.NewFileSet()
 	if dir != "" {
 		overlay, err := changedFiles(files)
 		if err != nil {
 			return loadedPackage{}, err
+		}
+		if pkg, ok := l.load(dir, overlay); ok {
+			return pkg, nil
 		}
 		loaded, err := packages.Load(&packages.Config{
 			Dir:     dir,

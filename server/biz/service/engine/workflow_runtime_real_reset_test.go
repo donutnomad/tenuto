@@ -45,6 +45,7 @@ func twoWFTCompletedRun(t *testing.T, ctx context.Context, svc *Server, mgr exec
 }
 
 func TestResetWorkflow_RealResetPath_WritesResetMarker(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 带 ResetType=last_workflow_task 的 reset 走真 reset，新 run 含 WorkflowTaskFailed{Cause:reset_workflow}
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -89,6 +90,7 @@ func TestResetWorkflow_RealResetPath_WritesResetMarker(t *testing.T) {
 }
 
 func TestResetWorkflow_FirstVsLast_DifferentTruncation(t *testing.T) {
+	t.Parallel()
 	// Happy Path: first reset 截到第一个 WFT close、last 截到最后一个 → 新 run 事件数不同
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -141,6 +143,7 @@ func TestResetWorkflow_FirstVsLast_DifferentTruncation(t *testing.T) {
 // ============================================
 
 func TestResetWorkflow_AtomicSuccess_AllThreePartsPresent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: reset 成功后，新 run 行存在 + 旧 run.ResetRunID 指向新 run + 新 run 含 reset marker，三者缺一不可
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -190,6 +193,7 @@ func TestResetWorkflow_AtomicSuccess_AllThreePartsPresent(t *testing.T) {
 }
 
 func TestResetWorkflow_AtomicRollback_MarkerAppendFails_NothingPersisted(t *testing.T) {
+	t.Parallel()
 	// Error Case: 注入第 3 步（落 reset marker，类型 WorkflowTaskFailed）失败 → RunInTx 整体回滚，
 	// 新 run 行 + 旧 run.ResetRunID + marker 全无（核心 3 步真原子，杜绝僵尸 run / 断链）
 	ctx := context.Background()

@@ -10,6 +10,7 @@ import (
 // handler 闭包内含 {"expr":{"Await":[...]}} + 主流程 ExecuteActivity。
 // 运行：GOWORK=off go test ./sdkgen/ -run AwaitHandlerDemo -v
 func TestAwaitHandlerDemo_HandlerInternalAwait_Translates(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

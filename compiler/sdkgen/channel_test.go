@@ -18,6 +18,7 @@ import (
 // Happy Path: ch.Send/Receive/Close 经 go2wlang 透传成 host 调用；channel 变量被识别、
 // 操作不进 Activities 表、不报 unsupported。
 func TestGenerateFromSource_Channel_TranspilesToHostCall(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -58,6 +59,7 @@ func ChannelWorkflow(ctx workflow.Context) error {
 
 // 回归: 非缓冲 NewChannel 也被识别（覆盖 recordChannelAssignment 的 NewChannel 分支）。
 func TestGenerateFromSource_UnbufferedChannel_Recognized(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

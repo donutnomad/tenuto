@@ -15,6 +15,7 @@ import (
 
 // History 事件的时间来自 Server 的时钟：假时钟停住时事件时间恰为该时刻，推进后新事件带新时刻。
 func TestHistoryEventTimestampsComeFromServerClock(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 11, 11, 8, 30, 0, 0, time.UTC)
 	clk := clocktest.NewFake(start)
 	mgr := memory.NewExecutionManager()

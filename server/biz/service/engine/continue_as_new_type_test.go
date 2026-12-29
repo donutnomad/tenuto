@@ -14,6 +14,7 @@ import (
 // continue-as-new 换 Workflow Type 时，来自定义的策略、目标 Worker 与 original 内容版本按新类型的定义取值，
 // set-policy 设置的策略保留；类型不变时三者沿用旧 Run。
 func TestContinueAsNewTakesDefinitionValuesOfNewWorkflowType(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                   string
 		nextType               string

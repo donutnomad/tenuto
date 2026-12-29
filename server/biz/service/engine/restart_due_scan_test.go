@@ -14,6 +14,7 @@ import (
 
 // 启动恢复不挂任何定时器：重启的副本上空闲 Running Run 的执行截止时间由扫描者在进入窗口时挂上，并按原截止时间触发。
 func TestDueScanArmsRunDeadlineOfIdleRunAfterRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

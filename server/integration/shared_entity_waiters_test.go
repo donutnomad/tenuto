@@ -69,6 +69,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 200 个调用方 Workflow 经 UpdateWithStartWorkflow 等在同一个实体上：实体的 Workflow Task 不因同时挂起的
 // update handler 数失败，放行后每个调用方都拿到结果，实体按服务数完成。MySQL（TENUTO_TEST_MYSQL=1）与内存后端都跑。
 func TestSharedEntityManyAwaitingUpdateWaiters(t *testing.T) {
+	t.Parallel()
 	const waiters = 200
 	ctx := context.Background()
 	stores := newReopenableWorkflowStores(t)()

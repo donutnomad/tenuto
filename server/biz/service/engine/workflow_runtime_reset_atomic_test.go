@@ -39,6 +39,7 @@ func (failSetResetRunIDTx) SetResetRunID(string, string) error { return errInjec
 
 // Reset 的事务失败时，被 reset 的 Run 仍在运行、仍是 current，没有新 Run；修复后同一个 reset 照常完成。
 func TestResetWorkflowLeavesBaseRunningWhenTransactionFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &failingTxManager{ExecutionManager: memory.NewExecutionManager()}
 	server := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clocktest.NewFake(testClockStart))
@@ -126,6 +127,7 @@ func (m *forkRaceManager) GetCurrentRunID(namespace, workflowID string) (string,
 // Reset 在 current 的 CAS 上冲突、事务回滚时，prepareReset 里 fork 出的分支被删掉，不留孤儿 History 分支；
 // base 与 current 不变。
 func TestResetWorkflowDeletesForkedBranchOnCurrentRunConflict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &forkRaceManager{ExecutionManager: memory.NewExecutionManager()}
 	server := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clocktest.NewFake(testClockStart))

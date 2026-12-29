@@ -16,6 +16,7 @@ import (
 // 调度命令既没有 StartToCloseTimeout 也没有 ScheduleToCloseTimeout：WFT 记为失败并退避重试，
 // Run 显示 Blocked，命令不落 ActivityScheduled、不入队。
 func TestScheduleActivityWithoutCloseTimeoutBlocksRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -47,6 +48,7 @@ func TestScheduleActivityWithoutCloseTimeoutBlocksRun(t *testing.T) {
 // ActivityID 与仍未关闭的 Activity 重复：同一批里的两条调度命令、或与上一个 Workflow Task 调度且尚未关闭的
 // Activity 重复，WFT 都以 schedule_activity_duplicate_id 失败，Run 显示 Blocked，重复的命令不落库。
 func TestScheduleActivityDuplicateIDBlocksRun(t *testing.T) {
+	t.Parallel()
 	schedule := func(id string) historypkg.Command {
 		return historypkg.Command{Type: historypkg.CmdScheduleActivity, ActivityID: id, ActivityType: "work", StartToCloseTimeout: time.Minute}
 	}

@@ -245,6 +245,7 @@ func registerContractWorker(t *testing.T, server *engine.Server) {
 }
 
 func TestCompletedActivityContractChangesOnReplay(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		bCIn  string
@@ -442,6 +443,7 @@ func workflowFailures(events []historypkg.Event) []string {
 //  1. 承担内容切换的边界 WFT 照常调度 c，Run 切到 B；只上报旧输入的 Worker 领取 c 被拒绝，上报新输入后放行；
 //  2. 切换提交后的下一个 WFT 照常调度 d；Worker 改为上报 d 的新输入后，Run 自动走完，不需要人工恢复。
 func TestPendingActivityContractWindow(t *testing.T) {
+	t.Parallel()
 	prepare := func(t *testing.T, name string) (*replayServerControl, contractFixture, definition.WorkflowConfigRef, string) {
 		t.Helper()
 		controlled := newControlledReplayServer(t)
@@ -615,6 +617,7 @@ func waitForRunConfigErrorForTest(t *testing.T, mgr *memory.ExecutionManager, ru
 
 // 内容发布包含“完全没有 worker 路由”的 Activity type 时，发布成功，部署顺序不作要求。
 func TestPublishAcceptsUnroutedActivityType(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server, mgr, _ := newUpgradeReplayServer(t)
 	workflowID := "publish-unrouted-type"

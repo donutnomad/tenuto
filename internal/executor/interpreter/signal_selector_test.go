@@ -46,6 +46,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 `
 
 func TestSignalSelectorLoopReissuingWaitSignalReceivesLaterSignal(t *testing.T) {
+	t.Parallel()
 	add, wft := signalHistory(t, signalSelectorLoopSrc)
 	add(history.NewWorkflowStartedEvent(nil, "", "", "", "", 0))
 	wft()
@@ -112,6 +113,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // Signal 按消费顺序分配：先 Get 的 Future 取第一条，与创建顺序无关；同一个 Future 再 Get 返回同一条。
 func TestSignalFutureConsumesInGetOrder(t *testing.T) {
+	t.Parallel()
 	add, wft := signalHistory(t, signalConsumeOrderSrc)
 	add(history.NewWorkflowStartedEvent(nil, "", "", "", "", 0))
 	add(history.NewWorkflowSignaledEvent("x", map[string]any{"v": "one"}))
@@ -130,6 +132,7 @@ func TestSignalFutureConsumesInGetOrder(t *testing.T) {
 
 // 同一份 History 在 sticky 会话里逐个 Activation 执行，与每次冷重放得到相同的结果。
 func TestSignalSelectorLoopInExecutionSession(t *testing.T) {
+	t.Parallel()
 	activate := sessionActivator(t, signalSelectorLoopSrc)
 	activate()
 	activate("tick")
@@ -277,6 +280,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 `
 
 func TestSignalSelectorDoesNotLatchReadyAcrossFutures(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []struct {
 		name      string
 		activator func(*testing.T, string) func(...string) []history.Command
@@ -341,6 +345,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 `
 
 func TestSignalPayloadComparisonFollowsGoSemantics(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		payload map[string]any
 		want    string

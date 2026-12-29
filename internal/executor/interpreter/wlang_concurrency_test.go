@@ -147,6 +147,7 @@ func findScheduleCommands(commands []history.Command) []history.Command {
 // 🔴 核心 Happy Path: 工作流体用 wg.Go(laneA)/wg.Go(laneB) 起两条 lane，每条调一个 activity，
 // 空历史一次 WFT → 产 [A, B] 两条 CmdScheduleActivity（一次 WFT 并发调度多 activity）。
 func TestParallelGo_TwoLanes_OneWFTSchedulesBoth(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -184,6 +185,7 @@ func TestParallelGo_TwoLanes_OneWFTSchedulesBoth(t *testing.T) {
 
 // 🔴 重放确定性: 多场景 × 200 次重放，产出的 CmdScheduleActivity 顺序稳定 = lane 声明顺序。
 func TestParallelGo_ReplayDeterministic(t *testing.T) {
+	t.Parallel()
 	activities := map[string]programpkg.ActivityRef{
 		"activities.A": {Symbol: "activities.A", Type: "activities.A"},
 		"activities.B": {Symbol: "activities.B", Type: "activities.B"},
@@ -235,6 +237,7 @@ func TestParallelGo_ReplayDeterministic(t *testing.T) {
 // 另一条 lane 的 activity（历史里完全没有）仍被调度出去。验证 SpawnEager 的 done-defer 吸收
 // 在 WLang 顶层 e.sched 路径成立："一条 lane Goexit 不杀兄弟 lane"。
 func TestParallelGo_LaneGoexitIsolation(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -264,6 +267,7 @@ func TestParallelGo_LaneGoexitIsolation(t *testing.T) {
 // 完成顺序无关（正向完成断言，3D-park 解 Skip）：两条 lane 各调 activity，两 activity 都完成后重放，
 // 工作流应经 wg.Wait 放行收尾（keptBlocked 收敛：lane 快进 wg.Done→n=0→下轮 main 重查 Wait 放行→CmdCompleteWorkflow）。
 func TestParallelGo_ResultsInDeclarationOrder(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -298,6 +302,7 @@ func TestParallelGo_ResultsInDeclarationOrder(t *testing.T) {
 // 断言：lane0 的 A 失败、lane1 的 B 完成 → 两 lane 均结束 → n=0 → wg.Wait 放行 → 工作流经 Wait 收尾（CmdCompleteWorkflow），
 // 且【无 CmdFailWorkflow】（错误不再由 WaitGroup 聚合，语义移交用户 Wait 后检查共享变量）。
 func TestParallelGo_LaneError_PropagatesFirst(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -333,6 +338,7 @@ func TestParallelGo_LaneError_PropagatesFirst(t *testing.T) {
 // 的 activity 都失败（A、B 皆 fail），host【绝不】按声明序挑首错产 CmdFailWorkflow；两 lane 捕获各自错误
 // 后正常 return → n=0 → wg.Wait 放行 → 工作流收尾。首错检查语义移交用户代码（Wait 后检查共享变量）。
 func TestParallelGo_FirstErrorByLaneOrder(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -368,6 +374,7 @@ func TestParallelGo_FirstErrorByLaneOrder(t *testing.T) {
 // drain 调 InvokeClosure 执行 handler → handler 内的 wg.Go host 起顶层 e.sched eager lane →
 // 一次 WFT 产多条 CmdScheduleActivity。验证 handler 内非结构化并发的命令级调度成立。
 func TestParallelGo_HandlerInternalConcurrency(t *testing.T) {
+	t.Parallel()
 	// handler 闭包体：
 	//   wg := workflow.NewWaitGroup(ctx)
 	//   wg.Go(ctx, laneA); wg.Go(ctx, laneB); wg.Wait(ctx)
@@ -446,6 +453,7 @@ func TestParallelGo_HandlerInternalConcurrency(t *testing.T) {
 // update:u-1/1#a1（专属桶 + lane 下标，不再混 main root 桶）。喂完整历史后两 lane 快进 →
 // wg.Wait 放行 → handler return {} → 协程产 CmdCompleteWorkflowUpdate（live 批上报）。
 func TestParallelGo_HandlerInternalConcurrency_SecondRoundCompletes(t *testing.T) {
+	t.Parallel()
 	handlerFn := map[string]any{
 		"fn": map[string]any{
 			"params": []any{
@@ -535,6 +543,7 @@ func TestParallelGo_HandlerInternalConcurrency_SecondRoundCompletes(t *testing.T
 // 证明 lane 内是【顺序依赖链】而非并发：X1.Get 未 ready → 该 lane Goexit（被 SpawnEager done-defer 吸收），
 // 源码上位于其后的 X2.ExecuteActivity 根本没机会执行。这是 Scheduler「只挂本 lane」能力的直接体现。
 func TestParallelGo_LaneMultiStep_SecondActivityWaitsForFirst(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.X1": {Symbol: "activities.X1", Type: "activities.X1"},
@@ -568,6 +577,7 @@ func TestParallelGo_LaneMultiStep_SecondActivityWaitsForFirst(t *testing.T) {
 // 🔴 多步链跨 WFT 逐步推进：X1 完成后重放 → X1.Get 快进拿结果 → X2 才被调度（键 /0#a2）。
 // 证明 Scheduler 驱动 lane 在多个 WFT 间沿依赖链前进；per-lane 键 /0#a2 守恒（不挤占兄弟 lane 键）。
 func TestParallelGo_LaneMultiStep_ProgressesAcrossWFTs(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.X1": {Symbol: "activities.X1", Type: "activities.X1"},
@@ -601,6 +611,7 @@ func TestParallelGo_LaneMultiStep_ProgressesAcrossWFTs(t *testing.T) {
 // 空历史一次 WFT → lane0 推进到 X1（第一步）、lane1 调 Y，共 [X1, Y] 两条调度；X2 等 X1。
 // 证明「多步分支 lane」与「fan-out lane」可共存，兄弟 lane 不被彼此的依赖链阻塞。
 func TestParallelGo_MultiStepLane_ParallelWithSingleLane(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.X1": {Symbol: "activities.X1", Type: "activities.X1"},
@@ -641,6 +652,7 @@ func TestParallelGo_MultiStepLane_ParallelWithSingleLane(t *testing.T) {
 // 多步 lane 第二轮推进执行 X2 只消耗 lane0 自己的 /0#a2，不再挤占 Y 的键 → Y 稳定命中历史 /1#a1，
 // 不被重复调度（exactly-once 得以保持）。这是 lane 内步骤 ID 稳定性要锁定的行为。
 func TestParallelGo_MultiStepLane_SiblingNotRescheduledAcrossWFTs(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]programpkg.ActivityRef{
 			"activities.X1": {Symbol: "activities.X1", Type: "activities.X1"},

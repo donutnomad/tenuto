@@ -57,6 +57,7 @@ func sumInt64(t *testing.T, metrics metricdata.ResourceMetrics, name, attrKey, a
 //
 // 运维问题：命中率塌陷 = sticky 路由失效，workflow 每次都全量重放历史。
 func TestCacheLookupMetricRecordsHitsAndMisses(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newWorkerTelemetry(providers)
 
@@ -76,6 +77,7 @@ func TestCacheLookupMetricRecordsHitsAndMisses(t *testing.T) {
 // counter 语义要求单调累加增量；直接把累计值 Add 进去会重复计数（第二轮把第一轮的量
 // 再加一遍）。这里用真实 ExecutionCache 的快照走一遍差值计算，钉住这个换算。
 func TestExecutionCacheSnapshotFeedsLookupDeltas(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newWorkerTelemetry(providers)
 

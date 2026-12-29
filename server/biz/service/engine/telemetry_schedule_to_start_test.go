@@ -67,6 +67,7 @@ func histogramSum(t *testing.T, metrics metricdata.ResourceMetrics, name, attrKe
 //
 // 运维问题：worker 够不够。执行时间正常但任务在队列里躺几分钟，只有这个指标能看见。
 func TestScheduleToStartRecordsQueueWaitByTaskType(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -109,6 +110,7 @@ func TestScheduleToStartRecordsQueueWaitByTaskType(t *testing.T) {
 //
 // 红验证：去掉 recordScheduleToStart 里的 IsZero 早返回，本用例必 FAIL。
 func TestScheduleToStartSkipsZeroEnqueuedAt(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -136,6 +138,7 @@ func TestScheduleToStartSkipsZeroEnqueuedAt(t *testing.T) {
 // 之所以单独写这条：`delay <= 0` 是最容易被误当成"已经处理了异常值"的写法，
 // 但零值算出来是**巨大正数**，`<= 0` 根本挡不住。
 func TestScheduleToStartZeroValueWouldBeAbsurdWithoutGuard(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -166,6 +169,7 @@ func TestScheduleToStartZeroValueWouldBeAbsurdWithoutGuard(t *testing.T) {
 // 同时断言 Count == 1：若跟着零值一起跳过，会系统性删掉延迟最低的那部分样本，
 // 使 P50 被抬高——选择性丢样本造成的偏差比截断更严重。
 func TestScheduleToStartClampsNegativeDelayToZero(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -194,6 +198,7 @@ func TestScheduleToStartClampsNegativeDelayToZero(t *testing.T) {
 // 但那绝大部分是**故意的 backoff**，不是队列饥饿——会把失败率问题伪装成容量问题。
 // 重打之后每次重投独立计时，指标始终回答同一个问题：投出去之后多久被拿走。
 func TestScheduleToStartRetryRestampsTimestamp(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -218,6 +223,7 @@ func TestScheduleToStartRetryRestampsTimestamp(t *testing.T) {
 // TestScheduleToStartUsesNamespaceAndQueueDimensions 断言属性维度齐全，
 // 否则饥饿只能看到全局一个数，定位不到是哪个 namespace / 哪条队列缺 worker。
 func TestScheduleToStartUsesNamespaceAndQueueDimensions(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -242,6 +248,7 @@ func TestScheduleToStartUsesNamespaceAndQueueDimensions(t *testing.T) {
 // TestScheduleToStartNormalizesEmptyNamespace 断言空 namespace 被规范化，
 // 与既有指标（recordDispatch 等）的属性取值保持一致，避免同一 namespace 出现两种写法。
 func TestScheduleToStartNormalizesEmptyNamespace(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 

@@ -31,6 +31,7 @@ func activityRunTasks(t *testing.T, mgr execution.ExecutionManager, runID string
 
 // 退避在本地 timer 窗口（runTaskLocalTimerWindow）之内：快路径挂 timer，到期由提交副本投递并记一次投递，不等扫描。
 func TestActivityTaskIntentShortRetryUsesLocalTimer(t *testing.T) {
+	t.Parallel()
 	const backoff = time.Second
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-short-retry", history.Command{
@@ -64,6 +65,7 @@ func TestActivityTaskIntentShortRetryUsesLocalTimer(t *testing.T) {
 // 调度写立即行并由快路径投递；开始删除它；失败重试写延迟行（fire_at = NextAttemptAt）。退避超出本地 timer 窗口时快路径
 // 不挂 timer，由兜底扫描在 fire_at 之后投递。
 func TestActivityTaskIntentScheduleStartRetry(t *testing.T) {
+	t.Parallel()
 	const backoff = 30 * time.Second
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-retry", history.Command{
@@ -120,6 +122,7 @@ func TestActivityTaskIntentScheduleStartRetry(t *testing.T) {
 
 // 交还与 Reset 改写意图（新 stamp、立即行）并立即投递；取消未开始的 Activity 删除意图。
 func TestActivityTaskIntentReleaseResetCancel(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, _ := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "intent-release", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour, RetryPolicy: retryPolicy(3, time.Minute),

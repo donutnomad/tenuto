@@ -39,6 +39,7 @@ func newBranchTestRun(t *testing.T, store *Store, runID, treeID, branchID string
 // 修复前不会进入 usedBranches，被当成无人引用而全段删除。
 // 对照 Temporal history_manager.go:171 `usedBranches[branchInfo.BranchId] = LastEventID`。
 func TestDeleteBranchKeepsLiveAncestorHistory(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	newBranchTestRun(t, store, "run-b0", "tree-1", "root", 10)
@@ -86,6 +87,7 @@ func TestDeleteBranchKeepsLiveAncestorHistory(t *testing.T) {
 // 只应删除 maxEndNode 之后的部分，[BeginNodeID, maxEndNode) 必须保留。
 // 对照 Temporal history_manager.go:184-193 的 findDeleteRanges。
 func TestDeleteBranchPartialAncestorReference(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	// base: root 上 10 个事件。注意 historyTreeRow 只由 ForkBranch 写入，
@@ -167,6 +169,7 @@ func TestDeleteBranchPartialAncestorReference(t *testing.T) {
 // 缺陷 B：DeleteBranch 必须幂等 —— 重复删除同一 branch 不得报错。
 // GC 依赖「删除失败可重试」，非幂等会让重试永久卡死。
 func TestDeleteBranchIsIdempotent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	newBranchTestRun(t, store, "run-i0", "tree-i", "root", 5)
@@ -199,6 +202,7 @@ func TestDeleteBranchIsIdempotent(t *testing.T) {
 // reset 的事务回滚（current 的 CAS 冲突）后，引擎对 ForkBranch 派生的、还没有事件的分支调用 DeleteBranch：
 // 分支表里不留这一行，源 Run 的历史完整。
 func TestDeleteBranchRemovesAnEmptyForkedBranchRow(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	newBranchTestRun(t, store, "run-e0", "tree-e", "root", 10)
 	resp, err := store.Executions.ForkBranch(execution.ForkBranchRequest{

@@ -15,6 +15,7 @@ func (f stopperFunc) Stop() { f() }
 
 // 数据库连接还在但不再应答时，后台任务的 Stop 停在自己的查询上：close 在 closeTimeout 到期后返回，进程得以退出。
 func TestCloseGivesUpOnAComponentThatDoesNotStop(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		answered := make(chan struct{})
 		laterStopped := false

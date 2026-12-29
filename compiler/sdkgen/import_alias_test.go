@@ -8,6 +8,7 @@ import (
 
 // sdk/workflow 以别名导入时，生成器按别名识别 workflow 包调用。
 func TestGenerateFromSource_HonoursWorkflowImportAlias(t *testing.T) {
+	t.Parallel()
 	generate := func(body string) (Result, error) {
 		src := `package flows
 
@@ -68,6 +69,7 @@ func W(ctx wf.Context, input map[string]any) error {
 
 // 其他接收者上的同名方法不属于 sdk/workflow，SetUpdateHandler 的签名校验只作用于 workflow 包调用。
 func TestScanUpdateHandler_IgnoresOtherReceivers(t *testing.T) {
+	t.Parallel()
 	result, err := GenerateFromSource([]byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

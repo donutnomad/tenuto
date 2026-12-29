@@ -60,6 +60,7 @@ func (e *retryBackoffEnv) count(t *testing.T, typ history.EventType) int {
 }
 
 func TestRetryBackoff_SignalWaitsForBackoff(t *testing.T) {
+	t.Parallel()
 	env := newRetryBackoffEnv(t, "wf-backoff-signal")
 	ctx := context.Background()
 
@@ -90,6 +91,7 @@ func TestRetryBackoff_SignalWaitsForBackoff(t *testing.T) {
 }
 
 func TestRetryBackoff_SignalWithStartStartsRunImmediately(t *testing.T) {
+	t.Parallel()
 	env := newRetryBackoffEnv(t, "wf-backoff-signal-with-start")
 	ctx := context.Background()
 
@@ -114,6 +116,7 @@ func TestRetryBackoff_SignalWithStartStartsRunImmediately(t *testing.T) {
 }
 
 func TestRetryBackoff_CancelStartsRunImmediately(t *testing.T) {
+	t.Parallel()
 	env := newRetryBackoffEnv(t, "wf-backoff-cancel")
 	ctx := context.Background()
 
@@ -139,6 +142,7 @@ func TestRetryBackoff_CancelStartsRunImmediately(t *testing.T) {
 }
 
 func TestRetryBackoff_UpdateStartsRunImmediately(t *testing.T) {
+	t.Parallel()
 	env := newRetryBackoffEnv(t, "wf-backoff-update")
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()

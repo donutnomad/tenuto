@@ -15,6 +15,7 @@ import (
 // 但证明不了生产路径会填这个字段。若 dispatchActivityTask 忘了打戳，那些单测照样全绿，
 // 而线上指标恒为空——这正是"名字承诺了却从没验证"的那类恒过测试。本用例堵住这个缺口。
 func TestDispatchActivityTaskStampsEnqueuedAt(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), queue)
@@ -47,6 +48,7 @@ func TestDispatchActivityTaskStampsEnqueuedAt(t *testing.T) {
 
 // TestDispatchWorkflowTaskStampsEnqueuedAt 同上，覆盖 workflow 投递路径。
 func TestDispatchWorkflowTaskStampsEnqueuedAt(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := newTestTaskQueue()
 	server := assembleServer(mgr, queue, newTestTaskQueue())
@@ -80,6 +82,7 @@ func TestDispatchWorkflowTaskStampsEnqueuedAt(t *testing.T) {
 // 重派前先塞一个 10 分钟前的旧戳；若 dispatch 保留它，指标会把 backoff 等待
 // 算成队列饥饿。断言新戳必须显著晚于旧戳。
 func TestRedispatchActivityTaskRestampsEnqueuedAt(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), queue)
@@ -115,6 +118,7 @@ func TestRedispatchActivityTaskRestampsEnqueuedAt(t *testing.T) {
 //
 // 这是唯一能证明"字段 + 打戳 + 记录"三者接得上的用例。
 func TestPollActivityTaskRecordsScheduleToStart(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	mgr := memory.NewExecutionManager()
 	queue := newTestTaskQueue()
@@ -146,6 +150,7 @@ func TestPollActivityTaskRecordsScheduleToStart(t *testing.T) {
 // 直接把一个没有 EnqueuedAt 的 task 塞进队列（模拟升级前入队的存量消息），
 // 然后 poll：任务必须正常拿到，指标必须一条样本都没有。
 func TestPollActivityTaskSkipsLegacyTaskWithoutStamp(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	mgr := memory.NewExecutionManager()
 	queue := newTestTaskQueue()

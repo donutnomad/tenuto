@@ -11,6 +11,7 @@ import (
 )
 
 func TestHostAPINestedContainersReachCommands(t *testing.T) {
+	t.Parallel()
 	const prelude = `package flows
 import (
 	"time"

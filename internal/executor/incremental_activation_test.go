@@ -9,6 +9,7 @@ import (
 )
 
 func TestSplitColdRestoreHistoryKeepsCommittedCommandTailTogether(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		executionSessionEvent(1, history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)),
 		executionSessionEvent(2, history.NewWorkflowTaskStartedEvent(1, "worker", "build", 0)),
@@ -31,6 +32,7 @@ func TestSplitColdRestoreHistoryKeepsCommittedCommandTailTogether(t *testing.T) 
 }
 
 func TestSplitColdRestoreHistoryLeavesInitialRunForFirstActivation(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{"id": "one"}, "", "", "", "", 0)),
 		executionSessionEvent(2, history.NewWorkflowTaskScheduledEvent(0)),
@@ -45,6 +47,7 @@ func TestSplitColdRestoreHistoryLeavesInitialRunForFirstActivation(t *testing.T)
 // 最后一个 Workflow Task 进行期间到达的 Signal 排在 WorkflowTaskCompleted 之前：activation 从它开始以保持 ID 连续，
 // live 去掉已提交的 WorkflowTaskCompleted 与命令事件，与 SplitBatches 的最后一批一致。
 func TestSplitColdRestoreHistoryStartsActivationAtUnseenFacts(t *testing.T) {
+	t.Parallel()
 	completed := history.NewWorkflowTaskCompletedEvent(1, "worker")
 	completed.WorkflowTaskCompleted.SeenThroughEventID = 2
 	events := []history.Event{

@@ -77,6 +77,7 @@ func twoFutureActivities() map[string]programpkg.ActivityRef {
 // 🔴 核心 Happy Path: f1:=Exec(A); f2:=Exec(B); f1.Get; f2.Get —— 空历史一次 WFT 产
 // [A, B] 两条 CmdScheduleActivity。证明 ExecuteActivity 立即调度（并发发起），不再串行。
 func TestTrueFuture_TwoActivities_OneWFTSchedulesBoth(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureLetZeroMap("r2"),
@@ -117,6 +118,7 @@ func TestTrueFuture_TwoActivities_OneWFTSchedulesBoth(t *testing.T) {
 // replay 后 f1.Get 因 A 未 ready 触发 Goexit（不返结果），f2.Get 拿到 B 的历史结果。
 // 证明两个 future 各自独立等待，f2 结果可读不被 f1 阻塞（语义上）。
 func TestTrueFuture_IndependentGet(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureLetZeroMap("r2"),
@@ -147,6 +149,7 @@ func TestTrueFuture_IndependentGet(t *testing.T) {
 
 // Happy Path: 两 activity 都完成 → 无新调度、工作流收尾（CmdCompleteWorkflow）。
 func TestTrueFuture_BothCompleted_Finishes(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureLetZeroMap("r2"),
@@ -181,6 +184,7 @@ func TestTrueFuture_BothCompleted_Finishes(t *testing.T) {
 // blocked 验证情形A（同轮 Execute+Get）: f:=Exec(A); f.Get() 首轮，A 未 ready → Goexit。
 // 断言本轮命令有 CmdScheduleActivity（hasSchedule=true 避免误判完成）、无 CmdCompleteWorkflow。
 func TestTrueFuture_SameWFTExecuteAndGet_NoFalseComplete(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureExecCall("f1", "activities.A", "a"),
@@ -205,6 +209,7 @@ func TestTrueFuture_SameWFTExecuteAndGet_NoFalseComplete(t *testing.T) {
 // blocked 验证情形B（跨轮 pending）: 上一轮已调度 A，本轮 replay 到 Get，历史 A 是
 // ActivityScheduled 未闭合 → hasPending=true。断言无新调度（幂等）、无 CmdCompleteWorkflow 误判。
 func TestTrueFuture_CrossWFTPending_NoFalseComplete(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureExecCall("f1", "activities.A", "a"),
@@ -232,6 +237,7 @@ func TestTrueFuture_CrossWFTPending_NoFalseComplete(t *testing.T) {
 // fire-and-forget: Execute(A) 后不 Get，main 直接返回 → 同一批产出 A 的调度命令与 Workflow 完成命令，
 // A 的结果不再被消费（与 Temporal 一致：main 返回即结束）。
 func TestTrueFuture_FireAndForget_MainReturnCompletes(t *testing.T) {
+	t.Parallel()
 	// 工作流体只 Execute，不 Get。
 	program := []any{
 		futureExecCall("f1", "activities.A", "a"),
@@ -251,6 +257,7 @@ func TestTrueFuture_FireAndForget_MainReturnCompletes(t *testing.T) {
 
 // fire-and-forget 且 A 已完成 → 主线无 Get，不重复调度 A，工作流完成。
 func TestTrueFuture_FireAndForget_CompletedAllowsFinish(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureExecCall("f1", "activities.A", "a"),
 	}
@@ -277,6 +284,7 @@ func TestTrueFuture_FireAndForget_CompletedAllowsFinish(t *testing.T) {
 
 // 幂等: 历史含 #a1 scheduled → 重放不重复产 #a1 调度命令（跨轮幂等）。
 func TestTrueFuture_Idempotent_NoDuplicateSchedule(t *testing.T) {
+	t.Parallel()
 	program := []any{
 		futureLetZeroMap("r1"),
 		futureLetZeroMap("r2"),
@@ -308,6 +316,7 @@ func TestTrueFuture_Idempotent_NoDuplicateSchedule(t *testing.T) {
 // error 值自动传播为工作流失败（host 返回的 error 到 WLang 层仅是变量，见 Go host 方法注释），
 // 那是 WLang 失败传播的既有边界，不属阶段1 真 future 改造范围。
 func TestTrueFuture_FailedActivity_GetReturnsHistoricalError(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "#a1"}}
 	failA := history.Event{ID: 3, Timestamp: time.Now(), ActivityFailed: &history.ActivityFailedEvent{ScheduledEventID: 2, Error: "boom", Failure: &protocol.Failure{Message: "boom"}}}
@@ -329,6 +338,7 @@ func TestTrueFuture_FailedActivity_GetReturnsHistoricalError(t *testing.T) {
 
 // Happy Path: 直接单测 ActivityFuture.Get 已完成分支 → 返历史结果。
 func TestTrueFuture_CompletedActivity_GetReturnsResult(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "#a1"}}
 	compA := history.Event{ID: 3, Timestamp: time.Now(), ActivityCompleted: &history.ActivityCompletedEvent{ScheduledEventID: 2, Output: map[string]any{"ra": int64(1)}}}
@@ -349,6 +359,7 @@ func TestTrueFuture_CompletedActivity_GetReturnsResult(t *testing.T) {
 
 // 🔴 重放确定性: 多场景 × 200 次重放，产出的 CmdScheduleActivity 顺序稳定 = 声明顺序。
 func TestTrueFuture_ReplayDeterminism(t *testing.T) {
+	t.Parallel()
 	activities := map[string]programpkg.ActivityRef{
 		"activities.A": {Symbol: "activities.A", Type: "activities.A"},
 		"activities.B": {Symbol: "activities.B", Type: "activities.B"},

@@ -70,6 +70,7 @@ func postRuntime(t *testing.T, url, path string, body any) (int, string) {
 
 // 超过上限的字段在入口以 400 拒绝，两个后端一致，不落到数据库的越界错误（500）。
 func TestOverlongIdentifiersAreRejectedWith400(t *testing.T) {
+	t.Parallel()
 	server, url := newRuntimeHTTPServer(t)
 	registerReturnWorkflow(t, server, "default", "length-flow")
 	long := strings.Repeat("x", 200)
@@ -158,6 +159,7 @@ func postAsWorker(t *testing.T, url, path, identity, buildID string, body, out a
 // Workflow Worker 的 identity 与 build id 在领取时按列宽（191）校验。超长的 Worker 领不到任务，Run 不受影响；
 // 191 字符的 Worker 能完成增量上报并绑定 sticky 会话，Activity 的开始请求记下同样长度的 identity。
 func TestWorkerIdentityLengthIsCheckedWhenTasksAreTaken(t *testing.T) {
+	t.Parallel()
 	server, url := newRuntimeHTTPServer(t)
 	registerActivityRoutes(t, server, "work")
 	registerReturnWorkflow(t, server, protocol.DefaultNamespace, "identity-flow")
@@ -222,6 +224,7 @@ func TestWorkerIdentityLengthIsCheckedWhenTasksAreTaken(t *testing.T) {
 // Workflow 命令里超长的 Timer ID、子 Workflow ID、Activity Type、Task Queue：Workflow Task 记为失败，Run 显示
 // Blocked，命令不落库。没有校验时提交以 MySQL 1406 失败，Worker 反复重试同一批命令、Run 不显示 Blocked。
 func TestOverlongWorkflowCommandIdentifiersBlockRun(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 200)
 	for name, tc := range map[string]struct {
 		command historypkg.Command

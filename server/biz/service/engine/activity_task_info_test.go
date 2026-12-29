@@ -16,6 +16,7 @@ import (
 // Activity Task 带上调度它的 Workflow 身份与首次调度时间，begin 返回 Server 记下的开始时间：
 // Worker 据此填 activity.Info。重派的 Task（重试、恢复）带同样的字段。
 func TestActivityTaskCarriesWorkflowIdentityAndTimes(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := memory.NewActivityQueueRouter(8)
 	server := assembleServerWithActivityRouter(mgr, newTestTaskQueue(), queue)

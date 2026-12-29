@@ -11,6 +11,7 @@ import (
 // 启动恢复慢于启动期限时副本照常就绪：恢复在后台运行，不占用 WORKFLOW_STARTUP_TIMEOUT。故障注入里重启的副本
 // 恢复时向易主中的分区入队，用完启动期限后以 `start embedded workflow worker: context deadline exceeded` 退出。
 func TestRunBecomesReadyWhileStartupRecoveryIsSlow(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

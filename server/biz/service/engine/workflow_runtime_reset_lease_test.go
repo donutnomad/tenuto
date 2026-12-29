@@ -39,6 +39,7 @@ func newResetLeaseRuntime(t *testing.T) (*Server, *Server, execution.ExecutionMa
 // 在锁释放前无法完成；释放后 signal 解析到 current 并落事件。与真实 reset 同走 server.keyedMu，
 // 行为等价（reset 内部正是用同一把锁覆盖 terminate→CAS 全程）。
 func TestResetWorkflow_HoldsKeyedLock_BlocksConcurrentSignal(t *testing.T) {
+	t.Parallel()
 	// 核心价值: 持锁期间 signal 阻塞，释放后解析 current 成功落事件。
 	ctx := context.Background()
 	svc, server, mgr := newResetLeaseRuntime(t)
@@ -91,6 +92,7 @@ func TestResetWorkflow_HoldsKeyedLock_BlocksConcurrentSignal(t *testing.T) {
 // 同时是重入死锁回归：reset 在锁内的事务里终止被取代的 Run，不再拿锁；若终止时再拿同一把锁会在此死锁，
 // -timeout 短即可暴露。
 func TestResetWorkflow_ConcurrentSignal_FollowsNewCurrent(t *testing.T) {
+	t.Parallel()
 	// 核心价值 + 重入死锁回归: reset 与 signal 并发，signal 落在某个 current（不漂移），全程不死锁。
 	ctx := context.Background()
 	svc, server, mgr := newResetLeaseRuntime(t)

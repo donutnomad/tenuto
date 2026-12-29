@@ -31,6 +31,7 @@ import (
 // TestWFTKeyedLock_ConcurrentWithSignal_Serialized 验证同 workflowID 下 WFT 处理与 signal 并发时
 // 由 per-workflow keyed lock 串行化：N 个 signal 全部落库不丢，并发 WFT 完成不死锁、不数据竞争。
 func TestWFTKeyedLock_ConcurrentWithSignal_Serialized(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -122,6 +123,7 @@ func TestWFTKeyedLock_ConcurrentWithSignal_Serialized(t *testing.T) {
 // startContinuedRunWithRef → createStartedRun（仅 RunInTx，不拿 keyed lock），故不重入。
 // 若 createStartedRun 误拿同 workflowID keyed lock，本测试会卡死（靠 -timeout 暴露）。
 func TestWFTKeyedLock_ContinueAsNew_NoReentrantDeadlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -172,6 +174,7 @@ func TestWFTKeyedLock_ContinueAsNew_NoReentrantDeadlock(t *testing.T) {
 // （原 commandMu 全局锁会让这些 WFT 排队；现在仅同 workflowID 串行，不同 workflowID 并发。）
 // 断言：每个 run 各自的 WFT 都成功 close 一次、状态正确、-race 干净、不死锁（靠 -timeout 暴露）。
 func TestWFTKeyedLock_DistinctWorkflowIDs_ConcurrentNoDeadlock(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 不同 workflowID 的 WFT 并发处理，互不串行、状态各自正确。
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()

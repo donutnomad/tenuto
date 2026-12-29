@@ -10,6 +10,7 @@ import (
 )
 
 func TestValidateCronExpression(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		expr    string
@@ -39,6 +40,7 @@ func TestValidateCronExpression(t *testing.T) {
 }
 
 func TestCronNextRunAt(t *testing.T) {
+	t.Parallel()
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
 	require.NoError(t, err)
 	after := time.Date(2026, 3, 10, 10, 7, 30, 0, time.UTC) // 周二
@@ -72,6 +74,7 @@ func TestCronNextRunAt(t *testing.T) {
 }
 
 func TestCronNextRunAt_Unsatisfiable(t *testing.T) {
+	t.Parallel()
 	after := time.Date(2026, 3, 10, 10, 0, 0, 0, time.UTC)
 
 	// Error Case: 表达式无效时返回 nil。

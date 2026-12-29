@@ -41,6 +41,7 @@ func typedTestRecord() *types.Record {
 // TestRecordToMapPreservesFields 断言 typed record 经持久化边界
 // 后不再变成空 map，且 JSON tag 生效、大整数不失真。
 func TestRecordToMapPreservesFields(t *testing.T) {
+	t.Parallel()
 	reg := typedTestRegistry(t)
 	got, err := RecordToMap(capability.V1, reg, typedTestRecord())
 	if err != nil {
@@ -70,6 +71,7 @@ func TestRecordToMapPreservesFields(t *testing.T) {
 // TestRecordToMapFallsBackForPlainValues 锁「非 record 值行为与 anyToMap 一致」，
 // 保证调用点替换是安全的。
 func TestRecordToMapFallsBackForPlainValues(t *testing.T) {
+	t.Parallel()
 	reg := typedTestRegistry(t)
 	for _, tc := range []struct {
 		name  string
@@ -96,6 +98,7 @@ func TestRecordToMapFallsBackForPlainValues(t *testing.T) {
 
 // TestRecordToMapNilRegistryFallsBack：reg 为 nil 时不能 panic，回落旧行为。
 func TestRecordToMapNilRegistryFallsBack(t *testing.T) {
+	t.Parallel()
 	got, err := RecordToMap(capability.V1, nil, typedTestRecord())
 	if err != nil {
 		t.Fatalf("nil registry 不应报错: %v", err)
@@ -111,6 +114,7 @@ func TestRecordToMapNilRegistryFallsBack(t *testing.T) {
 // 留下空载荷，而没有任何信号。这正是本次改造要消灭的那类 bug，不能在错误分支
 // 上重新引入。panic 会被 Execute 主协程的 recover 接住转成 WFT 失败。
 func TestMustRecordToMapPanicsOnEncodeFailure(t *testing.T) {
+	t.Parallel()
 	emptyReg := wlregistry.New() // 没有 bind 任何 descriptor → EncodeJSONValue 必失败
 	defer func() {
 		r := recover()
@@ -131,6 +135,7 @@ func TestMustRecordToMapPanicsOnEncodeFailure(t *testing.T) {
 // TestMustRecordToMapPassesThroughPlainValues：非 record 值不受影响，
 // 行为与 anyToMap 一致（这条路径不会 panic）。
 func TestMustRecordToMapPassesThroughPlainValues(t *testing.T) {
+	t.Parallel()
 	reg := typedTestRegistry(t)
 	got := mustRecordToMap(capability.V1, reg, map[string]any{"a": 1})
 	if len(got) != 1 || got["a"] != 1 {
@@ -143,6 +148,7 @@ func TestMustRecordToMapPassesThroughPlainValues(t *testing.T) {
 // Send(ctx, v any) 接受任意值，用户可以直接塞一个有名 DTO。channel 不跨持久化
 // 边界，但接收方拿到空 map 且无任何信号，在内存里同样难查。
 func TestMapFromAnyPreservesRecordFields(t *testing.T) {
+	t.Parallel()
 	reg := typedTestRegistry(t)
 	got := mapFromAny(capability.V1, reg, typedTestRecord())
 	if len(got) == 0 {
@@ -156,6 +162,7 @@ func TestMapFromAnyPreservesRecordFields(t *testing.T) {
 // TestMapFromAnyHandlesPlainValues：非 record 值保持原有行为，
 // registry 为 nil（activeAPI 未注入）时也不能炸。
 func TestMapFromAnyHandlesPlainValues(t *testing.T) {
+	t.Parallel()
 	reg := typedTestRegistry(t)
 	if got := mapFromAny(capability.V1, reg, nil); got != nil {
 		t.Fatalf("nil 应返回 nil: %#v", got)
@@ -174,6 +181,7 @@ func TestMapFromAnyHandlesPlainValues(t *testing.T) {
 // 这条锁住的是「为什么必须先 UnpackTuple」——若哪天 result 形态变了，
 // 这个测试会失败并提示重新审视 executeWLang 的返回值分派。
 func TestUnpackTupleIsRequiredForBodyReturn(t *testing.T) {
+	t.Parallel()
 	rec := typedTestRecord()
 	tuple := types.NewValue("tuple<orders.PaymentOutput,null>", []any{rec, nil})
 

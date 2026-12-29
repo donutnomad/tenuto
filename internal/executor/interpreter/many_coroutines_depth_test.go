@@ -67,6 +67,7 @@ func mustCompleteOutput(t *testing.T, commands []history.Command) map[string]any
 
 // 1000 个 update handler 同时 Await 同一个条件，信号放行后全部完成；main 等它们都完成后返回。
 func TestManyAwaitingUpdateHandlersDoNotExhaustCallDepth(t *testing.T) {
+	t.Parallel()
 	wf := compileManyCoroutines(t, fmt.Sprintf(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -133,6 +134,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 1000 对 workflow.Go lane 分别停在 Await 与 Selector 上：信号放行 Await，Await 的 lane 再向配对 lane
 // 的 Selector 发送，全部完成。
 func TestManyParkedLanesDoNotExhaustCallDepth(t *testing.T) {
+	t.Parallel()
 	wf := compileManyCoroutines(t, fmt.Sprintf(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

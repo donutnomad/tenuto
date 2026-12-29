@@ -15,6 +15,7 @@ import (
 
 // Dial 自建的 HTTP 客户端在并发请求之间复用连接：连接数不随请求数增长。
 func TestDialReusesConnectionsAcrossConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	const workers, rounds = 32, 10
 	var opened atomic.Int64
 	arrived := make(chan struct{}, workers)

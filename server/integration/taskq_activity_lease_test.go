@@ -24,14 +24,17 @@ import (
 // TaskQ 只有 GORM 存储，这组场景只在 TENUTO_TEST_MYSQL=1 时运行。
 
 func TestTaskQRunningActivityIsNotRedeliveredAfterVisibilityTimeout(t *testing.T) {
+	t.Parallel()
 	testRunningActivityIsNotRedelivered(t)
 }
 
 func TestTaskQRestartDoesNotDuplicateQueuedTasks(t *testing.T) {
+	t.Parallel()
 	testRestartDoesNotDuplicateQueuedTasks(t)
 }
 
 func TestTaskQStartedAttemptOfVanishedWorkerRetriesAfterTimeout(t *testing.T) {
+	t.Parallel()
 	testVanishedWorkerAttemptRetries(t)
 }
 

@@ -119,6 +119,7 @@ func generate(t *testing.T, options generateOptions, dir string) (string, error)
 // 直调 @Activity 实现必须在生成阶段报出桥名；失败时不写任何 JSON 产物，
 // 已写出的桥文件必须是完整文件（不是半写）。
 func TestGenerateRejectsDirectActivityCall(t *testing.T) {
+	t.Parallel()
 	dir := copyFixtureFrom(t, "directcall")
 	_, err := generate(t, generateOptions{}, dir)
 	if err == nil || !strings.Contains(err.Error(), "CallCharge") {
@@ -148,6 +149,7 @@ func TestGenerateRejectsDirectActivityCall(t *testing.T) {
 // TestRunExitsNonZeroWhenAnyPackageFails 固定 go generate 的契约：多个目录里只要有一个
 // 生成失败，进程退出码就非零且错误写到 stderr，即使失败目录之后还有成功的目录。
 func TestRunExitsNonZeroWhenAnyPackageFails(t *testing.T) {
+	t.Parallel()
 	bad := copyFixtureFrom(t, "directcall")
 	good := copyFixture(t)
 	var stdout, stderr bytes.Buffer
@@ -164,6 +166,7 @@ func TestRunExitsNonZeroWhenAnyPackageFails(t *testing.T) {
 
 // TestGenerateContractPackageAndWatch 覆盖纯契约包首次生成、watch 更新及写入失败。
 func TestGenerateContractPackageAndWatch(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 首次生成与 watch 使用相同入口，纯契约包只写桥。
 	dir := filepath.Join(copyFixture(t), "payments")
 	var stdout bytes.Buffer
@@ -214,6 +217,7 @@ func TestGenerateContractPackageAndWatch(t *testing.T) {
 
 // TestGenerateContractWriteFailure 覆盖契约桥写入失败时 CLI 返回错误。
 func TestGenerateContractWriteFailure(t *testing.T) {
+	t.Parallel()
 	// Error Case: 目标文件路径被目录占用时，生成命令返回失败。
 	dir := filepath.Join(copyFixture(t), "payments")
 	plan, err := sdkgen.Scan(dir)
@@ -231,6 +235,7 @@ func TestGenerateContractWriteFailure(t *testing.T) {
 
 // TestGenerateWorkflowPackageIgnoresToolPackage 覆盖排序靠前的 ignore 工具文件。
 func TestGenerateWorkflowPackageIgnoresToolPackage(t *testing.T) {
+	t.Parallel()
 	// Edge Case: artifacts 包名来自 Workflow 文件，工具文件声明 package main。
 	dir := copyFixture(t)
 	tool := "//go:build ignore\n\npackage main\n\nfunc main() {}\n"
@@ -249,6 +254,7 @@ func TestGenerateWorkflowPackageIgnoresToolPackage(t *testing.T) {
 
 // TestGenerateIsIdempotent 锁住「内容相同不重写」：第二次运行只打印 up-to-date。
 func TestGenerateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	first, err := generate(t, generateOptions{}, dir)
 	if err != nil {
@@ -290,6 +296,7 @@ func TestGenerateIsIdempotent(t *testing.T) {
 
 // TestGenerateFailureKeepsPreviousArtifacts 锁住「生成失败保留上次成功产物」。
 func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
@@ -333,6 +340,7 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 
 // TestGenerateReportsTypeErrors：包里有类型错误时报出位置、以非零状态退出，workflow.json 不变。
 func TestGenerateReportsTypeErrors(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
@@ -380,6 +388,7 @@ func TestGenerateReportsTypeErrors(t *testing.T) {
 // TestGenerateAllowsReferencesToGeneratedCode：同包代码引用还没生成的 WorkflowDefinition、其他生成器的产物，
 // 或生成文件本身已过时，都不影响生成。
 func TestGenerateAllowsReferencesToGeneratedCode(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	for name, content := range map[string]string{
 		"definitions.go": "package orders\n\nvar definition = WorkflowDefinition()\n\nfunc describe(s state) string { return s.String() + stateNames[s] }\n\ntype state int\n",
@@ -399,6 +408,7 @@ func TestGenerateAllowsReferencesToGeneratedCode(t *testing.T) {
 
 // TestPublishAndRegisterClients 覆盖两个 HTTP 入口：默认只登记，-publish 才激活。
 func TestPublishAndRegisterClients(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("生成失败: %v\n%s", err, stdout)
@@ -500,6 +510,7 @@ func TestPublishAndRegisterClients(t *testing.T) {
 // TestWatchRegeneratesAfterSaveAndRecovers 覆盖 watch 主路径：保存触发重新生成，
 // 失败保留上次成功产物并打印诊断，修复后继续同步。
 func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
@@ -572,6 +583,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 // TestWatchRegeneratesAfterSaveDuringGeneration: 生成进行中保存的修改在生成结束后再触发一次生成，
 // 不会被当成新的基线吞掉。
 func TestWatchRegeneratesAfterSaveDuringGeneration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	source := filepath.Join(dir, "workflow.go")
 	if err := os.WriteFile(source, []byte("package p\n// v1\n"), 0o644); err != nil {
@@ -657,6 +669,7 @@ func (b *syncBuffer) contains(fragment string) bool {
 // TestWatchAllDirsRegeneratesEveryDirectory 固定多目录 + -watch 语义：
 // 首轮必须生成全部目录，任一目录保存后重新生成全部目录（不是只监听第一个）。
 func TestWatchAllDirsRegeneratesEveryDirectory(t *testing.T) {
+	t.Parallel()
 	first := copyFixture(t)
 	second := copyFixture(t)
 	dirs := []string{first, second}
@@ -705,6 +718,7 @@ func TestWatchAllDirsRegeneratesEveryDirectory(t *testing.T) {
 // TestWatchAllDirsWatchesDirectoryThatFailedFirstGeneration 固定首轮失败目录的监听：
 // 修好该目录自己的源码就要触发重新生成，不依赖其它目录的改动。
 func TestWatchAllDirsWatchesDirectoryThatFailedFirstGeneration(t *testing.T) {
+	t.Parallel()
 	healthy := copyFixture(t)
 	broken := copyFixture(t)
 	brokenSource := filepath.Join(broken, "workflow.go")
@@ -778,6 +792,7 @@ func TestWatchAllDirsWatchesDirectoryThatFailedFirstGeneration(t *testing.T) {
 // TestWatchAllDirsContinuesAfterOneDirectoryFails 固定失败隔离：
 // 一个目录生成失败不能截断其它目录，否则它们的修改会被 watch 哈希吞掉。
 func TestWatchAllDirsContinuesAfterOneDirectoryFails(t *testing.T) {
+	t.Parallel()
 	first := copyFixture(t)
 	second := copyFixture(t)
 	dirs := []string{first, second}
@@ -833,6 +848,7 @@ func TestWatchAllDirsContinuesAfterOneDirectoryFails(t *testing.T) {
 
 // -lang 选语义级别：缺省 v1，wflang/v2 写出 v2 Program，其他值退出码 2。
 func TestGenerateLangFlag(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"generate", "-lang", "wflang/v3", fixtureDir(t)}, &stdout, &stderr); code != 2 {
 		t.Fatalf("未知 -lang 退出码 = %d\n%s", code, stderr.String())

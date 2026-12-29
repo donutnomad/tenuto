@@ -22,6 +22,7 @@ import (
 // 丢失的租约（已投递、无人持有）在 60s 可见性超时之前一直隐藏，排空之后仍缺任务即失败，失败信息列出每个任务
 // 在库里的状态与 attempt。
 func TestTaskQShortDeadlinePollsLoseNoDelivery(t *testing.T) {
+	t.Parallel()
 	const (
 		queueName = "race-tasks"
 		tasks     = 300

@@ -34,6 +34,7 @@ func dialGateway(t *testing.T, handler http.HandlerFunc) client.Client {
 
 // 网关把请求重定向到登录页（POST 变成 GET），或直接以 200 应答 HTML：请求没有到达 Server，调用返回错误。
 func TestGatewayLoginPageIsNotSuccess(t *testing.T) {
+	t.Parallel()
 	loginPage := func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, "<html>please sign in</html>")
@@ -61,6 +62,7 @@ func TestGatewayLoginPageIsNotSuccess(t *testing.T) {
 
 // 307、308 保留方法与请求体，经重定向的调用照常生效。
 func TestPreservingRedirectsStillReachTheServer(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			env := newTestEnv(t, false)

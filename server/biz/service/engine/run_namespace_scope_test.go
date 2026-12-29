@@ -17,6 +17,7 @@ import (
 // 按 Run ID 寻址的请求只在 Run 自己的 namespace 里找得到它：namespace 不符、省略 namespace（即默认 namespace）、
 // 或给出的 workflowID 不是这个 Run 的，都与 Run 不存在一样返回 ErrRunNotFound，Run 不受影响。
 func TestRunAddressedRequestsEnforceNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := assembly.NewServer(assembly.Options{
 		Stores:         assembly.Stores{Executions: memory.NewExecutionManager()},

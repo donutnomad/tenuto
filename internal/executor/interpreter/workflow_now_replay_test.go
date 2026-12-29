@@ -76,6 +76,7 @@ func nowTestHistory(activity history.Command) (commit, second []history.Event) {
 }
 
 func TestWorkflowNowMatchesLiveAndReplayWithoutSticky(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, workflowNowSrc)
 	first := nowTestFirstTask()
 	live, err := NewWorkflowExecutor(nodes, first).Execute()
@@ -99,6 +100,7 @@ func TestWorkflowNowMatchesLiveAndReplayWithoutSticky(t *testing.T) {
 }
 
 func TestWorkflowNowMatchesLiveAndReplayWithSticky(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, workflowNowSrc)
 	session := restoredNowSession(t, nodes)
 	first := nowTestFirstTask()
@@ -144,6 +146,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // sticky Worker 按 live 的 Now 选了分支并提交；Worker 重启之后从 History 冷重放，走同一个分支，不报非确定性。
 func TestWorkflowNowBranchReplaysAfterWorkerRestart(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, workflowNowBranchSrc)
 	session := restoredNowSession(t, nodes)
 	first := nowTestFirstTask()

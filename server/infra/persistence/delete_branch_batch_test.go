@@ -16,6 +16,7 @@ import (
 //
 // 批次大小 defaultDeleteEventBatch=1000，故用 2300 个事件保证至少 3 轮。
 func TestDeleteBranchBatchedDeletesEverything(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	const total = 2300
@@ -77,6 +78,7 @@ func TestDeleteBranchBatchedDeletesEverything(t *testing.T) {
 // 这条盯的是「分批循环用错谓词」这类缺陷：若循环里丢掉了 node_id >= fromNodeID
 // 这个下界，被保护的前半段会被一起删掉。
 func TestDeleteBranchBatchedPreservesReferencedPrefix(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	const total = 1500

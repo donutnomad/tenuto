@@ -45,6 +45,7 @@ func isDeadlockErr(err error) bool {
 // retryOnDuplicatedKey 重开事务重读 MAX 收敛。本用例检验该收敛是否真的成立、
 // 重试次数（5）是否够用、以及会不会退化成死锁。
 func TestMySQLConcurrentAppend_NodeIDConvergence(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	createTestRun(t, store, "run-conc-node")
 
@@ -108,6 +109,7 @@ func TestMySQLConcurrentAppend_NodeIDConvergence(t *testing.T) {
 // 多个事务可能同时 Count 到 0 都认为"可以设"，靠 current_marker 唯一索引兜底。
 // 本用例并发首设同一 workflow 的不同 run，断言最终**恰好一个**成为 current。
 func TestMySQLConcurrentSetCurrentRunCAS_FirstSet(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 
 	const workers = 8
@@ -176,6 +178,7 @@ func TestMySQLConcurrentSetCurrentRunCAS_FirstSet(t *testing.T) {
 // 风险：AppendWorkflowTaskScheduled 先查 openWorkflowTaskScheduledID 再插入，
 // 查与插之间有窗口；并发下多路可能都查到"无 open WFT"而各自插入。
 func TestMySQLConcurrentAppendWorkflowTaskScheduled_SingleOpenWFT(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	createTestRun(t, store, "run-wft")
 
@@ -247,6 +250,7 @@ func TestMySQLConcurrentAppendWorkflowTaskScheduled_SingleOpenWFT(t *testing.T) 
 // 模式：并发"读 + 校验 + 写"递增心跳里的计数。若行锁生效，事务串行化，最终
 // Attempt 恰好等于并发数；若锁失效，会出现丢失更新。
 func TestMySQLConcurrentActivityStateForUpdate(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	createTestRun(t, store, "run-act-lock")
 
@@ -329,6 +333,7 @@ func TestMySQLConcurrentActivityStateForUpdate(t *testing.T) {
 // TestMySQLConcurrentTimerStateForUpdate 同上，覆盖 GetTimerStateForUpdate。
 // TimerFired 在 RunInTx 内"读 + 校验非终态 + 写"，行锁失效会导致重复 fire。
 func TestMySQLConcurrentTimerStateForUpdate(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	createTestRun(t, store, "run-timer-lock")
 
@@ -401,6 +406,7 @@ func TestMySQLConcurrentTimerStateForUpdate(t *testing.T) {
 // 提交之前开始，在 execution state 行锁上等待，拿到锁后读到第一个事务提交的 Run 字段；并发的读改写一个都不丢。
 // REPEATABLE READ 下第二个事务的一致性读快照建立在取得行锁之后。
 func TestMySQLRunReadUnderLockContract(t *testing.T) {
+	t.Parallel()
 	requireMySQL(t)
 	executiontest.RunReadUnderLockContract(t, func(t *testing.T) execution.ExecutionManager { return requireMySQL(t).Executions })
 }
@@ -408,6 +414,7 @@ func TestMySQLRunReadUnderLockContract(t *testing.T) {
 // TestMySQLRunReadIsFreshAfterEarlierRead 验证 GetRunForUpdate 读到已提交的最新值，与本事务的一致性读快照
 // 何时建立无关：事务先做别的读写，另一个事务随后提交了对 Run 的修改，本事务再读 Run 时看到这次修改。
 func TestMySQLRunReadIsFreshAfterEarlierRead(t *testing.T) {
+	t.Parallel()
 	manager := requireMySQL(t).Executions
 	newRun := func(id string) *execution.Run {
 		run := execution.NewRun(execution.NewRunOptions{
@@ -455,6 +462,7 @@ func TestMySQLRunReadIsFreshAfterEarlierRead(t *testing.T) {
 // TestMySQLConcurrentAffectedRowsProbe 复现多副本同时冷启动：多个进程同时执行启动探测。
 // 探测键共用时，同键 X 锁排队、持有者回滚后多个等待者同时升级，InnoDB 判 1213 死锁，副本退出。
 func TestMySQLConcurrentAffectedRowsProbe(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	for round := range 20 {
 		const probes = 8

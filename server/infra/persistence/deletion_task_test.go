@@ -63,6 +63,7 @@ func countRows(t *testing.T, store *Store, model any, query string, args ...any)
 // ── 验收 1：终态 tree 在 retention 后被删除，events/states/dispatches 一并清理 ──
 
 func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-1", "wf-1", "tree-1", "br-1")
 
@@ -143,6 +144,7 @@ func TestRetentionDeletesTerminalTreeWithAllArtifacts(t *testing.T) {
 // 会话级 NamingStrategy 做不到，故直接 DROP 掉该表，让 enqueueDeletionTask 报
 // "no such table"。这是真实的失败注入：投递语句真的执行了、真的失败了。
 func TestRetentionEnqueueFailureRollsBackTerminalEvent(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-tx", "wf-tx", "tree-tx", "br-tx")
 
@@ -200,6 +202,7 @@ func TestRetentionEnqueueFailureRollsBackTerminalEvent(t *testing.T) {
 // ── 验收 3：jitter 生效 ──
 
 func TestRetentionJitterSpreadsFireAt(t *testing.T) {
+	t.Parallel()
 	const jitter = 30 * time.Minute
 	store := newRetentionStore(t, time.Hour, jitter)
 
@@ -240,6 +243,7 @@ func TestRetentionJitterSpreadsFireAt(t *testing.T) {
 // 不变式：**不存在可访问但无事件的 run**。分别在 Step 1/2/3 后中断，断言每种
 // 中断态下该不变式都成立。反过来的孤儿事件是可接受的。
 func TestRetentionDeleteOrderInvariantUnderInterruption(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		stopAfter int
@@ -323,6 +327,7 @@ func assertNoReachableRunWithoutEvents(t *testing.T, store *Store) {
 // ── 验收 10：DeleteBranch 重复调用幂等；DeleteTree 同样幂等 ──
 
 func TestRetentionDeleteTreeIsIdempotent(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-i", "wf-i", "tree-i", "br-i")
 	if _, err := store.Executions.Append("run-i", "tree-i", "br-i",
@@ -340,6 +345,7 @@ func TestRetentionDeleteTreeIsIdempotent(t *testing.T) {
 // ── 验收 13：5 种终态全部触发投递 ──
 
 func TestRetentionAllFiveTerminalEventsEnqueue(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		event history.Event
@@ -371,6 +377,7 @@ func TestRetentionAllFiveTerminalEventsEnqueue(t *testing.T) {
 // ── 验收 7：retention=0 行为与现在完全一致 ──
 
 func TestRetentionDisabledEnqueuesNothing(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t) // Config 无 Retention → GC 关闭
 	newRetentionRun(t, store, "run-off", "wf-off", "tree-off", "br-off")
 
@@ -386,6 +393,7 @@ func TestRetentionDisabledEnqueuesNothing(t *testing.T) {
 // ── 验收：retention 下界校验（防误设秒删）──
 
 func TestRetentionBelowMinimumIsRejected(t *testing.T) {
+	t.Parallel()
 	_, err := New(newUnconnectedDB(t, &gorm.Config{TranslateError: true}), Config{
 		Retention: executionrepo.RetentionConfig{Retention: time.Second},
 	})
@@ -402,6 +410,7 @@ func TestRetentionBelowMinimumIsRejected(t *testing.T) {
 // 这条咬的是「GC 单位必须是 tree 而不是 run」：按 run 删会删掉老 run 的 tree row，
 // 让新 run 的 ancestor 引用永久丢失 —— 潜伏型数据丢失，第二次 GC 才炸。
 func TestRetentionResetSharedTreeIsNotCollectedUntilAllRunsTerminal(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	// base run：10 个事件后终态。
@@ -500,6 +509,7 @@ func newResetRun(t *testing.T, store *Store, runID, workflowID string, token []b
 // engine.ApplyEventToExecutionState」—— 后者是纯内存函数，在重放路径上被反复调用，
 // 在那里投递会给已删 run 凭空复活删除任务。
 func TestRetentionReplayDoesNotReenqueue(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-r", "wf-r", "tree-r", "br-r")
 	if _, err := store.Executions.Append("run-r", "tree-r", "br-r",
@@ -551,6 +561,7 @@ func TestRetentionReplayDoesNotReenqueue(t *testing.T) {
 // Error Case: run 被整树回收后，迟到的回调（append / activation / sticky）返回 ErrRunNotFound，
 // 并且不重新写出 execution state 行与事件行。
 func TestLateCallbacksOnCollectedRunReturnRunNotFound(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-gone", "wf-gone", "tree-gone", "br-gone")
 	if _, err := store.Executions.Append("run-gone", "tree-gone", "br-gone", history.NewWorkflowCompletedEvent(nil)); err != nil {
@@ -613,6 +624,7 @@ func TestLateCallbacksOnCollectedRunReturnRunNotFound(t *testing.T) {
 // Error Case: execution state 行与 run 行一起写入；状态行缺失时读取与追加都返回 ErrRunNotFound，
 // 不从 History 重建。
 func TestMissingExecutionStateReturnsRunNotFound(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-stateless")
 	if _, err := store.Executions.Append("run-stateless", "run-stateless", "run-stateless", history.NewMarkerRecordedEvent("m", "a", nil)); err != nil {
@@ -634,6 +646,7 @@ func TestMissingExecutionStateReturnsRunNotFound(t *testing.T) {
 
 // Error Case: 没有 branch token 的 Run 不能创建。
 func TestCreateRunRequiresBranchToken(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
 		return tx.CreateRun(&execution.Run{
@@ -652,6 +665,7 @@ func TestCreateRunRequiresBranchToken(t *testing.T) {
 // ── 同树多 run：fire_at 取最晚 ──
 
 func TestRetentionUpsertKeepsLatestFireAt(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	newRetentionRun(t, store, "run-m1", "wf-m", "tree-m", "br-m1")
@@ -697,6 +711,7 @@ func TestRetentionUpsertKeepsLatestFireAt(t *testing.T) {
 // continue-as-new 与带重试的失败先写终态事件，Run 的终态随接续 Run 提交，存在这个窗口。
 // Step 0 若只读 run.Status，落进窗口的 run 会被**永久跳过**。
 func TestRetentionStep0UsesHistoryNotRunStatus(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-s", "wf-s", "tree-s", "br-s")
 	if _, err := store.Executions.Append("run-s", "tree-s", "br-s",
@@ -729,6 +744,7 @@ func TestRetentionStep0UsesHistoryNotRunStatus(t *testing.T) {
 // ── 验收：Step 0 拒绝仍在运行的 run ──
 
 func TestRetentionStep0RejectsRunningRun(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-live", "wf-live", "tree-live", "br-live")
 	if _, err := store.Executions.Append("run-live", "tree-live", "br-live",
@@ -749,6 +765,7 @@ func TestRetentionStep0RejectsRunningRun(t *testing.T) {
 //
 // 任务持久在表里（不是内存 timer），故"重启"等价于换一个 Store 实例读同一个库。
 func TestRetentionTaskSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	cfg := Config{Retention: executionrepo.RetentionConfig{Retention: time.Hour}}
 
@@ -783,6 +800,7 @@ func TestRetentionTaskSurvivesRestart(t *testing.T) {
 // ── 验收 16：失败退避——坏任务不得饿死正常任务 ──
 
 func TestRetentionDeferPreventsHeadOfLineBlocking(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	now := time.Now()
@@ -837,6 +855,7 @@ func TestRetentionDeferPreventsHeadOfLineBlocking(t *testing.T) {
 // ── 验收 18：current 语义——GC 掉 is_current 的终态 run 后可重新 start ──
 
 func TestRetentionFreesCurrentRunSlot(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newRetentionRun(t, store, "run-cur", "wf-cur", "tree-cur", "br-cur")
 

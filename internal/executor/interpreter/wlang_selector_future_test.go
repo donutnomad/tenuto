@@ -50,6 +50,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // Happy Path（T8）: 历史含 completed → future case 命中、回调内 f.Get 取到历史 Output、工作流完成。
 func TestSelectorFuture_ActivityCompleted_CallbackRuns(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -73,6 +74,7 @@ func TestSelectorFuture_ActivityCompleted_CallbackRuns(t *testing.T) {
 
 // Error Case（T9）: 历史含 failed → future case 命中（失败也是 ready），回调内 f.Get 返回历史错误。
 func TestSelectorFuture_ActivityFailed_GetReturnsError(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -95,6 +97,7 @@ func TestSelectorFuture_ActivityFailed_GetReturnsError(t *testing.T) {
 
 // Edge Case（T10）: 只有 scheduled（未完成）→ Select park，不误判完成、不产终态命令。
 func TestSelectorFuture_NotReady_Blocks(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -145,6 +148,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // Happy Path（T11）: 两 activity 都 completed（同批）→ 循环 Select 两回调各执行一次，声明序 f1→f2。
 func TestSelectorFuture_TwoFutures_LoopSelect_ConsumesBoth(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -171,6 +175,7 @@ func TestSelectorFuture_TwoFutures_LoopSelect_ConsumesBoth(t *testing.T) {
 // f2 完成事件在批 1、f1 在批 2 → live 序 f2→f1；轮 2 full replay 必须复现同序（order=21），
 // 且轮 1（只有批 1 事实）的决策 order 前缀 "2" 与轮 2 一致。
 func TestSelectorFuture_PrefixConsistency_OutOfOrderReady(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	// 轮 1（live）：只有 f2 完成 → 第一次 Select 命中 f2，第二次 Select park（f1 未 ready）→ 不完成。
@@ -245,6 +250,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // Edge Case（T15）: f3/f1/f2 的完成事件乱序分属三批 → 消费序 = ready 序（3,1,2），live/replay 一致。
 func TestSelectorFuture_ThreeFutures_OutOfOrderConsumptionOrder(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -308,6 +314,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 // Edge Case（T12）: future 的 activity 未完成、channel 被兄弟 lane send → Select 命中 channel case。
 // main 在这一批返回，Workflow 随即完成；future 的 activity A 仍 pending，结果不再被消费。
 func TestSelectorFuture_MixedWithChannelCase_ChannelWakes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -333,6 +340,7 @@ func TestSelectorFuture_MixedWithChannelCase_ChannelWakes(t *testing.T) {
 // sdkgen 静态层会拒绝非 ident（T13b），本测试锚 engine 运行时的 type switch default 护栏——
 // 绕过 sdkgen 直接构造 WLang JSON 调 host AddFuture。
 func TestSelectorFuture_UnsupportedType_EvalErr(t *testing.T) {
+	t.Parallel()
 	// 直接用 wlang 层调用 host：ch 作第 2 参传给 AddFuture。
 	src := `package flows
 import (
@@ -386,6 +394,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 // Edge Case（T17）: 同一 ActivityFuture 双 AddFuture → 两 cofut 独立（各自 Set），
 // 循环 Select 两 case 按声明序各命中一次（对齐 Temporal：同一 future 可注册多 case，各自独立命中）。
 func TestSelectorFuture_SameFutureTwice_BothCasesHit(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{

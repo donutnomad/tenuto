@@ -14,6 +14,7 @@ import (
 // 滚动升级期间，没有声明 wflang-semantics:v2 的旧 Worker 领不到 v2 Program 的任务（任务回队列等有能力的 Worker），
 // 仍然能领取 v1 Program 的任务：v1 不新增能力要求。
 func TestServerDispatchesByWLangSemanticsCapability(t *testing.T) {
+	t.Parallel()
 	legacy := protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
 		Identity: "legacy-worker", BuildID: "legacy-build",
 		WorkflowCapabilities: []string{programpkg.WLangProgramV2Capability, programpkg.WLangTypeDescriptorV1Capability, programpkg.WLangUpdateHandlerABIV1Capability},

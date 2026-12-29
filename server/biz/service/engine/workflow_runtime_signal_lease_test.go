@@ -32,6 +32,7 @@ func newSignalRuntime(t *testing.T) (*Server, execution.ExecutionManager) {
 }
 
 func TestSignalWorkflow_RunIDPath_BehaviorUnchanged(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 传具体 runID（老路径），namespace/workflowID 留空 → signal 落到该 run，行为不变
 	ctx := context.Background()
 	svc, mgr := newSignalRuntime(t)
@@ -51,6 +52,7 @@ func TestSignalWorkflow_RunIDPath_BehaviorUnchanged(t *testing.T) {
 }
 
 func TestSignalWorkflow_RunIDEmpty_ResolvesCurrent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: runID 空 + workflowID → 锁内解析 current，signal 落到 current run
 	ctx := context.Background()
 	svc, mgr := newSignalRuntime(t)
@@ -74,6 +76,7 @@ func TestSignalWorkflow_RunIDEmpty_ResolvesCurrent(t *testing.T) {
 }
 
 func TestSignalWorkflow_AfterContinueAsNew_FollowsNewCurrent(t *testing.T) {
+	t.Parallel()
 	// 核心价值: 切代（CAN/retry）后按 workflowID signal 自动跟随新 current run。
 	// 模拟：gen1 是 current → 经真 CAS 切代到 gen2 → 旧 runID 已失效；
 	// 按 workflowID（runID 空）signal 必须落到 gen2（新 current），不是 gen1。
@@ -109,6 +112,7 @@ func TestSignalWorkflow_AfterContinueAsNew_FollowsNewCurrent(t *testing.T) {
 }
 
 func TestSignalWorkflow_ConcurrentSameWorkflow_Serialized(t *testing.T) {
+	t.Parallel()
 	// 并发: N goroutine 同 workflowID 并发 signal（runID 空，每次解析 current）。
 	// per-workflow 锁保证串行化，事件不丢不乱（事件 ID 唯一、计数等于 N）。用 -race 跑。
 	ctx := context.Background()
@@ -150,6 +154,7 @@ func TestSignalWorkflow_ConcurrentSameWorkflow_Serialized(t *testing.T) {
 }
 
 func TestSignalWorkflow_TerminalCurrent_Rejected(t *testing.T) {
+	t.Parallel()
 	// Edge Case: current 指向终态 run（CAN 后 current 不清，仍指向它）。
 	// 按 workflowID signal 必须解析到它并拒绝（返回终态错误），而不是报"无 current"。
 	ctx := context.Background()
@@ -170,6 +175,7 @@ func TestSignalWorkflow_TerminalCurrent_Rejected(t *testing.T) {
 }
 
 func TestSignalWorkflow_RunIDPath_TerminalRejected_Unchanged(t *testing.T) {
+	t.Parallel()
 	// Error Case: 老路径传具体终态 runID → 仍按原语义拒绝（行为不变）。
 	ctx := context.Background()
 	svc, mgr := newSignalRuntime(t)

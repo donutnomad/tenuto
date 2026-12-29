@@ -19,6 +19,7 @@ import (
 type m = map[string]any
 
 func TestEngineRunsLinearWorkflowWithScheduledEventIDs(t *testing.T) {
+	t.Parallel()
 	registry := activity.NewRegistry()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)

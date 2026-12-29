@@ -31,6 +31,7 @@ func newSchedule(t *testing.T, params schedule.NewParams) *schedule.Schedule {
 }
 
 func TestNew(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 未暂停的 Schedule 创建时按 cron 算出首个 NextRunAt，且没有待保存的 patch。
 	entity, err := schedule.New("sch-1", schedule.NewParams{
 		Namespace: "default", WorkflowType: "wf-1", Description: "every 5 minutes",
@@ -52,6 +53,7 @@ func TestNew(t *testing.T) {
 }
 
 func TestNew_Paused(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 暂停状态创建的 Schedule 没有 NextRunAt。
 	entity := newSchedule(t, schedule.NewParams{Paused: true})
 
@@ -60,6 +62,7 @@ func TestNew_Paused(t *testing.T) {
 }
 
 func TestNew_Invalid(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		params  schedule.NewParams
@@ -82,6 +85,7 @@ func TestNew_Invalid(t *testing.T) {
 }
 
 func TestSchedule_Update(t *testing.T) {
+	t.Parallel()
 	later := testNow.Add(time.Hour)
 
 	t.Run("Happy Path: description only keeps NextRunAt", func(t *testing.T) {
@@ -166,6 +170,7 @@ func TestSchedule_Update(t *testing.T) {
 }
 
 func TestSchedule_PauseResume(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 暂停清空 NextRunAt，恢复后从恢复时刻重算。
 	entity := newSchedule(t, schedule.NewParams{})
 	pausedAt := testNow.Add(time.Minute)
@@ -186,6 +191,7 @@ func TestSchedule_PauseResume(t *testing.T) {
 }
 
 func TestSchedule_AdvanceNextRunAt(t *testing.T) {
+	t.Parallel()
 	t.Run("Happy Path: advances from now and returns the previous value", func(t *testing.T) {
 		entity := newSchedule(t, schedule.NewParams{})
 		before := *entity.NextRunAt
@@ -213,6 +219,7 @@ func TestSchedule_AdvanceNextRunAt(t *testing.T) {
 }
 
 func TestParseCatchupWindow(t *testing.T) {
+	t.Parallel()
 	got, err := schedule.ParseCatchupWindow(0)
 	require.NoError(t, err)
 	assert.Equal(t, schedule.DefaultCatchupWindow, got)
@@ -233,6 +240,7 @@ func TestParseCatchupWindow(t *testing.T) {
 
 // SkipUnstartable 逐个到期点判定：超出窗口的计入 MissedCatchupWindow，窗口内超过 MaxBufferSize 的较早到期点计入 BufferDropped。
 func TestSchedule_SkipUnstartable(t *testing.T) {
+	t.Parallel()
 	t.Run("missed fire times outside the window are counted one by one", func(t *testing.T) {
 		entity := newSchedule(t, schedule.NewParams{CronExpression: "0 * * * *", CatchupWindow: time.Hour})
 		first := *entity.NextRunAt // 11:00
@@ -301,6 +309,7 @@ func TestSchedule_SkipUnstartable(t *testing.T) {
 }
 
 func TestParseOverlapPolicy(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		value   string
@@ -329,6 +338,7 @@ func TestParseOverlapPolicy(t *testing.T) {
 }
 
 func TestNewAndUpdate_ValidateOverlapPolicy(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 未给出 Overlap Policy 时保存 SKIP。
 	assert.Equal(t, "SKIP", newSchedule(t, schedule.NewParams{}).OverlapPolicy)
 
@@ -349,6 +359,7 @@ func TestNewAndUpdate_ValidateOverlapPolicy(t *testing.T) {
 }
 
 func TestSchedule_AllowsStart(t *testing.T) {
+	t.Parallel()
 	storageErr := errors.New("connection refused")
 	tests := []struct {
 		name        string
@@ -382,6 +393,7 @@ func TestSchedule_AllowsStart(t *testing.T) {
 }
 
 func TestSchedule_RunWorkflowID(t *testing.T) {
+	t.Parallel()
 	entity := newSchedule(t, schedule.NewParams{})
 	shanghai := time.FixedZone("CST", 8*3600)
 
@@ -396,6 +408,7 @@ func TestSchedule_RunWorkflowID(t *testing.T) {
 
 // NoteStart 让实体跟上已写入存储的启动记录，不产生待保存变更：之后的 UpdateSchedule 不会用实体里的值覆盖存储。
 func TestSchedule_NoteStart(t *testing.T) {
+	t.Parallel()
 	entity := &schedule.Schedule{ID: "sch-1", Namespace: "ns", OverlapPolicy: "SKIP", RunCount: 2, LastWorkflowID: "wf-0", LastRunID: "run-0"}
 	at := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 
@@ -417,6 +430,7 @@ func TestSchedule_NoteStart(t *testing.T) {
 
 // 启动重试的退避从 1s 起翻倍，最长 60s（Temporal scheduler 本地 Activity 的 RetryPolicy）。
 func TestStartRetryBackoff(t *testing.T) {
+	t.Parallel()
 	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute, time.Minute}
 	for i, backoff := range want {
 		assert.Equal(t, backoff, schedule.StartRetryBackoff(i+1), "attempt %d", i+1)
@@ -426,6 +440,7 @@ func TestStartRetryBackoff(t *testing.T) {
 
 // 配置错误不重试；存储、网络与 ResourceExhausted 等其他错误按退避重试。
 func TestIsConfigStartError(t *testing.T) {
+	t.Parallel()
 	assert.True(t, schedule.IsConfigStartError(protocol.InvalidRequestf("bad input")))
 	assert.True(t, schedule.IsConfigStartError(fmt.Errorf("workflow wf: %w", definition.ErrWorkflowConfigNotFound)))
 	assert.False(t, schedule.IsConfigStartError(errors.New("connection refused")))

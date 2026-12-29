@@ -226,7 +226,8 @@ func Generate(plan Plan) (PackageResult, error) {
 	for _, spec := range plan.Specs {
 		files[spec.File] = spec.Source
 	}
-	own, err := loadPackage(files, plan.Specs[0].File, plan.Dir)
+	loader := newPackageLoader()
+	own, err := loader.loadPackage(files, plan.Specs[0].File, plan.Dir)
 	if err != nil {
 		return PackageResult{}, err
 	}
@@ -248,7 +249,7 @@ func Generate(plan Plan) (PackageResult, error) {
 	}
 	var artifacts []string
 	for _, spec := range plan.Specs {
-		workflow, err := generateSpec(plan, spec, own, shared, impls, starts)
+		workflow, err := generateSpec(plan, spec, loader, own, shared, impls, starts)
 		if err != nil {
 			return PackageResult{}, err
 		}
@@ -279,7 +280,7 @@ func packageNamesDiffer(own loadedPackage, specs []workflowSpec) bool {
 
 // generateSpec 找出一条 @Workflow 要翻译的源码并翻译。own 是 Workflow 包的类型检查结果；shared 在需要搬动其他包函数
 // 或统一别名时加载，否则为 nil。
-func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *sharedPackages, impls, starts map[string]string) (*programpkg.WorkflowConfig, error) {
+func generateSpec(plan Plan, spec workflowSpec, loader *packageLoader, own loadedPackage, shared *sharedPackages, impls, starts map[string]string) (*programpkg.WorkflowConfig, error) {
 	moved, pkg := &movedSources{files: map[string][]byte{spec.File: spec.Source}}, own
 	if shared != nil {
 		result, err := shared.move(spec, impls)
@@ -288,7 +289,7 @@ func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *share
 		}
 		if result != nil {
 			moved = result
-			if pkg, err = moved.load(spec.File, plan.Dir); err != nil {
+			if pkg, err = moved.load(loader, spec.File, plan.Dir); err != nil {
 				return nil, moved.restore(err)
 			}
 		}
@@ -297,7 +298,7 @@ func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *share
 	if err != nil {
 		return nil, moved.restore(err)
 	}
-	sources.aliases, sources.localName = moved.aliases, moved.localName
+	sources.aliases, sources.localName, sources.loader = moved.aliases, moved.localName, loader
 	workflow, err := generateWorkflow(plan, spec, sources)
 	if err != nil {
 		return nil, moved.restore(err)
@@ -324,7 +325,7 @@ func generateWorkflow(plan Plan, spec workflowSpec, sources workflowSources) (*p
 		}
 	}
 	translate := func() (Result, descriptorIDs, error) {
-		probeTypes, ids, err := probeContractDescriptors(rewritten.Used, plan.Lang)
+		probeTypes, ids, err := probeContractDescriptors(sources.loader, rewritten.Used, plan.Lang)
 		if err != nil {
 			return Result{}, nil, err
 		}
@@ -722,7 +723,7 @@ func importPathsOf(src []byte) []string {
 
 // probeContractDescriptors 用一次签名翻译取出每个契约 Input/Output 的描述符 ID，
 // 并返回包含嵌套字段的完整描述符集合。
-func probeContractDescriptors(contracts []Contract, lang string) (map[string]programpkg.WLangTypeDescriptor, descriptorIDs, error) {
+func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang string) (map[string]programpkg.WLangTypeDescriptor, descriptorIDs, error) {
 	ids := descriptorIDs{}
 	types := map[string]programpkg.WLangTypeDescriptor{}
 	for _, contract := range contracts {
@@ -740,7 +741,7 @@ func probeContractDescriptors(contracts []Contract, lang string) (map[string]pro
 			"\tvar zero " + contract.Output + "\n" +
 			"\treturn zero, nil\n" +
 			"}\n"
-		translated, err := go2wlang.TranslateFileDetailed([]byte(probe), go2wlang.Options{
+		translated, err := loader.translate([]byte(probe), go2wlang.Options{
 			FuncName: "zzActivityContractProbe",
 			Filename: "zz_activity_contract_probe_gen.go",
 			Dir:      contract.PkgDir,

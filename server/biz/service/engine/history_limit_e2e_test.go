@@ -17,6 +17,7 @@ import (
 )
 
 func TestServerClosesWorkflowWithCompactFailureWhenCommandBatchExceedsHistoryLimit(t *testing.T) {
+	t.Parallel()
 	mgr, err := memory.NewExecutionManagerWithHistoryLimits(history.HistoryLimits{
 		WarningEvents: 2, WarningBytes: 1 << 20,
 		HardEvents: 5, HardBytes: 2 << 20,
@@ -93,6 +94,7 @@ func openWorkflowTaskScheduledID(t *testing.T, mgr *memory.ExecutionManager, run
 
 // 子 Run 因 history 上限关闭时，父 Run 收到的失败带 HistoryLimitExceeded 类型。
 func TestHistoryLimitCloseReportsFailureTypeToParent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr, err := memory.NewExecutionManagerWithHistoryLimits(history.HistoryLimits{
 		WarningEvents: 20, WarningBytes: 1 << 20,

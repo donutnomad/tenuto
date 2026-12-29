@@ -13,6 +13,7 @@ import (
 // 新内容首次出现 → latest 跟随；同 hash 重复出现（旧 binary 重启）→ 保持 latest；
 // 重复内容只存一份；显式 register（回滚）仍然总是激活；坏配置不改 latest。
 func TestEnrollWorkflowRuleA(t *testing.T) {
+	t.Parallel()
 	servers := map[string]*Server{
 		"local store":  newTestServer(),
 		"memory store": assembleServer(memory.NewExecutionManager(), memory.NewTaskQueue(32), memory.NewTaskQueue(32)),
@@ -82,6 +83,7 @@ func TestEnrollWorkflowRuleA(t *testing.T) {
 // TestEnrollEmptyLatest 覆盖「先只登记、
 // 之后首次 startup 时 latest 还是空的」场景：同内容 enroll 应补激活。
 func TestEnrollEmptyLatest(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	const namespace = "artifact-only"
 	workflow := &program.WorkflowConfig{Type: "artifact-only-flow", Name: "A", Program: programtest.Noop()}

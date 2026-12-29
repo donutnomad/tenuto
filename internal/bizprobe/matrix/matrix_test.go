@@ -1,11 +1,13 @@
 package matrix
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -27,37 +29,18 @@ var updateKnown = flag.Bool("update-known", false, "rewrite testdata/known.txt f
 // 相同（编号、Go 的值与解释器的值）。快照之外的新差异、解释器的值变化、快照里的差异消失，都让测试失败：差异消失时删掉
 // 快照行、对应的编译器补偿与 go-subset.md 的行；确认是有意的变化时运行 -update-known 重写快照。
 func TestExpressionMatrix(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile(matrixFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var diffs []Cell
-	total := 0
-	for _, f := range Funcs {
-		result, err := sdkgen.GenerateFromSource(src, sdkgen.Options{WorkflowType: f.Name, FuncName: f.Name, Filename: matrixFile})
+	diffs, total := runMatrix(t, func(t *testing.T, fn Func) func(string) string {
+		result, err := sdkgen.GenerateFromSource(src, sdkgen.Options{WorkflowType: fn.Name, FuncName: fn.Name, Filename: matrixFile})
 		if err != nil {
-			t.Errorf("%s: generate: %v", f.Name, err)
-			continue
+			t.Fatalf("%s: generate: %v", fn.Name, err)
 		}
-		inputs := f.Inputs
-		if len(inputs) == 0 {
-			inputs = []string{""}
-		}
-		for _, a := range inputs {
-			payloadA := a
-			if payloadA == "" {
-				payloadA = "null"
-			}
-			for _, op := range f.Ops {
-				input := `{"Op": "` + op + `", ` + strings.TrimPrefix(strings.Replace(Payload, "%s", payloadA, 1), "{")
-				total++
-				cell := Cell{Fn: f.Name, Op: op, Input: a, Native: runNative(t, f.Fn, input), Interp: runInterpreted(t, result, input)}
-				if cell.Native != cell.Interp {
-					diffs = append(diffs, cell)
-				}
-			}
-		}
-	}
+		return func(input string) string { return runInterpreted(t, result, input) }
+	})
 	t.Logf("表达式矩阵：%d 个函数，%d 个格子，%d 个差异", len(Funcs), total, len(diffs))
 	if *updateKnown {
 		writeKnown(t, diffs)
@@ -85,6 +68,39 @@ func TestExpressionMatrix(t *testing.T) {
 	for _, problem := range problems {
 		t.Error(problem)
 	}
+}
+
+// runMatrix 并行走完矩阵的每个函数，返回与原生 Go 不同的格子（按 Funcs 的顺序）和格子总数。prepare 生成一个函数的
+// 程序，返回按输入执行它的函数。
+func runMatrix(t *testing.T, prepare func(*testing.T, Func) func(input string) string) (diffs []Cell, total int) {
+	t.Helper()
+	cells := make([][]Cell, len(Funcs))
+	t.Run("functions", func(t *testing.T) {
+		for i, f := range Funcs {
+			t.Run(f.Name, func(t *testing.T) {
+				t.Parallel()
+				interpret := prepare(t, f)
+				inputs := f.Inputs
+				if len(inputs) == 0 {
+					inputs = []string{""}
+				}
+				for _, a := range inputs {
+					payloadA := cmp.Or(a, "null")
+					for _, op := range f.Ops {
+						input := `{"Op": "` + op + `", ` + strings.TrimPrefix(strings.Replace(Payload, "%s", payloadA, 1), "{")
+						cells[i] = append(cells[i], Cell{Fn: f.Name, Op: op, Input: a, Native: runNative(t, f.Fn, input), Interp: interpret(input)})
+					}
+				}
+			})
+		}
+	})
+	for _, cell := range slices.Concat(cells...) {
+		total++
+		if cell.Native != cell.Interp {
+			diffs = append(diffs, cell)
+		}
+	}
+	return diffs, total
 }
 
 type knownEntry struct {

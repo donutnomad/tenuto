@@ -146,6 +146,7 @@ func newGCTestServer(t *testing.T) *Server {
 // Temporal 的 PriorityLow 是**任务调度优先级**，不是「不加锁」。删除期间必须与该
 // workflowID 的用户操作互斥，否则并发的 signal/query/reset 会读到删了一半的状态。
 func TestRetentionGCHoldsWorkflowLockDuringDeletion(t *testing.T) {
+	t.Parallel()
 	server := newGCTestServer(t)
 	key := workflowLockKey("default", "wf-lock")
 
@@ -191,6 +192,7 @@ func TestRetentionGCHoldsWorkflowLockDuringDeletion(t *testing.T) {
 // ── 一棵 tree 横跨多个 workflowID 时全部上锁 ──
 
 func TestRetentionGCLocksEveryWorkflowOnTheTree(t *testing.T) {
+	t.Parallel()
 	server := newGCTestServer(t)
 	store := &fakeGCStore{
 		keys: map[string][]execution.WorkflowKey{
@@ -224,6 +226,7 @@ func TestRetentionGCLocksEveryWorkflowOnTheTree(t *testing.T) {
 // 两个扫描器并发处理同一 tree 时，keyedMu 把它们串行化，DeleteTree 的幂等
 // 保证第二次是 no-op。
 func TestRetentionGCConcurrentScannersAreSerializedByKeyedLock(t *testing.T) {
+	t.Parallel()
 	server := newGCTestServer(t)
 	var concurrent int
 	var maxConcurrent int
@@ -270,6 +273,7 @@ func TestRetentionGCConcurrentScannersAreSerializedByKeyedLock(t *testing.T) {
 // ── ctx 取消时干净退出，不留锁 ──
 
 func TestRetentionGCStopsOnContextCancellation(t *testing.T) {
+	t.Parallel()
 	server := newGCTestServer(t)
 	store := &fakeGCStore{
 		keys: map[string][]execution.WorkflowKey{},

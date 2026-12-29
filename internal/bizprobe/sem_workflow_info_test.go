@@ -25,6 +25,7 @@ func generateInPackage(t *testing.T, body, lang string) (sdkgen.Result, error) {
 
 // workflow.Info 是 protocol 包类型的别名：按包目录生成时它的方法与字段都可用，可以传给同包函数。
 func TestWorkflowInfoInPackageMode(t *testing.T) {
+	t.Parallel()
 	const body = `
 func large(info workflow.Info) bool { return info.GetCurrentHistorySize() >= 100 }
 
@@ -71,6 +72,7 @@ func W(ctx workflow.Context, in BizFlowIn) (BizFlowOut, error) {
 
 // 解释器读不了的部分在生成时报错。
 func TestWorkflowInfoReasonsFailGeneration(t *testing.T) {
+	t.Parallel()
 	for name, expr := range map[string]string{
 		"field":  "len(info.ContinueAsNewReasons)",
 		"method": "len(info.GetContinueAsNewReasons())",

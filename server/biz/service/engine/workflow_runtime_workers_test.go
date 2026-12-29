@@ -11,6 +11,7 @@ import (
 )
 
 func TestListWorkersReturnsRegisteredWorkers(t *testing.T) {
+	t.Parallel()
 	// Happy Path: register two workers in the same namespace, list returns both grouped by identity+buildID
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)
@@ -63,6 +64,7 @@ func TestListWorkersReturnsRegisteredWorkers(t *testing.T) {
 }
 
 func TestListWorkersFiltersNamespace(t *testing.T) {
+	t.Parallel()
 	// Happy Path: workers in different namespaces, filter returns only matching namespace
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)
@@ -104,6 +106,7 @@ func TestListWorkersFiltersNamespace(t *testing.T) {
 }
 
 func TestListWorkersEmptyWithNoRegistrations(t *testing.T) {
+	t.Parallel()
 	// Edge Case: no workers registered, list returns empty result
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)
@@ -121,6 +124,7 @@ func TestListWorkersEmptyWithNoRegistrations(t *testing.T) {
 }
 
 func TestListWorkersIncludesWorkflowStickyCacheMetrics(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)
 	server.recordWorkflowWorker(protocol.WorkerInfo{
@@ -140,6 +144,7 @@ func TestListWorkersIncludesWorkflowStickyCacheMetrics(t *testing.T) {
 }
 
 func TestListWorkersExcludesExpiredWorkers(t *testing.T) {
+	t.Parallel()
 	// Edge Case: expired workers are not returned by ListActiveActivityWorkerVersions
 	store := memory.NewWorkerVersionRepository()
 	mgr := memory.NewExecutionManager()
@@ -169,6 +174,7 @@ func TestListWorkersExcludesExpiredWorkers(t *testing.T) {
 }
 
 func TestListWorkersServiceRoundTrip(t *testing.T) {
+	t.Parallel()
 	// 注册 Worker 后通过运行时服务查询。
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)
@@ -201,6 +207,7 @@ func TestListWorkersServiceRoundTrip(t *testing.T) {
 }
 
 func TestListWorkersGroupsActivityTypesFromSameWorker(t *testing.T) {
+	t.Parallel()
 	// Happy Path: the local store fans out per activity-type; ListWorkers groups them back
 	mgr := memory.NewExecutionManager()
 	server := assembleServerWithoutTestWorker(mgr)

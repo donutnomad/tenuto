@@ -20,6 +20,7 @@ import (
 // 内嵌 Worker 所在的进程照常处理之后的 Run。此前 strings.Repeat("x", 1<<34) 或反复自我拼接会让进程 OOM，
 // 空循环体的死循环会让 Worker 永远执行同一个 Workflow Task。
 func TestWLangBudgetBlocksRunAndEngineKeepsRunning(t *testing.T) {
+	t.Parallel()
 	eng := assembly.NewEngine(assembly.Options{
 		Stores:         assembly.Stores{Executions: memory.NewExecutionManager()},
 		WorkflowQueue:  memory.NewTaskQueue(16),

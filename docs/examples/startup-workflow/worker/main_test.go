@@ -26,6 +26,7 @@ import (
 //
 // 服务端用内存 engine + httptest，不依赖外部服务。
 func TestBinaryRegisters(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("需要 go build 的端到端用例")
 	}

@@ -45,6 +45,7 @@ func (a blockingWorkerAPI) PollActivityTask(ctx context.Context, _ string) (prot
 // 定义里的 activity 刻意不带 task_queue：登记期路由校验是硬失败，只有本 worker 的
 // Activity 路由已经进目录时才能通过。
 func TestWorkerBothRoleActivityBeforeEnroll(t *testing.T) {
+	t.Parallel()
 	const namespace = "startup"
 	server := newTestServer()
 
@@ -118,6 +119,7 @@ func definitionWithoutTaskQueue(t *testing.T) []byte {
 // 同内容（已存在且已有 latest）的重复登记只做静态校验后幂等返回，不因远端
 // Activity 路由 TTL 过期而拒绝 Worker 启动；新内容首次激活仍要求路由存在。
 func TestStale(t *testing.T) {
+	t.Parallel()
 	const namespace = "startup"
 	server := newTestServer()
 

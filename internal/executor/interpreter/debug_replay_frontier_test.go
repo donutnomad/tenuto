@@ -77,6 +77,7 @@ func timerHistory() []history.Event {
 }
 
 func TestDebugReplayStopsAtCallWithoutMarkerInTrailingBatch(t *testing.T) {
+	t.Parallel()
 	for name, call := range markerCalls {
 		t.Run(name, func(t *testing.T) {
 			src := strings.Replace(markerCallTemplate, "CALL", call, 1)
@@ -93,6 +94,7 @@ func TestDebugReplayStopsAtCallWithoutMarkerInTrailingBatch(t *testing.T) {
 
 // 首个 Workflow Task 还没有完成时同样停在调用处。
 func TestDebugReplayStopsBeforeFirstWorkflowTask(t *testing.T) {
+	t.Parallel()
 	src := strings.Replace(markerCallTemplate, "workflow.Sleep(ctx, 1000000000)", "workflow.WaitSignal(ctx, \"go\").Get(ctx, nil)", 1)
 	src = strings.Replace(src, "if err := workflow.WaitSignal", "_ = workflow.RandomUUID(ctx)\n\tif err := workflow.WaitSignal", 1)
 	src = strings.Replace(src, "CALL", "", 1)
@@ -106,6 +108,7 @@ func TestDebugReplayStopsBeforeFirstWorkflowTask(t *testing.T) {
 
 // 已提交的批里缺 marker 是真实的分歧，照常报出。
 func TestDebugReplayReportsMissingMarkerInCommittedBatch(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"SideEffect", "MutableSideEffect", "RandomUUID", "RandomInt"} {
 		t.Run(name, func(t *testing.T) {
 			src := strings.Replace(markerCallTemplate, "CALL", markerCalls[name], 1)
@@ -124,6 +127,7 @@ func TestDebugReplayReportsMissingMarkerInCommittedBatch(t *testing.T) {
 
 // Query 只重放已提交的批：同一段历史读到停在 timer 上的状态，不受尚无 marker 的调用影响。
 func TestQueryIgnoresCallWithoutMarkerInTrailingBatch(t *testing.T) {
+	t.Parallel()
 	src := strings.Replace(markerCallTemplate, "CALL", markerCalls["SideEffect"], 1)
 	src = strings.Replace(src, "	if err := workflow.Sleep", `	stage := "sleeping"
 	workflow.SetQueryHandler(ctx, "stage", func(ctx workflow.Context, in map[string]any) map[string]any {

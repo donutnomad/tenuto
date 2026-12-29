@@ -64,6 +64,7 @@ func jsonFiles(t *testing.T, dir string) ([]string, string) {
 }
 
 func TestGenerateMultipleWorkflows(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp(filepath.Join(repoRoot(t), "compiler", "sdkgen", "testdata"), "tmp-cli-multi-")
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +122,7 @@ func TestGenerateMultipleWorkflows(t *testing.T) {
 import "testing"
 
 func TestDefinitions(t *testing.T) {
+	t.Parallel()
 	var types []string
 	for _, definition := range WorkflowDefinitions() {
 		workflowType, _, err := definition.Load()
@@ -181,6 +183,7 @@ func TestDefinitions(t *testing.T) {
 // 以前的 zz_<pkg>_artifacts_gen.go 并入 zz_<pkg>_contract_gen.go。并入时生成失败，包仍带着上次的定义编译通过；
 // 包里自己声明了 embed、registration 也不冲突。
 func TestGenerateMergesSeparateArtifactsFile(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp(filepath.Join(repoRoot(t), "compiler", "sdkgen", "testdata"), "tmp-cli-merge-")
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +240,7 @@ func TestGenerateMergesSeparateArtifactsFile(t *testing.T) {
 // TestWatchFollowsSharedPackageThatFailed 锁住 -watch：生成因共用函数包里的错误失败，改好那个包就重新生成，
 // 首轮失败与监听期间失败都一样。
 func TestWatchFollowsSharedPackageThatFailed(t *testing.T) {
+	t.Parallel()
 	root, err := os.MkdirTemp(filepath.Join(repoRoot(t), "compiler", "sdkgen", "testdata"), "tmp-cli-shared-")
 	if err != nil {
 		t.Fatal(err)

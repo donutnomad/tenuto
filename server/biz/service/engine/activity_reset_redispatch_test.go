@@ -21,6 +21,7 @@ import (
 // → worker 调 BeginActivityTask(attempt=1) 必须返回 Execute=true，不能被旧的 ActivityAttemptFailed(attempt=1) 误判阻止。
 // Attempt 是否已结束按 ActivityState 判定，ResetActivity 之后旧 attempt 的失败事件不影响新的 attempt 1。
 func TestResetActivity_RedispatchAfterReset(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	wfQueue := newTestTaskQueue()

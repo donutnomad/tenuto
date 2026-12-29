@@ -249,6 +249,7 @@ func countHistoryEvents(events []history.Event, typ history.EventType) int {
 //   - A 写出的 Update 结果是 "Sa|U1|"，Run 的结果是 "Sa|U1|Sb|Sc|"，与冷重放相同；
 //   - History 里没有 WorkflowTaskFailed，各 Workflow Task 依次由 A、B、A、A 完成。
 func TestStaleExecutionCacheCatchesUpOnForeignWorkflowTasks(t *testing.T) {
+	t.Parallel()
 	f := newStaleCacheFixture(t)
 	f.start()
 
@@ -334,6 +335,7 @@ func TestStaleExecutionCacheCatchesUpOnForeignWorkflowTasks(t *testing.T) {
 // 的命令完成（timer ID 被改过）。A 追赶时重放这一批，与已提交的命令事件比对不一致：A 不能继续执行最后一批、不能提交第 3 个
 // WFT，而是报告失败（不确定性），Run 不推进。
 func TestStaleExecutionCacheRejectsForeignWorkflowTaskThatDoesNotReplay(t *testing.T) {
+	t.Parallel()
 	f := newStaleCacheFixture(t)
 	f.start()
 

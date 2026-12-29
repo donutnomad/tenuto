@@ -110,6 +110,7 @@ func (f *faultyServer) attemptsOf(path string) int {
 // 启动的应答丢失后 SDK 重发：Server 按 request ID 认出重发，返回同一个 Run，不报 AlreadyStarted、不多启动一个 Run。
 // Workflow ID 为空时由 SDK 生成，重发用同一个。
 func TestExecuteWorkflowRetriesLostResponse(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	for _, id := range []string{"start-lost-response", ""} {
 		f.inject(runtimeapi.WorkflowRuntimeStartPath, lostResponse, unavailable)
@@ -133,6 +134,7 @@ func TestExecuteWorkflowRetriesLostResponse(t *testing.T) {
 
 // Signal 的应答丢失后 SDK 重发，Server 按 request ID 只记一条 WorkflowSignaled。
 func TestSignalWorkflowRetriesLostResponse(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	run, err := f.client.ExecuteWorkflow(context.Background(), client.StartWorkflowOptions{ID: "signal-lost-response"}, "waiting")
 	if err != nil {
@@ -162,6 +164,7 @@ func TestSignalWorkflowRetriesLostResponse(t *testing.T) {
 
 // Get 的长轮询遇到连接断开与 503（副本滚动重启）时继续等待，Run 结束后返回结果。
 func TestGetSurvivesDroppedLongPolls(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	run, err := f.client.ExecuteWorkflow(context.Background(), client.StartWorkflowOptions{ID: "get-dropped"}, "waiting")
 	if err != nil {
@@ -187,6 +190,7 @@ func TestGetSurvivesDroppedLongPolls(t *testing.T) {
 // 重发会再执行一次的调用（Schedule 的 Trigger）在请求可能已被处理时不重发：错误返回给调用方，只启动了一个 Run。
 // 503 表示请求没有被处理，照常重试。
 func TestTriggerScheduleIsNotRetriedAfterLostResponse(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	handle, err := f.client.ScheduleClient().Create(context.Background(), client.ScheduleOptions{
 		WorkflowType: "waiting", CronExpression: "0 0 1 1 *", OverlapPolicy: client.ScheduleOverlapPolicyAllowAll,
@@ -222,6 +226,7 @@ func TestTriggerScheduleIsNotRetriedAfterLostResponse(t *testing.T) {
 // Trigger 生效之后不再读取 Run：get-run 暂时不可用时 Trigger 照常返回启动的 Run，调用方不会因为一个已生效的触发
 // 拿到错误而再触发一次。
 func TestTriggerScheduleReturnsRunWithoutReadingIt(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	handle, err := f.client.ScheduleClient().Create(context.Background(), client.ScheduleOptions{
 		WorkflowType: "waiting", CronExpression: "0 0 1 1 *", OverlapPolicy: client.ScheduleOverlapPolicyAllowAll,
@@ -250,6 +255,7 @@ func TestTriggerScheduleReturnsRunWithoutReadingIt(t *testing.T) {
 
 // 4xx 是确定的结果，不重试。
 func TestClientErrorsAreNotRetried(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	err := f.client.SignalWorkflow(context.Background(), "missing-workflow", "", "add", nil)
 	if !errors.Is(err, client.ErrNotFound) {
@@ -262,6 +268,7 @@ func TestClientErrorsAreNotRetried(t *testing.T) {
 
 // Query 遇到 503（Server 的 Query 重放名额已满，或网关不可用）时 SDK 退避重发，第二次到达 Server 并得到应答。
 func TestQueryWorkflowRetriesUnavailable(t *testing.T) {
+	t.Parallel()
 	f := newFaultyServer(t)
 	run, err := f.client.ExecuteWorkflow(context.Background(), client.StartWorkflowOptions{ID: "query-unavailable"}, "waiting")
 	if err != nil {

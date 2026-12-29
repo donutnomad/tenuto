@@ -220,6 +220,7 @@ func goDecoded(t *testing.T, goType reflect.Type, raw []byte) string {
 // 随机结构体与随机键名下，解释器解码出的值与 encoding/json 相同。载荷有两种来路：保留键顺序的 JSON 文本
 // （Workflow 输入、Update 参数），以及已经解码成 map 的载荷（Signal、Activity 与子 Workflow 结果）。
 func TestTypedDecodingMatchesEncodingJSONKeys(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(4000) {
 		g := &payloadGenerator{rng: rand.New(rand.NewPCG(seed, 1)), descriptors: map[string]wltypes.TypeDescriptor{}}
 		root := g.record(3)
@@ -277,6 +278,7 @@ func TestTypedDecodingMatchesEncodingJSONKeys(t *testing.T) {
 
 // 键的对应规则只作用于结构体字段，map[string]any 与 map<string,T> 的键原样保留。
 func TestNormalizeTypedPayloadKeepsMapKeys(t *testing.T) {
+	t.Parallel()
 	reg := wlregistry.New()
 	payload := map[string]any{"Name": json.Number("1"), "name": json.Number("2")}
 	for _, typeID := range []string{wltypes.TAny, "map<string,any>"} {

@@ -66,6 +66,7 @@ func (t *onPollCancel) RoundTrip(req *http.Request) (*http.Response, error) {
 // Worker 经 HTTP 停止、断开长轮询的同一时刻入队的任务，必须由下一个 poll 领到。修复前 Worker.Stop 直接断开长轮询，Server 察觉
 // 断开之前 Dequeue 出队这份任务并把应答写进已关闭的连接，任务要等可见性超时才重新投递。
 func TestStoppedHTTPWorkerDoesNotSwallowNextActivityTask(t *testing.T) {
+	t.Parallel()
 	router := pollEnteredRouter{ActivityTaskQueueRouter: memory.NewActivityQueueRouter(16), entered: make(chan struct{}, 1)}
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: router})
 	defer server.Stop()

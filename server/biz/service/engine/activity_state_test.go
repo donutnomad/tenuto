@@ -12,6 +12,7 @@ import (
 // EmptyEventID=0（未 started），TransientEventID=-124（transient started 未写 history）。
 // 这两个必须是两个不同的值——绝不能复用同一个 -1，否则 transient 补写会错乱。
 func TestActivityStateSentinels(t *testing.T) {
+	t.Parallel()
 	if execution.EmptyEventID != 0 {
 		t.Fatalf("EmptyEventID must be 0 (Temporal alignment), got %d", execution.EmptyEventID)
 	}
@@ -26,6 +27,7 @@ func TestActivityStateSentinels(t *testing.T) {
 // Happy Path: 新建一个 scheduled ActivityState，约定初始值：
 // Attempt=1, Stamp=1, StartedEventID=EmptyEventID, Status=Scheduled。
 func TestNewActivityStateDefaults(t *testing.T) {
+	t.Parallel()
 	st := &execution.ActivityState{
 		RunID:            "run-1",
 		ScheduledEventID: 10,
@@ -49,6 +51,7 @@ func TestNewActivityStateDefaults(t *testing.T) {
 // Edge Case（🔴-2）: 同 schedID+attempt 但不同 stamp（reset 前后）的 started 事件
 // 必须是不同 dedupe key——否则 post-reset 事件撞 pre-reset 键、不写 history。
 func TestDedupeKeyIncludesStampForActivityEvents(t *testing.T) {
+	t.Parallel()
 	pre := history.NewActivityStartedEvent(history.ActivityStartedEvent{ScheduledEventID: 10, Attempt: 1, Stamp: 1})
 	post := history.NewActivityStartedEvent(history.ActivityStartedEvent{ScheduledEventID: 10, Attempt: 1, Stamp: 3})
 	kPre, _ := history.DedupeKey(pre)

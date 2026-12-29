@@ -29,6 +29,7 @@ func (r *levelRecorder) WithGroup(string) slog.Handler      { return r }
 
 // 连续的轮询失败按指数退避等待，只有第一次记 WARN，其余记 DEBUG，恢复时记一次 INFO；不记 ERROR。
 func TestConsumeBacksOffAndLogsOncePerOutage(t *testing.T) {
+	t.Parallel()
 	recorder := &levelRecorder{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -8,6 +8,7 @@ import (
 )
 
 func TestActivityWorkerTargetPersistenceAndRetryTask(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "target-persist")
 	state := &execution.ActivityState{RunID: "target-persist", ScheduledEventID: 7, ActivityID: "charge", TargetWorkerIdentity: "worker-A", Attempt: 2, Stamp: 3, Status: execution.ActivityStatusEnums.Scheduled, ScheduledTime: time.Now()}

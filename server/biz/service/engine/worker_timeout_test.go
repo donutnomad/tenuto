@@ -18,6 +18,7 @@ import (
 )
 
 func TestWorkerRecordsWorkflowTaskTimedOutAndAcksLease(t *testing.T) {
+	t.Parallel()
 	api := newTimeoutWorkerAPI(t, 20000)
 	worker := assembleWorker(api, activity.NewRegistry(), worker.WorkerOptions{
 		WorkflowConcurrency: 1,

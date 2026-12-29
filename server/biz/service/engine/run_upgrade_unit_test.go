@@ -21,6 +21,7 @@ func chooseProgramFor(server *Server, run *execution.Run) (execution.ProgramVers
 // TestArtifactRegistrationKeepsLatest 固定发布协议：artifact 登记只新增内容版本，
 // active/latest 保持原值；旧 Worker 重启不会把 latest 拉回旧版本。
 func TestArtifactRegistrationKeepsLatest(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	refA, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "artifact-flow", Name: "A", Program: programtest.Noop()})
 	if err != nil {
@@ -47,6 +48,7 @@ func TestArtifactRegistrationKeepsLatest(t *testing.T) {
 
 // TestSetRunPolicyOverride 只改有效策略与来源，不动 current 内容。
 func TestSetRunPolicyOverride(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	current := &execution.Run{ID: "policy-run", Namespace: "default", WorkflowID: "policy-flow", WorkflowType: "policy-flow", WorkflowConfigVersion: "v1", OriginalWorkflowConfigVersion: "v1", Policy: execution.RunPolicyAutoUpgrade, PolicySource: "definition", Status: history.StatusRunning, CreatedAt: time.Now()}
 	if err := server.mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(current)) }); err != nil {
@@ -77,6 +79,7 @@ func TestSetRunPolicyOverride(t *testing.T) {
 // TestAutoUpgradeRetrySelectsLatestAfterFailure 固定重试语义：最近一次失败不会锁定候选版本，
 // 下一次 WFT 边界重新选择 latest。UpgradeError 只是诊断，不清空也不阻塞选版。
 func TestAutoUpgradeRetrySelectsLatestAfterFailure(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	refA, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "retry-flow", Name: "A", Program: programtest.Noop()})
 	if err != nil {
@@ -117,6 +120,7 @@ func TestAutoUpgradeRetrySelectsLatestAfterFailure(t *testing.T) {
 // TestUpgradeDiagnosticDoesNotBlockScheduling 固定 UpgradeError 的诊断语义：非空仍可调度
 // 下一次 WFT；只有 ConfigError 才暂停推进。
 func TestUpgradeDiagnosticDoesNotBlockScheduling(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	current := &execution.Run{
 		ID: "upgrade-diagnostic-run", Namespace: "default", WorkflowID: "upgrade-diagnostic-flow", WorkflowType: "upgrade-diagnostic-flow",

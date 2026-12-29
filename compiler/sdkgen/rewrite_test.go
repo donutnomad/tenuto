@@ -132,6 +132,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 
 // TestRewriteSupportedStatementForms 覆盖三种受支持的语句形态与 opts 透传。
 func TestRewriteSupportedStatementForms(t *testing.T) {
+	t.Parallel()
 	t.Run("out, err := 同包桥", func(t *testing.T) {
 		source, _ := rewriteSource(t, `
 	out, err := CallCharge(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
@@ -287,6 +288,7 @@ func W(ctx Context, in ReserveInput) (ReserveOutput, error) {
 
 // TestRewriteRejectsUnsupportedShapes 覆盖「其他形态不猜、报 file:line」。
 func TestRewriteRejectsUnsupportedShapes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		body    string
@@ -333,6 +335,7 @@ func TestRewriteRejectsUnsupportedShapes(t *testing.T) {
 
 // TestRewriteReportsMissingContract 保证「被调用桥没有对应契约」时报错。
 func TestRewriteReportsMissingContract(t *testing.T) {
+	t.Parallel()
 	contracts, ownPath := rewriteFixture()
 	source := `package orders
 
@@ -355,6 +358,7 @@ func W(ctx workflow.Context) error {
 
 // TestQualifyTypeRendersAcrossPackages 覆盖跨包类型限定。
 func TestQualifyTypeRendersAcrossPackages(t *testing.T) {
+	t.Parallel()
 	rewriter := &rewriter{pathAlias: map[string]string{"example.com/app/payments": "payments"}}
 	contract := Contract{Pos: "payments.go:7", Type: "payments.settle", Imports: map[string]string{"payments": "example.com/app/payments"}}
 	cases := []struct {
@@ -382,6 +386,7 @@ func TestQualifyTypeRendersAcrossPackages(t *testing.T) {
 
 // TestExportedNameDerivesBridgeNames 锁住桥名派生规则。
 func TestExportedNameDerivesBridgeNames(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ activityType, want string }{
 		{"payments.charge", "CallCharge"},
 		{"lifecycle.charge-v2", "CallChargeV2"},
@@ -403,6 +408,7 @@ func TestExportedNameDerivesBridgeNames(t *testing.T) {
 
 // TestAnnotationValueParsing 覆盖注解值的引号与逗号规则。
 func TestAnnotationValueParsing(t *testing.T) {
+	t.Parallel()
 	values, err := parseAnnotationValues(`type="lifecycle-demo",name="Lifecycle, Demo",policy=auto_upgrade,version=v2`)
 	if err != nil {
 		t.Fatal(err)
@@ -429,6 +435,7 @@ func TestAnnotationValueParsing(t *testing.T) {
 // 自然的 `if workflow.IsApplicationError(err, "T")` 守卫必须被重写成「临时变量 + 变量守卫」，
 // 且作者源码形态（if/else、!）继续可用。
 func TestRewriteHoistsApplicationErrorGuard(t *testing.T) {
+	t.Parallel()
 	out, _ := rewriteSource(t, `
 	err := ChargeErr()
 	if workflow.IsApplicationError(err, "PaymentDeclined") {
@@ -449,6 +456,7 @@ func TestRewriteHoistsApplicationErrorGuard(t *testing.T) {
 
 // ! 取反形态：调用提升为变量，守卫保留取反。
 func TestRewriteHoistsNegatedApplicationErrorGuard(t *testing.T) {
+	t.Parallel()
 	out, _ := rewriteSource(t, `
 	err := ChargeErr()
 	if !workflow.IsApplicationError(err, "PaymentDeclined") {
@@ -465,6 +473,7 @@ func TestRewriteHoistsNegatedApplicationErrorGuard(t *testing.T) {
 
 // 作者自己先赋值变量的形态保持原样：不重复提升、不改写。
 func TestRewriteKeepsAuthorVariableApplicationErrorGuard(t *testing.T) {
+	t.Parallel()
 	out, _ := rewriteSource(t, `
 	err := ChargeErr()
 	declined := workflow.IsApplicationError(err, "PaymentDeclined")
@@ -482,6 +491,7 @@ func TestRewriteKeepsAuthorVariableApplicationErrorGuard(t *testing.T) {
 
 // 不支持的形态必须给 file:line 诊断，不能静默改条件求值时机。
 func TestRewriteRejectsUnsupportedApplicationErrorGuards(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -567,6 +577,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 // TestRewriteStructVariableInput：结构体变量（含跨包契约的结构体）原样传给 ExecuteActivity；
 // record 值绑定到 any 形参，Worker 按类型表编码成 JSON。
 func TestRewriteStructVariableInput(t *testing.T) {
+	t.Parallel()
 	contracts, ownPath := rewriteFixture()
 	source := `package orders
 
@@ -609,6 +620,7 @@ func W(ctx workflow.Context, in map[string]any) error {
 
 // TestRewriteRequiresActivityTimeout 要求每个 Activity 调用点设置 StartToCloseTimeout 或 ScheduleToCloseTimeout。
 func TestRewriteRequiresActivityTimeout(t *testing.T) {
+	t.Parallel()
 	for name, body := range map[string]string{
 		"没有选项":       `return CallCharge(ctx, in)`,
 		"选项缺少超时":     `return CallCharge(ctx, in, workflow.ActivityOptions{TaskQueue: "payments"})`,
@@ -636,6 +648,7 @@ func TestRewriteRequiresActivityTimeout(t *testing.T) {
 
 // 同一个块里两条 `if out, err := CallX(...)` 用同名变量：各自提升的 out 不能在同一作用域里重复声明。
 func TestRewriteIfInitBridgeKeepsOutScoped(t *testing.T) {
+	t.Parallel()
 	source, _ := rewriteSource(t, `
 	if out, err := CallCharge(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}); err != nil {
 		return out, err

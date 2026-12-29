@@ -41,6 +41,7 @@ func generateInitScan(t *testing.T, body string) (Result, error) {
 // T-S1 Happy Path: If-Init 内联 Get-guard（return err 形态，走 scanStmt 的 IfStmt 分支）
 // → 翻译成功且 activities.CheckC 进 Activities 表（否则运行时 E_SYMBOL）。
 func TestInitScan_IfInit_InlineGetGuard_ReturnErr(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	var out map[string]any
 	if err := workflow.ExecuteActivity(ctx, activities.CheckC, input, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &out); err != nil {
@@ -57,6 +58,7 @@ func TestInitScan_IfInit_InlineGetGuard_ReturnErr(t *testing.T) {
 
 // T-S1b Happy Path: If-Init 内联 Get-guard（return nil 形态，走 scanStmtList 的 early-return 特判路径）。
 func TestInitScan_IfInit_InlineGetGuard_EarlyReturn(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	var out map[string]any
 	if err := workflow.ExecuteActivity(ctx, activities.CheckD, input, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &out); err != nil {
@@ -73,6 +75,7 @@ func TestInitScan_IfInit_InlineGetGuard_EarlyReturn(t *testing.T) {
 
 // T-S2 Happy Path: If-Init 变量 f.Get guard → used 置位（无 "must be awaited with Get" 误报）。
 func TestInitScan_IfInit_FutureVarGetGuard(t *testing.T) {
+	t.Parallel()
 	for name, ret := range map[string]string{"ReturnErr": "return err", "EarlyReturnNil": "return nil"} {
 		t.Run(name, func(t *testing.T) {
 			result, err := generateInitScan(t, `
@@ -94,6 +97,7 @@ func TestInitScan_IfInit_FutureVarGetGuard(t *testing.T) {
 
 // T-S3 Happy Path: Switch-Init 同型（走 scanStmt 的 SwitchStmt 分支）。
 func TestInitScan_SwitchInit_FutureVarGetGuard(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	f := workflow.ExecuteActivity(ctx, activities.CheckF, input, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
 	var out map[string]any
@@ -113,6 +117,7 @@ func TestInitScan_SwitchInit_FutureVarGetGuard(t *testing.T) {
 
 // 对照（现状已工作的形态不回归）: body 内赋值形式的 guard。
 func TestInitScan_BodyAssignForm_StillWorks(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	var out map[string]any
 	err := workflow.ExecuteActivity(ctx, activities.CheckG, input, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &out)
@@ -134,6 +139,7 @@ func TestInitScan_BodyAssignForm_StillWorks(t *testing.T) {
 // 的 Input 携带运行时变量 → rejectUnsupportedWorkflowExpressions 报 "unsupported workflow
 // expression ... input"（正是 prefixSelectorSrc 撞出的回归）。符号仍须进 Activities 表。
 func TestInitScan_IfInit_InlineGetGuard_RuntimeVarInput(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	which := "B"
 	var out map[string]any
@@ -151,6 +157,7 @@ func TestInitScan_IfInit_InlineGetGuard_RuntimeVarInput(t *testing.T) {
 
 // T-S1c early-return 变体：body `return nil`（走 scanStmtList 特判路径），同样不得 lower。
 func TestInitScan_IfInit_InlineGetGuard_RuntimeVarInput_EarlyReturn(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	which := "B"
 	var out map[string]any
@@ -168,6 +175,7 @@ func TestInitScan_IfInit_InlineGetGuard_RuntimeVarInput_EarlyReturn(t *testing.T
 
 // 保底：翻译产物中 Init 语句仍在（go2wlang 执行态不受展示态扫描影响）。
 func TestInitScan_ProgramJSONContainsInit(t *testing.T) {
+	t.Parallel()
 	result, err := generateInitScan(t, `
 	var out map[string]any
 	if err := workflow.ExecuteActivity(ctx, activities.CheckC, input, workflow.ActivityOptions{StartToCloseTimeout: time.Minute}).Get(ctx, &out); err != nil {

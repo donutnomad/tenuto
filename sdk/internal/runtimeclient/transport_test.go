@@ -20,6 +20,7 @@ import (
 
 // Activity-role Worker 经 WorkflowRuntimeHTTPClient 登记定义，语义是「新内容首次出现时激活」。
 func TestWorkflowRuntimeClientRegistersWorkflowJSON(t *testing.T) {
+	t.Parallel()
 	var request runtimeapi.WorkflowRuntimeRegisterRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != runtimeapi.WorkflowRuntimeArtifactsPath {
@@ -47,6 +48,7 @@ func TestWorkflowRuntimeClientRegistersWorkflowJSON(t *testing.T) {
 }
 
 func TestRuntimeTaskTokenIsRequired(t *testing.T) {
+	t.Parallel()
 	if _, err := RuntimeTaskToken(protocol.Task{Type: protocol.TaskTypeActivity, RunID: "run-a", ScheduledEventID: 1}); err == nil {
 		t.Fatal("accepted an activity without a task token")
 	}
@@ -58,6 +60,7 @@ func newCaptureTaskClient() (*WorkflowTaskRuntimeHTTPClient, *captureRoundTrippe
 }
 
 func TestWorkflowTaskRuntimeHTTPClientGetRunStatusUsesContext(t *testing.T) {
+	t.Parallel()
 	transport := &blockingRoundTripper{}
 	client := NewWorkflowTaskRuntimeHTTPClient("http://workflow-runtime", &http.Client{Transport: transport}, RuntimeHTTPClientOptions{})
 	ctx, cancel := context.WithTimeout(protocol.WithWorkflowTaskToken(context.Background(), "task-token"), 10*time.Millisecond)
@@ -76,6 +79,7 @@ func TestWorkflowTaskRuntimeHTTPClientGetRunStatusUsesContext(t *testing.T) {
 }
 
 func TestWorkflowTaskRuntimeHTTPClientCompletesWithTaskTokenOnly(t *testing.T) {
+	t.Parallel()
 	client, transport := newCaptureTaskClient()
 	ctx := protocol.WithWorkflowTaskToken(context.Background(), "task-token")
 
@@ -92,6 +96,7 @@ func TestWorkflowTaskRuntimeHTTPClientCompletesWithTaskTokenOnly(t *testing.T) {
 }
 
 func TestWorkflowTaskRuntimeHTTPClientPreservesUpdateOutcome(t *testing.T) {
+	t.Parallel()
 	client, transport := newCaptureTaskClient()
 	payload, err := protocol.NewJSONPayload(uint64(18446744073709551615))
 	if err != nil {
@@ -119,6 +124,7 @@ func TestWorkflowTaskRuntimeHTTPClientPreservesUpdateOutcome(t *testing.T) {
 }
 
 func TestWorkflowTaskRuntimeHTTPClientRequiresServerIssuedToken(t *testing.T) {
+	t.Parallel()
 	client, _ := newCaptureTaskClient()
 	if err := client.HandleWorkflowTaskCompleted(context.Background(), "run-a", 7, nil, "worker-a"); err == nil {
 		t.Fatal("workflow completion accepted a request without a server-issued token")
@@ -127,6 +133,7 @@ func TestWorkflowTaskRuntimeHTTPClientRequiresServerIssuedToken(t *testing.T) {
 
 // Block 路径（HandleWorkflowTaskFailed）与 complete 对称：token-only 身份，cause 与 reason 在请求体里。
 func TestWorkflowTaskRuntimeHTTPClientFailsWithTaskTokenAndCause(t *testing.T) {
+	t.Parallel()
 	client, transport := newCaptureTaskClient()
 	ctx := protocol.WithWorkflowTaskToken(context.Background(), "task-token")
 

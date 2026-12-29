@@ -16,6 +16,7 @@ import (
 
 // 同一个 Workflow Type 可以同时运行多个 Run：不给 Workflow ID 时服务端每次生成一个。
 func TestStartRunsTwoRunsOfOneWorkflowType(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-two-runs")
 	ctx := context.Background()
 	first, err := startedRunID(env.server.StartWorkflow(ctx, "", "wf-two-runs", "", "", nil))
@@ -49,6 +50,7 @@ func TestStartRunsTwoRunsOfOneWorkflowType(t *testing.T) {
 
 // 显式 Workflow ID：进行中时再次 Start 冲突；结束后 Start 启动新 Run 接替 current。
 func TestStartWithExplicitWorkflowID(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-explicit")
 	ctx := context.Background()
 	first, err := startedRunID(env.server.StartWorkflow(ctx, "", "wf-explicit", "order-1", "", nil))
@@ -82,6 +84,7 @@ func TestStartWithExplicitWorkflowID(t *testing.T) {
 
 // current Run 已结束时，SignalWithStart 启动新 Run 并把 Signal 记在新 Run 上；Start 与 Signal 同一个事务。
 func TestSignalWithStartStartsNewRunAfterTerminalCurrent(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-terminal")
 	seedRun(t, env.mgr, "run-terminal", env.workflowID, history.StatusCompleted, true)
 	runID, eventID, err := env.runtime.SignalWithStart(context.Background(), "", env.workflowID, env.workflowID,
@@ -102,6 +105,7 @@ func TestSignalWithStartStartsNewRunAfterTerminalCurrent(t *testing.T) {
 
 // 复用进行中的 Run 时，请求的 Workflow Type 必须与它一致。
 func TestSignalWithStartRejectsOtherWorkflowType(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-type-a")
 	if _, err := env.server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "wf-sws-type-b", Program: programtest.Noop()}); err != nil {
 		t.Fatal(err)
@@ -116,6 +120,7 @@ func TestSignalWithStartRejectsOtherWorkflowType(t *testing.T) {
 }
 
 func TestUpdateWithStartStartsNewRunAfterTerminalCurrent(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-terminal")
 	seedRun(t, env.mgr, "run-terminal", env.workflowID, history.StatusCompleted, true)
 	runID, _, err := env.runtime.UpdateWithStart(context.Background(), "", env.workflowID, env.workflowID, nil,
@@ -133,6 +138,7 @@ func TestUpdateWithStartStartsNewRunAfterTerminalCurrent(t *testing.T) {
 
 // updateID 已记录在刚结束的 current Run 上：重试返回记录的结果，不启动新 Run。
 func TestUpdateWithStartRetryAfterRunEndedReturnsRecordedUpdate(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-retry")
 	ctx := context.Background()
 	runID, first, err := env.runtime.UpdateWithStart(ctx, "", env.workflowID, "exec-retry", nil,
@@ -154,6 +160,7 @@ func TestUpdateWithStartRetryAfterRunEndedReturnsRecordedUpdate(t *testing.T) {
 }
 
 func TestWithStartUsesActiveProgram(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-active-program")
 	ctx := context.Background()
 	active, err := env.server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "wf-active-program", Name: "Active", Program: programtest.Noop()})

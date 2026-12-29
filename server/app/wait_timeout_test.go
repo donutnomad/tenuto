@@ -22,6 +22,7 @@ func defaultPool() DatabaseConfig {
 // 缺省的会话 wait_timeout 是 ConnMaxIdleTime + 1 分钟；DSN 显式给出的更大值保留；
 // 不大于 ConnMaxIdleTime 的值与非法值启动报错；idle 为 0（迁移）时不设置。
 func TestMySQLConfigWaitTimeout(t *testing.T) {
+	t.Parallel()
 	const dsn = "u:p@tcp(db:3306)/tenuto"
 	tests := []struct {
 		name    string
@@ -72,6 +73,7 @@ func TestMySQLConfigWaitTimeout(t *testing.T) {
 
 // 真实 MySQL：新连接的会话 wait_timeout 等于期望值（TENUTO_TEST_MYSQL=1）。
 func TestOpenMySQLSetsSessionWaitTimeout(t *testing.T) {
+	t.Parallel()
 	mysqltest.Require(t)
 	ctx := context.Background()
 	base, err := mysqltest.AdminDSN(ctx)

@@ -16,6 +16,7 @@ import (
 )
 
 func TestDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
+	t.Parallel()
 	registry := wfsdk.NewRegistry()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)

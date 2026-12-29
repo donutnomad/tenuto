@@ -61,6 +61,7 @@ func resetMarkerCount(t *testing.T, mgr execution.ExecutionManager, runID string
 }
 
 func TestStartBatchOperation_ResetWithType_RealReset(t *testing.T) {
+	t.Parallel()
 	// Happy Path: batch reset 带 ResetType=last，2 个 run 成功且各 source 的新 run 含 reset marker
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -100,6 +101,7 @@ func TestStartBatchOperation_ResetWithType_RealReset(t *testing.T) {
 }
 
 func TestStartBatchOperation_FirstVsLast_DifferentTruncation(t *testing.T) {
+	t.Parallel()
 	// Happy Path: first 与 last batch reset 产生的新 run 截断点不同 → 事件数不同
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()

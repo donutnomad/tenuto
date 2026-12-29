@@ -13,6 +13,7 @@ import (
 // Worker 没有绑定的 time.Time 方法与 time.Duration 的方法在生成期带 file:line 拒绝，报错列出可用的方法；
 // 绑定的方法在解释器里按 Go 语义运行。
 func TestTimeMethodsInWorkflow(t *testing.T) {
+	t.Parallel()
 	generate := func(body string) (sdkgen.Result, error) {
 		src := `package flows
 

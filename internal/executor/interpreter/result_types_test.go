@@ -54,6 +54,7 @@ func W(ctx workflow.Context, input map[string]any) (int, error) {
 // 类型规范化会改变另一个类型的读法（Loose.Inner 是 map[string]any，null 的键在 Go 里存在；结构体的 int64 字段
 // 换成 float64 会丢精度），所以原样交给解释器。只有一个解码类型的位置按这个类型规范化。
 func TestPayloadNormalizerPassesConflictingTargetsThrough(t *testing.T) {
+	t.Parallel()
 	normalizer := newPayloadNormalizer(compileSource(t, resultTargetsSrc))
 	payload := func() map[string]any {
 		return map[string]any{"Tags": nil, "Inner": map[string]any{"Tags": nil}}

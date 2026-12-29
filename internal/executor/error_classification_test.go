@@ -13,6 +13,7 @@ import (
 // 非确定性错误与 panic（解释器 panic、对应 Go 运行时 panic 的 wlang 错误码、载荷解码以外的 E_TYPE、E_READONLY_VAR）
 // 让 WFT 失败、Run 保持 Running；载荷解码失败与其余执行错误让 Workflow 失败。
 func TestWorkflowTaskBlockedCause(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		err  error
@@ -49,6 +50,7 @@ func TestWorkflowTaskBlockedCause(t *testing.T) {
 // 真实 wlang registry 解码坏载荷得到的错误分类为数据错误（Run 失败）：wlang 改了 codec 的错误措辞时这里失败，
 // 不会悄悄变成 Blocked。
 func TestPayloadDecodeErrorsFromRegistryFailTheRun(t *testing.T) {
+	t.Parallel()
 	reg := wflang.DefaultRegistry()
 	for _, tc := range []struct{ typeName, raw string }{
 		{"int64", `"x"`},

@@ -16,6 +16,7 @@ import (
 
 // Happy Path: Terminate 后 run.Status==Terminated 且历史有 WorkflowTerminated 事件。
 func TestTerminateWorkflow_HappyPath_StatusAndEventAtomic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -70,6 +71,7 @@ func TestTerminateWorkflow_HappyPath_StatusAndEventAtomic(t *testing.T) {
 // 注：TerminateWorkflow 对已终态 run 返回 error（"workflow X is Terminated"），
 // 符合"已终态不可再终止"语义；事件也不应被重复插入。
 func TestTerminateWorkflow_AlreadyTerminated_ReturnsError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -122,6 +124,7 @@ func TestTerminateWorkflow_AlreadyTerminated_ReturnsError(t *testing.T) {
 // 因此这里直接驱动 RunInTx 事务体，断言 AppendIdempotent 返回 ins=false 时，
 // 事务内仍把 run.Status 修为 Terminated（验证修复："!ins 路径也更新 status"）。
 func TestTerminateWorkflow_TxBody_EventExists_StillUpdatesStatus(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 
 	run := &execution.Run{
@@ -192,6 +195,7 @@ func TestTerminateWorkflow_TxBody_EventExists_StillUpdatesStatus(t *testing.T) {
 
 // Happy Path: UpsertSearchAttributes 后 run.SearchAttributes 已更新且历史有 SearchAttributesUpserted 事件。
 func TestUpsertSearchAttributes_HappyPath_Atomic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -242,6 +246,7 @@ func TestUpsertSearchAttributes_HappyPath_Atomic(t *testing.T) {
 
 // Happy Path: UpsertSearchAttributes 多次调用，属性累加（合并而非覆盖全量）。
 func TestUpsertSearchAttributes_MultipleUpserts_Merge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

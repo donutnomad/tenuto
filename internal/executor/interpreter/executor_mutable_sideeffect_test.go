@@ -90,6 +90,7 @@ func newMSEApi(wlExec *wlruntime.Executor) *runtimeWorkflowAPI {
 // ── MSE1 Happy Path: 首见 record + Get 取值 ──
 // 非 replay 首次调用 → marker 记录 (id_1) + assignAny 取到 f 返回值。
 func TestMSE1_FirstSeenRecordsAndGets(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -141,6 +142,7 @@ func MSEFlow(ctx workflow.Context, input map[string]any) error {
 // ── MSE2 Happy Path: replay 命中读回一致 ──
 // batch1(replay) 含 MutableSideEffect marker(region_1) → 闭包不执行、读回历史值 → batch2(live) 用该值调 activity。
 func TestMSE2_ReplayHitReadsMarker(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -191,6 +193,7 @@ func MSEReplayFlow(ctx workflow.Context, input map[string]any) error {
 
 // ── MSE3 Error: replay 首见无 marker → panicNonDeterministic ──
 func TestMSE3_ReplayMissingMarkerPanics(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -219,6 +222,7 @@ func MSEGuardFlow(ctx workflow.Context, input map[string]any) error {
 // first-run 记 marker → DB round-trip → replay 读回，值一致。直驱 SideEffectFuture.Get（复用 SideEffect 的 Get，
 // 但用 MutableSideEffect marker name）。MutableSideEffect 的 Get 走同一 assignAny，故复用 se4 手法。
 func TestMSE4_FirstRunEqualsReplay(t *testing.T) {
+	t.Parallel()
 	// int64 专锚 float64 漂移。
 	var first int64
 	e := &WorkflowExecutor{markers: map[string]map[string]any{}, shadowedMarkers: map[string]bool{}}
@@ -247,6 +251,7 @@ func TestMSE4_FirstRunEqualsReplay(t *testing.T) {
 // ── MSE5 核心: 值不变 dedup → 只产 1 个 marker ──
 // 同 id 连续两次调用，f 返回相同值、equals 返回 true → 第二次不 record → 只产 1 个 marker。
 func TestMSE5_DedupSameValueOneMarker(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -285,6 +290,7 @@ func MSEDedupFlow(ctx workflow.Context, input map[string]any) error {
 // 归一把 old(int) round-trip 到 newVal 类型(int64) → a==b → 相等（dedup）。
 // 去 reflect.New 归一 → old 保持 int → b.(int64) 断言不成立 → 判不等（变异锚 5）。
 func TestMSE6_EqualsTypeNormalization(t *testing.T) {
+	t.Parallel()
 	// equals: a.(int64) == b.(int64)（a=new, b=old）。
 	exec, cl := buildEqualsClosure(t, `[
 		{"return":{"==":[
@@ -307,6 +313,7 @@ func TestMSE6_EqualsTypeNormalization(t *testing.T) {
 
 // ── MSE7 Happy: Get 任意类型（复用 assignAny）──
 func TestMSE7_GetArbitraryTypes(t *testing.T) {
+	t.Parallel()
 	type nested struct {
 		Inner string   `json:"inner"`
 		Tags  []string `json:"tags"`
@@ -336,6 +343,7 @@ func TestMSE7_GetArbitraryTypes(t *testing.T) {
 // first-run 决策 = record(cc1,v1)→dedup→dedup→record(cc4,v2)→dedup → 产 2 个 marker (region_1, region_4)。
 // replay 该历史 → 五次同序重建、逐轮判据复现、取值一致、live 命令序 == replay 命令序前缀。
 func TestMSE8_DedupInterleaveMultiRoundReplayPrefix(t *testing.T) {
+	t.Parallel()
 	// f 用 input["seq"]（一个递增计数器）返回 v1(前三次)/v2(后两次)：闭包体读 input 计数。
 	// 为确定性构造五次调用，用循环 5 次 MutableSideEffect(同 id)。闭包内按 executor 侧计数产序列不可行
 	// （闭包无副作用状态），改用一个 WLang 变量 seq 在 body 内递增，f 闭包捕获 seq 引用。
@@ -427,6 +435,7 @@ func MSEInterleaveFlow(ctx workflow.Context, input map[string]any) error {
 //
 // 若参数顺序反成 (old,new)：a=old,b=new，上面两例结论颠倒 → 变异锚 4 转红。
 func TestMSE9_EqualsAsymmetricParamOrder(t *testing.T) {
+	t.Parallel()
 	// equals 体: a.(float64) > b.(float64)。用户 Go 代码经 go2wlang 翻译即先 type.assert 再比较——
 	// any 值 retag 到 float64 后 > 才成立。用 float64 避免 int/float 归一干扰（值本就 float64）。
 	exec, cl := buildEqualsClosure(t, `[
@@ -449,6 +458,7 @@ func TestMSE9_EqualsAsymmetricParamOrder(t *testing.T) {
 // ── MSE10 D-c: mseHistory GC（只留最近一条）──
 // 同 id 多次 record（值都变）：每次 lookup 后 mseHistory[id] 只留 ≤当前 callCount 的最近一条。
 func TestMSE10_HistoryGC(t *testing.T) {
+	t.Parallel()
 	e := &WorkflowExecutor{
 		markers:         map[string]map[string]any{},
 		shadowedMarkers: map[string]bool{},

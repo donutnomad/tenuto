@@ -13,6 +13,7 @@ import (
 )
 
 func TestPopulateWorkflowTaskStartedHistoryInfo_ProducesCanonicalSnapshot(t *testing.T) {
+	t.Parallel()
 	start := history.NewWorkflowStartedEvent(map[string]any{"key": "value"}, "", "", "", "", 0)
 	start.ID = 1
 	start.Timestamp = time.Unix(1, 0).UTC()
@@ -50,6 +51,7 @@ func TestPopulateWorkflowTaskStartedHistoryInfo_ProducesCanonicalSnapshot(t *tes
 }
 
 func TestWorkflowGetInfo_WLangEndToEnd(t *testing.T) {
+	t.Parallel()
 	const source = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func W(ctx workflow.Context, input map[string]any) map[string]any {
@@ -87,6 +89,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 }
 
 func TestRuntimeWorkflowAPI_GetInfoReturnsDefensiveCopy(t *testing.T) {
+	t.Parallel()
 	executor := NewWorkflowExecutor(nil, nil)
 	executor.activationInfo = workflow.Info{
 		CurrentHistoryLength: 12,
@@ -109,6 +112,7 @@ func TestRuntimeWorkflowAPI_GetInfoReturnsDefensiveCopy(t *testing.T) {
 }
 
 func TestWorkflowInfoSnapshot_AdvancesOnlyAtActivationBoundary(t *testing.T) {
+	t.Parallel()
 	executor := NewWorkflowExecutor(nil, nil)
 	start := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	start.ID = 1
@@ -133,6 +137,7 @@ func TestWorkflowInfoSnapshot_AdvancesOnlyAtActivationBoundary(t *testing.T) {
 // 批里还带着它自己的 WorkflowTaskCompleted 与命令事件——这些事件不属于当年的快照。
 // 带 Server 统计与不带统计（本地累计）的历史都必须重放出与 live 相同的值。
 func TestWorkflowGetInfo_ReplaySeesSnapshotOfItsWorkflowTask(t *testing.T) {
+	t.Parallel()
 	const source = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

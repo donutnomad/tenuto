@@ -25,6 +25,7 @@ func programText(t *testing.T, result Result) string {
 // 用户写法：注册一个回调，外部每发一次 "add" update，回调把参数 n 累加到闭包
 // 捕获的 counter 上并返回当前总和。handler 签名 func(ctx, n int64) (int64, error)。
 func TestUpdateHandlerDemo_CounterWithClosureAccumulation(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -66,6 +67,7 @@ func CounterWorkflow(ctx workflow.Context, input map[string]any) error {
 // 演示 2：handler 内业务级拒绝——余额不足时返回 error，
 // 外部经 stage=Completed 拿到 Outcome.Failure（对标 Temporal handler 返 error）。
 func TestUpdateHandlerDemo_HandlerBusinessReject(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -108,6 +110,7 @@ func WithdrawWorkflow(ctx workflow.Context, input map[string]any) error {
 // 不能写 `_ = workflow.ExecuteActivity(...).Get(...)`——那会被 sdkgen 拒绝
 // （副作用调用不能用 `_ =` 直接丢弃，防静默丢失）。
 func TestUpdateHandlerDemo_StructuredConcurrency(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -146,6 +149,7 @@ func FanOutWorkflow(ctx workflow.Context, input map[string]any) error {
 // 而非静默丢弃——副作用调用照常执行、只丢弃返回值。所以 `_ = Execute(...).Get(...)`
 // 是合法写法（activity 真被调度执行，只是忽略返回的 error）。
 func TestUpdateHandlerDemo_BlankAssignCallIsTranslated(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

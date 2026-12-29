@@ -11,6 +11,7 @@ import (
 )
 
 func TestHistoryPageMissingRun(t *testing.T) {
+	t.Parallel()
 	// Error Case: 缺失的 Run 返回查询错误，调用方可按错误类型处理。
 	store := newTestStore(t)
 	_, err := store.Executions.GetEventPage(execution.HistoryPageRequest{RunID: "missing-run"})
@@ -18,6 +19,7 @@ func TestHistoryPageMissingRun(t *testing.T) {
 }
 
 func TestGORMExecutionProjection_AtomicAppendAndRollback(t *testing.T) {
+	t.Parallel()
 	// Integration: event 与 projection 同事务提交，重复与回滚保持统计及 ID 稳定。
 	store := newTestStore(t)
 	createTestRun(t, store, "projection-run")
@@ -52,6 +54,7 @@ func TestGORMExecutionProjection_AtomicAppendAndRollback(t *testing.T) {
 }
 
 func TestGORMHistoryPagination_ResetBranchSnapshot(t *testing.T) {
+	t.Parallel()
 	// Integration: reset branch 分页稳定拼接 ancestor prefix 与新 branch，snapshot 隔离后续 append。
 	store := newTestStore(t)
 	rootToken, err := execution.SerializeBranchToken(&execution.HistoryBranch{Version: 1, TreeID: "tree", BranchID: "root"})

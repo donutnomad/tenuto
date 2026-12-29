@@ -128,6 +128,7 @@ func updateSuccessValue(t *testing.T, event history.Event) map[string]any {
 // SignalExternalWorkflow 投递到运行中的目标：目标收到一条 Signal，调用方得到 ExternalWorkflowSignaled 并调度 WFT；扫描器重做
 // 动作不重复投递。
 func TestSignalExternalWorkflowDelivers(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	targetRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-target", Program: programtest.Noop()})
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-caller", Program: programtest.Noop()})
@@ -155,6 +156,7 @@ func TestSignalExternalWorkflowDelivers(t *testing.T) {
 
 // 目标不存在、目标已结束：调用方得到 SignalExternalWorkflowFailed，Failure.Type 区分两种情况。
 func TestSignalExternalWorkflowTargetMissingOrClosed(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	closedRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-closed", Program: programtest.Noop()})
 	if err := srv.completeWorkflow(closedRunID, nil); err != nil {
@@ -181,6 +183,7 @@ func TestSignalExternalWorkflowTargetMissingOrClosed(t *testing.T) {
 
 // 命令属性不合法（目标为空）：这次 WFT 失败，cause 为 bad_external_workflow_attributes，不写 Initiated。
 func TestSignalExternalWorkflowBadAttributes(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-signal-bad", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", "", "", "go"))
@@ -202,6 +205,7 @@ func TestSignalExternalWorkflowBadAttributes(t *testing.T) {
 // 不认识的命令类型（例如更新的 SDK 发出的新命令落到旧 Server）：这次 WFT 以 bad_command_type 失败、按退避重试，
 // 同批的其他命令也不落库，Run 仍在运行。修复前提交在 WorkflowTaskActions 处报错回滚，不记录原因，WFT 等超时重做。
 func TestUnknownCommandTypeFailsWorkflowTask(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "unknown-command", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, runID,
@@ -228,6 +232,7 @@ func TestUnknownCommandTypeFailsWorkflowTask(t *testing.T) {
 
 // UpdateWithStartWorkflow 启动新 Run 并接受 Update；handler 完成后调用方得到结果。
 func TestUpdateWithStartWorkflowStartsNewRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	registerNoopType(t, srv, "ext-entity")
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-caller", Program: programtest.Noop()})
@@ -252,6 +257,7 @@ func TestUpdateWithStartWorkflowStartsNewRun(t *testing.T) {
 
 // 目标已在运行：UpdateWithStartWorkflow 复用这个 Run，不再启动。
 func TestUpdateWithStartWorkflowReusesRunningRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	targetRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-entity-running", Program: programtest.Noop()})
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-caller-2", Program: programtest.Noop()})
@@ -270,6 +276,7 @@ func TestUpdateWithStartWorkflowReusesRunningRun(t *testing.T) {
 
 // 多个调用方用同一个 UpdateID：目标只接受一次 Update，完成后每个调用方都得到同一个结果。
 func TestUpdateWithStartWorkflowSharedUpdateManyCallers(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	registerNoopType(t, srv, "ext-entity-shared")
 	callers := make([]string, 3)
@@ -295,6 +302,7 @@ func TestUpdateWithStartWorkflowSharedUpdateManyCallers(t *testing.T) {
 
 // handler 失败：调用方得到带 Failure 的结果；validator 拒绝（目标类型不符）同样写回失败。
 func TestUpdateWithStartWorkflowFailures(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	registerNoopType(t, srv, "ext-entity-fail")
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-fail-caller", Program: programtest.Noop()})
@@ -327,6 +335,7 @@ func TestUpdateWithStartWorkflowFailures(t *testing.T) {
 
 // Server 重启：等待 goroutine 随旧 Server 退出；新 Server 的扫描器在行到期时恢复等待，Update 完成后结果仍写回调用方。
 func TestUpdateWithStartWorkflowResultAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -366,6 +375,7 @@ func TestUpdateWithStartWorkflowResultAfterServerRestart(t *testing.T) {
 
 // 调用方结束后才完成的 Update：结果不再写回，行被删除，目标不受影响。
 func TestUpdateWithStartWorkflowCallerClosedFirst(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	registerNoopType(t, srv, "ext-entity-orphan")
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-orphan-caller", Program: programtest.Noop()})
@@ -387,6 +397,7 @@ func TestUpdateWithStartWorkflowCallerClosedFirst(t *testing.T) {
 
 // reset 到外部操作尚未完成的位置被拒绝：新 Run 没有投递意图，结果不会写回。
 func TestResetRejectsPendingExternalOperation(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		{ID: 5, SignalExternalWorkflowInitiated: &history.SignalExternalWorkflowInitiatedEvent{ExternalID: "#ext1", WorkflowID: "w", SignalName: "s"}},
 		{ID: 8, ExternalWorkflowSignaled: &history.ExternalWorkflowSignaledEvent{ExternalID: "#ext1", ScheduledEventID: 5}},
@@ -401,6 +412,7 @@ func TestResetRejectsPendingExternalOperation(t *testing.T) {
 
 // Handler 完成前目标 Run 结束：调用方得到 AcceptedUpdateCompletedWorkflow。
 func TestUpdateWithStartWorkflowTargetClosedBeforeCompletion(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	registerNoopType(t, srv, "ext-entity-closing")
 	callerRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-uws-closing-caller", Program: programtest.Noop()})
@@ -438,6 +450,7 @@ func waitExternalTargetBound(t *testing.T, mgr execution.ExecutionManager, calle
 // Update 在 run1 上被接受后等待 goroutine 丢失（Server 重启），run1 结束、另一个调用方的 Update-With-Start 启动了 run2：
 // 扫描器只在 run1 上取结果，调用方得到 AcceptedUpdateCompletedWorkflow，run2 上不会再接受、再执行这个 Update。
 func TestUpdateWithStartWorkflowRecoveryStaysOnAcceptingRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -475,6 +488,7 @@ func TestUpdateWithStartWorkflowRecoveryStaysOnAcceptingRun(t *testing.T) {
 // Signal 已写入 run1、调用方写回结果失败，之后 run1 结束、run2 成为 current：重试认出 run1 已记下这个 Signal，调用方得到
 // ExternalWorkflowSignaled（RunID 为 run1），不报 ExternalWorkflowClosed，也不再投给 run2。
 func TestSignalExternalWorkflowRetryAfterTargetClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &failingEventManager{ExecutionManager: memory.NewExecutionManager()}
 	srv, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -554,6 +568,7 @@ func signalAtBindRace(t *testing.T, srv *Server, mgr *bindRaceManager, target *p
 // 按 Workflow ID 寻址的 Signal 解析到 run1 之后、投递之前 run1 结束、run2 启动：重新解析并绑定 run2，投给 run2，调用方
 // 得到 ExternalWorkflowSignaled（RunID 为 run2）。
 func TestSignalExternalWorkflowRebindsWhenTargetClosesBeforeDelivery(t *testing.T) {
+	t.Parallel()
 	mgr := &bindRaceManager{ExecutionManager: memory.NewExecutionManager()}
 	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)
@@ -585,6 +600,7 @@ func TestSignalExternalWorkflowRebindsWhenTargetClosesBeforeDelivery(t *testing.
 
 // 指定 Run ID 的 Signal 在投递之前目标 Run 结束：调用方得到 ExternalWorkflowClosed。
 func TestSignalExternalWorkflowExplicitRunClosesBeforeDelivery(t *testing.T) {
+	t.Parallel()
 	mgr := &bindRaceManager{ExecutionManager: memory.NewExecutionManager()}
 	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)
@@ -606,6 +622,7 @@ func TestSignalExternalWorkflowExplicitRunClosesBeforeDelivery(t *testing.T) {
 // run2 启动之后才执行。扫描器的绑定按它读到的旧值比较失败，改认 run1 上已投递：两个 Run 合计一条 Signal，调用方得到
 // ExternalWorkflowSignaled（RunID 为 run1）。
 func TestSignalExternalWorkflowConcurrentExecutorsDeliverOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := &failingEventManager{ExecutionManager: memory.NewExecutionManager()}
 	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -651,6 +668,7 @@ func TestSignalExternalWorkflowConcurrentExecutorsDeliverOnce(t *testing.T) {
 //
 // 执行者按操作记录找到 run1：run2 不接受、不执行它，绑定不改成 run2，调用方得到 run1 的 AcceptedUpdateCompletedWorkflow。
 func TestUpdateWithStartWorkflowExecutesOnceAcrossRuns(t *testing.T) {
+	t.Parallel()
 	for _, staleSnapshot := range []bool{true, false} {
 		name := map[bool]string{true: "stale snapshot", false: "unbound"}[staleSnapshot]
 		t.Run(name, func(t *testing.T) {
@@ -744,6 +762,7 @@ func (m *updateRaceManager) RunInTx(fn func(tx execution.ExecutionTx) error) err
 // 执行者点读过操作记录、写入之前停顿：另一个副本上的执行者在这期间让 run1 接受这次 Update 并记下，run1 结束、run2 启动。
 // 停顿的执行者在 run2 上接受时撞上记录、事务回滚，改在 run1 上取结果：Update 合计只被接受一次，调用方得到 run1 的结果。
 func TestUpdateWithStartWorkflowPausedExecutorExecutesOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := memory.NewExecutionManager()
 	mgr := &updateRaceManager{ExecutionManager: store, updateKey: execution.UpdateDedupeKeys("caller-id")[0]}
@@ -841,6 +860,7 @@ func (c *offsetClock) AfterFunc(d time.Duration, f func()) clock.Timer {
 // 副本间时钟偏差：w 在快 10 秒的副本上创建、很快结束，x1 之后在时钟正常的副本上创建（创建时间早于 w）。Update 在 x1 上
 // 被接受、绑定被清空后 x1 结束、x2 成为 current：重试按操作记录找到 x1，x2 不接受这次 Update。不依赖 Run 的创建时间。
 func TestUpdateWithStartWorkflowSkewedClocksExecuteOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := memory.NewExecutionManager()
 	clk := &offsetClock{}
@@ -897,6 +917,7 @@ func TestUpdateWithStartWorkflowSkewedClocksExecuteOnce(t *testing.T) {
 // 过期的执行者写回失败之前在调用方 state 的锁内核对绑定，发现已变，先在新绑定的 Run 上去重：调用方得到
 // ExternalWorkflowSignaled（RunID 为实际收到 Signal 的 Run），不是 ExternalWorkflowClosed。
 func TestSignalExternalWorkflowStaleExecutorAfterDelivery(t *testing.T) {
+	t.Parallel()
 	for _, rebound := range []bool{false, true} {
 		name := map[bool]string{false: "unbound snapshot", true: "rebound"}[rebound]
 		t.Run(name, func(t *testing.T) {
@@ -998,6 +1019,7 @@ func newLookupRaceServers(t *testing.T, updateID, entityType string) (*Server, *
 // run1 上的记录之后，run1 终止，客户端启动又终止 run2。B 的 current 是已结束的 run2：run1 上的记录不能当作 run2 的，
 // B 启动新 Run 接受时撞上记录、回滚，调用方得到 run1 的结果。
 func TestUpdateWithStartWorkflowRecordReadOnReplacedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const entityType, entityID = "ext-entity-hx", "entity-hx"
 	srv, other, mgr, store := newLookupRaceServers(t, "caller-id", entityType)
@@ -1044,6 +1066,7 @@ func TestUpdateWithStartWorkflowRecordReadOnReplacedRun(t *testing.T) {
 // 运行。run1 的记录不算 run2 的：run2 接受这个 Update（UpdateID 按 Run 去重），操作记录与绑定都指向 run2，调用方等到的
 // 是 run2 上的结果（不会因为 run2 没有这个 Update 而一直等到 run2 结束）。
 func TestUpdateWithStartWorkflowSharedUpdateIDOnReplacedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const entityType, entityID = "ext-entity-hang", "entity-hang"
 	srv, other, mgr, store := newLookupRaceServers(t, "shared-id", entityType)
@@ -1094,6 +1117,7 @@ func TestUpdateWithStartWorkflowSharedUpdateIDOnReplacedRun(t *testing.T) {
 // 客户端的 Update-With-Start：锁外读到 run1 上的同一个 UpdateID 之后 run1 终止、run2 启动并运行。run2 接受这个 Update，
 // 应答的 Run 是 run2、AcceptedEventID 是 run2 上的事件，不把 run1 的记录当成 run2 的。
 func TestUpdateWithStartClientRecordReadOnReplacedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const entityType, entityID = "uws-entity-replaced", "entity-replaced"
 	srv, other, mgr, store := newLookupRaceServers(t, "shared-id", entityType)
@@ -1132,6 +1156,7 @@ func TestUpdateWithStartClientRecordReadOnReplacedRun(t *testing.T) {
 // 目标 run1 接受并绑定外部 Update 之后被 Reset：Reset 把 WorkflowUpdateAccepted 搬到 run2，Handler 在 run2 上执行。
 // 调用方跟随 Reset 改绑 run2，得到 run2 上 Handler 的结果，不是 run1 结束带来的 AcceptedUpdateCompletedWorkflow。
 func TestUpdateWithStartWorkflowFollowsTargetReset(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1) // reset 点
@@ -1165,6 +1190,7 @@ func TestUpdateWithStartWorkflowFollowsTargetReset(t *testing.T) {
 // 在 run1 上被接受（进缓冲区）。带终态命令的完成以 unhandled_events 作废，重做的 WFT 看到这个 Update 并执行 Handler，
 // 调用方得到 run1 上的结果；Update 不丢、不悬挂。
 func TestUpdateWithStartWorkflowAcceptedWhileEntityEnds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-idle-entity", Program: programtest.Noop()})
@@ -1230,6 +1256,7 @@ func resetRunForExternalTest(t *testing.T, srv *Server, runID string, exclude ..
 // 同一个 base 被 Reset 两次：run1 → run2（调用方跟随到 run2），再 Reset run1 → run3（终止 run2，ResetRunID 只记在
 // run1 上）。调用方从被 Reset 终止的 run2 跟随到 current Run run3，得到 run3 上 Handler 的结果。
 func TestUpdateWithStartWorkflowFollowsSecondResetOfBase(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset2-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
@@ -1256,6 +1283,7 @@ func TestUpdateWithStartWorkflowFollowsSecondResetOfBase(t *testing.T) {
 // AcceptedUpdateCompletedWorkflow。重置点在接受之后时 Update 在保留的 History 里，新 Run 照样执行它，见
 // TestUpdateWithStartWorkflowResetAfterAcceptKeepsUpdate。
 func TestUpdateWithStartWorkflowResetExcludingUpdates(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-ex-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
@@ -1274,6 +1302,7 @@ func TestUpdateWithStartWorkflowResetExcludingUpdates(t *testing.T) {
 // 重置点在 WorkflowUpdateAccepted 之后：排除 update 只排除重置点之后的 Update，已接受的 Update 在保留的 History 里，
 // 新 Run 照样执行它，调用方跟随到新 Run。
 func TestUpdateWithStartWorkflowResetAfterAcceptKeepsUpdate(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-reset-keep-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
@@ -1293,6 +1322,7 @@ func TestUpdateWithStartWorkflowResetAfterAcceptKeepsUpdate(t *testing.T) {
 // 用户以 reason "reset" 终止接受 Update 的 run1（不是 Reset），之后 run2 用同一个 UpdateID 接受并完成 Update：调用方
 // 不跟随到 run2，得到 run1 结束带来的 AcceptedUpdateCompletedWorkflow。
 func TestUpdateWithStartWorkflowUserTerminateReasonResetDoesNotFollow(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-term-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
@@ -1329,6 +1359,7 @@ func TestUpdateWithStartWorkflowUserTerminateReasonResetDoesNotFollow(t *testing
 // 同一个 base 两次 Reset 终止了 run2（取代它的是 run3）。run3 完成 Update 并结束、run4 用同一个 UpdateID 接受新的 Update
 // 之后才观察 run2：只跟随到 Reset 记下的 run3，不跟随到 current Run run4。
 func TestResetUpdateRunFollowsRecordedRunOnly(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run1 := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "ext-late-entity", Program: programtest.Noop()})
 	completeWFTWithCommands(t, srv, mgr, run1)
@@ -1389,6 +1420,7 @@ func bufferedExternalOperation(t *testing.T, srv *Server, mgr execution.Executio
 // Error Case: 调用方 WFT started 期间写回的 SignalExternalWorkflowFailed 进缓冲区；之后目标 Workflow ID 有了运行中的 Run，
 // 晚到的执行者（读快照早于失败的扫描器，以及读到最新 state 的另一个副本）都不再投递：结果写进缓冲区的事务已关闭这次操作。
 func TestSignalExternalWorkflowBufferedFailureClosesOperation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -1436,6 +1468,7 @@ func TestSignalExternalWorkflowBufferedFailureClosesOperation(t *testing.T) {
 // 执行者不启动目标、不让它接受这次 Update：读到最新 state 的执行者看到操作已结束，读快照早于失败的执行者在接受它的事务里
 // 撞上失败时写下的操作记录而回滚。
 func TestUpdateWithStartWorkflowBufferedFailureClosesOperation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	srv, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

@@ -75,6 +75,7 @@ func seedRunWithPendingState(t *testing.T, srv *Server, mgr execution.ExecutionM
 //   - recovery 从 ListActivityStates/ListTimerStates/ListChildWorkflowStates 读回重建；
 //   - 断言读回的 pending 项数量/状态正确 + recovery 期间 GetEvents 增量有界（不随 pending 数增长）。
 func TestCrossRecoveryRebuildsAllStatesFromDB(t *testing.T) {
+	t.Parallel()
 	mgr := &getEventsCountingManager{ExecutionManager: memory.NewExecutionManager()} // 同一持久化 mgr 跨"重启"复用
 	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	runID := seedRunWithPendingState(t, srv, mgr)

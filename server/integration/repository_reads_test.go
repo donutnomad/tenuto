@@ -110,6 +110,7 @@ func (m countingExecutions) RunInTx(fn func(tx execution.ExecutionTx) error) err
 }
 
 func TestRepositoryReadsPerWorkflow(t *testing.T) {
+	t.Parallel()
 	calls := &repositoryCallCounter{counts: make(map[repositoryCall]int)}
 	mem := memory.NewExecutionManager()
 	server := assembly.NewServer(assembly.Options{

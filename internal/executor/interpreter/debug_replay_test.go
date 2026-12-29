@@ -14,6 +14,7 @@ import (
 )
 
 func TestReplayWLangForDebug_UsesExecutorWaitGroupLanes(t *testing.T) {
+	t.Parallel()
 	nodes := parallelGoProgram(
 		map[string]program.ActivityRef{
 			"activities.A": {Symbol: "activities.A", Type: "activities.A"},
@@ -80,6 +81,7 @@ func TestReplayWLangForDebug_UsesExecutorWaitGroupLanes(t *testing.T) {
 }
 
 func TestReplayWLangForDebugBindsTypeDescriptorsAndChecksHandlerABI(t *testing.T) {
+	t.Parallel()
 	descriptor := wlangtypes.TypeDescriptor{
 		ID:           "example.Result",
 		LanguageName: "example.Result",

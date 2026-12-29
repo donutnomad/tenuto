@@ -102,6 +102,7 @@ func (s *slowWorkflowTaskServer) CompleteWorkflowActivation(ctx context.Context,
 // 完成之前看不到它；每个 Workflow Task 的 WorkflowTaskStarted 之后紧跟它的关闭事件；带 request ID 的重发（含缓冲中的
 // 重发）只记一条，全部 Signal 不丢不重。
 func TestLongWorkflowTaskBuffersSignals(t *testing.T) {
+	t.Parallel()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()},
 		WorkflowQueue: memory.NewTaskQueue(64), ActivityRouter: memory.NewActivityQueueRouter(64)})
 	slow := &slowWorkflowTaskServer{Server: server, entered: make(chan struct{}), proceed: make(chan struct{}), done: make(chan struct{})}

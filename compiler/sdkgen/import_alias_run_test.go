@@ -13,6 +13,7 @@ import (
 // sdk/workflow 以任意别名导入时，生成的程序在解释器里与默认名 workflow 一样运行：
 // workflow 包的函数（Sleep、GetInfo、ExecuteActivity）、类型（Context、ActivityOptions）与方法都能解析。
 func TestWorkflowImportAliasRunsInInterpreter(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import (
@@ -84,6 +85,7 @@ func W(ctx wf.Context, input map[string]any) (map[string]any, error) {
 
 // 以别名导入时，文件里另有名为 workflow 的标识符，改写成默认包名会改变语义：生成期带 file:line 拒绝。
 func TestWorkflowImportAliasRejectsWorkflowIdentifier(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import wf "github.com/donutnomad/tenuto/sdk/workflow"

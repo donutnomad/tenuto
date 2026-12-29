@@ -8,6 +8,7 @@ import (
 
 // WorkflowStarted 的搜索属性须区分 nil（旧 History 未记录）与空 map（启动时为空）。
 func TestGormWorkflowStartedSearchAttributesRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	for _, tc := range []struct {
 		runID string

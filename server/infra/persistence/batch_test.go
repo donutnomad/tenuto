@@ -19,10 +19,12 @@ import (
 // ============================================
 
 func TestBatchRepositoryContract(t *testing.T) {
+	t.Parallel()
 	batchtest.RunRepositoryContract(t, func(t *testing.T) batch.Repository { return newTestStore(t).Batches })
 }
 
 func TestMySQLBatchConcurrentSavesOfOneVersion(t *testing.T) {
+	t.Parallel()
 	// MySQL: 多个写入方基于同一版本同时保存，恰好一个成功，其余得到 ErrConcurrentUpdate
 	store := requireMySQL(t)
 	created, err := batch.New("op-race", batch.NewParams{Type: batch.TypeEnums.Cancel}, time.Now())

@@ -33,6 +33,7 @@ import (
 // TestTimerKeyedLock_UserTimerFired_ConcurrentWithSignal_Serialized 验证 timer fire 与 signal
 // 同 workflowID 并发时由 keyed lock 串行化：signal 全部落库不丢，TimerFired 幂等至多一次，不死锁、-race 干净。
 func TestTimerKeyedLock_UserTimerFired_ConcurrentWithSignal_Serialized(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)
@@ -130,6 +131,7 @@ func TestTimerKeyedLock_UserTimerFired_ConcurrentWithSignal_Serialized(t *testin
 // 在持 keyedMu(workflowID) 时走 failWorkflow → prepareWorkflowFailure → workflowFailedAfterCommit。这些下游
 // 仅 RunInTx，不拿 keyed lock，派 WFT 仅异步入队，故不重入。若误重入则本测试卡死（靠 -timeout 暴露）。
 func TestTimerKeyedLock_WorkflowTimeout_NoReentrantDeadlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -183,6 +185,7 @@ func TestTimerKeyedLock_WorkflowTimeout_NoReentrantDeadlock(t *testing.T) {
 // handleRunTimeout 在持 keyedMu 时经 prepareWorkflowFailure → startRetryRun 建同 workflowID 新 run。
 // startRetryRun 仅 RunInTx + 排异步 RetryBackoff timer，不拿 keyed lock，故不重入。
 func TestTimerKeyedLock_RunTimeout_WithRetry_NoReentrantDeadlock(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(server.Stop)

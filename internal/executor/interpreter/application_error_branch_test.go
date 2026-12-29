@@ -76,6 +76,7 @@ func failCmdOf(t *testing.T, cmds []history.Command) *history.Command {
 
 // 命中 typed failure：走 PaymentDeclined 分支，终态结构化失败 type 保持。
 func TestApplicationErrorBranchTypedFailure(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{
 		Message: "", Type: "PaymentDeclined", NonRetryable: true,
 	})
@@ -97,6 +98,7 @@ func TestApplicationErrorBranchTypedFailure(t *testing.T) {
 
 // 非命中：走 else 分支，Activity 的失败作为 cause 保留（含 type）。
 func TestApplicationErrorBranchUntyped(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{Message: "boom", Type: "PaymentUnavailable"})
 	cmds, err := probeExecFix(t, appErrorBranchSrc, events)
 	if err != nil {
@@ -113,6 +115,7 @@ func TestApplicationErrorBranchUntyped(t *testing.T) {
 
 // untyped 失败（旧 worker / 普通 error）：IsApplicationError 恒 false，走 else 分支。
 func TestApplicationErrorBranchLegacyUntyped(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{Message: "boom"})
 	cmds, err := probeExecFix(t, appErrorBranchSrc, events)
 	if err != nil {
@@ -129,6 +132,7 @@ func TestApplicationErrorBranchLegacyUntyped(t *testing.T) {
 
 // 取反形态：typed 命中时走 return 的 PaymentDeclined 分支，untyped 走 ManualReview。
 func TestApplicationErrorNegatedForm(t *testing.T) {
+	t.Parallel()
 	typed := activityFailedWithFailure(protocol.Failure{Message: "", Type: "PaymentDeclined"})
 	cmds, err := probeExecFix(t, appErrorNegatedSrc, typed)
 	if err != nil {
@@ -150,6 +154,7 @@ func TestApplicationErrorNegatedForm(t *testing.T) {
 
 // replay 确定性：同一份历史执行两次，产出的失败命令逐字段一致（分支、type、message、cause）。
 func TestApplicationErrorBranchReplayDeterministic(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{
 		Message: "declined", Type: "PaymentDeclined",
 		Details: protocol.Payloads{mustJSONPayload(t, "card-1")},
@@ -172,6 +177,7 @@ func TestApplicationErrorBranchReplayDeterministic(t *testing.T) {
 // 源码是合法 Go（detail.Reason 可编译），body-local DTO 由 go2wlang 收集 descriptor，
 // 宿主按 payload 解码并由 registry 写回 record。
 func TestApplicationErrorDetailReadable(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{
 		Message: "declined", Type: "PaymentDeclined",
 		Details: protocol.Payloads{mustJSONPayload(t, map[string]any{"reason": "insufficient_funds", "card": "card-1"})},
@@ -187,6 +193,7 @@ func TestApplicationErrorDetailReadable(t *testing.T) {
 
 // 明确的失败语义：越界/无 details 返回 ErrNoDetails，out 不是指针返回 ErrDetailTarget。
 func TestApplicationErrorDetailErrors(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 	withDetails := apperror.FromFailure(protocol.Failure{
 		Message: "m", Type: "T",
@@ -217,6 +224,7 @@ func TestApplicationErrorDetailErrors(t *testing.T) {
 
 // 空 message 的 typed failure 必须仍然走失败分支（不以 Message 空串判失败）。
 func TestApplicationErrorEmptyMessageTypedFailure(t *testing.T) {
+	t.Parallel()
 	events := activityFailedWithFailure(protocol.Failure{Message: "", Type: "PaymentDeclined", NonRetryable: true})
 	cmds, err := probeExecFix(t, appErrorBranchSrc, events)
 	if err != nil {
@@ -272,6 +280,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 解码失败时 out 必须保持原值（先解码到临时目标，成功后才写回）。
 func TestApplicationErrorDetailKeepsOutOnDecodeFailure(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 	withBadDetail := apperror.FromFailure(protocol.Failure{
 		Message: "m", Type: "T",
@@ -290,6 +299,7 @@ func TestApplicationErrorDetailKeepsOutOnDecodeFailure(t *testing.T) {
 
 // 解码失败必须明确报错，不能被吞成「没有 details」。
 func TestApplicationErrorDetailDecodeError(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

@@ -53,6 +53,7 @@ func generateLowered(body string) (Result, error) {
 
 // 第 3 项与第 2 项：没有确定性语义的写法在生成期报错，错误信息带行号与替代写法。
 func TestLowerRejectsNonDeterministicConstructs(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body string
@@ -109,6 +110,7 @@ L:
 
 // 定长数组在 Go 里是值，翻译成 WLang 后变成引用语义的 slice；生成期拒绝，报 file:line 并提示改用 slice。
 func TestGenerateRejectsFixedArrays(t *testing.T) {
+	t.Parallel()
 	const header = `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -154,6 +156,7 @@ func sum(cells [2]int) int { return cells[0] + cells[1] }
 
 // 第 2 项：time 常量、time.Duration 转换与本文件的包级常量在生成期折叠，产物不带 time 符号。
 func TestLowerFoldsTimeConstantsAndPackageConsts(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	var wait time.Duration
 	wait = typedTimeout + pollInterval*time.Duration(retryLimit)
@@ -182,6 +185,7 @@ func TestLowerFoldsTimeConstantsAndPackageConsts(t *testing.T) {
 // `_ = items[i]` 与 Go 一样求值右侧：生成的程序保留这次索引，越界时运行时报错（engine 的
 // TestWorkflowCodePanicBlocksRun 覆盖执行结果）。`_ = x` 与 `_ = pkg.Func` 保持省略。
 func TestLowerEvaluatesBlankAssignedExpression(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	items := []int{1, 2, 3}
 	n := len(input) + 5
@@ -203,6 +207,7 @@ func TestLowerEvaluatesBlankAssignedExpression(t *testing.T) {
 // update handler 的结果是 map[string]any 时，Workflow 里带初始值的 map[string]any 字面量照常生成：
 // wlang 运行时的 any 接受任意值。
 func TestGenerateAcceptsMapLiteralWithMapTypedUpdateHandler(t *testing.T) {
+	t.Parallel()
 	if _, err := generateLowered(`
 	err := workflow.SetUpdateHandler(ctx, "approve", func(ctx workflow.Context, n int) (map[string]any, error) {
 		return map[string]any{"handled": true}, nil
@@ -215,6 +220,7 @@ func TestGenerateAcceptsMapLiteralWithMapTypedUpdateHandler(t *testing.T) {
 // 操作数含 any 的比较、any 上的 switch、slice/map 与 nil 的比较改写成 workflow.Equal / workflow.IsNil；
 // map 读取保持原样（缺失 key 的零值由 WLang 的 map.value 给出）。
 func TestLowerTypedRewritesGoSemantics(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	var xs []int
 	m := map[string]Out{}
@@ -245,6 +251,7 @@ func TestLowerTypedRewritesGoSemantics(t *testing.T) {
 
 // 元素是指针或接口的 map 读取、指针与 nil 的比较、不含 any 的比较保持 WLang 运算。
 func TestLowerTypedKeepsComparableForms(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	m := map[string]*Out{}
 	var p *Out
@@ -262,6 +269,7 @@ func TestLowerTypedKeepsComparableForms(t *testing.T) {
 // 没有导入 workflow 包的文件被改写成 workflow.Equal 时补一条 import，写在 package 子句同一行，
 // 之后的诊断行号不变。
 func TestLowerTypedInjectsWorkflowImportOnSameLine(t *testing.T) {
+	t.Parallel()
 	src := "package flows\n\nfunc W(input map[string]any) int {\n\ta := make([]int, 0, 4)\n\tif input[\"k\"] == \"v\" {\n\t\treturn cap(a)\n\t}\n\treturn 0\n}\n"
 	result, err := GenerateFromSource([]byte(src), Options{WorkflowType: "inject", FuncName: "W", Filename: "inject.go"})
 	if err != nil {
@@ -280,6 +288,7 @@ func TestLowerTypedInjectsWorkflowImportOnSameLine(t *testing.T) {
 // 每个循环体开头插入一条计数语句，每轮执行都计入 Workflow Task 的步数；循环体在 Go 里非空、翻译后为空
 // （`_ = i` 整句省略）的循环同样计数。多轮改写只插入一次。
 func TestLowerLoopBodyGetsCountedStatement(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	for range 3 {
 	}
@@ -307,6 +316,7 @@ func TestLowerLoopBodyGetsCountedStatement(t *testing.T) {
 
 // 类型检查没有得到参与比较、switch 或 map 读取的表达式的类型时（这里导入无法解析），生成失败，不静默按缺省翻译。
 func TestLowerTypedFailsWithoutTypeInformation(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import (
@@ -333,6 +343,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 // 目标是 []any、map[string]any 的类型断言（含 comma-ok 与 type switch 的 case）改写成 workflow 包的宿主函数；
 // 其他目标保持 WLang 的断言。
 func TestFoldRewritesAnyContainerAssertions(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	a := input["a"].([]any)
 	b, ok := input["b"].(map[string]any)
@@ -361,6 +372,7 @@ func TestFoldRewritesAnyContainerAssertions(t *testing.T) {
 // 类型是 slice、map 的 nil 改写成该类型的零值；指向 struct 的指针之间的比较改写成 workflow.SamePointer，其他指针
 // 与和 nil 的比较不改。
 func TestLowerTypedNilAndPointerComparison(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	xs := []string{"a"}
 	xs = nil
@@ -393,6 +405,7 @@ func TestLowerTypedNilAndPointerComparison(t *testing.T) {
 
 // 表示不变的转换（具名基础类型与底层类型互转）可以写；改变表示的转换在生成期报错，外层转换先报。
 func TestLowerTypedConversions(t *testing.T) {
+	t.Parallel()
 	src := lowerHeader + `type Status string
 type Amount float64
 
@@ -418,6 +431,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // Channel 的 Receive 到具体类型的目标照常生成；目标是接口类型时生成期报错（Channel 的值不带 Go 类型）。
 func TestLowerChannelReceiveTarget(t *testing.T) {
+	t.Parallel()
 	if _, err := generateLowered(`
 	ch := workflow.NewBufferedChannel(ctx, 1)
 	ch.Send(ctx, "a")
@@ -440,6 +454,7 @@ func TestLowerChannelReceiveTarget(t *testing.T) {
 // Signal 与 Activity Future 的 Get 目标是结构体、map[string]any、元素不是基础类型的 map 或指向 struct 的指针时照常生成；
 // 基础类型、slice、元素是基础类型的 map、指向非 struct 的指针在生成期报错（运行期第一次 Get 就报 E_TYPE）。
 func TestLowerFutureGetTarget(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"Out", "*Out", "map[string]any", "map[string]Out", "map[string][]string", "any"} {
 		if _, err := generateLowered(`
 	var v ` + target + `
@@ -467,6 +482,7 @@ func TestLowerFutureGetTarget(t *testing.T) {
 
 // slice 的 make 在任意表达式位置都翻译成 arr.make，带上长度与容量。
 func TestLowerSliceMakeTranslatesToArrMake(t *testing.T) {
+	t.Parallel()
 	result, err := generateLowered(`
 	n := 2
 	xs := make([]int, n, n+3)
@@ -483,6 +499,7 @@ func TestLowerSliceMakeTranslatesToArrMake(t *testing.T) {
 
 // 单文件生成里，类型是 SDK 具名类型、值不是直接取 SDK 常量的常量算不出值：生成期报错，不留到运行时。
 func TestSingleFileRejectsConstOfForeignNamedType(t *testing.T) {
+	t.Parallel()
 	_, err := GenerateFromSource([]byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

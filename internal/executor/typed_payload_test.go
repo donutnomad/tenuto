@@ -9,6 +9,7 @@ import (
 // GoJSONNumbers 把 map[string]any、[]any 里各层的数字换成 float64，与 Go 的 encoding/json 解码进 map[string]any
 // 的结果相同；超过 2^53 的整数与 Go 一样丢失精度。
 func TestGoJSONNumbersMatchesEncodingJSON(t *testing.T) {
+	t.Parallel()
 	payload := map[string]any{
 		"int": int64(1), "uint": uint64(18446744073709551615), "big": int64(9007199254740993),
 		"float": 1.5, "number": json.Number("7"), "text": "1", "null": nil,

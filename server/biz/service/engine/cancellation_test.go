@@ -79,6 +79,7 @@ func lastEvent(events []historypkg.Event, typ historypkg.EventType) *historypkg.
 
 // 未开始的 Activity：取消请求与 ActivityCancelled 同事务写入，调度一个 Workflow Task；排在队列里的投递不再执行。
 func TestCancelActivityNotStartedIsCancelledImmediately(t *testing.T) {
+	t.Parallel()
 	h, runID, scheduledID := newCancelHarness(t, "cancel-not-started", historypkg.Command{})
 	h.decide(runID, cancelCharge())
 
@@ -109,6 +110,7 @@ func TestCancelActivityNotStartedIsCancelledImmediately(t *testing.T) {
 // 已开始的 Activity：只记录请求，心跳返回 activity_cancel_requested；Worker 确认取消（CanceledError 失败上报）
 // 时以带 details 的 ActivityCancelled 结束，并调度 Workflow Task。
 func TestCancelStartedActivityIsAcknowledgedWithDetails(t *testing.T) {
+	t.Parallel()
 	h, runID, scheduledID := newCancelHarness(t, "cancel-started", historypkg.Command{HeartbeatTimeout: time.Minute})
 	task := h.mustClaim("pay-1", "pay@1", cancelQueue, 1)
 	h.decide(runID, cancelCharge())
@@ -150,6 +152,7 @@ func TestCancelStartedActivityIsAcknowledgedWithDetails(t *testing.T) {
 
 // 取消请求之后已开始的 attempt 的结局：完成仍记为完成；失败、超时不再重试；Worker 停止交还时以取消结束。
 func TestCancelRequestedActivityOutcomes(t *testing.T) {
+	t.Parallel()
 	retry := &protocol.ParsedRetryPolicy{MaxAttempts: 5, InitialInterval: time.Second, BackoffCoefficient: 1}
 	cases := []struct {
 		name   string
@@ -205,6 +208,7 @@ func TestCancelRequestedActivityOutcomes(t *testing.T) {
 
 // 重试退避中取消：Activity 立即以 ActivityCancelled 结束，退避到期后没有新的 attempt。
 func TestCancelDuringRetryBackoffStopsFurtherAttempts(t *testing.T) {
+	t.Parallel()
 	h, runID, scheduledID := newCancelHarness(t, "cancel-backoff", historypkg.Command{RetryPolicy: retryAfterSecond})
 	first := h.mustClaim("pay-1", "pay@1", cancelQueue, 1)
 	if err := h.server.HandleActivityFailed(context.Background(), runID, first.ScheduledEventID, first.Attempt, first.Stamp, protocol.Failure{Message: "temporary"}); err != nil {
@@ -227,6 +231,7 @@ func TestCancelDuringRetryBackoffStopsFurtherAttempts(t *testing.T) {
 
 // CancelTimer：TimerCancelled 写入，timer 状态为 cancelled，到期不再触发。
 func TestCancelTimerStopsFiring(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	ref, err := h.server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "cancel-timer", Program: programtest.Noop()})
 	if err != nil {
@@ -258,6 +263,7 @@ func TestCancelTimerStopsFiring(t *testing.T) {
 // 子 Workflow 的取消请求送到子 Run，子关联记下请求；随后父 Run 以 Cancelled 关闭时按父关闭策略处理：
 // Terminate 终止子 Run，RequestCancel 不重复请求，Abandon 不处理。
 func TestCancelChildWorkflowComposesWithParentClosePolicy(t *testing.T) {
+	t.Parallel()
 	policies := []protocol.ParentClosePolicy{protocol.ParentClosePolicyTerminate, protocol.ParentClosePolicyRequestCancel, protocol.ParentClosePolicyAbandon}
 	for _, policy := range policies {
 		t.Run(string(policy), func(t *testing.T) {
@@ -309,6 +315,7 @@ func TestCancelChildWorkflowComposesWithParentClosePolicy(t *testing.T) {
 // 父 Run 记下了取消请求而子 Run 没有收到（提交后、发出请求之前进程退出，或子 Run 在请求之后才建好）：
 // 子 Run 的恢复按子关联补发取消请求。
 func TestChildCancelRequestIsRecovered(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "parent-cancel-recover")
 	child := &execution.Run{ID: "run-child-cancel-recover", Namespace: protocol.DefaultNamespace, WorkflowID: "child-cancel-recover",
 		WorkflowType: tree.childType, ParentRunID: tree.parentRunID, ParentScheduledEventID: 99,
@@ -333,6 +340,7 @@ func TestChildCancelRequestIsRecovered(t *testing.T) {
 
 // 只带 Workflow ID 重复取消同样只写一次 WorkflowCancellationRequested。
 func TestCancelWorkflowByWorkflowIDIsIdempotent(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	ref, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "cancel-by-id", Program: programtest.Noop()})
 	if err != nil {
@@ -358,6 +366,7 @@ func TestCancelWorkflowByWorkflowIDIsIdempotent(t *testing.T) {
 
 // 重复的取消请求只写一次 WorkflowCancellationRequested；已关闭的 Run 拒绝取消请求。
 func TestCancelWorkflowIsIdempotentAndRejectsClosedRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	ref, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "cancel-twice", Program: programtest.Noop()})
 	if err != nil {

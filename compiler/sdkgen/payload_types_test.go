@@ -109,6 +109,7 @@ func Order(ctx workflow.Context, in Approval) (Out, error) {
 `
 
 func TestPayloadTypesOnGeneratedForms(t *testing.T) {
+	t.Parallel()
 	result, err := GenerateFromSource([]byte(payloadFormsSrc), Options{WorkflowType: "forms", FuncName: "Order", Filename: "order.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -179,6 +180,7 @@ func Waiter(ctx workflow.Context, in map[string]any) (Slot, error) {
 
 // UpdateWithStartWorkflow 的结果按 Update 名记为载荷位置，Selector 回调里的 Get 追溯到加入的 future。
 func TestPayloadTypesOnExternalUpdate(t *testing.T) {
+	t.Parallel()
 	result, err := GenerateFromSource([]byte(externalUpdateSrc), Options{WorkflowType: "waiter", FuncName: "Waiter", Filename: "waiter.go"})
 	if err != nil {
 		t.Fatal(err)

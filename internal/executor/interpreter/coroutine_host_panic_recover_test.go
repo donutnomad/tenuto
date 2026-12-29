@@ -29,6 +29,7 @@ import (
 
 // Error Case: lane 协程 body 内 host 级直接 panic（InvokeClosure 之外）→ 记为执行错误（不逃逸崩进程）。
 func TestLaneCoroutine_HostPanic_ReturnsErrorNotCrash(t *testing.T) {
+	t.Parallel()
 	exec := NewWorkflowExecutor(nil, nil)
 	exec.startScheduler()
 	defer exec.sched.Reclaim()
@@ -50,6 +51,7 @@ func TestLaneCoroutine_HostPanic_ReturnsErrorNotCrash(t *testing.T) {
 // 构造: 预置 activeAPI.updateHandlers 含目标 name（等注册循环立即命中 break），但不跑 wlang body →
 // activeWLExec 保持 nil → 协程 body 里 e.activeWLExec.InvokeClosure(...) 直接 nil deref panic。
 func TestUpdateHandlerCoroutine_HostPanic_ReturnsErrorNotCrash(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "boom", "u-boom", map[string]any{})
 	exec := NewWorkflowExecutor(nil, []history.Event{started, accepted})

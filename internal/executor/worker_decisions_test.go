@@ -14,6 +14,7 @@ import (
 )
 
 func TestIncrementalFailureReportsTimeoutWithLiveRuntimeContext(t *testing.T) {
+	t.Parallel()
 	taskCtx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer cancel()
 	type contextKey struct{}
@@ -31,6 +32,7 @@ func TestIncrementalFailureReportsTimeoutWithLiveRuntimeContext(t *testing.T) {
 }
 
 func TestIncrementalFailureReportsBlockedExecution(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{}
 	want := errors.New("non-deterministic command")
 	result := reportIncrementalTaskResult(context.Background(), context.Background(), protocol.Task{RunID: "run-1", ScheduledEventID: 12}, backend,
@@ -43,6 +45,7 @@ func TestIncrementalFailureReportsBlockedExecution(t *testing.T) {
 }
 
 func TestSelectIncrementalWorkflow(t *testing.T) {
+	t.Parallel()
 	workflow := programtest.Workflow("wf")
 	if selected, err := SelectIncrementalWorkflow(protocol.Task{ExecutorABIVersion: "abi"}, workflow, program.CurrentWLangCapabilities(), "abi"); err != nil || !selected {
 		t.Fatalf("matching ABI: selected=%t err=%v", selected, err)
@@ -58,6 +61,7 @@ func TestSelectIncrementalWorkflow(t *testing.T) {
 
 // session 校验失败写 WorkflowTaskFailed（Server 退避重调度），不产生 CmdFailWorkflow。
 func TestIncrementalFailureRetriesInvalidSession(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{}
 	want := fmt.Errorf("%w: delta is empty", ErrExecutionSessionInvalid)
 	result := reportIncrementalTaskResult(context.Background(), context.Background(), protocol.Task{RunID: "run-1", ScheduledEventID: 12}, backend,

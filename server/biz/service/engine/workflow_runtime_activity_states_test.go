@@ -11,6 +11,7 @@ import (
 
 // Happy Path: GetActivityStates 返回 run 的全部 activity 当前状态（读 state 表）。
 func TestWorkflowRuntimeGetActivityStates(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr)
 	_ = srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)

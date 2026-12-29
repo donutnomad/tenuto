@@ -4,6 +4,7 @@ import "testing"
 
 // 调用点的 TaskQueue 只作用于那一次调用，不写进符号的缺省路由。
 func TestGenerateFromSourceKeepsCallSiteRouteOutOfActivityRef(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

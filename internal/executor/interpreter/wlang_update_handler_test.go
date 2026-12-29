@@ -138,6 +138,7 @@ func findUpdateCompletes(commands []history.Command) []history.Command {
 // Happy Path: 注册了 handler 的工作流，收到一个 accepted update 后，
 // handler 协程产出 CmdCompleteWorkflowUpdate，Outcome 带 handler 计算结果。
 func TestSetUpdateHandler_CompletesAcceptedUpdate(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "add", "u-1", map[string]any{"n": int64(5)})
@@ -163,6 +164,7 @@ func TestSetUpdateHandler_CompletesAcceptedUpdate(t *testing.T) {
 // 每一轮重放都从头重跑 body（counter 重置为 0），按 AcceptedEventID 顺序执行全部 accepted，
 // 已 completed 的幂等跳过 —— 累加体现在"第 k 个 update 的 total = 前 k 个 n 之和"。
 func TestSetUpdateHandler_ClosureCounterAccumulates(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 
@@ -196,6 +198,7 @@ func TestSetUpdateHandler_ClosureCounterAccumulates(t *testing.T) {
 
 // Error Case: handler 返回 error → completed-with-failure（Outcome.Failure 指针非 nil，Type 为空）。
 func TestSetUpdateHandler_HandlerReturnsError_CompletesWithFailure(t *testing.T) {
+	t.Parallel()
 	handlerFn := map[string]any{
 		"fn": map[string]any{
 			"params": []any{
@@ -246,6 +249,7 @@ func TestSetUpdateHandler_HandlerReturnsError_CompletesWithFailure(t *testing.T)
 // 历史构造改为真实 server 形态：Completed 是命令事件归其决策批（前必有 WFTC），
 // 旧构造「单批塞 completed」只在测试里存在。
 func TestSetUpdateHandler_ReplayedCompleteIsNotReported(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "add", "u-1", map[string]any{"n": int64(5)})
@@ -263,6 +267,7 @@ func TestSetUpdateHandler_ReplayedCompleteIsNotReported(t *testing.T) {
 
 // 确定性重放：同一历史多次重放，handler 产出的 completes 顺序/内容稳定（AcceptedEventID 排序）。
 func TestSetUpdateHandler_DeterministicAcrossReplays(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	a1 := acceptedEvent(2, "add", "u-1", map[string]any{"n": int64(5)})

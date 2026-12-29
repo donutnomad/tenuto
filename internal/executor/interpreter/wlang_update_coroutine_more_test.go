@@ -19,6 +19,7 @@ import (
 
 // T1 Happy Path: 单批单 update → handler 协程执行、CmdCompleteWorkflowUpdate（live）产出、Output 正确。
 func TestUpdateHandlerCoroutine_SingleUpdate_Completes(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "add", "u-1", map[string]any{"n": int64(5)})
@@ -106,6 +107,7 @@ func requireUnknownUpdate(t *testing.T, commands []history.Command, name, update
 // Error Case: body 跑完也没有注册该 name 的 handler → update 以 UnknownUpdate 失败完成，
 // 而不是永久停在 Accepted；main 已返回，workflow 在同一批完成。
 func TestUpdateHandlerCoroutine_UnknownUpdate_Rejected(t *testing.T) {
+	t.Parallel()
 	nodes := &program.WorkflowConfig{
 		Type: "no-handler",
 		Program: program.NewWLangProgram([]any{
@@ -143,6 +145,7 @@ func TestUpdateHandlerCoroutine_UnknownUpdate_Rejected(t *testing.T) {
 // Error Case: update 到达时 main 已停在第一个阻塞点、handler 还没注册 → UnknownUpdate。
 // handler 在阻塞点之后才注册，对这次 update 不生效；之后到达的同名 update 正常执行。
 func TestUpdateHandlerCoroutine_UpdateBeforeRegistration_Rejected(t *testing.T) {
+	t.Parallel()
 	nodes := lateRegisterProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	wftc := wftCompletedEvent(2)
@@ -180,6 +183,7 @@ func TestUpdateHandlerCoroutine_UpdateBeforeRegistration_Rejected(t *testing.T) 
 
 // T5 Edge Case: 同批两 update → 按 AcceptedEventID 升序 spawn/完成（counter 闭包累加序可观测）。
 func TestUpdateHandlerCoroutine_MultiUpdate_AcceptedEventIDOrder(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	acceptedA := acceptedEvent(2, "add", "u-a", map[string]any{"n": int64(1)})
@@ -208,6 +212,7 @@ func TestUpdateHandlerCoroutine_MultiUpdate_AcceptedEventIDOrder(t *testing.T) {
 // T8 Error Case（比对收紧漂移锚，取代旧整体豁免）: 历史 handler 内调 activity A（键
 // update:u-1#a1），代码/历史 type 漂移 → shadow Sched(Enrich) vs 历史 Sched(Other) 失配。
 func TestReplayMatch_UpdateHandlerDrift_Detected(t *testing.T) {
+	t.Parallel()
 	nodes := activityHandlerProgram() // handler 内调 activities.Enrich
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "enrich", "u-1", map[string]any{"id": "x"})
@@ -229,6 +234,7 @@ func TestReplayMatch_UpdateHandlerDrift_Detected(t *testing.T) {
 // T9 Happy Path（AddFuture 解禁锚）: handler 内 Selector.AddFuture + Select park →
 // 下批 activity 完成 → flushFutureBridges 触达 → 命中、handler 完成。
 func TestUpdateHandler_AddFutureInside_CrossBatch(t *testing.T) {
+	t.Parallel()
 	// handler: f := ExecuteActivity(Fetch); sel := NewSelector; sel.AddFuture(ctx, f, cb{Get}); sel.Select
 	addFutureCb := map[string]any{"fn": map[string]any{
 		"params":  []any{[]any{"fut", "workflow.ActivityFuture"}},
@@ -321,6 +327,7 @@ func TestUpdateHandler_AddFutureInside_CrossBatch(t *testing.T) {
 // T10 Error Case: handler 返回 error → Outcome.Failure 指针非 nil。
 // （InvokeClosure err 形态由 T13 的非确定性分叉测试反向锚定：非 non-det 的 err 走 Failure。）
 func TestUpdateHandler_Failure_CompletesWithFailure(t *testing.T) {
+	t.Parallel()
 	handlerFn := map[string]any{
 		"fn": map[string]any{
 			"params": []any{
@@ -365,6 +372,7 @@ func TestUpdateHandler_Failure_CompletesWithFailure(t *testing.T) {
 // → handler 仍被执行（Spawn 直入 s.coroutines；SpawnEager 暂存区形态下本测试必挂：暂存协程在
 // 全 done 时永不被插入 → 静默吞 update + 误发提前 CmdCompleteWorkflow）。
 func TestUpdateHandlerCoroutine_SpawnAfterAllDone(t *testing.T) {
+	t.Parallel()
 	nodes := counterHandlerProgram("add")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	acceptedA := acceptedEvent(2, "add", "u-1", map[string]any{"n": int64(1)})

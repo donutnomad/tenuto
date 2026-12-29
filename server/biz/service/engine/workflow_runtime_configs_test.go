@@ -10,6 +10,7 @@ import (
 )
 
 func TestListWorkflowConfigs_Empty(t *testing.T) {
+	t.Parallel()
 	// Happy Path: namespace 下没有注册任何 workflow 时返回空列表
 	server := newTestServer()
 
@@ -26,6 +27,7 @@ func TestListWorkflowConfigs_Empty(t *testing.T) {
 }
 
 func TestListWorkflowConfigs_SingleWorkflow(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 注册一个 workflow 后可正确列出
 	server := newTestServer()
 
@@ -72,6 +74,7 @@ func TestListWorkflowConfigs_SingleWorkflow(t *testing.T) {
 }
 
 func TestListWorkflowConfigs_MultipleWorkflows(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 多个 workflow 按 workflow_type 排序返回
 	server := newTestServer()
 
@@ -105,6 +108,7 @@ func TestListWorkflowConfigs_MultipleWorkflows(t *testing.T) {
 }
 
 func TestListWorkflowConfigs_NamespaceIsolation(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 不同 namespace 的 workflow 互相隔离
 	server := newTestServer()
 
@@ -139,6 +143,7 @@ func TestListWorkflowConfigs_NamespaceIsolation(t *testing.T) {
 }
 
 func TestListWorkflowConfigs_MultipleVersions(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 同一 workflow 注册多个版本时 version_count 正确
 	server := newTestServer()
 

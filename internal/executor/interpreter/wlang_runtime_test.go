@@ -14,6 +14,7 @@ import (
 )
 
 func TestWLangRuntimeSchedulesActivityAndReplaysCompletion(t *testing.T) {
+	t.Parallel()
 	result, err := sdkgen.GenerateFromSource([]byte(`package flows
 
 import (
@@ -58,6 +59,7 @@ func OrderWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeUsesExecutionContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -76,6 +78,7 @@ func TestWLangRuntimeUsesExecutionContext(t *testing.T) {
 }
 
 func TestWLangRuntimeRunsSDKGeneratedThreeArgExecuteActivity(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -117,6 +120,7 @@ import (
 }
 
 func TestWLangRuntimeRunsSDKGeneratedActivityTaskQueueOption(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -160,6 +164,7 @@ func RoutedWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeWaitSignalBlocksUntilHistoryContainsSignal(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -203,6 +208,7 @@ func PaymentWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeWaitSignalConsumesSameNameSignalsInOrder(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -252,6 +258,7 @@ func TwoPaymentsWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeUpdateHandlerCompletesAcceptedUpdateBeforeContinuing(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -323,6 +330,7 @@ import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 }
 
 func TestWLangRuntimeSleepSchedulesTimerAndReplaysFire(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -377,6 +385,7 @@ func TimerWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeGetVersionRecordsMarkerAndReplaysValue(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -431,6 +440,7 @@ func VersionedWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeSideEffectAndRandomValuesReplayMarkers(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -527,6 +537,7 @@ func DeterministicWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestRuntimeWorkflowAPINowUsesBareBatchTailTimestamp(t *testing.T) {
+	t.Parallel()
 	startedAt := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
 	firedAt := startedAt.Add(30 * time.Second)
 	executor := NewWorkflowExecutor(nil, []history.Event{
@@ -546,6 +557,7 @@ func TestRuntimeWorkflowAPINowUsesBareBatchTailTimestamp(t *testing.T) {
 }
 
 func TestWLangRuntimeChildWorkflowSchedulesAndReplaysCompletion(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -601,6 +613,7 @@ func ParentWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeChildWorkflowOptionsCarryParentClosePolicy(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -645,6 +658,7 @@ func ParentWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestWLangRuntimeContinueAsNewCommand(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -680,6 +694,7 @@ func RollingWorkflow(ctx workflow.Context, input map[string]any) error {
 // main 调用 ContinueAsNew 的同一批里，update handler 随后起了 timer：ContinueAsNew 排在批末，Server 按序写入时
 // 终态事件在最后（对标 Temporal 关闭命令必须是最后一条）。
 func TestWLangRuntimeContinueAsNewIsLastCommand(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

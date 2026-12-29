@@ -22,6 +22,7 @@ import (
 )
 
 func TestSharedFlow(t *testing.T) {
+	t.Parallel()
 	order := approvalflow.Order{ID: "o1"}
 	cases := []struct {
 		name, workflowType string
@@ -83,6 +84,7 @@ func (s *addressStore) Save(_ context.Context, orderID, address string) error {
 
 // 第一个 Worker 在 Run 等待审批时停止，第二个 Worker 按 History 从头重放后继续。
 func TestSharedFlowReplayOnAnotherWorker(t *testing.T) {
+	t.Parallel()
 	ctx, c := startServer(t)
 	first := startWorker(t, ctx, c, "worker-1")
 	input := riskscreens.CreateInput{Order: approvalflow.Order{ID: "o2"}, Name: "sanctions"}

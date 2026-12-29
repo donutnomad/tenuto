@@ -25,6 +25,7 @@ import (
 // Worker 停止时取消长轮询。应答已经开始到达时 Server 已交出任务（Workflow Task 已 started），取消不能丢弃它：
 // lease 照常返回，由 Worker 在宽限期内处理。应答到达之前取消则中止请求，Server 发现断开后交还任务。
 func TestPollKeepsTaskWhoseResponseArrivedBeforeCancel(t *testing.T) {
+	t.Parallel()
 	cancelled := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -61,6 +62,7 @@ func TestPollKeepsTaskWhoseResponseArrivedBeforeCancel(t *testing.T) {
 }
 
 func TestPollCancelledBeforeResponseAbortsRequest(t *testing.T) {
+	t.Parallel()
 	requestGone := make(chan struct{})
 	polling := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +103,7 @@ func (s *silentThenAnswering) RoundTrip(r *http.Request) (*http.Response, error)
 
 // 连接失效而没有关闭时，长轮询与其他可以重发的请求等到各自的上限就中止并重发；重发会再执行一次的请求一直等到 ctx 结束。
 func TestUnansweredRequestIsSentAgain(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		call     func(context.Context, *http.Client) error
 		requests int
@@ -144,6 +147,7 @@ func TestUnansweredRequestIsSentAgain(t *testing.T) {
 
 // Ack 与 Nack 不带任务的输入与心跳详情：两者各自在上限之内、合计超过 Server 的请求体上限时，任务照样能确认。
 func TestLeaseReportsLeaveOutThePayload(t *testing.T) {
+	t.Parallel()
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -217,6 +221,7 @@ func (p *deadPool) CloseIdleConnections() {
 // 正在执行的 Activity 的结果与心跳在各自的期限之内送达，attempt 不会超时重跑：已有连接全部静默失效时换连接重发；请求要
 // 花掉大半个期限才到达 Server 时，重发不放弃已经发出的请求。
 func TestReportsArriveInTime(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		window time.Duration
 		send   func(context.Context, *ActivityRuntimeHTTPClient) error
@@ -284,6 +289,7 @@ func (r encodeOnce) MarshalJSON() ([]byte, error) {
 
 // 重发使用调用开始时的编码：重发可能在调用返回之后才开始，那时 Activity 已经在改动同一份心跳 details。
 func TestResentRequestIsEncodedOnce(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var encoded atomic.Int64
 		client := &http.Client{Transport: slowGateway{10 * time.Second}}

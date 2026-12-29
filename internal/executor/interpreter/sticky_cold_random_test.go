@@ -17,6 +17,7 @@ import (
 // Signal、子 Workflow、Activity、GetVersion、MutableSideEffect、WithCancel、DisconnectedContext、Update（含首个 Task 之前
 // 到达）与取消请求。种子固定，失败时打印种子与程序。
 func TestRandomProgramsStickyMatchesColdReplay(t *testing.T) {
+	t.Parallel()
 	const seeds = 12
 	var commandCount [3]int // Update 完成、撤销请求、Workflow 完成
 	for seed := range seeds {

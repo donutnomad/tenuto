@@ -20,6 +20,7 @@ import (
 
 // 远程 Worker 经 HTTP 的增量激活协议使用粘性执行：第二个 Workflow Task 命中缓存，只重放新增事件。
 func TestRemoteWorkerStickyExecutionUsesIncrementalHTTPProtocol(t *testing.T) {
+	t.Parallel()
 	activityTasks := memory.NewTaskQueue(16)
 	server := assembly.NewServer(assembly.Options{
 		Stores:        assembly.Stores{Executions: memory.NewExecutionManager()},

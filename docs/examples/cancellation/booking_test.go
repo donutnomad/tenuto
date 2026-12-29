@@ -24,6 +24,7 @@ import (
 
 // 等待付款时取消：AwaitPayment 确认取消，ReleaseSeat 在 disconnected context 上完成，Run 以 Cancelled 结束。
 func TestBookTripReleasesSeatWhenCancelled(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("booking.go")
 	if err != nil {
 		t.Fatal(err)

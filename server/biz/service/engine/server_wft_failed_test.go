@@ -25,6 +25,7 @@ import (
 // B2 Happy Path: HandleWorkflowTaskFailed 落 Failed 事件，按默认退避重调度新 WFT，run 保持 Running。
 // 假时钟推进：退避到期之前不调度，到期时恰好调度一次。
 func TestHandleWorkflowTaskFailed_AppendsEventAndReschedules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -84,6 +85,7 @@ func TestHandleWorkflowTaskFailed_AppendsEventAndReschedules(t *testing.T) {
 
 // B2 Edge Case: 同 scheduledEventID 二次调用幂等——只落一次 Failed，不重复调度。
 func TestHandleWorkflowTaskFailed_IdempotentByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -123,6 +125,7 @@ func TestHandleWorkflowTaskFailed_IdempotentByScheduledEvent(t *testing.T) {
 // B6 Recovery: 「Running 且无 open WFT，末个 WFT lifecycle 是 Failed」（模拟 AfterFunc 丢失/重启）
 // → 恢复扫描后新 WFTScheduled 出现。
 func TestRecoveryReschedulesRunningRunWithoutOpenWFT(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()

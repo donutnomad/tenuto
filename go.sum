@@ -84,8 +84,8 @@ github.com/donutnomad/solana-web3 v0.0.0-20250313072913-99732fd085a1 h1:VZpfIVPc
 github.com/donutnomad/solana-web3 v0.0.0-20250313072913-99732fd085a1/go.mod h1:xiLdph2USiAq2zV4a8HiADyZWbzhccz3MTdDVFdHVdI=
 github.com/donutnomad/taskq v0.0.0-20261223052041-0923c5ba2c55 h1:t0rSoEDGIj9MhgFmIYRGlgdym4ZSy1f6c4k+/Pz/pYU=
 github.com/donutnomad/taskq v0.0.0-20261223052041-0923c5ba2c55/go.mod h1:OM95nThO7LuSQvyKpozDYHo/5NMHQuCK2uAi83LKdgk=
-github.com/donutnomad/wlang v0.0.0-20261223033511-80617db9fcbd h1:bQz07xIVG56Iew09H0knn1yAOb08Faidij+JdaATUZY=
-github.com/donutnomad/wlang v0.0.0-20261223033511-80617db9fcbd/go.mod h1:cs/Weujie2pos89isR5NS1JWt60ghVzlPiV0YdvkY7g=
+github.com/donutnomad/wlang v0.0.0-20261229084652-16e4669b8cbc h1:19fU/9Ztne2crQY0kz0WNOdOBexToxrWXDBV7QF9wwQ=
+github.com/donutnomad/wlang v0.0.0-20261229084652-16e4669b8cbc/go.mod h1:cs/Weujie2pos89isR5NS1JWt60ghVzlPiV0YdvkY7g=
 github.com/donutnomad/xchain v0.0.0-20260104030312-0248f6195579 h1:qfnuFjcl7OLzupD+WjvAQFhMUJEkpDPlG/9ZUb+7Rww=
 github.com/donutnomad/xchain v0.0.0-20260104030312-0248f6195579/go.mod h1:OZhkvHfHDty61gMjZrWOL+EJXeUs+zKoSgxZ1ZcIaM0=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=

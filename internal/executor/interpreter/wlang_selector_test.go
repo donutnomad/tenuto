@@ -108,6 +108,7 @@ func selSelect(selVar string) map[string]any {
 // lane0 return → wg.Done。lane1 send 命中即 return → wg.Done。n=0 → main wg.Wait 放行 → CmdCompleteWorkflow。
 // 变异点：Select 循环用 TrySelect 重查（而非 ReadyIndex）→ 每轮重注册 callback 堆积、偏离 Temporal。
 func TestSelector_CrossLane_SendWakesSelectReceive(t *testing.T) {
+	t.Parallel()
 	// lane0: sel := NewSelector; sel.AddReceive(ch1, cb); sel.AddReceive(ch2, cb); sel.Select
 	// ch2 的回调内 Receive 消费 pre-store 的值（证明命中 ch2 case）。
 	cb1 := recvCallbackFn("c") // ch1 回调（本测试不命中，空体）
@@ -148,6 +149,7 @@ func TestSelector_CrossLane_SendWakesSelectReceive(t *testing.T) {
 // select 有 default 且无 channel ready → 立即走 default 回调、不阻塞、不 park。main lane 单线全程无阻塞 →
 // workflow 完成。变异点：default 不执行/阻塞 → 本测试红（被误 blocked 或不完成）。
 func TestSelector_Default_NoReady_RunsImmediately(t *testing.T) {
+	t.Parallel()
 	nodes := chProgram(nil,
 		chNew("ch"),
 		selNew("sel"),
@@ -175,6 +177,7 @@ func TestSelector_Default_NoReady_RunsImmediately(t *testing.T) {
 // 每轮 ReadyIndex()==-1 → blocked=true + park。本 WFT 内无兄弟 lane send → 永不命中 → 稳定 blocked。
 // 主协程 park 在 Select、没有返回 → 不产 CmdCompleteWorkflow。
 func TestSelector_NoReadyNoDefault_Blocks(t *testing.T) {
+	t.Parallel()
 	nodes := chProgram(nil,
 		chNew("ch"),
 		selNew("sel"),
@@ -202,6 +205,7 @@ func TestSelector_NoReadyNoDefault_Blocks(t *testing.T) {
 // InvokeClosure send 回调 → lane1 return。lane0 收到值 return。n=0 → Wait 放行 → 完成。
 // 变异点：send case 不接线 sendAsyncImpl / readyIndex → send 永不命中 → 永 blocked。
 func TestSelector_SendCase_WaitingReceiver_Hits(t *testing.T) {
+	t.Parallel()
 	recvLane := laneFn(chReceiveInto("ch", "r", "m")...) // lane0 先 park 等值
 	selLane := laneFn(
 		selNew("sel"),
@@ -236,6 +240,7 @@ func TestSelector_SendCase_WaitingReceiver_Hits(t *testing.T) {
 // 值不被消费。main 单线无阻塞 → 完成。验证声明序第一个 ready 被选。
 // 变异点：声明序改逆序 → 选中 chB → 本测试通过 chA 的回调消费断言可辨（此处以 Len 断言 chB 未被消费佐证声明序）。
 func TestSelector_DeclarationOrder_FirstReadyWins(t *testing.T) {
+	t.Parallel()
 	// 预存两个 channel 的值：用 buffered channel + 先 Send 入 buffer。
 	cbA := recvCallbackFn("c", chReceiveInto("c", "rA", "mA")...) // chA 回调消费值
 	cbB := recvCallbackFn("c", chReceiveInto("c", "rB", "mB")...) // chB 回调（不应被执行）
@@ -270,6 +275,7 @@ func TestSelector_DeclarationOrder_FirstReadyWins(t *testing.T) {
 // 断言：Select 后 ch1.blockedReceives 必须为 0（状态干净）。
 // 变异：cleanups 不跑（把 Select 里 defer 跑 cleanups 删掉）→ ch1 残留 1 个 callback → 本断言必红。
 func TestSelector_Cleanups_ChannelCleanAfterSelect(t *testing.T) {
+	t.Parallel()
 	cb1 := recvCallbackFn("c")                                  // ch1 回调（不命中）
 	cb2 := recvCallbackFn("c", chReceiveInto("c", "r", "m")...) // ch2 回调消费值
 	nodes := chProgram(nil,
@@ -313,6 +319,7 @@ func TestSelector_Cleanups_ChannelCleanAfterSelect(t *testing.T) {
 // 但 cleanups 只追踪【最后一轮】TrySelect 返回的那个 → 之前各轮注册的残留无人清 → 收敛后 ch1.blockedReceives>0（堆积）。
 // 断言收敛后 ch1.blockedReceives==0，双向区分「ReadyIndex 重查（干净）」与「TrySelect 重查（堆积残留）」。
 func TestSelector_ReadyIndexRecheck_NoCallbackPileup(t *testing.T) {
+	t.Parallel()
 	cb1 := recvCallbackFn("c")                                  // ch1 回调（不命中）
 	cb2 := recvCallbackFn("c", chReceiveInto("c", "r", "m")...) // ch2 回调消费值
 	lane0 := laneFn(

@@ -32,6 +32,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // Worker 只有 1 个 Activity 槽位。Activity 的 ctx 在 ScheduleToClose 到期时结束，Server 判定超时之后槽位已释放，
 // Workflow 的下一个 Activity 照常执行。
 func TestActivityContextEndsAtScheduleToClose(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, opts string }{
 		{"schedule_to_close_only", `ScheduleToCloseTimeout: 500 * time.Millisecond`},
 		{"schedule_to_close_before_start_to_close", `ScheduleToCloseTimeout: 500 * time.Millisecond, StartToCloseTimeout: time.Hour`},
@@ -77,6 +78,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestStartToCloseReachesWorkflowAsTimeoutWhenActivityHonoursContext(t *testing.T) {
+	t.Parallel()
 	h := newGoWorkerHarness(t, 2)
 	h.register("ctx-timeout", startToCloseCtxSrc)
 	for i := 0; i < 3; i++ {

@@ -69,6 +69,7 @@ func (a *recordingPartitionAdmin) ResolvePartitions(context.Context, string) (in
 
 // 超过 MaxQueuePartitions 的分区数与非 JSON 的 POST 都在写库之前被拒绝；上限本身照常受理。
 func TestPartitionsEndpointRejectsOversizedAndNonJSON(t *testing.T) {
+	t.Parallel()
 	admin := &recordingPartitionAdmin{}
 	handler := readyHandler(admin)
 
@@ -93,6 +94,7 @@ func TestPartitionsEndpointRejectsOversizedAndNonJSON(t *testing.T) {
 }
 
 func TestPartitionsEndpointNilBackendReturns501(t *testing.T) {
+	t.Parallel()
 	handler := readyHandler(nil)
 	rec, _ := doJSON(t, handler, http.MethodGet, "/admin/partitions?queue=q", nil)
 	if rec.Code != http.StatusNotImplemented {
@@ -101,6 +103,7 @@ func TestPartitionsEndpointNilBackendReturns501(t *testing.T) {
 }
 
 func TestPartitionsEndpointGrowSucceeds(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 4, 4); err != nil {
@@ -122,6 +125,7 @@ func TestPartitionsEndpointGrowSucceeds(t *testing.T) {
 }
 
 func TestPartitionsEndpointRejectsShrink409(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 8, 8); err != nil {
@@ -140,6 +144,7 @@ func TestPartitionsEndpointRejectsShrink409(t *testing.T) {
 }
 
 func TestPartitionsEndpointEqualIsIdempotent(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 8, 8); err != nil {
@@ -154,6 +159,7 @@ func TestPartitionsEndpointEqualIsIdempotent(t *testing.T) {
 }
 
 func TestPartitionsEndpointValidation(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	if err := store.SetPartitions(context.Background(), "payments-q", 4, 4); err != nil {
 		t.Fatal(err)
@@ -183,6 +189,7 @@ func TestPartitionsEndpointValidation(t *testing.T) {
 }
 
 func TestPartitionsEndpointGetReadsCurrent(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	if err := store.SetPartitions(context.Background(), "payments-q", 5, 3); err != nil {
 		t.Fatal(err)
@@ -199,6 +206,7 @@ func TestPartitionsEndpointGetReadsCurrent(t *testing.T) {
 }
 
 func TestPartitionsEndpointDefaultMissingReturns503(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	handler := readyHandler(store)
 
@@ -218,6 +226,7 @@ func TestPartitionsEndpointDefaultMissingReturns503(t *testing.T) {
 // read-check-write 三步，两者都能基于「当前=4」的旧快照通过检查，后落地的 8 会覆盖 16
 // （last-writer-wins），本断言即会失败。
 func TestGrowPartitionsConcurrentEndsAtLargest(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 4, 4); err != nil {
@@ -259,6 +268,7 @@ func TestGrowPartitionsConcurrentEndsAtLargest(t *testing.T) {
 // --- startup initialization tests ---
 
 func TestInitializeQueuePartitionsWritesConfiguredRoutes(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	app := &application{
 		telemetry:  telemetry.NoopProviders(),
@@ -297,6 +307,7 @@ func TestInitializeQueuePartitionsWritesConfiguredRoutes(t *testing.T) {
 // /admin/partitions 扩容),config 仍配 partitions=8,跑 initializeQueuePartitions 后两者
 // 都应保持 16(未被缩回),且不 fatal。
 func TestInitializeQueuePartitionsIsGrowOnly(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 16, 16); err != nil {
@@ -329,6 +340,7 @@ func TestInitializeQueuePartitionsIsGrowOnly(t *testing.T) {
 
 // TestInitializeQueuePartitionsGrowsWhenConfiguredLarger 验证目标值更大时正常扩容写入。
 func TestInitializeQueuePartitionsGrowsWhenConfiguredLarger(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	ctx := context.Background()
 	if err := store.SetPartitions(ctx, "payments-q", 4, 4); err != nil {
@@ -353,6 +365,7 @@ func TestInitializeQueuePartitionsGrowsWhenConfiguredLarger(t *testing.T) {
 }
 
 func TestInitializeQueuePartitionsWritesWorkflowQueue(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	app := &application{
 		telemetry:  telemetry.NoopProviders(),

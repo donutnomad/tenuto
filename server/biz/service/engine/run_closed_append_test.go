@@ -15,6 +15,7 @@ import (
 // 应答，History 停在终态事件。按 Workflow ID 寻址时由存储在持有 execution state 锁的事务里拒绝（ErrRunClosed）；
 // 按 Run ID 寻址时 lease 外按 History 判定 Run 已结束。
 func TestInteractionsWithClosedHistoryReturnRunClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	run := &execution.Run{ID: "run-closed-history", Namespace: protocol.DefaultNamespace, WorkflowID: "wf-closed-history", WorkflowType: "wf-closed-history", Status: historypkg.StatusRunning, IsCurrent: true, CreatedAt: time.Now()}

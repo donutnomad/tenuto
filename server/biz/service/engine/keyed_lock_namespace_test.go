@@ -20,6 +20,7 @@ import (
 // TestWorkflowLockKey_DifferentNamespacesDoNotBlock 钉死：不同 namespace 下的同名 workflowID
 // 能同时持锁（不再互相阻塞）。
 func TestWorkflowLockKey_DifferentNamespacesDoNotBlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k := NewKeyedLock()
 
@@ -49,6 +50,7 @@ func TestWorkflowLockKey_DifferentNamespacesDoNotBlock(t *testing.T) {
 // TestWorkflowLockKey_SameNamespaceStillMutuallyExclusive 钉死：同 namespace 同 workflowID
 // 仍然互斥——防止把 namespace 拼进 key 的过程中把互斥性改没了。
 func TestWorkflowLockKey_SameNamespaceStillMutuallyExclusive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k := NewKeyedLock()
 	key := workflowLockKey("tenant-a", "order-1")
@@ -89,6 +91,7 @@ func TestWorkflowLockKey_SameNamespaceStillMutuallyExclusive(t *testing.T) {
 // DefaultNamespace，与显式 "default" 落到同一把锁——否则 "" 与 "default" 会变成两把锁，
 // 把本次修复变成新的竞态。
 func TestWorkflowLockKey_NormalizesEmptyNamespace(t *testing.T) {
+	t.Parallel()
 	if got, want := workflowLockKey("", "order-1"), workflowLockKey(protocol.DefaultNamespace, "order-1"); got != want {
 		t.Fatalf("empty namespace not normalized: got %q, want %q", got, want)
 	}

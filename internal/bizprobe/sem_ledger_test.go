@@ -47,6 +47,7 @@ var differenceLedger = []ledgerCase{
 
 // TestKnownDifferencesLedger：台账的每条用例，解释器在冷重放与 sticky 两条路径上的结果等于台账记录的值，且不等于原生 Go。
 func TestKnownDifferencesLedger(t *testing.T) {
+	t.Parallel()
 	for _, c := range differenceLedger {
 		name := Case{Fn: c.fn}.Name()
 		native := runNative(t, c.fn, c.input)
@@ -110,6 +111,7 @@ func documentedDifferenceIDs(t *testing.T) []string {
 // TestKnownDifferencesMatchDocs：go-subset.md 差异表的行与台账一一对应：每行至少有一条台账用例，台账与表达式矩阵规则
 // 引用的编号都在表里，编号不重复。
 func TestKnownDifferencesMatchDocs(t *testing.T) {
+	t.Parallel()
 	documented := map[string]bool{}
 	for _, id := range documentedDifferenceIDs(t) {
 		if documented[id] {

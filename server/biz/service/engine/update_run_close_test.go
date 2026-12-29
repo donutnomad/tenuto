@@ -23,6 +23,7 @@ import (
 // ============================================
 
 func TestUpdateFailsWhenRunCloses(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"completed", "failed", "terminated", "cancelled", "timed_out"} {
 		t.Run(kind, func(t *testing.T) {
 			mgr := memory.NewExecutionManager()

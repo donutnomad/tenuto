@@ -35,6 +35,7 @@ func seedBlockedHistory(t *testing.T, mgr execution.ExecutionManager, runID stri
 
 // A1 Happy Path: Block 的 run → GetRunWithBlocked 响应 blocked.blocked=true + cause/streak。
 func TestGetRun_BlockedRun_ResponseHasBlockedInfo(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-blocked", "wf-blocked", history.StatusRunning, true)
 	seedBlockedHistory(t, mgr, "run-blocked", 2)
@@ -59,6 +60,7 @@ func TestGetRun_BlockedRun_ResponseHasBlockedInfo(t *testing.T) {
 
 // A2 Happy Path: 正常 run（无 Failed 尾）→ blocked.blocked=false。
 func TestGetRun_HealthyRun_BlockedFalse(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-healthy", "wf-healthy", history.StatusRunning, true)
 	if _, err := mgr.Append("run-healthy", "run-healthy", "run-healthy", history.NewWorkflowTaskScheduledEvent(0)); err != nil {

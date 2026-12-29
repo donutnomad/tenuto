@@ -47,6 +47,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // T-E1 Happy Path: signal 已在历史里 → AddSignalFuture 命中、回调内 f.Get 取到值、工作流完成。
 func TestSelectorSignalFuture_SignalArrived_CallbackRuns(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -69,6 +70,7 @@ func TestSelectorSignalFuture_SignalArrived_CallbackRuns(t *testing.T) {
 // T-E2 Happy Path（跨批 signal）: 批 1 signal 未到 → Select park；批 2 signal 到达 → flush 桥唤醒命中。
 // 前缀一致性：批 1 推进只见批 1 事实（无 signal）→ 决策停在 Select；批 2 flush 后命中完成。
 func TestSelectorSignalFuture_CrossBatch_FlushBridgeWakes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	// 轮 1（live）：signal 未到 → Select park → 不完成。
@@ -125,6 +127,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // T-E3 Happy Path: child 完成 → AddChildFuture 命中、回调内 Get 取结果、工作流完成。
 func TestSelectorChildFuture_ChildCompleted_CallbackRuns(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -147,6 +150,7 @@ func TestSelectorChildFuture_ChildCompleted_CallbackRuns(t *testing.T) {
 
 // T-E3 Error Case: child 失败 → 命中（失败也是 ready）、回调内 Get 返回历史错误。
 func TestSelectorChildFuture_ChildFailed_GetReturnsError(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -170,6 +174,7 @@ func TestSelectorChildFuture_ChildFailed_GetReturnsError(t *testing.T) {
 // T-E4 Edge Case（child 发起上移锚点）: ExecuteChildWorkflow 后【只】AddChildFuture 不直接 Get
 // → CmdStartChildWorkflow 照发（发起上移到调用点，旧「发起在 Get 内」会漏发）。
 func TestSelectorChildFuture_ExecuteChildEmitsStartWithoutGet(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	// 无 child 事件：child 全 miss → ExecuteChildWorkflow 调用点应发 CmdStartChildWorkflow。
@@ -223,6 +228,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 // selector 按声明序取第一个 ready（activity 在最前）→ 命中 activity case。验证跨 future 类型的
 // 声明序 tie-break（竞争护栏：多路同时 ready 时不因类型不同而乱序）。三者都 ready → 干净完成。
 func TestSelectorMixed_AllReady_HitsFirstByDeclarationOrder(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{
@@ -250,6 +256,7 @@ func TestSelectorMixed_AllReady_HitsFirstByDeclarationOrder(t *testing.T) {
 // SideEffectFuture 是同步语义（创建即 ready，无 select 意义）→ default 拒绝。
 // 直接构造 host 调用锚 engine 运行时护栏（sdkgen 静态层不会翻出此形态）。
 func TestSelectorFuture_SideEffectFuture_EvalErr(t *testing.T) {
+	t.Parallel()
 	e := &WorkflowExecutor{}
 	e.selectors = map[int]*selectorState{1: {sel: coroutine.NewSelector("te7")}}
 	h := selectorHandle{executor: e, id: 1}
@@ -262,6 +269,7 @@ func TestSelectorFuture_SideEffectFuture_EvalErr(t *testing.T) {
 // T-E8 Edge Case（含 child 的多批历史 replay 无误报）: child 在批 1 start、批 2 completed →
 // replay（批 0/1）+ live（批 2）无非确定性误报，shadow 上移后配对不变。selChildSrc 走 body Get 路径。
 func TestSelectorChildFuture_MultiBatchReplay_NoFalsePositive(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	started.ID = 1
 	events := []history.Event{

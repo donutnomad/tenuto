@@ -79,6 +79,7 @@ func chargeContractWorkflow(id string) *program.WorkflowConfig {
 
 // 升级边界：auto_upgrade 的 Run 在选中 B 的 WFT 里，命令按 B 的声明选路。
 func TestUpgradeBoundaryRoutesByWorkflowTaskVersion(t *testing.T) {
+	t.Parallel()
 	const workflowID = "contract-upgrade-boundary"
 	register := func(t *testing.T, server *Server, build, shape string) {
 		t.Helper()
@@ -134,6 +135,7 @@ func TestUpgradeBoundaryRoutesByWorkflowTaskVersion(t *testing.T) {
 
 // Worker 上报的契约与 Workflow 声明一致 → 正常调度。
 func TestScheduleActivityContractMatchDispatches(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -164,6 +166,7 @@ func TestScheduleActivityContractMatchDispatches(t *testing.T) {
 
 // 设置 target 必须覆盖全部静态引用，包括未选中的 GetVersion 分支。
 func TestSetWorkflowTargetRequiresAllStaticActivities(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	defer server.Stop()
 	if err := server.RegisterActivityWorkerVersion(context.Background(), protocol.ActivityWorkerVersion{
@@ -222,6 +225,7 @@ func TestSetWorkflowTargetRequiresAllStaticActivities(t *testing.T) {
 
 // 离线 identity 不能设置 target，且原 active 配置与已有 Run 保持。
 func TestSetWorkflowTargetRejectsOfflineIdentity(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	defer server.Stop()
 	if err := server.RegisterActivityWorkerVersion(context.Background(), protocol.ActivityWorkerVersion{
@@ -254,6 +258,7 @@ func TestSetWorkflowTargetRejectsOfflineIdentity(t *testing.T) {
 
 // retry 沿用 ActivityState 保存的队列与 Run 的目标 Worker，不重新解析队列；任务不带 build。
 func TestActivityRetryKeepsRoutingSnapshot(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()
@@ -288,6 +293,7 @@ func TestActivityRetryKeepsRoutingSnapshot(t *testing.T) {
 
 // 两阶段故障：队列无消费者（Scheduled 等待）与领取后缺 ActivityType 分开处理。
 func TestActivityQueueWithoutConsumerVersusMissingActivityType(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	router := memory.NewActivityQueueRouter(8)
@@ -390,6 +396,7 @@ func TestActivityQueueWithoutConsumerVersusMissingActivityType(t *testing.T) {
 // 同一 (namespace, type, queue) 下同时有 v1/v2 两个活跃 build 时，Workflow 声明 v2
 // 必须选中上报 v2 契约的 worker，而不是按 build 排序取第一个，然后误判为确定性冲突。
 func TestActivityContractRoutingPrefersCompatibleWorker(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -436,6 +443,7 @@ func TestActivityContractRoutingPrefersCompatibleWorker(t *testing.T) {
 
 // 全部候选都不兼容：调度不对照契约，任务照常入队到声明的队列，Run 不暂停；领取时的对照拒绝不兼容的 Worker。
 func TestActivityContractRoutingQueuesWhenAllWorkersIncompatible(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -478,6 +486,7 @@ func TestActivityContractRoutingQueuesWhenAllWorkersIncompatible(t *testing.T) {
 
 // Run 固定 target 后，任务只投给 target：即使另一个 Worker 的契约兼容、target 的不兼容，任务也不漂移过去。
 func TestActivityContractRoutingKeepsTargetIdentity(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -517,6 +526,7 @@ func TestActivityContractRoutingKeepsTargetIdentity(t *testing.T) {
 // [高熵密钥] target 复活路径必须和目录注册使用同一套队列归一化（worker.App 也是队列），
 // 并且仍受 target 限制：route 要保留 target 的 BuildID/Contracts，不能漂移到其它 worker。
 func TestAppQueueTargetRouteKeepsBuildAndContracts(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -569,6 +579,7 @@ func TestAppQueueTargetRouteKeepsBuildAndContracts(t *testing.T) {
 // 显式队列上没有在线 Worker，而 Workflow 声明了契约：命令照常记录 ActivityScheduled 并入队，WFT 不失败，
 // Run 不暂停；任务在队列里等 Worker 上线，领取时再对照契约。
 func TestExplicitQueueWithoutWorkerEnqueues(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)

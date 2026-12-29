@@ -94,6 +94,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestReturnedPointerRunsLikeGo(t *testing.T) {
+	t.Parallel()
 	const want = `{"a":"a","an":7,"b":"B","boxed":true,"none":true,"order":[1,2,3],"p":12,"six":6,"tags":["t"]}`
 	for _, lang := range []string{"", program.WLangLanguageV2} {
 		result, err := sdkgen.GenerateFromSource([]byte(returnedPointerSrc), sdkgen.Options{WorkflowType: "ptr", FuncName: "W", Filename: "w.go", Lang: lang})
@@ -117,6 +118,7 @@ func TestReturnedPointerRunsLikeGo(t *testing.T) {
 }
 
 func TestReturnedPointerRejections(t *testing.T) {
+	t.Parallel()
 	const header = `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

@@ -93,6 +93,7 @@ func countWorkflowTaskTimeouts(t *testing.T, mgr execution.EventStore, runID str
 // Worker 领取 WFT 后崩溃：Server 在领取时按 Worker 声明的超时计时，到期记 WorkflowTaskTimedOut、
 // 结束 sticky 会话，并把新的 WFT 投进普通队列让任何 Worker 领取。
 func TestServerTimesOutStartedWorkflowTaskWhenWorkerVanishes(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &ackRecordingQueue{}
 	clk := clocktest.NewFake(testClockStart)
@@ -152,6 +153,7 @@ func TestServerTimesOutStartedWorkflowTaskWhenWorkerVanishes(t *testing.T) {
 
 // Worker 自己上报的超时与 Server 计时走同一条路径：先到的一方关闭 WFT，另一方不再写入，也不多调度 WFT。
 func TestWorkflowTaskTimeoutReportedByWorkerAndServerClosesOnce(t *testing.T) {
+	t.Parallel()
 	for _, workerFirst := range []bool{true, false} {
 		name := "server first"
 		if workerFirst {
@@ -187,6 +189,7 @@ func TestWorkflowTaskTimeoutReportedByWorkerAndServerClosesOnce(t *testing.T) {
 
 // Server 重启后不重建进程内 timer：WFT 超时在到期列里（workflow_task_timeout_at），重启的副本作为扫描者按截止时间超时。
 func TestWorkflowTaskTimeoutSurvivesServerRestart(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(testClockStart)
 	// 两个 Server 共用同一组仓储，相当于重启后连回同一个数据库。
 	deps := assembleServerDeps(memory.NewExecutionManager(), &ackRecordingQueue{}, QueueActivityRouter{Queue: newTestTaskQueue()})
@@ -216,6 +219,7 @@ func TestWorkflowTaskTimeoutSurvivesServerRestart(t *testing.T) {
 
 // 同一个 open WFT 的另一份投递正在执行时，被激活 fence 拒绝的重复投递由 Server 确认丢弃，不交给 Worker。
 func TestDuplicateWorkflowTaskRejectedByActivationFenceIsAcked(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &ackRecordingQueue{}
 	clk := clocktest.NewFake(testClockStart)

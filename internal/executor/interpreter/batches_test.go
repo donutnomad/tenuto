@@ -76,6 +76,7 @@ func gotIDs(b [][]history.Event) [][]int64 {
 
 // Happy Path: 无 WFTCompleted → 单批（存量测试兼容路径）。
 func TestSplitBatches_NoWFTC_SingleBatch(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	events := []history.Event{s, evSched(2, "#a1"), evComp(3, 2)}
@@ -84,6 +85,7 @@ func TestSplitBatches_NoWFTC_SingleBatch(t *testing.T) {
 
 // Happy Path: 标准双批——[Started, WFTC₁, cmd] 归批 1，新外部事件开批 2。
 func TestSplitBatches_TwoBatches_CommandsFollowDecision(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	events := []history.Event{s, evWFTC(2), evSched(3, "#a1"), evComp(4, 3)}
@@ -93,6 +95,7 @@ func TestSplitBatches_TwoBatches_CommandsFollowDecision(t *testing.T) {
 
 // Edge Case: gormstore 形态——外部事件劈开命令块，命令位置无关仍归决策批。
 func TestSplitBatches_InterleavedCommand_PositionIndependent(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	// WFTC₁(2) 之后: comp(3, 外部) 插在 sched(4, 命令) 之前（gormstore 并发交错形态）
@@ -103,6 +106,7 @@ func TestSplitBatches_InterleavedCommand_PositionIndependent(t *testing.T) {
 
 // Edge Case: UpdateAccepted 是外部事件（accept-on-request），开新批，不得归命令侧。
 func TestSplitBatches_UpdateAccepted_IsExternal(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	events := []history.Event{s, evWFTC(2), evSched(3, "#a1"), evUpdateAccepted(4, "u"), evComp(5, 3)}
@@ -112,6 +116,7 @@ func TestSplitBatches_UpdateAccepted_IsExternal(t *testing.T) {
 
 // Edge Case: 超时 WFT 不形成批界（未产生决策）。
 func TestSplitBatches_TimedOutWFT_NoBoundary(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	events := []history.Event{s, evWFTTimedOut(2), evSignal(3, "sig")}
@@ -121,6 +126,7 @@ func TestSplitBatches_TimedOutWFT_NoBoundary(t *testing.T) {
 // Edge Case: 历史以 WFTC+命令 结尾 → 空 live 末批（每次 Execute 隐含一个进行中的 live WFT，
 // 使「末批 = live」判定对任意历史成立；R类护栏在 replay 批的语义因此保持）。
 func TestSplitBatches_TrailingDecision_EmptyLiveBatch(t *testing.T) {
+	t.Parallel()
 	s := evStarted()
 	s.ID = 1
 	events := []history.Event{s, evWFTC(2), evSched(3, "#a1")}

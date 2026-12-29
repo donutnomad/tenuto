@@ -64,6 +64,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 修复后:lane0 的 A 失败 → errA 捕获 → return errA → 应产 CmdFailWorkflow(Error="boom-A")。
 func TestFix_LaneError_ReturnsFailWorkflow(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/0#a1"}}
 	schedB := history.Event{ID: 3, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/1#a1"}}
@@ -86,6 +87,7 @@ func TestFix_LaneError_ReturnsFailWorkflow(t *testing.T) {
 
 // 对照:两 lane 都成功 → return nil → 仍产 CmdCompleteWorkflow(不误报失败)。
 func TestFix_AllSucceed_StillCompletes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/0#a1"}}
 	schedB := history.Event{ID: 3, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/1#a1"}}
@@ -107,6 +109,7 @@ func TestFix_AllSucceed_StillCompletes(t *testing.T) {
 
 // workflow.Go 的 lane 出现运行时错误时本次 Workflow Task 失败，不能让 main 带着半截状态完成。
 func TestLaneRuntimeErrorFailsWorkflowTask(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func W(ctx workflow.Context, input map[string]any) error {

@@ -45,6 +45,7 @@ func wfQueueLen(q *testTaskQueue) int {
 // Error Case: 注册一个拒绝 validator，非法 input 的 UpdateWorkflow 返回 error（可 errors.Is ErrUpdateRejected），
 // 且历史里无该 updateID 的 accepted 事件 —— 拒绝零 history（写 accepted 之前就被拦下）。
 func TestUpdateValidator_RejectsBadInput_ZeroHistory(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-validator-reject")
 	ctx := context.Background()
 	const updateID = "up-reject"
@@ -80,6 +81,7 @@ func TestUpdateValidator_RejectsBadInput_ZeroHistory(t *testing.T) {
 // TestUpdateValidator_PassThroughWhenNone
 // Happy Path: 未注册 validator（默认全通过）→ update 正常 accepted，历史落一条 accepted —— 老行为不变。
 func TestUpdateValidator_PassThroughWhenNone(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-validator-none")
 	ctx := context.Background()
 	const updateID = "up-passthrough"
@@ -103,6 +105,7 @@ func TestUpdateValidator_PassThroughWhenNone(t *testing.T) {
 // Edge Case: 拒绝路径无副作用 —— 不注册 waiter、不调度 WFT。
 // 对比：拒绝前 WFT 计数与 queue 长度，拒绝后应完全不变。
 func TestUpdateValidator_RejectDoesNotScheduleWFT(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-validator-no-wft")
 	ctx := context.Background()
 	const updateID = "up-reject-no-wft"
@@ -141,6 +144,7 @@ func TestUpdateValidator_RejectDoesNotScheduleWFT(t *testing.T) {
 // errors.Is 同时命中 engine 与共享哨兵，errors.As 拿到 *apperror.Error 的 Type/NonRetryable，
 // UpdateRejectionCause 能取回同一个原因（传输层据此编成 protocol.Failure）；拒绝仍是同步零副作用。
 func TestUpdateValidatorRejectionKeepsTypedCause(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-validator-typed")
 	ctx := context.Background()
 	const updateID = "up-reject-typed"

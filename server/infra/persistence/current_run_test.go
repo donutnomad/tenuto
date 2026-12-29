@@ -47,6 +47,7 @@ func setCurrent(t *testing.T, store *Store, namespace, workflowID, runID string)
 
 // Happy Path: 存一个 is_current run，GetCurrentRunID 返回它。
 func TestGormGetCurrentRunIDRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	setCurrent(t, store, "", "wf-1", "run-1")
@@ -71,6 +72,7 @@ func TestGormGetCurrentRunIDRoundTrip(t *testing.T) {
 
 // Error Case: 该 workflow 从未设过 current → GetCurrentRunID 返回 ErrNoCurrentRun。
 func TestGormGetCurrentRunIDNoCurrent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	_, err := store.Executions.GetCurrentRunID("", "wf-1")
@@ -81,6 +83,7 @@ func TestGormGetCurrentRunIDNoCurrent(t *testing.T) {
 
 // Happy Path: 终态 run 也能作为 current 被查到（complete 的 run is_current=true 仍返回它）。
 func TestGormGetCurrentRunIDTerminalIsCurrent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	setCurrent(t, store, "", "wf-1", "run-1")
@@ -101,6 +104,7 @@ func TestGormGetCurrentRunIDTerminalIsCurrent(t *testing.T) {
 
 // Happy Path: ① 首次设置 ② 正确 expectedOld 切换成功（旧 false 新 true）③ 只有一个 is_current。
 func TestGormSetCurrentRunCASSwitch(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	createRunWF(t, store, "run-2", "wf-1", history.StatusRunning)
@@ -141,6 +145,7 @@ func TestGormSetCurrentRunCASSwitch(t *testing.T) {
 
 // Error Case: 错误 expectedOld（模拟被切走）→ CAS 返回 false，不改 current。
 func TestGormSetCurrentRunCASMismatch(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	createRunWF(t, store, "run-2", "wf-1", history.StatusRunning)
@@ -177,6 +182,7 @@ func TestGormSetCurrentRunCASMismatch(t *testing.T) {
 
 // Error Case: 已有 current 时，再次 expectedOld="" 首次设置 → 返回 false（不能重复首设）。
 func TestGormSetCurrentRunCASFirstSetTwice(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	createRunWF(t, store, "run-2", "wf-1", history.StatusRunning)
@@ -205,6 +211,7 @@ func TestGormSetCurrentRunCASFirstSetTwice(t *testing.T) {
 // 两个 run 写入相同 current_marker（namespace+"/"+workflowID），第二个必须被唯一约束拒绝；
 // 同时 NULL marker（is_current=false）不参与唯一约束，多行 NULL 可共存。
 func TestGormCurrentMarkerUniqueConstraint(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	createRunWF(t, store, "run-2", "wf-1", history.StatusRunning)
@@ -236,6 +243,7 @@ func TestGormCurrentMarkerUniqueConstraint(t *testing.T) {
 // run-2 走 SetCurrentRunCAS 首设通过 Count，但置 current 写相同 marker 撞唯一约束 → 返回 false。
 // 验证 DB 唯一约束兜底：无锁首设路径即便 Count 漏判，最终仍只一个 current。
 func TestGormSetCurrentRunCASFirstSetRejectedByConstraint(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	createRunWF(t, store, "run-2", "wf-1", history.StatusRunning)
@@ -275,6 +283,7 @@ func TestGormSetCurrentRunCASFirstSetRejectedByConstraint(t *testing.T) {
 // Error Case: Run 更新不改动 is_current。is_current=true 的 run 改 status 后，
 // 断言 is_current 仍 true、marker 仍在，current 只能经 SetCurrentRunCAS 切换。
 func TestGormUpdateRunDoesNotTouchCurrent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 	setCurrent(t, store, "", "wf-1", "run-1")

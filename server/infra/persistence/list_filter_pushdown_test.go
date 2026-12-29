@@ -63,6 +63,7 @@ func seedListFilterRuns(t *testing.T, store listFilterStore) {
 
 // Integration: 搜索属性、blocked、RunIDs 过滤在两个后端都先于分页生效，Total 是过滤后的总数。
 func TestListRunsFiltersBeforePagingOnBothBackends(t *testing.T) {
+	t.Parallel()
 	backends := map[string]func(t *testing.T) listFilterStore{
 		"gormstore": func(t *testing.T) listFilterStore { return newTestStore(t).Executions },
 		"memory":    func(t *testing.T) listFilterStore { return memory.NewExecutionManager() },

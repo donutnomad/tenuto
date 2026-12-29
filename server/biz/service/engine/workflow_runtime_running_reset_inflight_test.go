@@ -60,6 +60,7 @@ func seedRunningRunWithInflightActivity(t *testing.T, srv *Server, mgr execution
 // reset 一个 running + in-flight activity 的 run 后，老 in-flight activity 回报回来被丢弃，
 // 不污染新 run。
 func TestResetRunningRun_InflightActivityCallbackDroppedAfterTerminate(t *testing.T) {
+	t.Parallel()
 	// Happy Path + Error Case：reset 成功产生新 run（running + reset marker）、老 run terminate，
 	// 老 in-flight activity 回报（HandleActivityCompleted，带老 runID+stamp）被丢弃，新 run 不受影响。
 	ctx := context.Background()
@@ -200,6 +201,7 @@ func TestResetRunningRun_InflightActivityCallbackDroppedAfterTerminate(t *testin
 // 即便绕过"老 run 已 terminate"这一层（构造一个 running 的目标 run 接收老 stamp 回报），
 // stamp 不符也会被丢弃。此处用同一个新 run 的 schedID 但喂错 stamp，验证 stamp 校验生效。
 func TestResetRunningRun_StaleStampCallbackDropped(t *testing.T) {
+	t.Parallel()
 	// Error Case：stamp 不符的 activity 回报被丢弃（reset/retry 后旧 generation 失效）。
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr)

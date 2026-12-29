@@ -58,6 +58,7 @@ func activityHandlerProgram() *program.WorkflowConfig {
 // handler 内调 activity：首轮 handler 协程停在 ExecuteActivity.Get，
 // 产 ScheduleActivity；activity 完成后次轮 WFT 重放，handler 快进越过 activity、产 completed。
 func TestSetUpdateHandler_HandlerCallsActivity_ReplaysAcrossWFT(t *testing.T) {
+	t.Parallel()
 	nodes := activityHandlerProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "enrich", "u-1", map[string]any{"id": "x"})

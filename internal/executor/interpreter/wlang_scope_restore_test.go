@@ -65,6 +65,7 @@ func assertRootStepID(t *testing.T, cmds []history.Command) {
 
 // Error Case 转正: lane park（activity 未完成）后 root 调度 activity，键必须是 root 桶 #a1。
 func TestScopeRestore_LaneParkThenRootActivity(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/0#a1"}}
 
@@ -77,6 +78,7 @@ func TestScopeRestore_LaneParkThenRootActivity(t *testing.T) {
 
 // Happy Path 对照: lane 正常 return（InvokeClosure defer 恢复 scope）时 root 键正确。
 func TestScopeRestore_Control_LaneCompletes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"k": "v"}, "", "", "", "", 0)
 	schedA := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "/0#a1"}}
 	compA := history.Event{ID: 3, Timestamp: time.Now(), ActivityCompleted: &history.ActivityCompletedEvent{ScheduledEventID: 2, Output: map[string]any{"ok": true}}}
@@ -92,6 +94,7 @@ func TestScopeRestore_Control_LaneCompletes(t *testing.T) {
 // root park 于 Select，laneA park 于 Get（e.scope 残留 laneA callScope），laneB send 唤醒 root，
 // root 醒来后在 Select 之后调度 activity：键必须是 root 桶 #a1（曾实锤 /0#a2）。
 func TestScopeRestore_SelectorParkInterleave(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

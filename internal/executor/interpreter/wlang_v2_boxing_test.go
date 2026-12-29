@@ -113,6 +113,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // workflow return 一个含 []any、map[string]any 的 map：RunProgram 的返回值与 RecordToMap 要拆箱。
 func TestV2BoxingWorkflowReturnMap(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"echo":"v","list":["a",2,3.5,true,null,{"k":"v"},[1,2]],"m":{"x":[1,2],"y":{"z":1.5}},"nested":[1,{"a":2}]}`,
 		func(t *testing.T, lang string) string {
 			r := newLevelRun(t, boxedReturnSrc, lang)
@@ -138,6 +139,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // 返回 struct，any 字段与 any 容器里的 record 字段经 registry 编码（EncodeJSONValueAt 展开装箱值）。
 func TestV2BoxingWorkflowReturnRecordWithAnyFields(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"L":[{"k":2},"s"],"M":{"l":[true]},"V":[1,"a"]}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedRecordSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
@@ -163,6 +165,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // query handler 返回含 any 容器的 map：closureOutputMap 与 RecordToMap 要拆箱。
 func TestV2BoxingQueryHandlerOutput(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"in":[1,"s"],"items":["a",1],"m":{"k":[1.5,"z"]}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedQuerySrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
@@ -192,6 +195,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // update handler 的参数含 any 容器（载荷解码按 descriptor 级别），返回装箱 map（结果经 EncodeUpdatePayloadValueAt 编码）。
 func TestV2BoxingUpdateHandlerArgumentAndResult(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"list":[[1,2],"x",2],"m":{"k":{"n":[true]}}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedUpdateSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
@@ -235,6 +239,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // selector 回调里 Get 出含 any 容器的 Signal 载荷，再放进 []any、map[string]any；Await 的条件闭包返回 bool。
 func TestV2BoxingSelectorCallbackAndAwait(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"got":{"a":[1,{"q":2}],"b":"s"},"items":[[1,{"q":2}],7,{"k":"s"}]}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedSelectorSrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))
@@ -260,6 +265,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // SideEffect 的闭包返回含 any 容器的 map：marker 里持久化的值与 Get 回来的值都要拆箱。
 func TestV2BoxingSideEffectResult(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"marker":{"value":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}},"out":{"v":{"l":[1,"x",{"k":2.5}],"m":{"n":[true]}}}}`,
 		func(t *testing.T, lang string) string {
 			r := newLevelRun(t, boxedSideEffectSrc, lang)
@@ -287,6 +293,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // ExecuteActivity 的 any 入参：registry 对宿主参数自动拆箱，mustRecordToMap 收到的是 v1 形态的载体。
 func TestV2BoxingExecuteActivityInput(t *testing.T) {
+	t.Parallel()
 	bothLevels(t, `{"list":[1,"a",{"k":[true,2.5]}],"m":{"x":{"k":[true,2.5]}}}`, func(t *testing.T, lang string) string {
 		r := newLevelRun(t, boxedActivitySrc, lang)
 		r.add(history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0))

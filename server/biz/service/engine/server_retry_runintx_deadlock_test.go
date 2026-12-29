@@ -24,6 +24,7 @@ import (
 //
 // 修复后：配置由 prepareWorkflowFailure 在事务外取好并传入，闭包内不再有任何非事务读。
 func TestServerStartRetryRunNoDeadlockUnderSingleConn(t *testing.T) {
+	t.Parallel()
 	store := newSingleConnStore(t)
 
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(store), WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})

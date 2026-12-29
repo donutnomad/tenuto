@@ -40,6 +40,7 @@ func TestLatestWorkflowConfigRefErrorContract(t *testing.T) {
 }
 
 func TestListAllReturnsDatabaseError(t *testing.T) {
+	t.Parallel()
 	db := newUnconnectedDB(t, &gorm.Config{TranslateError: true})
 	// persistence.New 会在库上做一次探测，这里直接建仓储，句柄保持未连接。
 	runs, err := executionrepo.New(db, executionrepo.Config{})
@@ -60,6 +61,7 @@ func TestListAllReturnsDatabaseError(t *testing.T) {
 }
 
 func TestRunPersistsWorkflowConfigVersion(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	run := &execution.Run{
@@ -83,6 +85,7 @@ func TestRunPersistsWorkflowConfigVersion(t *testing.T) {
 }
 
 func TestWorkflowConfigPersistsAcrossStoreInstances(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	store, err := New(db, Config{})
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 
 // 同一个 Future 的多次 Get（包括 Selector 回调里的）返回同一个 error，== 成立，与 Go 相同。
 func TestFutureErrorIdentity(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 
 import (

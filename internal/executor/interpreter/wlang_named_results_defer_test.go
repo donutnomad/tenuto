@@ -114,6 +114,7 @@ func W(ctx workflow.Context, in OrderInput) (out OrderOutput, err error) {
 //     包装写不回去；
 //   - defer 里的 Refund 跨 WFT 恢复后，命名结果不再被重新解析 → out 的写回丢失。
 func TestWLangNamedResultsExplicitReturnCompensationFailure(t *testing.T) {
+	t.Parallel()
 	result := generateDeferProgram(t, wlangNamedResultsExplicitReturnSrc)
 	nodes := result.Workflow
 
@@ -216,6 +217,7 @@ func W(ctx workflow.Context, in OrderInput) (out OrderOutput, err error) {
 //   - 裸 return 不是「return null」——它解析的是函数边界的命名结果；
 //   - 命名结果的解析发生在 defer drain 之后，且 Refund 的补偿跨了一个 WFT 仍可见。
 func TestWLangNamedResultsBareReturnOutputAfterDefer(t *testing.T) {
+	t.Parallel()
 	result := generateDeferProgram(t, wlangNamedResultsBareReturnSrc)
 	nodes := result.Workflow
 

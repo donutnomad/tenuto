@@ -18,6 +18,7 @@ import (
 // Workflow 代码的运行时 panic（越界、nil 指针取字段、非 comma-ok 类型断言失败，含赋给 `_` 的表达式）按 Temporal 缺省的 BlockWorkflow 处理：Workflow Task 以 workflow_panic 失败，
 // Run 保持 Running 并显示为 Blocked，不写 WorkflowFailed。
 func TestWorkflowCodePanicBlocksRun(t *testing.T) {
+	t.Parallel()
 	for name, statement := range map[string]string{
 		"used value":            "x := items[n]\n\t_ = x",
 		"discarded":             "_ = items[n]",

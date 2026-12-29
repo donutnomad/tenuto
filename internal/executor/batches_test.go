@@ -8,6 +8,7 @@ import (
 )
 
 func TestSplitBatchesKeepsInterleavedCommandsWithDecision(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		{ID: 1, WorkflowStarted: &history.WorkflowStartedEvent{}},
 		{ID: 2, WorkflowTaskCompleted: &history.WorkflowTaskCompletedEvent{}},
@@ -22,6 +23,7 @@ func TestSplitBatchesKeepsInterleavedCommandsWithDecision(t *testing.T) {
 }
 
 func TestIsCommandEventSeparatesDecisionAndExternalSearchAttributes(t *testing.T) {
+	t.Parallel()
 	decision := history.NewSearchAttributesUpsertedEvent(map[string]any{history.ChangeVersionSearchAttribute: `["change-a-1"]`})
 	if !IsCommandEvent(decision) {
 		t.Fatal("GetVersion search attribute upsert must belong to the workflow task's command events")
@@ -34,6 +36,7 @@ func TestIsCommandEventSeparatesDecisionAndExternalSearchAttributes(t *testing.T
 
 // Workflow Task 进行期间到达的事实（ID 大于 SeenThroughEventID）排在 WorkflowTaskCompleted 之前，归入下一批。
 func TestSplitBatchesMovesUnseenFactsToNextBatch(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		{ID: 1, WorkflowStarted: &history.WorkflowStartedEvent{}},
 		{ID: 2, WorkflowTaskScheduled: &history.WorkflowTaskScheduledEvent{}},

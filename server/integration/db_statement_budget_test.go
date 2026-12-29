@@ -240,6 +240,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestStatementBudgetPerWorkflow(t *testing.T) {
+	t.Parallel()
 	counter := newStatementCounter()
 	h := newTaskQHarness(t, map[string]int{"workflow-tasks": 4, "activity-tasks": 4})
 	defer h.close()

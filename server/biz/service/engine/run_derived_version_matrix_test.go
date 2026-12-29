@@ -158,6 +158,7 @@ func completeActivityForRun(t *testing.T, server *engine.Server, queue dispatch.
 // 真实边界 Reset（ResetEventID）：新建 Run 引用旧 current（A），frok 复用边界前 history；
 // 首个 WFT 边界 AutoUpgrade 选 latest B / Pinned 保持 A。
 func TestBoundaryResetReusesPrefixUnderLatestContent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		policy    string
 		wantAfter string
@@ -332,6 +333,7 @@ func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
 // 目标 worker 的候选内容冲突：AutoUpgrade 选版期发现候选契约/能力不满足当前 Run 的 target 时，
 // 暂停并写 ConfigError；保留原 target；人工修复（登记兼容 worker）后同一 WFT 重试恢复。
 func TestAutoUpgradeTargetConflictThenManualRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	controlled := newControlledReplayServer(t)
 	controlled.StartWorker(t)

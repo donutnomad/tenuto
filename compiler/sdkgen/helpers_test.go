@@ -106,6 +106,7 @@ func generateHelperWorkflow(t *testing.T, src string) *program.WorkflowConfig {
 }
 
 func TestHelpersAndStdlibRunInInterpreter(t *testing.T) {
+	t.Parallel()
 	wf := generateHelperWorkflow(t, helperWorkflowSrc)
 	events := []historypkg.Event{historypkg.NewWorkflowStartedEvent(map[string]any{"qty": "3"}, "", "", "helper-flow", "", 0)}
 	add := func(event historypkg.Event) {
@@ -155,6 +156,7 @@ func TestHelpersAndStdlibRunInInterpreter(t *testing.T) {
 
 // strconv.Atoi 的错误经 helper 用 %w 包装后作为 Workflow 的失败返回，文本与 Go 相同。
 func TestHelperErrorFailsWorkflowWithGoErrorText(t *testing.T) {
+	t.Parallel()
 	wf := generateHelperWorkflow(t, helperWorkflowSrc)
 	events := []historypkg.Event{historypkg.NewWorkflowStartedEvent(map[string]any{"qty": "x"}, "", "", "helper-flow", "", 0)}
 	events[0].ID = 1
@@ -172,6 +174,7 @@ func TestHelperErrorFailsWorkflowWithGoErrorText(t *testing.T) {
 
 // helper 的函数体在产物里：只改 helper 也改变 Workflow 的内容版本。
 func TestHelperChangeChangesContentVersion(t *testing.T) {
+	t.Parallel()
 	before, err := program.WorkflowConfigVersion(generateHelperWorkflow(t, helperWorkflowSrc))
 	if err != nil {
 		t.Fatal(err)
@@ -195,6 +198,7 @@ func TestHelperChangeChangesContentVersion(t *testing.T) {
 
 // helper 分布在包的三个文件里，带 ctx 的 helper 经生成的桥调度 Activity。
 func TestCrossFileHelpersScheduleThroughBridge(t *testing.T) {
+	t.Parallel()
 	result := generateFixture(t, "helpers")
 	ref, ok := result.Workflow.Activities["helpers.Charge"]
 	if !ok || ref.Type != "payments.charge" || ref.TaskQueue != "payments" {
@@ -240,6 +244,7 @@ func TestCrossFileHelpersScheduleThroughBridge(t *testing.T) {
 
 // 包内其他文件里的 helper 出错时，诊断指向那个文件的行号。
 func TestCrossFileHelperDiagnosticNamesItsFile(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "helpers")
 	steps := dir + "/steps.go"
 	source, err := os.ReadFile(steps)
@@ -262,6 +267,7 @@ func TestCrossFileHelperDiagnosticNamesItsFile(t *testing.T) {
 }
 
 func TestHelperRejections(t *testing.T) {
+	t.Parallel()
 	const header = `package flows
 
 import (

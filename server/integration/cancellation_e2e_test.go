@@ -169,6 +169,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // (a)(b) 取消请求交给 Workflow 代码：清理 Activity 在 disconnected context 上运行完成，返回值决定终态。
 func TestCancelE2E_CleanupThenReturn(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		result string
 		status historypkg.Status
@@ -196,6 +197,7 @@ func TestCancelE2E_CleanupThenReturn(t *testing.T) {
 
 // (c) 不理会取消：Activity 在 disconnected context 上，取消请求不影响它，Workflow 完成。
 func TestCancelE2E_IgnoredCancellationCompletes(t *testing.T) {
+	t.Parallel()
 	h := newCancelE2E(t)
 	h.register("ignore-flow", `package flows
 
@@ -231,6 +233,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // (d) WithCancel 作用域取消两个并行 Activity 中的一个：另一个完成后取消作用域，Workflow 完成。
 func TestCancelE2E_ScopeCancelsOneOfTwoActivities(t *testing.T) {
+	t.Parallel()
 	h := newCancelE2E(t)
 	h.register("scope-flow", `package flows
 
@@ -267,6 +270,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // (f) 心跳的 Activity：WaitForCancellation=true 时 Workflow 在 ActivityCancelled（带 details）之后结束；
 // false 时取消请求一发出就结束，Activity 的确认晚于 Run 关闭、不再记录。
 func TestCancelE2E_WaitForCancellation(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 
 import (
@@ -314,6 +318,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // (g) 尚未开始的 Activity 由 Server 立即取消：Worker 只有一个 Activity 槽位，第二个 Activity 排在队列里；
 // 取消时它与请求同事务以 ActivityCancelled 结束，从未开始执行。
 func TestCancelE2E_NotStartedActivityCancelledByServer(t *testing.T) {
+	t.Parallel()
 	h := newCancelE2EWithSlots(t, 1)
 	h.register("queued-flow", `package flows
 
@@ -358,6 +363,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // (h) 子 Workflow 的取消传播：父 Workflow 被取消 → 子 Workflow 收到取消请求并以 Cancelled 结束。
 // WaitForCancellation=true 时父 Run 等子 Workflow 结束；false 时父 Run 先关闭，之后父关闭策略处理子 Run。
 func TestCancelE2E_ChildCancellation(t *testing.T) {
+	t.Parallel()
 	const childSrc = `package flows
 
 import (

@@ -122,6 +122,7 @@ func started(input map[string]any) []historypkg.Event {
 }
 
 func TestMultipleWorkflowsInOnePackage(t *testing.T) {
+	t.Parallel()
 	dir := writeMultiPackage(t, map[string]string{
 		"z_create.go": multiHeader + multiFirst,
 		"a_update.go": multiSecondHeader + multiSecond,
@@ -154,6 +155,7 @@ func TestMultipleWorkflowsInOnePackage(t *testing.T) {
 }
 
 func TestContentVersionFollowsOwnCode(t *testing.T) {
+	t.Parallel()
 	// 同一个文件里加入另一条 Workflow 时，文件的 import 随之增加。
 	sameFile := multiSecondHeader + multiFirst + multiSecond
 	for name, second := range map[string]map[string]string{
@@ -185,6 +187,7 @@ func TestContentVersionFollowsOwnCode(t *testing.T) {
 }
 
 func TestParentAndChildInOnePackage(t *testing.T) {
+	t.Parallel()
 	dir := writeMultiPackage(t, map[string]string{
 		"workflow.go": multiHeader + multiFirst + `
 // @Workflow(type="multi.parent")
@@ -237,6 +240,7 @@ func Caller(ctx workflow.Context, in multi.In) (multi.Out, error) {
 }
 
 func TestWorkflowSelfCallIsRecursion(t *testing.T) {
+	t.Parallel()
 	dir := writeMultiPackage(t, map[string]string{"workflow.go": multiHeader + `
 // @Workflow(type="multi.self")
 func Self(ctx workflow.Context, in map[string]any) (map[string]any, error) {
@@ -261,6 +265,7 @@ func down(ctx workflow.Context, in map[string]any, n int) (map[string]any, error
 }
 
 func TestMultipleWorkflowRejections(t *testing.T) {
+	t.Parallel()
 	const two = `
 // @Workflow(type="%s")
 func First(ctx workflow.Context, in map[string]any) (map[string]any, error) {

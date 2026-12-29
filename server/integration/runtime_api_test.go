@@ -22,6 +22,7 @@ import (
 )
 
 func TestAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const namespace = "runtime-http"
 	mgr := memory.NewExecutionManager()
@@ -111,6 +112,7 @@ func TestAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) {
 }
 
 func TestAppWorkerReportsActivityFailureThroughRuntimeHTTPAPI(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)

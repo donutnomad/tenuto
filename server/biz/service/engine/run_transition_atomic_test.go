@@ -107,6 +107,7 @@ func runEvents(t *testing.T, mgr execution.ExecutionManager, runID string) []his
 // 终态命令的事件与 Run 的终态在 Workflow Task 完成的同一事务里：写 Run 失败时 History 也不变，
 // WFT 保持 open，同一个完成重试后两者一起提交。
 func TestTerminalCommandCommitsEventWithRunStatus(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name    string
 		command history.Command
@@ -159,6 +160,7 @@ func TestTerminalCommandCommitsEventWithRunStatus(t *testing.T) {
 // WorkflowContinuedAsNew、旧 Run 的 ContinuedAsNew 状态与接续 Run 在 WFT 完成的同一事务：写旧 Run 失败时三者都不存在，
 // 旧 Run 保持 Running、WFT 保持 open，同一次完成重做后一起生效。
 func TestContinueAsNewClosesOldRunWithContinuedRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newTxFaultManager()
 	server, _ := newAtomicTestServer(t, mgr, &program.WorkflowConfig{Type: "can-atomic", Program: programtest.Noop()})
@@ -205,6 +207,7 @@ func TestContinueAsNewClosesOldRunWithContinuedRun(t *testing.T) {
 // 子 Run 与父侧子关联的 Started 状态在同一事务：写父侧状态失败时子 Run 不存在、关联保持 Initiated，
 // 父 Run 的补偿扫描据此重建子 Run。
 func TestChildRunCommitsWithParentStartedState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newTxFaultManager()
 	server, _ := newAtomicTestServer(t, mgr, &program.WorkflowConfig{Type: "child-atomic-parent", Program: programtest.Noop()}, &program.WorkflowConfig{Type: "child-atomic-child", Program: programtest.Noop()})
@@ -248,6 +251,7 @@ func TestChildRunCommitsWithParentStartedState(t *testing.T) {
 
 // set-policy 的策略写入与恢复时关闭的 Workflow Task 在同一事务：关闭失败时 Run 仍暂停、策略不变。
 func TestSetRunPolicyCommitsPolicyWithResumeClose(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newTxFaultManager()
 	server, _ := newAtomicTestServer(t, mgr, &program.WorkflowConfig{Type: "policy-atomic", Program: programtest.Noop()})
@@ -317,6 +321,7 @@ func seedUpgradeAttempt(t *testing.T, mgr execution.ExecutionManager, runID stri
 // WorkflowTaskFailed 与 AutoUpgrade 诊断在同一事务：任一步失败时两者都不写入，WFT 保持 open，
 // 由 Worker 再次上报或 Server 的 start-to-close 超时关闭；之后的失败照常写入两者。
 func TestWorkflowTaskFailureCommitsWithUpgradeDiagnostic(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name  string
 		fault func(execution.ExecutionTx) execution.ExecutionTx
@@ -358,6 +363,7 @@ func TestWorkflowTaskFailureCommitsWithUpgradeDiagnostic(t *testing.T) {
 
 // 执行截止时间与 Run 截止时间随新 Run 一起写入，不在启动之后另写一次。
 func TestStartWritesRunDeadlinesWithRun(t *testing.T) {
+	t.Parallel()
 	mgr := newTxFaultManager()
 	server, clk := newAtomicTestServer(t, mgr, &program.WorkflowConfig{Type: "deadline-atomic", ExecutionTimeout: "1h", RunTimeout: "10m", Program: programtest.Noop()})
 	// 启动之后不允许再写 Run：截止时间必须已经在建 Run 的事务里。

@@ -17,6 +17,7 @@ import (
 // Happy Path: StartWorkflowForCron 通过真 Server 创建的 run，
 // 断言 Initiator/Attempt/FirstRunID/SearchAttributes 符合预期（安全网）。
 func TestCronRun_InitiatorAttemptFirstRunIDSearchAttributes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -70,6 +71,7 @@ func waitRetryRun(t *testing.T, mgr execution.ExecutionManager, workflowID, oldR
 // 照 Temporal retry.go 的 startAttr.SearchAttributes：retry 新 run 只继承旧 run 启动时的搜索属性，
 // 运行期写入的业务键与 GetVersion 版本都不带。
 func TestRetryRun_InheritsStartSearchAttributesOnly(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()
@@ -115,6 +117,7 @@ func TestRetryRun_InheritsStartSearchAttributesOnly(t *testing.T) {
 
 // Happy Path: 旧 History 的启动事件没有记录搜索属性时，retry 新 run 继承旧 run 当前的 SearchAttributes。
 func TestRetryRun_SearchAttributesInherited(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()
@@ -165,6 +168,7 @@ func TestRetryRun_SearchAttributesInherited(t *testing.T) {
 
 // Happy Path: retry 新 run 的 ContinuedRunID 指向旧 run（安全网）。
 func TestRetryRun_ContinuedRunIDSet(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()

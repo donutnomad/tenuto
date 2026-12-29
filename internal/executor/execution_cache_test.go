@@ -13,6 +13,7 @@ func (s *sizedTestSession) Close() error         { return nil }
 
 // Happy Path：session 在租约期间增长，Release 后缓存总量与逐出核算使用新估算值。
 func TestExecutionCacheReleaseRefreshesEstimatedSize(t *testing.T) {
+	t.Parallel()
 	cache, err := NewExecutionCache(ExecutionCacheConfig{MaxEntries: 4, MaxEstimatedBytes: 100, IdleTTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 // 用它构造 JSON 值。本用例在插值连接上写入并读回每一个 JSON 列，并核对：库里的 JSON 列正好是这里覆盖的这些（新增
 // JSON 列时这里失败，提醒把它的 PO 字段绑定成字符串）；整个过程没有一条语句走服务端预处理。
 func TestJSONColumnsUnderClientSideInterpolation(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	sqlDB, err := db.DB()
 	if err != nil {

@@ -50,6 +50,7 @@ func Probe(_ any, in Node) (Keeper, error) {
 // 递归、互相递归与具名 slice 类型的 wire 指纹：Workflow 侧从描述符算，Worker 侧从 Go 类型算，两侧一致，
 // Activity 契约对照才能通过。
 func TestWireFingerprintOfRecursiveTypesMatchesDescriptors(t *testing.T) {
+	t.Parallel()
 	translated, err := go2wlang.TranslateFileDetailed([]byte(wireProbe), go2wlang.Options{FuncName: "Probe"})
 	if err != nil {
 		t.Fatal(err)

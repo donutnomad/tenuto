@@ -26,6 +26,7 @@ import (
 // Activity ScheduleToStart 超时各只生效一次；同时到达的 Signal 全部落库，没有事务因死锁或锁序违例失败（测试二进制里
 // 锁序违例让事务失败，Signal 会返回错误）。
 func TestDueScanTriggersRaceBusinessTransactions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	openStores := newReopenableWorkflowStores(t)
 	stores := openStores()
@@ -117,6 +118,7 @@ func TestDueScanTriggersRaceBusinessTransactions(t *testing.T) {
 // 已 started 的 WFT 的 start-to-close 超时由两个 Server 的扫描反复触发，同时 Signal 不断到达（进 Run 的缓冲区）：超时
 // 只记一次、同事务调度下一个 WFT，缓冲的 Signal 全部写入 History，没有事务失败。
 func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var stores, secondStores assembly.Stores
 	var db *gorm.DB
@@ -237,6 +239,7 @@ func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
 // 每轮先把会话绑定给 owner，回落与领取先到先得。没有事务因死锁或锁序违例失败（测试二进制里锁序违例让事务失败），
 // 每个 WFT 只 started 一次，Signal 全部落库。
 func TestStickyFallbackRacesWorkflowTaskCompletionAndSignals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	openStores := newReopenableWorkflowStores(t)
 	stores, secondStores := openStores(), openStores()

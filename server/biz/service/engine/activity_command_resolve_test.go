@@ -30,6 +30,7 @@ func newResolveActivityFixture(t testing.TB) (*Server, *runReadCounter, string) 
 
 // 解析一个 ScheduleActivity 命令只读一次 Run：Namespace、目标 Worker 与配置引用取自同一次读取，路由结果不变。
 func TestResolveActivityCommandReadsRunOnce(t *testing.T) {
+	t.Parallel()
 	server, mgr, runID := newResolveActivityFixture(t)
 	mgr.gets.Store(0)
 	cmd, err := server.resolveActivityCommand(runID, "", scheduleChargeCommand()[0])

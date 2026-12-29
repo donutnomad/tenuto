@@ -10,6 +10,7 @@ import (
 // set-policy 只在 Run 确实从 ConfigError 暂停中恢复时重写 open WFT 的投递意图（暂停时删掉了它）。没有暂停的 Run 改策略时，
 // open、未领取的 WFT 的投递意图已经在、已经投递过，不再改写也不再多投一份；暂停的 Run 恢复时照常写回并投递。
 func TestSetRunPolicyRewritesWorkflowTaskIntentOnlyWhenResuming(t *testing.T) {
+	t.Parallel()
 	srv, mgr, workflowTasks, _ := newLostDeliveryServer(t)
 	runID := startLostDeliveryRun(t, srv, "wf-set-policy-not-paused")
 	if _, ok := takeQueued(workflowTasks); !ok {
@@ -66,6 +67,7 @@ func TestSetRunPolicyRewritesWorkflowTaskIntentOnlyWhenResuming(t *testing.T) {
 // 没有暂停、也没有 open WFT 的 Run 执行 set-policy 时立即调度一个新的 WFT，新策略在它上面重新选版；WFT 失败退避中的
 // Run 同样立即调度，不等退避到期（docs/qa.md 的 set-policy 行为）。
 func TestSetRunPolicySchedulesWorkflowTaskWithoutOpenOne(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		close func(t *testing.T, srv *Server, runID string, open int64)

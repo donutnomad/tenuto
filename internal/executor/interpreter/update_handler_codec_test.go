@@ -10,6 +10,7 @@ import (
 )
 
 func TestUpdateHandlerPayloadCodecRoundTripsRecord(t *testing.T) {
+	t.Parallel()
 	descriptor := wltypes.TypeDescriptor{
 		ID: "example.CreateResult", LanguageName: "example.CreateResult", Kind: wltypes.TypeKindRecord,
 		Fields: []wltypes.FieldDescriptor{
@@ -65,6 +66,7 @@ func TestUpdateHandlerPayloadCodecRoundTripsRecord(t *testing.T) {
 }
 
 func TestDecodeUpdateHandlerArgumentsEnforcesArity(t *testing.T) {
+	t.Parallel()
 	reg := wlregistry.New()
 	arg, err := protocol.NewJSONPayload("rec-1")
 	if err != nil {
@@ -77,6 +79,7 @@ func TestDecodeUpdateHandlerArgumentsEnforcesArity(t *testing.T) {
 }
 
 func TestUpdateHandlerPayloadCodecSupportsCollections(t *testing.T) {
+	t.Parallel()
 	reg := wlregistry.New()
 	bindUpdateCodecCollectionDescriptors(t, reg)
 	payload := protocol.Payload{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(`[1,2,18446744073709551615]`)}
@@ -107,6 +110,7 @@ func TestUpdateHandlerPayloadCodecSupportsCollections(t *testing.T) {
 }
 
 func TestUpdateHandlerPayloadCodecUsesRegistryDescriptorSemantics(t *testing.T) {
+	t.Parallel()
 	reg := wlregistry.New()
 	bindUpdateCodecCollectionDescriptors(t, reg)
 

@@ -94,6 +94,7 @@ func renamedOrderID(languageName string) program.WLangTypeDescriptor {
 }
 
 func TestAutoUpgradeRefusesPayloadsTheCandidateCannotRead(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		typeName string
 		position string
@@ -141,6 +142,7 @@ func TestAutoUpgradeRefusesPayloadsTheCandidateCannotRead(t *testing.T) {
 
 // 名字取自输入字段的 Signal 无法确定位置：它的类型改了字段名时，History 里有任何 Signal 就不换版并暂停。
 func TestAutoUpgradeRefusesUnresolvedSignalSiteChanges(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	v1 := registerPayloadFlow(t, server, programtest.PayloadTypes("example.com/v1/order"))
 	signaled := []history.Event{payloadHistory()[0], {WorkflowSignaled: &history.WorkflowSignaledEvent{Name: "o-1", Input: map[string]any{"order_id": "o-1"}}}}
@@ -169,6 +171,7 @@ func TestAutoUpgradeRefusesUnresolvedSignalSiteChanges(t *testing.T) {
 }
 
 func TestAutoUpgradePayloadCheckLooksOnlyAtRecordedPayloads(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	v1 := registerPayloadFlow(t, server, programtest.PayloadTypes("example.com/v1/order"))
 	// 只有 Workflow 输入：approve Signal 的类型改了，但 History 里没有这个 Signal。
@@ -193,6 +196,7 @@ func TestAutoUpgradePayloadCheckLooksOnlyAtRecordedPayloads(t *testing.T) {
 }
 
 func TestPayloadConflictRecoversBySetPolicy(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	v1 := registerPayloadFlow(t, server, programtest.PayloadTypes("example.com/v1/order"))
 	run := startPayloadRun(t, server, v1, payloadHistory()...)

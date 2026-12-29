@@ -30,6 +30,7 @@ func (f *hookCronFirer) StartWorkflowForCron(ctx context.Context, namespace, wor
 
 // SKIP 的手动触发与到期触发都通过了检查时，启动事务里的比较让只有一方创建 Run：另一方的 Run 整个回滚。
 func TestScheduleSkipStartsOneRunWhenTriggerRacesFire(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

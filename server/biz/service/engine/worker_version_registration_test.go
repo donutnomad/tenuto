@@ -13,6 +13,7 @@ import (
 )
 
 func TestActivityWorkerRegistersVersionOnStart(t *testing.T) {
+	t.Parallel()
 	versionAPI := newActivityWorkerVersionRegistrySpy()
 	activities := wfsdk.NewRegistry()
 	activities.Register("custodian.Capture", func(ctx context.Context, input map[string]any) (map[string]any, error) {
@@ -48,6 +49,7 @@ func TestActivityWorkerRegistersVersionOnStart(t *testing.T) {
 }
 
 func TestActivityWorkerHeartbeatsRegisteredVersion(t *testing.T) {
+	t.Parallel()
 	versionAPI := newActivityWorkerVersionRegistrySpy()
 	activities := wfsdk.NewRegistry()
 	activities.Register("custodian.Capture", func(ctx context.Context, input map[string]any) (map[string]any, error) {
@@ -74,6 +76,7 @@ func TestActivityWorkerHeartbeatsRegisteredVersion(t *testing.T) {
 }
 
 func TestActivityWorkerWaitReadyReturnsAfterRegistrationRetry(t *testing.T) {
+	t.Parallel()
 	versionAPI := newActivityWorkerVersionRegistrySpy()
 	versionAPI.registerErrors <- errors.New("Tenuto Server unavailable")
 	versionAPI.registerErrors <- nil

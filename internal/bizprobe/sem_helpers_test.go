@@ -3,10 +3,12 @@ package bizprobe
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
@@ -27,8 +29,9 @@ type generated struct {
 	err    error
 }
 
-// genCache 按 Workflow 函数名（与语义级别）缓存生成结果：同一个函数的多组输入与 golden 共用一份程序。
-var genCache = map[string]generated{}
+// genCache 按 Workflow 函数名（与语义级别）缓存生成结果：同一个函数的多组输入与 golden 共用一份程序，并行的用例也只生成
+// 一次。值是 func() generated。
+var genCache sync.Map
 
 // generate 生成本包里名为 name 的 Workflow 函数的 Program（wflang/v1）。
 func generate(t *testing.T, name string) (sdkgen.Result, error) {
@@ -39,13 +42,15 @@ func generate(t *testing.T, name string) (sdkgen.Result, error) {
 // generateLang 按语义级别 lang 生成（空串等于 wflang/v1）。
 func generateLang(t *testing.T, name, lang string) (sdkgen.Result, error) {
 	t.Helper()
-	cacheKey := name + "@" + lang
-	if cached, ok := genCache[cacheKey]; ok {
-		return cached.result, cached.err
-	}
+	once, _ := genCache.LoadOrStore(name+"@"+lang, sync.OnceValue(func() generated { return generateSource(name, lang) }))
+	cached := once.(func() generated)()
+	return cached.result, cached.err
+}
+
+func generateSource(name, lang string) generated {
 	dir, err := filepath.Abs(".")
 	if err != nil {
-		t.Fatal(err)
+		return generated{err: err}
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 	for _, file := range files {
@@ -54,7 +59,7 @@ func generateLang(t *testing.T, name, lang string) (sdkgen.Result, error) {
 		}
 		src, err := os.ReadFile(file)
 		if err != nil {
-			t.Fatal(err)
+			return generated{err: err}
 		}
 		if !strings.Contains(string(src), "\nfunc "+name+"(") {
 			continue
@@ -66,11 +71,9 @@ func generateLang(t *testing.T, name, lang string) (sdkgen.Result, error) {
 			opts.Dir, opts.Filename = dir, file
 		}
 		result, err := sdkgen.GenerateFromSource(src, opts)
-		genCache[cacheKey] = generated{result: result, err: err}
-		return result, err
+		return generated{result: result, err: err}
 	}
-	t.Fatalf("no func %s in %s", name, dir)
-	return sdkgen.Result{}, nil
+	return generated{err: fmt.Errorf("no func %s in %s", name, dir)}
 }
 
 func mustGenerate(t *testing.T, name string) sdkgen.Result {

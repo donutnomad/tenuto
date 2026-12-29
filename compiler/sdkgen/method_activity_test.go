@@ -106,6 +106,7 @@ func methodFiles(service, flow string) map[string]string {
 }
 
 func TestMethodActivities(t *testing.T) {
+	t.Parallel()
 	executeSharedResult(t, methodFiles(methodService, methodFlow), func(t *testing.T, dir string, result sdkgen.PackageResult) {
 		checkMethodRefs(t, result, map[string]string{"svc.pointer": "q", "svc.value": "", "svc.hidden": "q", "flows.local": "q"})
 		for _, bridge := range result.Bridges {
@@ -132,6 +133,7 @@ func checkMethodRefs(t *testing.T, result sdkgen.PackageResult, queues map[strin
 
 // 直接写 type 的 ExecuteActivity 与桥一样带上注解的队列和契约；几个 Activity 可以先发起再等待。
 func TestMethodActivityByType(t *testing.T) {
+	t.Parallel()
 	files := methodFiles(methodService+`
 const HiddenType = "svc.hidden"
 `, `
@@ -187,6 +189,7 @@ func (*Store) Save(_ context.Context, in svc.In) (svc.Out, error) { return svc.O
 
 // 两个包的方法声明同一个 type 时，桥与直接写的 type 都只认被桥调用的那一个。
 func TestMethodActivityTypeInTwoPackages(t *testing.T) {
+	t.Parallel()
 	files := methodFiles(methodService, `
 // @Workflow(type="t.flow")
 func Flow(ctx workflow.Context, in map[string]any) (map[string]any, error) {
@@ -209,6 +212,7 @@ func Flow(ctx workflow.Context, in map[string]any) (map[string]any, error) {
 
 // 生成的登记函数由真实 Go 程序调用：每个 type 执行到传入实例的方法，RegisterActivities 只登记普通函数。
 func TestRegisterMethodActivitiesRunsOnInstance(t *testing.T) {
+	t.Parallel()
 	dir := sharedFixture(t, methodFiles(methodService, methodFlow))
 	if _, err := generateShared(t, dir, ""); err != nil {
 		t.Fatal(err)
@@ -282,6 +286,7 @@ func main() {
 
 // 程序里只有 type：方法与结构体改名不改变 Workflow 程序。
 func TestRenamedMethodKeepsProgram(t *testing.T) {
+	t.Parallel()
 	dir := sharedFixture(t, methodFiles(methodService, methodFlow))
 	moduleRoot, modulePath := moduleRootAndPath(t)
 	importBase := modulePath + "/" + filepath.ToSlash(mustRel(t, moduleRoot, dir))
@@ -313,6 +318,7 @@ func TestRenamedMethodKeepsProgram(t *testing.T) {
 }
 
 func TestMethodActivityMisuse(t *testing.T) {
+	t.Parallel()
 	use := func(body string) string {
 		return methodFlow[:strings.Index(methodFlow, "\ta, err :=")] + body + "\n}\n"
 	}

@@ -22,6 +22,7 @@ func appendAt(t *testing.T, store *Store, runID, treeID, branchID string, ev his
 // 属于某棵 tree 的 run 归主路径管，兜底扫描一律不碰 —— 否则会绕过整树终态校验，
 // 在 reset 场景下删掉仍被引用的历史。
 func TestScavengeSkipsRunBelongingToTree(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	old := time.Now().Add(-30 * 24 * time.Hour)
@@ -45,6 +46,7 @@ func TestScavengeSkipsRunBelongingToTree(t *testing.T) {
 // 整树删除是分步的（Step 2 删 run、Step 3 删 events），中途崩溃就停在这个中间态；
 // DeleteBranch 的事件删除也移到了事务外。方案把它列为"可接受的残留"，前提是有兜底能清。
 func TestScavengeReclaimsOrphanEvents(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	old := time.Now().Add(-30 * 24 * time.Hour)
@@ -75,6 +77,7 @@ func TestScavengeReclaimsOrphanEvents(t *testing.T) {
 // 孤儿事件同样受 min_age 保护：run 行与它的首条事件由不同事务写入，读到事件却读不到
 // run 行可能只是"run 还没提交可见"。min_age 把这个窗口整个排除掉。
 func TestScavengeSkipsRecentOrphanEvents(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	newRetentionRun(t, store, "run-new-orphan", "wf-new-orphan", "tree-new-orphan", "root")
@@ -98,6 +101,7 @@ func TestScavengeSkipsRecentOrphanEvents(t *testing.T) {
 // 僵尸 history_tree 行：树上一条事件都不剩，但 tree row 还在。它会**继续参与引用计数**
 // （DeleteBranch 把仍在表里的 branch 当作活引用），不清掉会让后续删除永远删不干净。
 func TestScavengeReclaimsOrphanTreeRows(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	// 直接造一行没有任何事件的 tree row。
@@ -129,6 +133,7 @@ func TestScavengeReclaimsOrphanTreeRows(t *testing.T) {
 // 有事件的 tree row 必须留下 —— 否则会把活树的引用信息删掉，正是第一步修复的
 // 那类潜伏型数据丢失。
 func TestScavengeKeepsTreeRowsWithEvents(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	newBranchTestRun(t, store, "run-live", "tree-live", "root", 3)
@@ -154,6 +159,7 @@ func TestScavengeKeepsTreeRowsWithEvents(t *testing.T) {
 
 // 幂等 + 可重复跑：连跑两轮，第二轮什么都不该再清，也不该报错。
 func TestScavengeIsIdempotent(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	old := time.Now().Add(-30 * 24 * time.Hour)
@@ -186,6 +192,7 @@ func TestScavengeIsIdempotent(t *testing.T) {
 //
 // 用僵尸 tree row 这条路径来验：它天然有互不冲突的主键。
 func TestScavengeRespectsBatchLimit(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 
 	treeIDs := []string{"z1", "z2", "z3", "z4", "z5"}

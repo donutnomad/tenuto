@@ -12,6 +12,7 @@ import (
 // 子工作流失败经 engine 传播到父历史时保留完整结构化载荷：父 run 的 future 与
 // 冷恢复都从这一份事件读，不是只拿到 message。
 func TestChildFailPropagatesStructuredFailure(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-structured")
 
@@ -69,6 +70,7 @@ func TestChildFailPropagatesStructuredFailure(t *testing.T) {
 // 旧 message-only 失败（超时/普通 error）：父历史仍是 message-only Failure（Type 空 = untyped），
 // 不因为新增结构化通道而变成 typed。
 func TestChildFailPropagatesMessageOnlyFailure(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-message-only")
 
@@ -102,6 +104,7 @@ func TestChildFailPropagatesMessageOnlyFailure(t *testing.T) {
 
 // 冷恢复：父 run 从历史补发子终态时同样带结构化载荷。
 func TestChildCloseRecoveryKeepsStructuredFailure(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-recovery")
 

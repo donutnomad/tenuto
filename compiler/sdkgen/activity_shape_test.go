@@ -11,6 +11,7 @@ import (
 
 // 第 7 项：Activity 的输入与输出在线上是 JSON object，标量、切片、命名的非 struct 类型在生成期报错。
 func TestScanRejectsNonObjectActivityIO(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		signature string
 		want      string
@@ -67,6 +68,7 @@ var _ = context.Background
 
 // struct 与 map[string]any 的输入输出照常接受。
 func TestScanAcceptsObjectActivityIO(t *testing.T) {
+	t.Parallel()
 	dir, err := os.MkdirTemp("testdata", "tmp-shape-")
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestMatchReplayWithHistoryPreservesTypedFailure(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{{Type: history.CmdScheduleActivity, ActivityID: "first", ActivityType: "work.v2"}}
 	history := []history.Event{{ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "first", ActivityType: "work.v1"}}}
 	err := MatchReplayWithHistory(commands, history)
@@ -19,6 +20,7 @@ func TestMatchReplayWithHistoryPreservesTypedFailure(t *testing.T) {
 }
 
 func TestMatchReplayWithHistoryComparesCanonicalUpdatePayload(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{{
 		Type: history.CmdCompleteWorkflowUpdate, Name: "save", UpdateID: "u1",
 		UpdateOutcome: &protocol.UpdateOutcome{Success: &protocol.Payload{

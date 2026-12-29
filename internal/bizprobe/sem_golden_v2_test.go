@@ -34,7 +34,17 @@ func goldenProgramV2(t *testing.T, name string) (encoded []byte, version, ext st
 }
 
 func TestProgramGoldenV2(t *testing.T) {
+	t.Parallel()
 	names := corpusWorkflows(t)
+	// 先并行生成进 genCache，下面按顺序核对。
+	t.Run("generate", func(t *testing.T) {
+		for _, name := range names {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				_, _ = generateLang(t, name, v2Lang)
+			})
+		}
+	})
 	var versions bytes.Buffer
 	known := map[string]bool{"versions.txt": true}
 	for _, name := range names {

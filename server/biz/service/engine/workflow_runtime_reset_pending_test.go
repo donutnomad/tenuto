@@ -70,6 +70,7 @@ func requireOldAttemptRejected(t *testing.T, server *Server, mgr execution.Execu
 }
 
 func TestResetRedispatchesUnstartedActivity(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "reset-pending-unstarted", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "charge", ActivityType: "slow",
@@ -119,6 +120,7 @@ func TestResetRedispatchesUnstartedActivity(t *testing.T) {
 }
 
 func TestResetUnstartedActivityScheduleToCloseRestartsAtReset(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "reset-pending-s2c", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "charge", ActivityType: "slow",
@@ -136,6 +138,7 @@ func TestResetUnstartedActivityScheduleToCloseRestartsAtReset(t *testing.T) {
 }
 
 func TestResetFailsStartedActivity(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, _ := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "reset-pending-started", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "charge", ActivityType: "slow",
@@ -188,6 +191,7 @@ func TestResetFailsStartedActivity(t *testing.T) {
 }
 
 func TestResetKeepsTimerDeadlines(t *testing.T) {
+	t.Parallel()
 	server, mgr, _, clk := newTimeoutServer(t)
 	start := clk.Now()
 	runID, wftID := startTimedActivityRun(t, server, mgr, "reset-pending-timer")
@@ -253,6 +257,7 @@ func closeOpenWorkflowTask(t *testing.T, server *Server, runID string) {
 // Regression: reset 的 reset，分叉点早于上一次分叉。Activity 在 A 里、B 的分叉点之前就已完成，B 上没有它的 state 行；
 // 把 B 分叉到 Activity 完成之前时，它按 History（ActivityScheduled）重建并重新派发。
 func TestResetOfResetBeforeEarlierForkRebuildsActivityFromHistory(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, _ := newTimeoutServer(t)
 	runA, _ := scheduleTimedCommand(t, server, mgr, "reset-of-reset-activity", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "charge", ActivityType: "slow", Input: map[string]any{"amount": 3},
@@ -290,6 +295,7 @@ func TestResetOfResetBeforeEarlierForkRebuildsActivityFromHistory(t *testing.T) 
 // Regression: reset 的 reset 分叉到子 Workflow 关闭之前时被拒绝。子 Workflow 在 A 里、B 的分叉点之前就已关闭，
 // B 上没有它的 state 行；按 History 判定，新分叉点上它尚未结束。
 func TestResetOfResetBeforeChildClosedIsRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runA, childStartedID, childRunID := startChildWorkflow(t, srv, mgr, "run-reset-of-reset-child")

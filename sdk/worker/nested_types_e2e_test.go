@@ -195,6 +195,7 @@ func Child(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 参数出现的深层嵌套 struct 类型经 sdk/client 与 sdk/worker 在内存 Server 上跨过边界后原样回来；用历史从头重放没有
 // 非确定性错误；两次生成的产物内容版本相同。
 func TestNestedTypesCrossEveryWorkflowBoundary(t *testing.T) {
+	t.Parallel()
 	hostPort, stop := startExampleServer()
 	defer stop()
 	c, err := client.Dial(client.Options{HostPort: hostPort})

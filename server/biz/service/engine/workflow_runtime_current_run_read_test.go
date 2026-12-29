@@ -72,6 +72,7 @@ func seedRun(t *testing.T, mgr execution.ExecutionManager, id, workflowID string
 }
 
 func TestGetRun_RunIDPath_BehaviorUnchanged(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 传具体 runID（老路径），namespace/workflowID 留空，行为完全不变
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-1", "wf-a", history.StatusRunning, true)
@@ -86,6 +87,7 @@ func TestGetRun_RunIDPath_BehaviorUnchanged(t *testing.T) {
 }
 
 func TestGetRun_RunIDEmpty_ResolvesCurrent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: runID 空 + workflowID → GetCurrentRunID 解析 current
 	svc, mgr := newCurrentReadRuntime(t)
 	// 旧代非 current，新代 current —— 解析必须落到 current
@@ -102,6 +104,7 @@ func TestGetRun_RunIDEmpty_ResolvesCurrent(t *testing.T) {
 }
 
 func TestGetRun_TerminalCurrent_StillResolvable(t *testing.T) {
+	t.Parallel()
 	// Edge Case: current 指向终态 run（complete/terminate 后 current 不清）→ runID 空查 current 仍返回它
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-done", "wf-done", history.StatusCompleted, true)
@@ -116,6 +119,7 @@ func TestGetRun_TerminalCurrent_StillResolvable(t *testing.T) {
 }
 
 func TestGetRun_BothEmpty_BadRequest(t *testing.T) {
+	t.Parallel()
 	// Error Case: runID 与 workflowID 皆空 → ErrRunOrWorkflowIDRequired
 	svc, _ := newCurrentReadRuntime(t)
 
@@ -126,6 +130,7 @@ func TestGetRun_BothEmpty_BadRequest(t *testing.T) {
 }
 
 func TestGetRun_NoCurrent(t *testing.T) {
+	t.Parallel()
 	// Error Case: workflowID 存在但无任何 run → ErrNoCurrentRun
 	svc, _ := newCurrentReadRuntime(t)
 
@@ -136,6 +141,7 @@ func TestGetRun_NoCurrent(t *testing.T) {
 }
 
 func TestGetEvents_RunIDEmpty_ResolvesCurrent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: GetEvents runID 空 + workflowID → 解析 current 并读其历史
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-evt", "wf-evt", history.StatusRunning, true)
@@ -153,6 +159,7 @@ func TestGetEvents_RunIDEmpty_ResolvesCurrent(t *testing.T) {
 }
 
 func TestGetEvents_RunIDPath_BehaviorUnchanged(t *testing.T) {
+	t.Parallel()
 	// Happy Path: GetEvents 传具体 runID（老路径）行为不变
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-evt2", "wf-evt2", history.StatusRunning, true)
@@ -170,6 +177,7 @@ func TestGetEvents_RunIDPath_BehaviorUnchanged(t *testing.T) {
 }
 
 func TestGetEvents_BothEmpty_BadRequest(t *testing.T) {
+	t.Parallel()
 	// Error Case: runID 与 workflowID 皆空 → ErrRunOrWorkflowIDRequired
 	svc, _ := newCurrentReadRuntime(t)
 
@@ -180,6 +188,7 @@ func TestGetEvents_BothEmpty_BadRequest(t *testing.T) {
 }
 
 func TestQueryWorkflow_RunIDEmpty_ResolvesCurrent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: QueryWorkflow runID 空 + workflowID → 解析 current 并汇总状态
 	ctx := context.Background()
 	svc, mgr := newCurrentReadRuntime(t)
@@ -201,6 +210,7 @@ func TestQueryWorkflow_RunIDEmpty_ResolvesCurrent(t *testing.T) {
 }
 
 func TestQueryWorkflow_TerminalCurrent_StillResolvable(t *testing.T) {
+	t.Parallel()
 	// Edge Case: current 是终态（failed）run，runID 空 Query 仍找到它并汇总失败原因
 	ctx := context.Background()
 	svc, mgr := newCurrentReadRuntime(t)
@@ -219,6 +229,7 @@ func TestQueryWorkflow_TerminalCurrent_StillResolvable(t *testing.T) {
 }
 
 func TestQueryWorkflow_BothEmpty_BadRequest(t *testing.T) {
+	t.Parallel()
 	// Error Case: runID 与 workflowID 皆空 → ErrRunOrWorkflowIDRequired
 	ctx := context.Background()
 	svc, _ := newCurrentReadRuntime(t)

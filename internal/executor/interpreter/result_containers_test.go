@@ -11,6 +11,7 @@ import (
 
 // 结果 Get 进元素是结构体的 map 与含容器字段的结构体：Activity、子 Workflow、Signal 三个入口。
 func TestResultContainersOfStructsDecode(t *testing.T) {
+	t.Parallel()
 	const item = `{"Name":"x","Qty":9007199254740993}`
 	types := []struct{ name, typ, payload, read string }{
 		{"mapItem", "map[string]Item", `{"a":` + item + `}`, `x := v["a"]; q = x.Qty`},

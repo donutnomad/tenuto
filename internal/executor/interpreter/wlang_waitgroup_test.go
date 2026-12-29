@@ -81,6 +81,7 @@ func wgProgram(stmts ...map[string]any) *programpkg.WorkflowConfig {
 
 // Happy Path: 空组（NewWaitGroup 后直接 Wait，n==0）→ Wait 立即返回 → workflow 完成。
 func TestWaitGroup_EmptyWait_ReturnsImmediately(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgNoArgCall("wg", "Wait"),
@@ -102,6 +103,7 @@ func TestWaitGroup_EmptyWait_ReturnsImmediately(t *testing.T) {
 
 // Edge Case: Add(2) 后 Wait → n=2>0 → Wait 挂起（blocked，无 complete）。
 func TestWaitGroup_AddThenWait_Blocks(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgIntCall("wg", "Add", 2),
@@ -124,6 +126,7 @@ func TestWaitGroup_AddThenWait_Blocks(t *testing.T) {
 
 // 核心闭环: Add(2) + 两次 Done → n==0 → Wait 立即返回 → 完成。
 func TestWaitGroup_AddThenTwoDone_Releases(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgIntCall("wg", "Add", 2),
@@ -149,6 +152,7 @@ func TestWaitGroup_AddThenTwoDone_Releases(t *testing.T) {
 // Error Case: Add(-1) 单独调用 → n 变负 → panic("negative WaitGroup counter")。
 // 变异点：删掉 host Add 里的 n<0 护栏，此断言必红。
 func TestWaitGroup_AddNegative_Panics(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgIntCall("wg", "Add", -1),
@@ -167,6 +171,7 @@ func TestWaitGroup_AddNegative_Panics(t *testing.T) {
 
 // Error Case: Add(1) + Done + Done → 第二次 Done 令 n=-1 → panic 负计数（Done 多于 Add）。
 func TestWaitGroup_DoneMoreThanAdd_Panics(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgIntCall("wg", "Add", 1),
@@ -187,6 +192,7 @@ func TestWaitGroup_DoneMoreThanAdd_Panics(t *testing.T) {
 
 // 确定性重放：Add(2)+Wait 挂起场景，同历史多次重放，blocked/complete 稳定。
 func TestWaitGroup_ReplayDeterminism(t *testing.T) {
+	t.Parallel()
 	nodes := wgProgram(
 		wgNewCall("wg"),
 		wgIntCall("wg", "Add", 2),

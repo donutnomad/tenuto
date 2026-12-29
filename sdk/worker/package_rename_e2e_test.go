@@ -168,6 +168,7 @@ type renameArtifacts struct {
 }
 
 func TestPackageRenameUpgradeKeepsRunsWorking(t *testing.T) {
+	t.Parallel()
 	arts := generateRenameArtifacts(t)
 
 	// 生成结果：新的内容版本；类型表以 <import path>.<类型名> 命名，随包移动改名；Activity 契约不变。

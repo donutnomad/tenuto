@@ -16,6 +16,7 @@ import (
 // 没有 Worker 领取的任务（Worker 全部下线、积压）由扫描器补投，等待按投递次数翻倍、到 1 小时封顶：
 // 队列里的份数随等待时长对数增长。
 func TestUnclaimedTaskCopiesGrowLogarithmically(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(4096)

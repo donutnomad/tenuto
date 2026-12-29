@@ -29,6 +29,7 @@ import (
 // ============================================
 
 func TestStartBatchOperation_Cancel(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 启动 3 个 Run，批量 Cancel，验证 succeeded_count=3
 	ctx := context.Background()
 	server := newTestServer()
@@ -99,6 +100,7 @@ func TestStartBatchOperation_Cancel(t *testing.T) {
 }
 
 func TestStartBatchOperation_Terminate(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 启动 2 个 Run，批量 Terminate，验证全部终止
 	ctx := context.Background()
 	server := newTestServer()
@@ -148,6 +150,7 @@ func TestStartBatchOperation_Terminate(t *testing.T) {
 }
 
 func TestBatchTerminateCountsClosedRunsAsSkipped(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 显式选中的 Run 已经结束（例如上一任驱动在保存进度前已终止它）计为 skipped，不算失败；
 	// 批量取消对已结束的 Run 同样跳过
 	ctx := context.Background()
@@ -185,6 +188,7 @@ func TestBatchTerminateCountsClosedRunsAsSkipped(t *testing.T) {
 }
 
 func TestGetBatchOperation(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 启动批量操作后按 namespace+ID 查询，验证字段匹配
 	ctx := context.Background()
 	server := newTestServer()
@@ -234,6 +238,7 @@ func TestGetBatchOperation(t *testing.T) {
 }
 
 func TestListBatchOperations(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 启动 2 个批量操作，按 namespace 列出，验证返回全部
 	ctx := context.Background()
 	server := newTestServer()
@@ -298,6 +303,7 @@ func TestListBatchOperations(t *testing.T) {
 // ============================================
 
 func TestResetWorkflow_Success(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 完成一个 workflow run 后 Reset，验证返回新的 runID 且 workflowID 相同
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -339,6 +345,7 @@ func TestResetWorkflow_Success(t *testing.T) {
 }
 
 func TestResetWorkflow_StillRunning(t *testing.T) {
+	t.Parallel()
 	// Happy Path: Reset 一个仍在运行的 Run，应自动终止后重启
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -373,6 +380,7 @@ func TestResetWorkflow_StillRunning(t *testing.T) {
 // ============================================
 
 func TestListTaskQueues(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 注册 2 个 worker 使用不同 task queue，验证 list 返回两个队列
 	server := assembleServerWithoutTestWorker(memory.NewExecutionManager())
 
@@ -424,6 +432,7 @@ func TestListTaskQueues(t *testing.T) {
 }
 
 func TestListTaskQueues_Empty(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 无 worker 注册时返回空列表
 	server := assembleServerWithoutTestWorker(memory.NewExecutionManager())
 
@@ -448,6 +457,7 @@ func TestListTaskQueues_Empty(t *testing.T) {
 // ============================================
 
 func TestListNamespaces(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 在 2 个 namespace 注册 workflow 并创建 Run，验证 namespace 列表和计数
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -525,6 +535,7 @@ func TestListNamespaces(t *testing.T) {
 }
 
 func TestListNamespaces_Empty(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 新建 server 无任何数据时返回空列表
 	server := assembleServerWithoutTestWorker(memory.NewExecutionManager())
 

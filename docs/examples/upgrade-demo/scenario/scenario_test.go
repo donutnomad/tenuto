@@ -25,6 +25,7 @@ const testNamespace = "upgrade-demo-test"
 // TestUpgradeScenarios 在一个进程里跑完整套场景：内存后端的 Server、真实 HTTP、
 // 与 cmd/app-a / cmd/app-b 相同的 appa.Start / appb.Start。
 func TestUpgradeScenarios(t *testing.T) {
+	t.Parallel()
 	url := startServer(t)
 	fleet := &inProcessFleet{url: url, workers: map[string]*worker.Worker{}}
 	t.Cleanup(fleet.stopAll)

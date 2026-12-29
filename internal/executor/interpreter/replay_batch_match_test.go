@@ -139,6 +139,7 @@ func requireNondeterministicInTask(t *testing.T, err error, task string) {
 // v1 在第一个 Workflow Task 里并行调度 Reserve 与 Charge；v2 在第一个 Workflow Task 只调度 Reserve。v2 重放 v1 的
 // History 时第一个 Workflow Task 少了 Charge。
 func TestCommandMovedToLaterWorkflowTaskIsNondeterministic(t *testing.T) {
+	t.Parallel()
 	events := runActivityWorkflow(t, compileSource(t, parallelReserveChargeSrc))
 	err := replayLastTask(compileSource(t, sequentialReserveChargeSrc), events)
 	requireNondeterministicInTask(t, err, "Workflow Task 1 ")
@@ -149,6 +150,7 @@ func TestCommandMovedToLaterWorkflowTaskIsNondeterministic(t *testing.T) {
 
 // v2 在第二个 Workflow Task 才调度 Charge；v1 重放 v2 的 History 时第一个 Workflow Task 多出 Charge。
 func TestCommandMovedToEarlierWorkflowTaskIsNondeterministic(t *testing.T) {
+	t.Parallel()
 	events := runActivityWorkflow(t, compileSource(t, sequentialReserveChargeSrc))
 	err := replayLastTask(compileSource(t, parallelReserveChargeSrc), events)
 	requireNondeterministicInTask(t, err, "Workflow Task 1 ")
@@ -159,6 +161,7 @@ func TestCommandMovedToEarlierWorkflowTaskIsNondeterministic(t *testing.T) {
 
 // 同一个 build 重放自己的 History 不报错。
 func TestReplaySameBuildMatchesPerWorkflowTask(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{parallelReserveChargeSrc, sequentialReserveChargeSrc} {
 		build := compileSource(t, src)
 		if err := replayLastTask(build, runActivityWorkflow(t, build)); err != nil {

@@ -22,6 +22,7 @@ type greetingOut struct {
 
 // ExecuteWorkflow + Get：结果按 Workflow 的返回值解码，2^53 以上的整数不丢精度。
 func TestExecuteWorkflowGetDecodesResult(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("greeting", greetingSrc)
 	const big = int64(1)<<53 + 1
@@ -40,6 +41,7 @@ func TestExecuteWorkflowGetDecodesResult(t *testing.T) {
 
 // Workflow 返回应用错误：WorkflowExecutionError 包着 *apperror.Error，Type、NonRetryable、Details 都保留。
 func TestGetReturnsApplicationError(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("failing", failingSrc)
 	run := env.execute("failing", "failing-1")
@@ -63,6 +65,7 @@ func TestGetReturnsApplicationError(t *testing.T) {
 
 // 取消：Workflow 返回取消错误时 Get 的错误满足 IsCanceledError；Workflow 清理后正常返回时 Get 拿到清理结果。
 func TestCancelWorkflow(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("await", awaitSrc)
 	env.register("cleanup", cleanupSrc)
@@ -94,6 +97,7 @@ func TestCancelWorkflow(t *testing.T) {
 
 // 终止：Get 的错误原因是 *TerminatedError，带终止原因。
 func TestTerminateWorkflow(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	run := env.execute("waiting", "terminate-1")
@@ -106,6 +110,7 @@ func TestTerminateWorkflow(t *testing.T) {
 
 // 执行超时：原因是 TimeoutType 为 TimeoutTypeWorkflowExecution 的 *apperror.Error。
 func TestGetReturnsWorkflowTimeout(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("timeout", waitingSrc, func(config *program.WorkflowConfig) { config.ExecutionTimeout = "300ms" })
 	err := get(t, env.execute("timeout", "timeout-1"), nil)
@@ -117,6 +122,7 @@ func TestGetReturnsWorkflowTimeout(t *testing.T) {
 
 // continue-as-new：Get 跟到链上最后一个 Run，返回它的结果。
 func TestGetFollowsContinueAsNewChain(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("continue", continueAsNewSrc)
 	run := env.execute("continue", "continue-1", map[string]any{"n": 0})
@@ -136,6 +142,7 @@ func TestGetFollowsContinueAsNewChain(t *testing.T) {
 
 // Workflow 重试：Get 跟到重试 Run。成功的重试返回结果；重试耗尽时返回最后一个 Run 的失败。
 func TestGetFollowsWorkflowRetryChain(t *testing.T) {
+	t.Parallel()
 	retry := func(config *program.WorkflowConfig) {
 		config.RetryPolicy = &program.RetryPolicy{MaxAttempts: 2, InitialInterval: "10ms"}
 	}
@@ -168,6 +175,7 @@ func TestGetFollowsWorkflowRetryChain(t *testing.T) {
 
 // 同一 Workflow ID 有运行中的 Run 时启动失败；Run 结束后可以用同一个 ID 再启动。
 func TestExecuteWorkflowDuplicateID(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	first := env.execute("waiting", "dup-1")
@@ -194,6 +202,7 @@ func TestExecuteWorkflowDuplicateID(t *testing.T) {
 
 // Signal、SignalWithStart（启动与复用两个分支）、Query（运行中、已结束、未知类型）。
 func TestSignalsAndQueries(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	ctx := context.Background()
@@ -246,6 +255,7 @@ func TestSignalsAndQueries(t *testing.T) {
 // SignalWorkflowWithOptions 与 SignalWithStartWorkflowWithOptions 带调用方给出的 RequestID：重发（例如 MQ 重投的消息）
 // 在同一个 Run 上只记一条 Signal 并返回成功；超长或非 UTF-8 的 RequestID 在发送前被拒绝。
 func TestSignalRequestIDDedupes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	ctx := context.Background()
@@ -306,6 +316,7 @@ type limitResult struct {
 
 // Update：accepted 与 completed 两个阶段、handler 返回的应用错误、Run 在 Update 完成之前结束、validator 拒绝。
 func TestUpdateWorkflow(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("updates", updatesSrc)
 	ctx := context.Background()
@@ -370,6 +381,7 @@ func TestUpdateWorkflow(t *testing.T) {
 
 // Update-With-Start：第一次启动 Run，第二次复用运行中的 Run；启动结果经 WithStartWorkflowOperation 读取。
 func TestUpdateWithStartWorkflow(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("updates", updatesSrc)
 	ctx := context.Background()
@@ -410,6 +422,7 @@ func TestUpdateWithStartWorkflow(t *testing.T) {
 
 // Get 在 ctx 到期时立即返回 ctx 的错误。
 func TestGetHonoursContext(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	run := env.execute("waiting", "ctx-1")
@@ -426,6 +439,7 @@ func TestGetHonoursContext(t *testing.T) {
 
 // Describe、UpsertSearchAttributes、List（按 Workflow ID、状态与搜索属性过滤）。
 func TestDescribeAndListWorkflow(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	env.register("greeting", greetingSrc)
@@ -472,6 +486,7 @@ func TestDescribeAndListWorkflow(t *testing.T) {
 
 // GetWorkflowHistory 跨页读出完整历史：没有 Worker 时 210 个 Signal 让历史超过一页（200 个事件）。
 func TestGetWorkflowHistoryIteratesPages(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, false)
 	env.register("waiting", waitingSrc)
 	ctx := context.Background()
@@ -512,6 +527,7 @@ func TestGetWorkflowHistoryIteratesPages(t *testing.T) {
 
 // Reset 从第一个 Workflow Task 分叉出新 Run，旧 Run 被终止；UpdateWorkflowExecutionOptions 改版本策略。
 func TestResetAndUpdateWorkflowExecutionOptions(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	ctx := context.Background()
@@ -549,6 +565,7 @@ func TestResetAndUpdateWorkflowExecutionOptions(t *testing.T) {
 
 // Schedule：创建、读取、修改、暂停、恢复、列出、立即触发、删除。
 func TestScheduleClient(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("greeting", greetingSrc)
 	ctx := context.Background()
@@ -598,6 +615,7 @@ func TestScheduleClient(t *testing.T) {
 
 // 批量操作：受理、读取进度、列出；结束后的批量操作不能再停止。
 func TestBatchOperations(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	ctx := context.Background()
@@ -636,6 +654,7 @@ func TestBatchOperations(t *testing.T) {
 
 // Client 可以被多个 goroutine 并发使用。
 func TestClientIsSafeForConcurrentUse(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("greeting", greetingSrc)
 	errs := make(chan error, 8)

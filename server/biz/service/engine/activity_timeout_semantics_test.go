@@ -39,6 +39,7 @@ func retryPolicy(maxAttempts int, every time.Duration) *protocol.ParsedRetryPoli
 // StartToClose / Heartbeat 超时对每个 attempt 重新安装：
 // attempt 2 被 worker 领取并再次沉默后，必须再次触发同一类超时。
 func TestActivityTimeoutRearmsOnRetryAttempt(t *testing.T) {
+	t.Parallel()
 	const (
 		timeout = 25 * time.Millisecond
 		backoff = 10 * time.Millisecond
@@ -124,6 +125,7 @@ func hasTimeoutReason(events []history.Event, count int, reason protocol.Timeout
 
 // Heartbeat 续期：持续心跳不触发超时；停止心跳后按 HB 超时。
 func TestHeartbeatRenewalThenExpiry(t *testing.T) {
+	t.Parallel()
 	const heartbeatTimeout = 40 * time.Millisecond
 	server, mgr, tasks, clk := newTimeoutServer(t)
 	cmd := history.Command{
@@ -178,6 +180,7 @@ func TestHeartbeatRenewalThenExpiry(t *testing.T) {
 
 // 没有心跳过的 attempt 超时时，ActivityTimedOut 不带心跳详情。
 func TestStartToCloseTimeoutWithoutHeartbeatHasNoDetails(t *testing.T) {
+	t.Parallel()
 	server, mgr, tasks, clk := newTimeoutServer(t)
 	cmd := history.Command{Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: 20 * time.Millisecond, RetryPolicy: retryPolicy(1, time.Millisecond)}
 	runID, _ := scheduleTimedCommand(t, server, mgr, "timeout-no-heartbeat", cmd)
@@ -197,6 +200,7 @@ func TestStartToCloseTimeoutWithoutHeartbeatHasNoDetails(t *testing.T) {
 // 迟到 Heartbeat / 迟到 Completed 在 attempt 超时并进入 retry 后不得改变状态，
 // 也不得写入重复完成事件。
 func TestLateHeartbeatAndCompletionAfterTimeoutAreIgnored(t *testing.T) {
+	t.Parallel()
 	server, mgr, tasks, clk := newTimeoutServer(t)
 	cmd := history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow",
@@ -236,6 +240,7 @@ func TestLateHeartbeatAndCompletionAfterTimeoutAreIgnored(t *testing.T) {
 // 四类超时的 Reason 与终态 RetryState 精确断言：
 // ScheduleToClose 用 MaxAttempts=1 直接终态，RetryState 记录 MaximumAttemptsReached。
 func TestActivityTimeoutReasonsAndTerminalRetryState(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		cmd     history.Command
@@ -311,6 +316,7 @@ func TestActivityTimeoutReasonsAndTerminalRetryState(t *testing.T) {
 
 // 重复完成是幂等的：同一 attempt/stamp 的第二次 Completed 不写第二个事件、不改状态。
 func TestDuplicateActivityCompletionIsIdempotent(t *testing.T) {
+	t.Parallel()
 	server, mgr, tasks, _ := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "duplicate-completion", history.Command{
 		StartToCloseTimeout: time.Minute,

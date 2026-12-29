@@ -118,6 +118,7 @@ func activityCompletedRound(schedule *history.Command, output map[string]any) (h
 //
 //	Await(createDone) 满足、handler 返回 initResult(=activity output)，产 CmdCompleteWorkflowUpdate 带 initResult。
 func TestHandlerAwait_EndToEnd_DrivenByMainFlow(t *testing.T) {
+	t.Parallel()
 	nodes := awaitDriverProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "create", "u-1", map[string]any{"id": "x"})
@@ -166,6 +167,7 @@ func TestHandlerAwait_EndToEnd_DrivenByMainFlow(t *testing.T) {
 // 按 UpdateID 配对（比对通过 = 幂等成立），上报侧无重复。历史改真实 server 形态（命令事件归其
 // 决策批：Sched 随 WFTC₁、updCompleted 随 WFTC₂）。
 func TestHandlerAwait_Idempotent_MultiRoundDrainNoDuplicate(t *testing.T) {
+	t.Parallel()
 	nodes := awaitDriverProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "create", "u-1", map[string]any{"id": "x"})
@@ -203,6 +205,7 @@ func TestHandlerAwait_Idempotent_MultiRoundDrainNoDuplicate(t *testing.T) {
 
 // 确定性重放：两轮各自的命令产出跨多次重放稳定（cond 求值 + handler 协程调度顺序确定）。
 func TestHandlerAwait_ReplayDeterminism(t *testing.T) {
+	t.Parallel()
 	nodes := awaitDriverProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "create", "u-1", map[string]any{"id": "x"})
@@ -368,6 +371,7 @@ func driveHandlerAwait(t *testing.T, env *updateWaitTestEnv, nodes *program.Work
 // Await 满足、产 CmdCompleteWorkflowUpdate(initResult)）→ 落库 Signal waiter → long-poll
 // 返回 initResult。initResult 由真实 executor 跑出，非硬编码。
 func TestHandlerAwait_LongPollReturnsInitResult(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-handler-await-longpoll")
 	ctx := context.Background()
 
@@ -409,6 +413,7 @@ func TestHandlerAwait_LongPollReturnsInitResult(t *testing.T) {
 // Error Case：update 名没有对应 handler → 真实 executor 产出 Failure.Type=UnknownUpdate 的完成命令，
 // 等 Completed 的 long-poll 拿到这个失败 outcome，不会挂到超时。
 func TestUnknownUpdate_LongPollReturnsUnknownUpdateFailure(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-unknown-update-longpoll")
 	ctx := context.Background()
 	if _, err := env.server.mgr.Append(env.run.ID, env.run.ID, env.run.ID,

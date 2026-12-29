@@ -41,6 +41,7 @@ func (f *fakeUpdateServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // 并发的 Get 共用一次 Completed 轮询；ctx 取消的 Get 不影响句柄，之后的 Get 仍拿到结果。
 func TestUpdateHandleSharesOnePollAcrossGets(t *testing.T) {
+	t.Parallel()
 	fake := &fakeUpdateServer{release: make(chan struct{})}
 	server := httptest.NewServer(fake)
 	defer server.Close()

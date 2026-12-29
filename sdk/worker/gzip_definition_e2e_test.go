@@ -22,6 +22,7 @@ func Echo(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // TestGzipDefinitionE2E：gzip 定义由真实 Worker 登记到内存 Server，Run 按它执行完成。
 func TestGzipDefinitionE2E(t *testing.T) {
+	t.Parallel()
 	ctx, c := startE2E(t)
 	_, data, err := e2eDefinition(t, "gzip-echo", "Echo", gzipWorkflowSrc).Load()
 	if err != nil {

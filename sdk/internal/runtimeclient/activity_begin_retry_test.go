@@ -48,6 +48,7 @@ func (d *dropFirstBeginResponse) RoundTrip(req *http.Request) (*http.Response, e
 }
 
 func TestBeginRetryAfterLostResponseExecutesAttempt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
@@ -109,6 +110,7 @@ func TestBeginRetryAfterLostResponseExecutesAttempt(t *testing.T) {
 
 // 另一份投递（RequestID 不同）在 attempt 已开始后得到 attempt_already_started，不执行。
 func TestBeginFromAnotherDeliveryIsRefusedAfterStart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})

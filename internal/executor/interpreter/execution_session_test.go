@@ -30,6 +30,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 `
 
 func TestExecutionSessionRetainsParkedWorkflowAcrossActivations(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(executionSessionSequentialActivities), "session-flow", "W", "session.go")
 	session := NewExecutionSession(context.Background(), nodes, 7)
 	t.Cleanup(func() {
@@ -104,6 +105,7 @@ func TestExecutionSessionRetainsParkedWorkflowAcrossActivations(t *testing.T) {
 }
 
 func TestExecutionSessionRetainsActivityFailurePath(t *testing.T) {
+	t.Parallel()
 	session := NewExecutionSession(context.Background(), compileWLangSource(t, []byte(executionSessionSequentialActivities), "session-flow", "W", "session.go"), 1)
 	t.Cleanup(func() { _ = session.Close() })
 
@@ -158,6 +160,7 @@ func TestExecutionSessionRetainsActivityFailurePath(t *testing.T) {
 }
 
 func TestExecutionSessionEmptyRestoreDefersMainUntilFirstActivation(t *testing.T) {
+	t.Parallel()
 	session := NewExecutionSession(context.Background(), compileWLangSource(t, []byte(executionSessionSequentialActivities), "session-flow", "W", "session.go"), 3)
 	t.Cleanup(func() { _ = session.Close() })
 
@@ -184,6 +187,7 @@ func TestExecutionSessionEmptyRestoreDefersMainUntilFirstActivation(t *testing.T
 }
 
 func TestExecutionSessionInvalidAckClosesSession(t *testing.T) {
+	t.Parallel()
 	session := NewExecutionSession(context.Background(), compileWLangSource(t, []byte(executionSessionSequentialActivities), "session-flow", "W", "session.go"), 4)
 	if _, err := session.Restore(context.Background(), NewSliceHistoryIterator(nil)); err != nil {
 		t.Fatalf("restore: %v", err)
@@ -283,6 +287,7 @@ func restoredTestSession(t *testing.T) executor.ExecutionSession {
 
 // Error Case：activation 增量与 session 游标/generation 对不上 → ErrExecutionSessionInvalid。
 func TestExecutionSessionMarksActivationValidationErrorsInvalid(t *testing.T) {
+	t.Parallel()
 	started := func(id int64) history.Event {
 		return executionSessionEvent(id, history.NewWorkflowTaskStartedEvent(0, "worker-a", "build-a", 0))
 	}
@@ -309,6 +314,7 @@ func TestExecutionSessionMarksActivationValidationErrorsInvalid(t *testing.T) {
 
 // Error Case：history event ID 不连续 → ErrExecutionSessionInvalid。
 func TestExecutionSessionMarksHistoryGapInvalid(t *testing.T) {
+	t.Parallel()
 	session := NewExecutionSession(context.Background(), nil, 1)
 	t.Cleanup(func() { _ = session.Close() })
 	_, err := session.Restore(context.Background(), NewSliceHistoryIterator([]history.Event{
@@ -323,6 +329,7 @@ func TestExecutionSessionMarksHistoryGapInvalid(t *testing.T) {
 // Error Case: 已提交事件的规范化大小只在需要本地度量时计算。无法度量的事件不影响 Commit，
 // 在下一次没有 Server 统计的 activation 上报错并关闭 session。
 func TestExecutionSessionUnmeasurableCommittedEventFailsNextLocalMeasurement(t *testing.T) {
+	t.Parallel()
 	session := restoredTestSession(t)
 	result, err := session.Activate(context.Background(), history.WorkflowActivation{
 		ActivationID:        "activation-1",
@@ -362,6 +369,7 @@ func TestExecutionSessionUnmeasurableCommittedEventFailsNextLocalMeasurement(t *
 // Integration: 一次性 Execute 与 session（Restore + Activate）共用同一驱动——对同一段历史的每个
 // Workflow Task 边界，两条路径必须产出相同的命令；Restore 对未提交尾部的历史报 session 无效。
 func TestExecutionSessionMatchesExecuteAtEveryWorkflowTask(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(executionSessionSequentialActivities), "session-flow", "W", "session.go")
 	events := []history.Event{
 		executionSessionEvent(1, history.NewWorkflowStartedEvent(map[string]any{"request": "one"}, "", "", "", "", 0)),
@@ -421,6 +429,7 @@ func TestExecutionSessionMatchesExecuteAtEveryWorkflowTask(t *testing.T) {
 // lane 内的 Activity 后接 main 上的顺序 Activity：在每个 Workflow Task 上，
 // 一次性 Execute 与会话 Restore+Activate 产出相同命令。
 func TestExecutionSessionMatchesExecuteForLanes(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(`package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

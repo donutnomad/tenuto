@@ -68,6 +68,7 @@ func (c readCounts) minus(other readCounts) readCounts {
 }
 
 func TestWorkflowTaskHotPathReadsRunAndStateOnce(t *testing.T) {
+	t.Parallel()
 	mgr := &readCountingManager{ExecutionManager: memory.NewExecutionManager()}
 	deps := assembleServerDeps(mgr, newTestTaskQueue(), QueueActivityRouter{Queue: newTestTaskQueue()})
 	configs := &configReadCounter{ConfigRepository: deps.Configs}

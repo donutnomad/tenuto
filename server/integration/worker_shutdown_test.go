@@ -135,6 +135,7 @@ func assertNoActivityFailureEvents(t *testing.T, server *engine.Server, runID st
 }
 
 func TestStoppedWorkerReleasesActivityToAnotherWorker(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		retry    string
@@ -208,6 +209,7 @@ func TestStoppedWorkerReleasesActivityToAnotherWorker(t *testing.T) {
 }
 
 func TestHeartbeatingActivityEndsAsCancelledWithoutFailure(t *testing.T) {
+	t.Parallel()
 	// 心跳节流间隔是 HeartbeatTimeout 的 80%：取消在 800ms 内经下一次心跳请求送达。
 	h, runID := newShutdownHarness(t, "StartToCloseTimeout: time.Minute, HeartbeatTimeout: time.Second")
 	heartbeating := make(chan struct{})
@@ -242,6 +244,7 @@ func TestHeartbeatingActivityEndsAsCancelledWithoutFailure(t *testing.T) {
 }
 
 func TestNonHeartbeatingActivityIsNotCancelledAndItsLateResultIsIgnored(t *testing.T) {
+	t.Parallel()
 	h, runID := newShutdownHarness(t, "StartToCloseTimeout: time.Minute")
 	started := make(chan struct{})
 	unblock := make(chan struct{})

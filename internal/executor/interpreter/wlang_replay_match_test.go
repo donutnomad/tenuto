@@ -56,6 +56,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // Happy Path (T6): 无漂移多批全形态——activity + replay 批内已 fired 的 timer + SideEffect
 // marker + child，四类 shadow 分支与历史命令事件全配对，不误报、正常完成。
 func TestReplayMatch_NoDrift_AllGreen(t *testing.T) {
+	t.Parallel()
 	const srcAll = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -112,6 +113,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Error Case (T7): 历史 scheduled(#a1, activities.A)，代码改调 activities.B → 换 type 漂移被抓。
 func TestReplayMatch_ActivityTypeDrift_FailsWorkflow(t *testing.T) {
+	t.Parallel()
 	const srcCallsB = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -137,6 +139,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Error Case (T8): 历史两个 scheduled，代码只调一个 → 少调漂移（missing replay command）。
 func TestReplayMatch_RemovedCall_Detected(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	sched1 := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "#a1", ActivityType: "activities.A"}}
 	comp1 := history.Event{ID: 3, Timestamp: time.Now(), ActivityCompleted: &history.ActivityCompletedEvent{ScheduledEventID: 2, Output: map[string]any{"ok": true}}}
@@ -151,6 +154,7 @@ func TestReplayMatch_RemovedCall_Detected(t *testing.T) {
 // Error Case (T9): 代码多调一个 → 多调漂移（extra replay command），且新命令不得混入上报通道
 // （锚定分流修复：replay 批多调不再静默重复调度）。
 func TestReplayMatch_AddedCall_Detected(t *testing.T) {
+	t.Parallel()
 	const srcCallsTwo = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -187,6 +191,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Error Case (T10): #a1/#a2 两调用类型对调 → 换序漂移（同位失配）。
 func TestReplayMatch_ReorderedCalls_Detected(t *testing.T) {
+	t.Parallel()
 	const srcSwapped = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -220,6 +225,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Edge Case (T11): 含 GetVersion 的多批历史——version marker 双侧跳过，不误报。
 func TestReplayMatch_GetVersion_Skipped(t *testing.T) {
+	t.Parallel()
 	const srcGV = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -259,6 +265,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 已提交的 Workflow Task 没有以 ContinueAsNew 结束（那样的 Run 不会再有 Workflow Task），代码却在重放中执行到它：
 // 按非确定性报错。
 func TestReplayMatch_CANInCommittedTask(t *testing.T) {
+	t.Parallel()
 	const srcCAN = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -278,6 +285,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // RecordMarker + Complete 命令进 replayCommands，与历史 MarkerRecorded/WorkflowUpdateCompleted
 // 配对；live 批新 update 的 handler 正常执行上报。旧的 hasUpdateHandlers 整体豁免已删除。
 func TestReplayMatch_UpdateHandler_RunSkipped(t *testing.T) {
+	t.Parallel()
 	handlerFn := map[string]any{
 		"fn": map[string]any{
 			"params": []any{

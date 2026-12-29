@@ -18,6 +18,7 @@ func externalSignalCommand() []history.Command {
 // 派发 task 的 Server 没有声明 external-workflow-v1（升级前的 Server）：Worker 不提交外部 Workflow 命令，以 workflow_panic
 // 让这次 Workflow Task 失败并写明需要升级 Server，不让旧 Server 无声丢弃命令。
 func TestRunWorkflowTaskRejectsExternalCommandsOnOldServer(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf")}
 	result := RunWorkflowTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1", ScheduledEventID: 12}, backend, WorkflowTaskOptions{
 		Capabilities: program.CurrentWLangCapabilities(),
@@ -33,6 +34,7 @@ func TestRunWorkflowTaskRejectsExternalCommandsOnOldServer(t *testing.T) {
 
 // 声明了能力的 Server 正常提交。
 func TestRunWorkflowTaskSubmitsExternalCommandsOnNewServer(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf")}
 	task := protocol.Task{RunID: "run-1", ScheduledEventID: 12, ServerCapabilities: []string{protocol.ServerCapabilityExternalWorkflowV1}}
 	result := RunWorkflowTask(context.Background(), context.Background(), task, backend, WorkflowTaskOptions{
@@ -48,6 +50,7 @@ func TestRunWorkflowTaskSubmitsExternalCommandsOnNewServer(t *testing.T) {
 
 // 增量路径同样在提交前拒绝。
 func TestIncrementalTaskRejectsExternalCommandsOnOldServer(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{commands: externalSignalCommand()}
 	opts := incrementalTestOptions(t, session)
 	completes := 0

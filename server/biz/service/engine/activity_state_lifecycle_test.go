@@ -87,6 +87,7 @@ func scheduleActivityWithRetry(t *testing.T, srv *Server, mgr execution.Executio
 // Happy Path: schedule 一个带 retry 的 activity 后，ActivityState 应为
 // Attempt=1 / Stamp=1 / StartedEventID=EmptyEventID / Status=scheduled，且 history 有 ActivityScheduled。
 func TestScheduleActivityCreatesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID := "run-schedule-state"
 	seedRunningWorkflowWithActivity(t, srv, mgr, runID)
@@ -114,6 +115,7 @@ func TestScheduleActivityCreatesState(t *testing.T) {
 // ActivityState.StartedEventID=TransientEventID(-124)、Status=started，
 // 且 history 中 NO ActivityStarted 事件（transient 不写 history）。
 func TestStartActivityTransientForRetryable(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity(t, srv, mgr)
 	err := srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)
@@ -132,6 +134,7 @@ func TestStartActivityTransientForRetryable(t *testing.T) {
 
 // Edge Case: 无 retry 的 activity start 正常写 history——StartedEventID>0、history 有 1 个 ActivityStarted。
 func TestStartActivityWritesHistoryWhenNoRetry(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleNonRetryableActivity(t, srv, mgr)
 	if err := srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0); err != nil {
@@ -149,6 +152,7 @@ func TestStartActivityWritesHistoryWhenNoRetry(t *testing.T) {
 
 // Error Case: stamp 不符的 start 被丢弃（stale task）——state 不变。
 func TestStartActivityRejectsStaleStamp(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity(t, srv, mgr)
 	// state.Stamp=1，但 task 携带 stamp=99（旧 generation）
@@ -163,6 +167,7 @@ func TestStartActivityRejectsStaleStamp(t *testing.T) {
 
 // Happy Path: complete 成功 → state.Status=completed，history 有 ActivityCompleted。
 func TestCompleteActivityWritesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity(t, srv, mgr)
 	_ = srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)
@@ -177,6 +182,7 @@ func TestCompleteActivityWritesState(t *testing.T) {
 
 // Error Case: complete 携带旧 stamp → 拒绝（state 不变为终态）。
 func TestCompleteActivityRejectsStaleStamp(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity(t, srv, mgr)
 	_ = srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)
@@ -192,6 +198,7 @@ func TestCompleteActivityRejectsStaleStamp(t *testing.T) {
 // Happy Path: retry——attempt 失败重试，state.Attempt++ 且 Stamp++（tracker G），
 // StartedEventID 回 EmptyEventID，Status 回 scheduled；history 有 ActivityAttemptFailed。
 func TestFailActivityRetriesIncrementsAttemptAndStamp(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity(t, srv, mgr) // MaxAttempts=3
 	_ = srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)
@@ -218,6 +225,7 @@ func TestFailActivityRetriesIncrementsAttemptAndStamp(t *testing.T) {
 // 每次失败都补写对应 attempt 的 ActivityStarted（UI 重试链不断），耗尽时终态 ActivityFailed。
 // transient 判定 = RetryPolicy != nil && MaxAttempts != 1（MaxAttempts=1 等价无重试，正常写 history）。
 func TestFailActivityExhaustedBackfillsTransientStarted(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr) // MaxAttempts=2
 	// attempt 1：transient start → fail（重试 → attempt2, stamp2），补写 attempt1 started

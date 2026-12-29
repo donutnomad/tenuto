@@ -11,6 +11,7 @@ import (
 
 // Signal 不带参数（arg 为 nil）时照常发出并完成。
 func TestSignalExternalWorkflowNilArg(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -57,6 +58,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestUpdateWithStartResultNonConstName(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, updateVarNameSrc)
 	commands := sim.decide()
 	sim.updated(commands[0].ExternalID, successOutcome(t, json.RawMessage(`{"count":7}`)))
@@ -93,6 +95,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestUpdateWithStartSameNameDifferentResultTypes(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, updateTwoTypesSrc)
 	commands := sim.decide()
 	sim.updated(commands[0].ExternalID, successOutcome(t, json.RawMessage(`{"count":7}`)))
@@ -109,6 +112,7 @@ func TestUpdateWithStartSameNameDifferentResultTypes(t *testing.T) {
 
 // SDK 的 ErrorType 常量直接出现在表达式里。
 func TestSDKErrorTypeConstantsInExpressions(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -127,6 +131,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 包级常量取 SDK 常量的值（v1.0.0 写法）：单文件生成也要折叠，不能留成运行时找不到的变量引用。
 func TestPackageConstOfSDKErrorType(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -151,6 +156,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 函数内的常量取 SDK 常量的值。
 func TestLocalConstOfSDKErrorType(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -174,6 +180,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 常量的其他写法：经本包常量链、带相同类型、与 SDK 常量拼接、本包具名类型，都按 Go 的值执行。
 func TestConstFormsDerivedFromSDKConstants(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

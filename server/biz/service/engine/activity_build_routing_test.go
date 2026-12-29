@@ -142,6 +142,7 @@ var retryAfterSecond = &protocol.ParsedRetryPolicy{MaxAttempts: 5, InitialInterv
 
 // 滚动发布：v1 与 v2 上报相同的契约。v1 上的 attempt 失败、v1 下线之后，重试由 v2 领取并执行；Run 的策略不影响路由。
 func TestRollingUpgradeRetryIsClaimedByNewBuild(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []string{execution.RunPolicyAutoUpgrade, execution.RunPolicyPinned} {
 		t.Run(policy, func(t *testing.T) {
 			h := newBuildRoutingHarness(t)
@@ -166,6 +167,7 @@ func TestRollingUpgradeRetryIsClaimedByNewBuild(t *testing.T) {
 
 // 滚动发布：v1 在线时调度、投递已在队列里，v1 下线后 v2 领取这份投递。
 func TestRollingUpgradeQueuedDeliveryIsClaimedByNewBuild(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	h.startRun("rolling-queued", execution.RunPolicyAutoUpgrade, "payments", "v1", historypkg.Command{})
@@ -177,6 +179,7 @@ func TestRollingUpgradeQueuedDeliveryIsClaimedByNewBuild(t *testing.T) {
 
 // 滚动发布：v1 停止时交还已开始的 attempt，重新派发的同一个 attempt 由 v2 领取。
 func TestRollingUpgradeReleasedAttemptIsClaimedByNewBuild(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	runID := h.startRun("rolling-release", execution.RunPolicyAutoUpgrade, "payments", "v1", historypkg.Command{})
@@ -193,6 +196,7 @@ func TestRollingUpgradeReleasedAttemptIsClaimedByNewBuild(t *testing.T) {
 // 独立 Activity：Run 调用的 Activity 由另一个程序的 Worker 实现。那个程序换了 build 之后，Run 的 Activity 由它的
 // 当前 build 领取。
 func TestIndependentActivityIsClaimedByOtherProgramsCurrentBuild(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("ledger-1", "ledger@v6", "ledger", chargeContract("v1"))
 	h.startRun("independent", execution.RunPolicyPinned, "ledger", "v1", historypkg.Command{})
@@ -205,6 +209,7 @@ func TestIndependentActivityIsClaimedByOtherProgramsCurrentBuild(t *testing.T) {
 // 契约不兼容的 Worker 领到任务时不开始 attempt：attempt 不消耗，这份投递丢弃，Server 在重派延迟之后重新投递。
 // 只有不兼容的 Worker 在线、时钟不动时，它只拿到一次；兼容的 build 回来后在下一次投递领取。
 func TestIncompatibleClaimIsRefusedWithoutSpinning(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	runID := h.startRun("incompatible-claim", execution.RunPolicyPinned, "payments", "v1", historypkg.Command{})
@@ -240,6 +245,7 @@ func TestIncompatibleClaimIsRefusedWithoutSpinning(t *testing.T) {
 
 // pinned Run 的 Activity 一直等契约兼容的 build：同一队列上不兼容的 v2 拿不到执行权，ScheduleToStartTimeout 限定等待。
 func TestPinnedRunActivityWaitsForCompatibleBuildUntilScheduleToStart(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("pay-v1", "pay@v1", "payments", chargeContract("v1"))
 	runID := h.startRun("pinned-wait", execution.RunPolicyPinned, "payments", "v1", historypkg.Command{ScheduleToStartTimeout: 10 * time.Second})
@@ -285,6 +291,7 @@ func TestPinnedRunActivityWaitsForCompatibleBuildUntilScheduleToStart(t *testing
 
 // 调度时队列上没有在线 Worker：Activity 照常记录 ActivityScheduled 并入队，Workflow Task 不失败；Worker 上线后直接领取。
 func TestScheduleWithoutOnlineWorkerQueuesTheActivity(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	// 生成的 Workflow 代码把 @Activity(queue) 写进命令的 TaskQueue。
 	runID := h.startRun("offline-schedule", execution.RunPolicyAutoUpgrade, "payments", "v1", historypkg.Command{TaskQueue: "payments"})
@@ -302,6 +309,7 @@ func TestScheduleWithoutOnlineWorkerQueuesTheActivity(t *testing.T) {
 
 // 调度时队列上没有在线 Worker：ScheduleToStartTimeout 从调度时刻起算，Worker 一直不上线时 Activity 按时超时。
 func TestScheduleWithoutOnlineWorkerStartsScheduleToStart(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	runID := h.startRun("offline-timeout", execution.RunPolicyAutoUpgrade, "payments", "v1", historypkg.Command{TaskQueue: "payments", ScheduleToStartTimeout: 10 * time.Second})
 
@@ -326,6 +334,7 @@ func TestScheduleWithoutOnlineWorkerStartsScheduleToStart(t *testing.T) {
 
 // 调度时在线的只有契约不兼容的 Worker：Run 不暂停，任务入队；不兼容的 Worker 领取被拒绝，兼容的 build 上线后自动领取。
 func TestScheduleWithOnlyIncompatibleWorkerWaitsForCompatibleBuild(t *testing.T) {
+	t.Parallel()
 	h := newBuildRoutingHarness(t)
 	h.register("pay-v2", "pay@v2", "payments", chargeContract("v2"))
 	runID := h.startRun("incompatible-schedule", execution.RunPolicyPinned, "payments", "v1", historypkg.Command{})

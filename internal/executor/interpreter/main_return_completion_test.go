@@ -77,6 +77,7 @@ func mainReturnStarted() history.Event {
 
 // Happy Path: main 返回值，协程阻塞在永不到达的 signal 上 → 本批直接完成，输出是 main 的返回值。
 func TestMainReturn_CompletesWhileLaneBlockedOnSignal(t *testing.T) {
+	t.Parallel()
 	cmds, err := probeExecFix(t, mainReturnBlockedSignalLaneSrc, []history.Event{mainReturnStarted()})
 	if err != nil {
 		t.Fatal(err)
@@ -92,6 +93,7 @@ func TestMainReturn_CompletesWhileLaneBlockedOnSignal(t *testing.T) {
 
 // Happy Path: main 返回 error，协程在 Sleep(24h) → 本批直接失败，timer 调度命令排在失败命令之前。
 func TestMainReturn_FailsWhileLaneSleeps(t *testing.T) {
+	t.Parallel()
 	cmds, err := probeExecFix(t, mainReturnErrorBlockedTimerLaneSrc, []history.Event{mainReturnStarted()})
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +109,7 @@ func TestMainReturn_FailsWhileLaneSleeps(t *testing.T) {
 
 // Edge Case: 协程里调度的 Activity 尚未完成 → main 返回后仍然完成，调度命令保留在完成命令之前。
 func TestMainReturn_CompletesWhileLaneActivityPending(t *testing.T) {
+	t.Parallel()
 	cmds, err := probeExecFix(t, mainReturnPendingActivityLaneSrc, []history.Event{mainReturnStarted()})
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +121,7 @@ func TestMainReturn_CompletesWhileLaneActivityPending(t *testing.T) {
 
 // Edge Case: main 自己还阻塞 → 不结束；main 的 signal 到达后的那一批才完成。
 func TestMainReturn_BlockedMainDoesNotComplete(t *testing.T) {
+	t.Parallel()
 	cmds, err := probeExecFix(t, mainBlockedWithLaneSrc, []history.Event{mainReturnStarted()})
 	if err != nil {
 		t.Fatal(err)

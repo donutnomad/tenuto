@@ -16,6 +16,7 @@ import (
 // 优雅停机：收到停机信号时仍在途的写请求照常做完并应答结果，长轮询立即以 204 结束。
 // 每个 Signal 请求在停机之前只发出请求头与半个请求体，停机之后再发完；它们都要生效并应答带 body 的 200。
 func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

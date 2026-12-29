@@ -54,6 +54,7 @@ func (s *workflowTaskBackendStub) HandleWorkflowTaskFailed(_ context.Context, _ 
 }
 
 func TestRunWorkflowTaskSkipsClosedTask(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{
 		events: []history.Event{history.NewWorkflowTaskCompletedEvent(12, "worker")},
 	}
@@ -68,6 +69,7 @@ func TestRunWorkflowTaskSkipsClosedTask(t *testing.T) {
 }
 
 func TestRunWorkflowTaskReportsCommandsAndExecutionFailure(t *testing.T) {
+	t.Parallel()
 	task := protocol.Task{RunID: "run-1", ScheduledEventID: 12, WorkerIdentity: "worker-1"}
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf")}
 	want := []history.Command{{Type: history.CmdCompleteWorkflow}}
@@ -98,6 +100,7 @@ func TestRunWorkflowTaskReportsCommandsAndExecutionFailure(t *testing.T) {
 }
 
 func TestRunWorkflowTaskReportsTimeoutWithLiveRuntimeContext(t *testing.T) {
+	t.Parallel()
 	taskCtx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer cancel()
 	type contextKey struct{}
@@ -118,6 +121,7 @@ func TestRunWorkflowTaskReportsTimeoutWithLiveRuntimeContext(t *testing.T) {
 
 // 取消（Worker 停止的宽限期已过）而不是到期：放弃任务，不上报超时，由 Server 的 Workflow Task 超时重新调度。
 func TestRunWorkflowTaskAbandonsCancelledTask(t *testing.T) {
+	t.Parallel()
 	taskCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	backend := &workflowTaskBackendStub{}

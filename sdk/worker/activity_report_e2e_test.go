@@ -62,6 +62,7 @@ func runReport(t *testing.T, handler func() (map[string]any, error)) (map[string
 
 // 失败的 message、details 超限或编码不了时：Type 与 NonRetryable 保留，Activity 只执行一次。
 func TestUnreportableActivityFailureKeepsNonRetryable(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func() error{
 		"message": func() error { return apperror.NewNonRetryable(strings.Repeat("失败", 800<<10), "Declined", nil) },
 		"details": func() error { // 每个 detail 在单个载荷上限之内，两个合起来超过请求体上限
@@ -92,6 +93,7 @@ func TestUnreportableActivityFailureKeepsNonRetryable(t *testing.T) {
 
 // Activity 返回 1e20 这样的大整数值 float64：执行一次，Run 完成。
 func TestActivityReturningLargeFloatCompletes(t *testing.T) {
+	t.Parallel()
 	out, err, executions := runReport(t, func() (map[string]any, error) { return map[string]any{"v": 1e20}, nil })
 	if err != nil || out["v"] != 1e20 || executions != 1 {
 		t.Fatalf("out = %#v, err = %v, executions = %d", out, err, executions)

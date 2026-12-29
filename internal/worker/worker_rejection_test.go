@@ -81,6 +81,7 @@ func startRejectingActivityWorker(t *testing.T, runtime *rejectingRuntime) (*wor
 }
 
 func TestRejectedBeginBacksOffBeforeReturningTheTask(t *testing.T) {
+	t.Parallel()
 	runtime := &rejectingRuntime{rejectBegin: true}
 	_, queue := startRejectingActivityWorker(t, runtime)
 	time.Sleep(1500 * time.Millisecond)
@@ -95,6 +96,7 @@ func TestRejectedBeginBacksOffBeforeReturningTheTask(t *testing.T) {
 }
 
 func TestRejectedResultIsReportedAsNonRetryableFailure(t *testing.T) {
+	t.Parallel()
 	runtime := &rejectingRuntime{rejectComplete: true}
 	startRejectingActivityWorker(t, runtime)
 	deadline := time.Now().Add(5 * time.Second)
@@ -123,6 +125,7 @@ func (a rejectingWorkflowAPI) GetRunStatusContext(context.Context, string) (hist
 }
 
 func TestRejectedWorkflowTaskReportLeavesTheDelivery(t *testing.T) {
+	t.Parallel()
 	api := rejectingWorkflowAPI{&stopTestWorkflowAPI{stopTestQueue: newStopTestQueue(), reading: make(chan struct{}), release: make(chan struct{})}}
 	w := worker.NewWorkflowWorker(api, worker.WorkerOptions{GracefulStopTimeout: 100 * time.Millisecond})
 	w.Start(context.Background())

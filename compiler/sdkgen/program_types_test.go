@@ -43,6 +43,7 @@ func W(ctx workflow.Context, in Task) (Out, error) {
 
 // 底层是基础类型的具名类型在类型表、入口与程序里都换成底层类型；[]Status 与 []string 合成一份描述符。
 func TestNormalizeProgramTypesUsesUnderlyingBasicTypes(t *testing.T) {
+	t.Parallel()
 	result, err := GenerateFromSource([]byte(namedBasicSrc), Options{WorkflowType: "named", FuncName: "W", Filename: "w.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -126,6 +127,7 @@ func W(ctx workflow.Context, in In) (Out, error) {
 // 底层是 slice、map 的具名类型同样换成底层集合类型（元素里的具名基础类型一并换掉）；方法的接收者形参随之是
 // 底层类型。
 func TestNormalizeProgramTypesUsesUnderlyingCollections(t *testing.T) {
+	t.Parallel()
 	result, err := GenerateFromSource([]byte(namedCollectionSrc), Options{WorkflowType: "named", FuncName: "W", Filename: "w.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +157,7 @@ func TestNormalizeProgramTypesUsesUnderlyingCollections(t *testing.T) {
 
 // rename 只替换完整的名字，前后是类型语法的分隔符。
 func TestRenameReplacesWholeTypeNames(t *testing.T) {
+	t.Parallel()
 	names := map[string]string{"flows.Status": "string", "flows.Prio": "int64"}
 	for input, want := range map[string]string{
 		"flows.Status":                    "string",
@@ -175,6 +178,7 @@ func TestRenameReplacesWholeTypeNames(t *testing.T) {
 
 // map<string,V> 的 V 是集合时补齐 V 与 map 的描述符；已有的描述符不重复登记，含类型表之外的类型时不补。
 func TestCollectionDescriptorsForMapValues(t *testing.T) {
+	t.Parallel()
 	table := map[string]programpkg.WLangTypeDescriptor{
 		"flows.Item": {ID: "flows.Item", LanguageName: "flows.Item", Kind: wlangtypes.TypeKindRecord},
 		"[]string":   {ID: "[]string", LanguageName: "array<string>", Kind: wlangtypes.TypeKindSlice, Elem: "string"},

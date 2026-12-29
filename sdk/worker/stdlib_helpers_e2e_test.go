@@ -90,6 +90,7 @@ func Quote(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 一个用到标准库函数与同包 helper 的 Workflow 经 sdk/client 与 sdk/worker 在内存 Server 上跑完，
 // 再用它的历史从头重放：重放产出同样的完成命令，没有不确定性错误。
 func TestStdlibAndHelpersWorkflowRunsAndReplays(t *testing.T) {
+	t.Parallel()
 	hostPort, stop := startExampleServer()
 	defer stop()
 	c, err := client.Dial(client.Options{HostPort: hostPort})

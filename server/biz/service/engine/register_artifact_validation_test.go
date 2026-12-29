@@ -28,6 +28,7 @@ func validV2Program() programpkg.WLangProgram {
 // TestRegisterRejectsBadEntryDescriptor：注册期校验生效——entry 指向不存在的
 // descriptor 的 artifact 不再能注册进去（此前要到执行时才炸）。
 func TestRegisterRejectsBadEntryDescriptor(t *testing.T) {
+	t.Parallel()
 	program := validV2Program()
 	program.Entry = programpkg.WLangEntryDescriptor{InputVar: "in", Input: "orders.Missing"}
 
@@ -42,6 +43,7 @@ func TestRegisterRejectsBadEntryDescriptor(t *testing.T) {
 
 // TestRegisterAcceptsValidArtifacts 守住影响面：注册期校验放行合法 artifact，拒绝没有 schema 的程序。
 func TestRegisterAcceptsValidArtifacts(t *testing.T) {
+	t.Parallel()
 	t.Run("没有 schema 的程序", func(t *testing.T) {
 		bare := programpkg.WLangProgram{
 			Program: []any{map[string]any{"return": map[string]any{"literal": map[string]any{"type": "null"}}}},

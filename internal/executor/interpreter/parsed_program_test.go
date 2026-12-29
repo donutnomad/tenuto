@@ -18,6 +18,7 @@ import (
 // ============================================
 
 func TestParsedProgram(t *testing.T) {
+	t.Parallel()
 	deferNode := compileWLangSource(t, []byte(wlangFunctionDeferDirectSrc), "parsed-program-defer", "W", "w.go")
 	otherNode := compileWLangSource(t, []byte(executionSessionSequentialActivities), "parsed-program-other", "W", "w.go")
 

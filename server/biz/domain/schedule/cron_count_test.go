@@ -11,6 +11,7 @@ import (
 
 // CountBetween 按整天计数的结果与逐个 Next 的结果相同，包括夏令时切换日（23、25 小时）、半小时偏移的切换与区间两端的半天。
 func TestCronCountBetweenMatchesEnumeration(t *testing.T) {
+	t.Parallel()
 	zones := []string{"UTC", "America/New_York", "Australia/Lord_Howe", "Asia/Shanghai"}
 	exprs := []string{"* * * * *", "*/7 * * * *", "30 1,2,3 * * *", "0 0 13 * 5", "15 2 * 3,10,11 0", "0 12 29 2 *"}
 	ranges := []struct{ from, to time.Time }{
@@ -38,6 +39,7 @@ func TestCronCountBetweenMatchesEnumeration(t *testing.T) {
 // 随机区间下 CountBetween 与逐个 Next 一致，覆盖 0 点切换夏令时的时区（America/Havana、America/Santiago：当天 0 点不存在，
 // time.Date 把它归一化到前一天）与整天被跳过的 Pacific/Apia 2011-12-30。
 func TestCronCountBetweenMatchesNextWhenMidnightIsSkipped(t *testing.T) {
+	t.Parallel()
 	zones := []string{"UTC", "America/New_York", "Europe/London", "Australia/Lord_Howe", "America/Santiago", "Asia/Tehran", "Pacific/Apia", "America/Havana", "Asia/Kolkata", "Pacific/Chatham"}
 	exprs := []string{"0 * * * *", "*/15 * * * *", "30 2 * * *", "0 0 * * *", "15 1,2,3 * * 0", "0 12 1 * *", "* * * * *", "0 0 29 2 *"}
 	rng := rand.New(rand.NewSource(7))

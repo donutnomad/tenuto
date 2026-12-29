@@ -11,6 +11,7 @@ import (
 // 新事实已提交、WFT 调度失败的 Run（NeedsWorkflowTask，只来自旧版本）是审计项：到期扫描不处理，全量补偿补调度并
 // 计数一次（tenuto.recovery.workflow_task_repairs）。
 func TestFullReconcileSchedulesLostWorkflowActivation(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, _ := scheduleDurableTimer(t, srv, mgr, "run-reconcile-activation", time.Hour)
 	srv.Stop()
@@ -56,6 +57,7 @@ func TestFullReconcileSchedulesLostWorkflowActivation(t *testing.T) {
 // 重试 Run 在首个 WFT 退避期内收到 Signal（NeedsWorkflowTask 为真、没有 open WFT）是正常状态：全量补偿与启动恢复
 // 不调度，也不计入审计。
 func TestReconcileDoesNotCountRetryRunInBackoff(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	env := newRetryBackoffEnv(t, "wf-backoff-audit", WithTelemetry(providers))
 	ctx := context.Background()

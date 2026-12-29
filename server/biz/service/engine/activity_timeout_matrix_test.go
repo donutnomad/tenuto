@@ -37,6 +37,7 @@ func scheduleTimedCommand(t *testing.T, server *Server, mgr execution.ExecutionM
 // StartToClose 与 Heartbeat 超时各触发一次 attempt 失败，并按 retry policy 在退避到期后派发下一个 attempt（兜底扫描）。
 // 假时钟驱动：推进到超时时刻之前不失败，退避到期之前不派发新 attempt。
 func TestActivityTimeoutTriggersRetryAttempt(t *testing.T) {
+	t.Parallel()
 	const backoff = 30 * time.Second
 	retryPolicy := &protocol.ParsedRetryPolicy{MaxAttempts: 3, InitialInterval: backoff, BackoffCoefficient: 1}
 	cases := []struct {
@@ -106,6 +107,7 @@ func TestActivityTimeoutTriggersRetryAttempt(t *testing.T) {
 
 // ScheduleToStart 到期即终态失败：RetryPolicy 还有余量也不派发新 attempt。
 func TestScheduleToStartTimeoutFailsActivityWithoutRetry(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 
 	cmd := history.Command{
@@ -137,6 +139,7 @@ func TestScheduleToStartTimeoutFailsActivityWithoutRetry(t *testing.T) {
 // Integration: 内存 total timer 到期时，即使 RetryPolicy 不限次数，Activity 也只失败一次，
 // 不派发新 attempt，Run 按 Workflow 逻辑继续推进。
 func TestScheduleToCloseTimerEndsRetries(t *testing.T) {
+	t.Parallel()
 	server, mgr, activityTasks, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "timeout-s2c-retry", history.Command{
 		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow",
@@ -171,6 +174,7 @@ func TestScheduleToCloseTimerEndsRetries(t *testing.T) {
 // Integration: 另一副本持有的定时器按旧心跳基准触发时，持久化心跳已刷新，Activity 继续运行；
 // 心跳停止后，真正到期仍然超时。
 func TestStaleHeartbeatTimerFromOtherReplicaIgnored(t *testing.T) {
+	t.Parallel()
 	const heartbeatTimeout = 400 * time.Millisecond
 	holder, mgr, _, clk := newTimeoutServer(t)
 	other := assembleServerWithClock(mgr, newTestTaskQueue(), newTestTaskQueue(), clk)
@@ -222,6 +226,7 @@ func TestStaleHeartbeatTimerFromOtherReplicaIgnored(t *testing.T) {
 // ScheduleToStart 约束每个 attempt，从该 attempt 可派发（退避到期）时起算；两个副本按持久化状态挂同一个截止时间。
 // 到期后 Activity 失败且不重试。
 func TestScheduleToStartArmedForEachAttempt(t *testing.T) {
+	t.Parallel()
 	const (
 		scheduleToStart = time.Minute
 		backoff         = 30 * time.Second
@@ -291,6 +296,7 @@ func TestScheduleToStartArmedForEachAttempt(t *testing.T) {
 
 // Reset 出的 attempt 同样受 ScheduleToStart 约束，从 reset 时刻起算。
 func TestScheduleToStartCountsFromActivityReset(t *testing.T) {
+	t.Parallel()
 	const scheduleToStart = time.Minute
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

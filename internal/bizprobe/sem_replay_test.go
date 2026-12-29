@@ -145,6 +145,7 @@ func recordScenario(t *testing.T, name, workflow, input string, drive func(w *bi
 // TestReplayRecordedHistories：录制的 History 在当前解释器上冷重放（每个 Workflow Task 新建执行器）与 sticky 会话逐批激活，
 // 每个 Workflow Task 的命令与结果与录制时相同。
 func TestReplayRecordedHistories(t *testing.T) {
+	t.Parallel()
 	for _, sc := range replayScenarios {
 		path := filepath.Join(replayDir, sc.name+".json")
 		raw, err := os.ReadFile(path)

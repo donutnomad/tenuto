@@ -21,6 +21,7 @@ import (
 // Activity 重试任务同时带输入与心跳详情，两者各自在载荷上限之内、合起来超过 gRPC 缺省的 4 MiB：经 matching 的任务
 // 照常重新派发并完成。需要 MySQL（TENUTO_TEST_MYSQL=1）。
 func TestTaskQRedeliversActivityRetryLargerThanDefaultGRPCLimit(t *testing.T) {
+	t.Parallel()
 	mysqltest.Require(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

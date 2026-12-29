@@ -99,6 +99,7 @@ func compatContract[I, O any](t *testing.T) activity.Contract {
 // 契约在领取时按数据流向判兼容：Worker 的入参新增字段、Workflow 读的出参多出 Worker 不返回的字段时，指纹不同但可以执行；
 // Worker 改了入参字段类型、或返回 Workflow 不认识的出参字段时拒绝领取。
 func TestActivityClaimAcceptsDirectionallyCompatibleContract(t *testing.T) {
+	t.Parallel()
 	// 结构相同时 Go 类型与描述符得到同一个指纹，走指纹相等。
 	same := compatContract[compatChargeIn, compatReceipt](t)
 	declared := dispatch.DeclaredActivityContract(compatWorkflow("compat-same", false), "payments.charge")

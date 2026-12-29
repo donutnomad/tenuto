@@ -20,6 +20,7 @@ import (
 // 再同时对同一个实体执行同一个 UpdateID 的 Update-With-Start；实体只接受一次 Update，完成后两个调用方都得到结果，
 // 投递意图全部删除。MySQL（TENUTO_TEST_MYSQL=1）与内存后端都跑。
 func TestExternalWorkflowAcrossServers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	openStores := newReopenableWorkflowStores(t)
 	stores := openStores()

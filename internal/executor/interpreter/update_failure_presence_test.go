@@ -9,6 +9,7 @@ import (
 
 // 普通 error 经 Encode 统一成 Failure，Type 为空。
 func TestOrdinaryErrorEncodesToFailureWithoutType(t *testing.T) {
+	t.Parallel()
 	failure, err := apperror.Encode(errors.New("plain failure"), apperror.JSONEncoder)
 	if err != nil {
 		t.Fatal(err)

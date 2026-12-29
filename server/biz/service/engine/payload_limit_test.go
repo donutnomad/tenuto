@@ -18,6 +18,7 @@ import (
 // 命令载荷超过上限（单条命令的载荷、Update 结果，或全部命令的总量）：WFT 以 payload_size_limit_exceeded 失败并
 // 退避重试，Run 显示 Blocked，命令不落库。
 func TestCommandPayloadOverLimitBlocksRun(t *testing.T) {
+	t.Parallel()
 	blob := map[string]any{"blob": strings.Repeat("x", protocol.DefaultPayloadSizeLimit)}
 	medium := map[string]any{"blob": strings.Repeat("y", 1536*1024)}
 	schedule := func(id string, input map[string]any) historypkg.Command {
@@ -61,6 +62,7 @@ func TestCommandPayloadOverLimitBlocksRun(t *testing.T) {
 
 // Workflow 输入超过上限时启动请求被拒绝，不创建 Run。
 func TestWorkflowInputOverLimitIsRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -81,6 +83,7 @@ func TestWorkflowInputOverLimitIsRejected(t *testing.T) {
 
 // Signal 输入与 Update 参数超过上限时请求被拒绝，History 不变。
 func TestSignalAndUpdatePayloadOverLimitAreRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -101,6 +104,7 @@ func TestSignalAndUpdatePayloadOverLimitAreRejected(t *testing.T) {
 
 // 异步完成（task token 路径）的结果超过上限：照 Temporal 记为不可重试的失败。
 func TestAsyncCompletionOverLimitFailsActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()

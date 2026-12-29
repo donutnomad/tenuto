@@ -22,6 +22,7 @@ import (
 // SignalExternalWorkflow 让实体给出结果，两个 waiter 都拿到它，实体在两个 Update 都返回之后结束。内存后端，真实 Worker
 // 与解释器。
 func TestWaitersReceiveEntityResult(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -67,6 +68,7 @@ func TestWaitersReceiveEntityResult(t *testing.T) {
 // 实体在 Handler 完成之前被终止：waiter 得到 AcceptedUpdateCompletedWorkflow，再调用一次 UpdateWithStartWorkflow，
 // 在新启动的实体 Run 上等到结果。
 func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -105,6 +107,7 @@ func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
 
 // 实体不存在时 SignalExternalWorkflow 的 Get 返回错误，releaser 失败。
 func TestReleaserFailsWithoutEntity(t *testing.T) {
+	t.Parallel()
 	c := startServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

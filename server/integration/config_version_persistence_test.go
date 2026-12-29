@@ -17,6 +17,7 @@ import (
 // 这两个用例用真实 Server 驱动 GORM Store，验证 config 版本在持久化后被新 run 与重启后的 Server 采用。
 
 func TestServerRunsRegisteredConfigVersions(t *testing.T) {
+	t.Parallel()
 	store, db := newGCStore(t, 0)
 	workflowTasks := memory.NewTaskQueue(16)
 	activityTasks := memory.NewActivityQueueRouter(16)
@@ -88,6 +89,7 @@ func TestServerRunsRegisteredConfigVersions(t *testing.T) {
 }
 
 func TestServerStartsLatestPersistedWorkflowConfigAfterRestart(t *testing.T) {
+	t.Parallel()
 	store, _ := newGCStore(t, 0)
 	firstServer := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(store), WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: memory.NewActivityQueueRouter(16)})
 	wf := sdkgentest.Sequential(t, &program.WorkflowConfig{Type: "wf-persisted-latest"},

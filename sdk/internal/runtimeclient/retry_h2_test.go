@@ -87,6 +87,7 @@ func h2Attempts(t *testing.T, client *http.Client, baseURL string, mode retryMod
 
 // HTTP/2 上的流重置与 GOAWAY：对端可能已经处理的失败只重试可重发的调用，对端声明没有处理的失败两类调用都重试。
 func TestRetryHTTP2Failures(t *testing.T) {
+	t.Parallel()
 	plaintextH2 := new(http.Protocols)
 	plaintextH2.SetUnencryptedHTTP2(true)
 

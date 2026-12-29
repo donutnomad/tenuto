@@ -32,6 +32,7 @@ func assertActivityIDs(t *testing.T, commands []history.Command, want ...string)
 
 // 没有指定 ActivityID 时取调用在协程内的位置；指定了的调用不改变其他调用的缺省值。
 func TestActivityID_DefaultAndExplicit(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -65,6 +66,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // ActivityID 可以是运行期计算的值：循环里 fmt.Sprintf 生成的 ID 原样进入调度命令。
 func TestActivityID_ComputedWithSprintf(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"fmt"
@@ -100,6 +102,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 同一 ActivityID 在前一个关闭后再次调度：重放按历史顺序把两个调度事件分别交给两次调用，
 // 第二次调用拿到的是第二个 Activity 的结果。
 func TestActivityID_ReuseAfterCloseBindsInOrder(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -143,6 +146,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 重放时同一位置的调用算出的 ActivityID 与历史不同 → 非确定性错误，与换了 Activity 类型相同。
 func TestActivityID_ChangedOnReplayIsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"

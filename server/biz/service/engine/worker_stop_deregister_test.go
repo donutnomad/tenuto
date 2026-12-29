@@ -16,6 +16,7 @@ import (
 
 // Worker 停止时注销自己的 Activity 路由：路由立刻退出选路，Worker 的登记记录保留。
 func TestWorkerStopDeregistersActivityRoutes(t *testing.T) {
+	t.Parallel()
 	server := assembleServerWithoutTestWorker(memory.NewExecutionManager())
 
 	registry := activity.NewRegistry()
@@ -65,6 +66,7 @@ func TestWorkerStopDeregistersActivityRoutes(t *testing.T) {
 
 // 注销后的路由保留一天供 Console 查看，到期超过一天后由 PurgeExpiredActivityWorkerVersions 删除。
 func TestPurgeExpiredActivityWorkerVersionsKeepsOneDay(t *testing.T) {
+	t.Parallel()
 	server, clk := newFakeClockServer(memory.NewExecutionManager(), newTestTaskQueue(), newTestTaskQueue())
 	worker := protocol.ActivityWorkerVersion{Identity: "pod-1", BuildID: "v1", TaskQueues: []string{"payments"}, ActivityTypes: []string{"payments.Capture"}}
 	if err := server.RegisterActivityWorkerVersion(context.Background(), worker); err != nil {
@@ -94,6 +96,7 @@ func TestPurgeExpiredActivityWorkerVersionsKeepsOneDay(t *testing.T) {
 
 // Running Run 指定的 Worker 下线超过一天也不删除它的登记：Run 的 Activity 仍按它最后登记的队列排队等它回来。
 func TestPurgeExpiredActivityWorkerVersionsKeepsWorkersTargetedByRunningRuns(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	for _, identity := range []string{"pinned-pod", "gone-pod"} {

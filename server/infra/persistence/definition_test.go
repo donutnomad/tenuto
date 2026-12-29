@@ -11,5 +11,6 @@ import (
 // 在 definitionrepo 包与本包的其他测试里。
 
 func TestDefinitionConfigRepositoryContract(t *testing.T) {
+	t.Parallel()
 	definitiontest.RunConfigRepositoryContract(t, func(t *testing.T) definition.ConfigRepository { return newTestStore(t).Definitions })
 }

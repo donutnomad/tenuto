@@ -17,6 +17,7 @@ import (
 )
 
 func TestWorkerTargetVersionAndOfflineRoute(t *testing.T) {
+	t.Parallel()
 	s := newTestServer()
 	defer s.Stop()
 	for _, id := range []string{"A", "B"} {
@@ -72,6 +73,7 @@ func TestWorkerTargetVersionAndOfflineRoute(t *testing.T) {
 }
 
 func TestTargetCase1(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	s := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer s.Stop()
@@ -107,6 +109,7 @@ func TestTargetCase1(t *testing.T) {
 }
 
 func TestFirstTargetDelivery(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := memory.NewActivityQueueRouter(8)
 	server := assembleServerWithActivityRouter(mgr, newTestTaskQueue(), queue)
@@ -170,6 +173,7 @@ func TestFirstTargetDelivery(t *testing.T) {
 }
 
 func TestCompletedRestart(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	defer server.Stop()
 	if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "repeat", Program: programtest.Noop()}); err != nil {
@@ -199,6 +203,7 @@ func TestCompletedRestart(t *testing.T) {
 }
 
 func TestTargetNewRegistration(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	defer server.Stop()
 	old := protocol.ActivityWorkerVersion{Identity: "A", BuildID: "v1", TaskQueues: []string{"old"}, ActivityTypes: []string{"charge"}, Default: true}

@@ -28,6 +28,7 @@ func newTerminalTree(t *testing.T, store *Store, runID, treeID, branchID string)
 // Edge Case: reset 已经 fork 出新 branch、新 run 还没写出首条事件时，DeleteTree 整树跳过，
 // 源 run 的历史保持完整，随后提交的 reset run 能读到祖先历史。
 func TestDeleteTreeSkipsTreeWithForkInFlight(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newTerminalTree(t, store, "run-base", "tree-fork", "br-base")
 
@@ -75,6 +76,7 @@ func TestDeleteTreeSkipsTreeWithForkInFlight(t *testing.T) {
 
 // Edge Case: fork 之后 reset 事务没有提交，空 branch 行超过 forkCommitGrace 后随整树回收。
 func TestDeleteTreeCollectsAbandonedFork(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newTerminalTree(t, store, "run-base", "tree-abandoned", "br-base")
 	if _, err := store.Executions.ForkBranch(execution.ForkBranchRequest{
@@ -100,6 +102,7 @@ func TestDeleteTreeCollectsAbandonedFork(t *testing.T) {
 
 // Error Case: 整树回收之后再 fork，ForkBranch 返回错误，树上不留下新的 tree 行。
 func TestForkBranchFailsAfterTreeDeleted(t *testing.T) {
+	t.Parallel()
 	store := newRetentionStore(t, time.Hour, 0)
 	newTerminalTree(t, store, "run-base", "tree-deleted", "br-base")
 	if err := store.Executions.DeleteTree("tree-deleted"); err != nil {
@@ -120,6 +123,7 @@ func TestForkBranchFailsAfterTreeDeleted(t *testing.T) {
 //
 // 两个变体对应 lockHistoryTree 的两种加锁形态：树上已有 tree 行（记录锁）与从未 fork 过（间隙锁）。
 func TestMySQLForkBranchWaitsForDeleteTreeAndFails(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		withTreeRow bool
@@ -192,6 +196,7 @@ func TestMySQLForkBranchWaitsForDeleteTreeAndFails(t *testing.T) {
 // Integration（仅 MySQL，依赖真实行锁）: fork 的事务先写下 tree 行且未提交时，DeleteTree 在取 tree 锁处等待；
 // fork 提交后 DeleteTree 读到新 branch 并整树跳过。
 func TestMySQLDeleteTreeWaitsForForkAndSkips(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	newTerminalTree(t, store, "run-base", "tree-race", "br-base")
 

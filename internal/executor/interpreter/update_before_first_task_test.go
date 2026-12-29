@@ -18,6 +18,7 @@ func (s *historySim) update(name, updateID string) {
 
 // 主流程登记 handler 后立即返回：handler 已经执行过，它写的状态进入 Workflow 结果，Update 在 Run 结束之前得到结果。
 func TestUpdateBeforeFirstTaskRunsBeforeMainReturns(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	total := 0
@@ -47,6 +48,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // docs/develop/updates.md「执行顺序」的写法：handler 计数，主流程 Await 计数归零后返回。handler 执行到阻塞之后主流程才
 // 求值条件，Run 等到 Update 完成才结束。
 func TestUpdateBeforeFirstTaskIsAwaitedByMain(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	inflight := 0
@@ -72,6 +74,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 主流程以 ContinueAsNew 结束：handler 写的状态进入下一代的输入。
 func TestUpdateBeforeFirstTaskReachesContinueAsNewInput(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	total := 0
@@ -99,6 +102,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 主流程会阻塞时次序与 v1.2.7 相同：登记 handler 的主流程先运行到阻塞点，排队的 handler 在它之后。存量 Run 的 History 按这个
 // 次序写成（internal/bizprobe/testdata/replay/cron-reconfigure.json 是 v1.2.7 录制的一份）。
 func TestUpdateBeforeFirstTaskRunsAfterMainBlocks(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	opts := workflow.ActivityOptions{StartToCloseTimeout: time.Hour}
@@ -130,6 +134,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // handler 改写了主流程的条件，Run 没有结束：主流程缺省会走的分支没有进入 History。冷重放按首次执行记下的次序，不依赖那条分支，
 // 其中的 GetVersion、随机值、SideEffect 与之后的代码修改都不影响结论。
 func TestUpdateBeforeFirstTaskOrderIsReadFromHistory(t *testing.T) {
+	t.Parallel()
 	const wait = `
 	var m map[string]any
 	_ = workflow.WaitSignal(ctx, "go").Get(ctx, &m)
@@ -209,6 +214,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // handler 先运行时，主流程随后的 SideEffect 记下 handler 改写之后的状态。
 func TestUpdateBeforeFirstTaskSideEffectSeesHandlerState(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	total := 0
@@ -230,6 +236,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 没有排队的 Update 时 SetUpdateHandler 不让出：登记前用 workflow.Go 启动的协程仍排在主流程的下一条命令之后。
 func TestSetUpdateHandlerWithoutQueuedUpdateKeepsCommandOrder(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	opts := workflow.ActivityOptions{StartToCloseTimeout: time.Hour}

@@ -17,6 +17,7 @@ import (
 // refreshActivityWorkerVersions 重建路由，route 仍带 Contracts。
 // 重建后丢了契约，声明了契约的 Activity 会全部被判为不匹配。
 func TestGormStoreRouteRebuildKeepsContracts(t *testing.T) {
+	t.Parallel()
 	store, err := persistence.New(mysqltest.NewDB(t), persistence.Config{})
 	if err != nil {
 		t.Fatal(err)

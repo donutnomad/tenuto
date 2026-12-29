@@ -66,6 +66,7 @@ func newUnconnectedDB(t *testing.T, cfg *gorm.Config) *gorm.DB {
 
 // TestMySQLBackendIsActuallyMySQL 确认门控打开时连的是 MySQL 8 上按测试分配的库。
 func TestMySQLBackendIsActuallyMySQL(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 
 	var version string

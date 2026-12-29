@@ -15,6 +15,7 @@ import (
 
 // 重发应答丢失的启动请求（同一个 request ID）得到第一次启动的 Run：运行中与已结束都一样，不报冲突、不启动第二个 Run。
 func TestStartWorkflowWithRequestIDIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()
@@ -61,6 +62,7 @@ func TestStartWorkflowWithRequestIDIsIdempotent(t *testing.T) {
 // 重发的启动请求在接续链推进之后（失败重试、continue-as-new）得到这条链的 current Run，不报冲突、不启动第二次执行：
 // 派生 Run 的 WorkflowStarted 继承链首的 RequestID。
 func TestStartWorkflowWithRequestIDFollowsDerivedRuns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()
@@ -108,6 +110,7 @@ func TestStartWorkflowWithRequestIDFollowsDerivedRuns(t *testing.T) {
 
 // 同一个 request ID 的 Signal 在一个 Run 上只记一条；SignalWithStart 的重发不再启动或多记 Signal。
 func TestSignalWithRequestIDIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := newTestServer()
 	defer server.Stop()

@@ -20,6 +20,7 @@ import (
 )
 
 func TestWorkflowTaskReplaysAfterEngineRestartFromPersistedConfig(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -51,6 +52,7 @@ func TestWorkflowTaskReplaysAfterEngineRestartFromPersistedConfig(t *testing.T) 
 }
 
 func TestActivityWorkerRouteRestoresAfterWorkflowAppRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	openStores := newReopenableWorkflowStores(t)
 	workflowTasks := memory.NewTaskQueue(16)
@@ -115,6 +117,7 @@ func TestActivityWorkerRouteRestoresAfterWorkflowAppRestart(t *testing.T) {
 }
 
 func TestRetryContinuesAfterEngineRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -171,6 +174,7 @@ func TestRetryContinuesAfterEngineRestart(t *testing.T) {
 }
 
 func TestScheduleToStartTimeoutRecoversAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -216,6 +220,7 @@ func TestScheduleToStartTimeoutRecoversAfterServerRestart(t *testing.T) {
 }
 
 func TestHeartbeatTimeoutRecoversAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -271,6 +276,7 @@ func TestHeartbeatTimeoutRecoversAfterServerRestart(t *testing.T) {
 }
 
 func TestStartToCloseTimeoutRecoversAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -322,6 +328,7 @@ func TestStartToCloseTimeoutRecoversAfterServerRestart(t *testing.T) {
 }
 
 func TestWorkflowExecutionTimeoutRecoversAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 
@@ -357,6 +364,7 @@ func TestWorkflowExecutionTimeoutRecoversAfterServerRestart(t *testing.T) {
 }
 
 func TestConcurrentServersDeduplicateScheduleCommandByStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	workflowStores := newWorkflowStores(t)
 

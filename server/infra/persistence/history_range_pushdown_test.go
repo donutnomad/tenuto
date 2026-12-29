@@ -68,6 +68,7 @@ func eventIDs(events []history.Event) []int64 {
 // TestGetEventsRangeRootBranch 覆盖只有 root branch 的 run，
 // 含两个边界：afterExclusive=0（不限下界）与 throughInclusive=0（不限上界）。
 func TestGetEventsRangeRootBranch(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	run := &execution.Run{ID: "plain-run", WorkflowID: "wf", WorkflowConfigVersion: "v1",
 		Status: history.StatusRunning, CreatedAt: time.Now()}
@@ -114,6 +115,7 @@ func TestGetEventsRangeRootBranch(t *testing.T) {
 // TestGetEventsRangeAcrossBranches 是本组的核心用例：fork 之后 run 的可见历史
 // 由「祖先分支的前缀 + 当前分支的后缀」拼成，范围查询必须**跨越拼接点**依然正确。
 func TestGetEventsRangeAcrossBranches(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	rootToken, err := execution.SerializeBranchToken(&execution.HistoryBranch{Version: 1, TreeID: "tree", BranchID: "root"})
@@ -191,6 +193,7 @@ func TestGetEventsRangeAcrossBranches(t *testing.T) {
 
 // TestGetEventsRangeRejectsInvalidRange 锁定参数校验没有在重构中丢失。
 func TestGetEventsRangeRejectsInvalidRange(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	run := &execution.Run{ID: "invalid-range-run", WorkflowID: "wf", WorkflowConfigVersion: "v1",
 		Status: history.StatusRunning, CreatedAt: time.Now()}
@@ -212,6 +215,7 @@ func TestGetEventsRangeRejectsInvalidRange(t *testing.T) {
 //
 // 只断言"返回值正确"是不够的：假分页的返回值也是正确的，正是它导致 O(H²)。
 func TestGetEventsRangeDoesNotLoadWholeHistory(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	run := &execution.Run{ID: "pushdown-run", WorkflowID: "wf", WorkflowConfigVersion: "v1",
 		Status: history.StatusRunning, CreatedAt: time.Now()}

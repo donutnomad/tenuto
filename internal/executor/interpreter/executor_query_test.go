@@ -75,6 +75,7 @@ func queryViaReplay(t *testing.T, src string, events []history.Event, name strin
 // TC-R1
 // Happy Path: SetQueryHandler 把闭包登记进 queryHandlers，与 update 注册表隔离；同名后登记的覆盖前者。
 func TestSetQueryHandler_RegistersIsolatedFromUpdate(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func W(ctx workflow.Context, input map[string]any) error {
@@ -112,6 +113,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Error Case: 签名不是 func(workflow.Context, map[string]any) map[string]any 的闭包在登记时被拒绝。
 func TestSetQueryHandler_RejectsClosureWithWrongSignature(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 	err := api.SetQueryHandler(workflowContext{}, "getCount", &wlruntime.Closure{})
 	if err == nil || !strings.Contains(err.Error(), `"getCount"`) || !strings.Contains(err.Error(), "handler must be func(ctx workflow.Context, input map[string]any) map[string]any") {
@@ -135,6 +137,7 @@ func TestSetQueryHandler_RejectsClosureWithWrongSignature(t *testing.T) {
 // 目的：锚定抽取块「非 replay、非失败」收敛分支行为不变。
 // 预期：无 error，commands 含且仅含 CmdCompleteWorkflow。
 func TestExecute_Regression_HappyCompletes(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func W(ctx workflow.Context, input map[string]any) error {
@@ -156,6 +159,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 目的：锚定抽取块「非 replay、body 失败」收敛分支行为不变（return 值经 workflowReturnErr 通道）。
 // 预期：Execute 本身不返回 err，commands 含 CmdFailWorkflow 且携带非空错误消息。
 func TestExecute_Regression_BodyReturnErrFails(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	sched := history.Event{ID: 2, Timestamp: time.Now(), ActivityScheduled: &history.ActivityScheduledEvent{ActivityID: "#a1", ActivityType: "activities.A"}}
 	failed := history.Event{ID: 3, Timestamp: time.Now(), ActivityFailed: &history.ActivityFailedEvent{ScheduledEventID: 2, Error: "boom", Failure: &protocol.Failure{Message: "boom"}}}
@@ -178,6 +182,7 @@ func TestExecute_Regression_BodyReturnErrFails(t *testing.T) {
 // 目的：锚定抽取块「matchReplayWithHistory 校验」通道行为不变（非确定性错误照常抛）。
 // 预期：Execute 返回 nonDeterministicError。
 func TestExecute_Regression_ReplayDriftDetected(t *testing.T) {
+	t.Parallel()
 	const srcCallsB = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -203,6 +208,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 第 9 项：SetQueryHandler 返回 error；登记成功时为 nil，作者可以照常检查。
 func TestSetQueryHandlerReturnsNilOnSuccess(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func W(ctx workflow.Context, input map[string]any) error {
@@ -227,6 +233,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 第 9 项：宿主在登记时校验 handler；绕过生成器的程序拿到带 query 名的错误。
 func TestSetQueryHandlerHostRejectsBadRegistration(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 	if err := api.SetQueryHandler(workflowContext{}, "", nil); err == nil || !strings.Contains(err.Error(), "query name is empty") {
 		t.Fatalf("empty name error = %v", err)
@@ -263,6 +270,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 目的：验证 query 专用重放能收敛并对内存态求值；求值全程只读、不产任何 command。
 // 预期：result["count"]==42；未 rejected；replayErr==nil；commands 为空（只读现场）。
 func TestReplayForQuery_ReadsMemoryState_AllReplay(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	got := queryViaReplay(t, queryCounterSrc, []history.Event{started, wftCompletedEvent(2)}, "getCount", map[string]any{})
 
@@ -287,6 +295,7 @@ func TestReplayForQuery_ReadsMemoryState_AllReplay(t *testing.T) {
 // 目的：验证 M1 核心不变式——terminal run 也能被 query，且 query 路径产出的任何终态命令被丢弃。
 // 预期：result["count"]==42；commands 为空（既无 ScheduleActivity 也无 CmdComplete）。
 func TestReplayForQuery_TerminalRun_NoShortCircuit_NoTerminalCmd(t *testing.T) {
+	t.Parallel()
 	// body 跑完即 return 的 workflow：counter 设好后直接 return（无阻塞），run 已 Completed。
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -320,6 +329,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 尚未被 Workflow Task 处理的末批不执行，见 query_inflight_task_test.go。
 // 预期：replayErr 为 nonDeterministicError；rejected=true。
 func TestReplayForQuery_MissingMarker_NonDeterministic(t *testing.T) {
+	t.Parallel()
 	// body 头即 SideEffect；首个 Workflow Task 已完成而历史无该 marker → 缺 marker divergence。
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -355,6 +365,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // isReplay 路径承担；query 求值对 park 之前已达内存态成立，且越界命令不混入上报通道。
 // 预期：query result["stage"]=="before"；commands 中不含上报的 CmdScheduleActivity（被弃）。
 func TestReplayForQuery_CrossHistoryNewActivity_CommandDiscarded(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -402,6 +413,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 //
 // 两通道由 Execute 与 ReplayForQuery 共享的 replayToConverged 承担，任一走通即证抽取保留了该 return。
 func TestReplayToConverged_DualErrorChannels(t *testing.T) {
+	t.Parallel()
 	// 子测试 execErr：query 路径 main body panic 经 execErr 通道上抛（非确定性）。
 	t.Run("execErr_channel", func(t *testing.T) {
 		const src = `package flows
@@ -505,6 +517,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 目的：复现并锁定「completed run 的 query 却把协程停在第一个 activity.Get park」的缺陷。
 // 预期（修复后）：query 返回 stage=="signed"（body 已跑完）；__stack_trace 不含 ActivityFuture.Get park 帧。
 func TestReplayForQuery_CompletedRunWithActivities_ReplaysToTerminal(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{"order_id": "o-1"}, "", "", "", "", 0)
 	events := []history.Event{
 		started,

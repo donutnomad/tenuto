@@ -21,6 +21,7 @@ import (
 // Activity 入队失败：快路径把投递意图推后 RunTaskFastPathGrace 并记下错误，兜底扫描到期重投，复用已有的
 // ActivityScheduled。
 func TestServerRedeliversActivityAfterQueueEnqueueFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -98,6 +99,7 @@ func TestServerRedeliversActivityAfterQueueEnqueueFailure(t *testing.T) {
 
 // WFT 入队失败：快路径把投递意图推后 RunTaskFastPathGrace，兜底扫描到期重投，复用已有的 WorkflowTaskScheduled。
 func TestServerRedeliversWorkflowTaskAfterQueueEnqueueFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{err: errors.New("workflow queue down")}
@@ -137,6 +139,7 @@ func TestServerRedeliversWorkflowTaskAfterQueueEnqueueFailure(t *testing.T) {
 }
 
 func TestServerDoesNotCloseWorkflowTaskWhenCommandEventAppendFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	mgr.failOn(historypkg.EventActivityScheduled)
@@ -174,6 +177,7 @@ func TestServerDoesNotCloseWorkflowTaskWhenCommandEventAppendFails(t *testing.T)
 }
 
 func TestServerRejectsWorkflowTaskCompletedWithoutScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -197,6 +201,7 @@ func TestServerRejectsWorkflowTaskCompletedWithoutScheduledEvent(t *testing.T) {
 }
 
 func TestServerRejectsWorkflowTaskTimedOutWithoutScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -220,6 +225,7 @@ func TestServerRejectsWorkflowTaskTimedOutWithoutScheduledEvent(t *testing.T) {
 }
 
 func TestServerCompletesWorkflowUpdateFromWorkflowTaskCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -260,6 +266,7 @@ func TestServerCompletesWorkflowUpdateFromWorkflowTaskCommand(t *testing.T) {
 }
 
 func TestServerPersistsWorkflowUpdateOutcome(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -305,6 +312,7 @@ func TestServerPersistsWorkflowUpdateOutcome(t *testing.T) {
 }
 
 func TestServerDeduplicatesWorkflowTaskLifecycleByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -356,6 +364,7 @@ func TestServerDeduplicatesWorkflowTaskLifecycleByScheduledEvent(t *testing.T) {
 }
 
 func TestServerSkipsWorkflowTaskStartedAfterTerminalHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -392,6 +401,7 @@ func TestServerSkipsWorkflowTaskStartedAfterTerminalHistory(t *testing.T) {
 }
 
 func TestServerSkipsWorkflowTaskStartedForClosedWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -427,6 +437,7 @@ func TestServerSkipsWorkflowTaskStartedForClosedWorkflowTask(t *testing.T) {
 }
 
 func TestServerRecordsWorkflowTaskStartedWorkerInfo(t *testing.T) {
+	t.Parallel()
 	ctx := protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{Identity: "workflow-app-1", BuildID: "workflow-build-a", WorkflowCapabilities: programpkg.CurrentWLangCapabilities()})
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -459,6 +470,7 @@ func TestServerRecordsWorkflowTaskStartedWorkerInfo(t *testing.T) {
 }
 
 func TestServerRequeuesV2WorkflowUntilCapableWorkerPolls(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{}
 	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
@@ -517,6 +529,7 @@ func TestServerRequeuesV2WorkflowUntilCapableWorkerPolls(t *testing.T) {
 }
 
 func TestServerPollWorkflowTaskReturnsStartedEventWriteError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	mgr.failOn(historypkg.EventWorkflowTaskStarted)
@@ -540,6 +553,7 @@ func TestServerPollWorkflowTaskReturnsStartedEventWriteError(t *testing.T) {
 }
 
 func TestServerDispatchesActivityTaskWithTaskToken(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -577,6 +591,7 @@ func TestServerDispatchesActivityTaskWithTaskToken(t *testing.T) {
 }
 
 func TestServerReusesOpenWorkflowTaskWhenSchedulingAgain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -612,6 +627,7 @@ func TestServerReusesOpenWorkflowTaskWhenSchedulingAgain(t *testing.T) {
 }
 
 func TestServerDeduplicatesConcurrentWorkflowTaskScheduleByEventStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -654,6 +670,7 @@ func TestServerDeduplicatesConcurrentWorkflowTaskScheduleByEventStore(t *testing
 }
 
 func TestServerIgnoresWorkflowTaskCompletionAfterTimeout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -700,6 +717,7 @@ func TestServerIgnoresWorkflowTaskCompletionAfterTimeout(t *testing.T) {
 }
 
 func TestServerSchedulesNewWorkflowTaskAfterWorkflowTaskTimeout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -743,6 +761,7 @@ func TestServerSchedulesNewWorkflowTaskAfterWorkflowTaskTimeout(t *testing.T) {
 }
 
 func TestServerDeduplicatesDuplicateWorkflowTaskTimeoutByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -782,6 +801,7 @@ func TestServerDeduplicatesDuplicateWorkflowTaskTimeoutByScheduledEvent(t *testi
 }
 
 func TestServerIgnoresWorkflowTaskTimeoutAfterTerminalHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -825,6 +845,7 @@ func TestServerIgnoresWorkflowTaskTimeoutAfterTerminalHistory(t *testing.T) {
 }
 
 func TestServerSkipsDuplicateScheduleActivityCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -867,6 +888,7 @@ func TestServerSkipsDuplicateScheduleActivityCommand(t *testing.T) {
 }
 
 func TestServerSkipsDuplicateTerminalWorkflowCommand(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -900,6 +922,7 @@ func TestServerSkipsDuplicateTerminalWorkflowCommand(t *testing.T) {
 }
 
 func TestServerScheduleTimerCommandFiresAndSchedulesWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -932,6 +955,7 @@ func TestServerScheduleTimerCommandFiresAndSchedulesWorkflowTask(t *testing.T) {
 }
 
 func TestServerRecordMarkerCommandSchedulesNextWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -964,6 +988,7 @@ func TestServerRecordMarkerCommandSchedulesNextWorkflowTask(t *testing.T) {
 }
 
 func TestServerStartChildWorkflowCommandCreatesChildRunAndPropagatesCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1053,6 +1078,7 @@ func TestServerStartChildWorkflowCommandCreatesChildRunAndPropagatesCompletion(t
 }
 
 func TestServerContinueAsNewCommandCreatesNewRunAndClosesCurrent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1153,6 +1179,7 @@ func TestServerContinueAsNewCommandCreatesNewRunAndClosesCurrent(t *testing.T) {
 }
 
 func TestServerContinueAsNewDefaultsToWorkflowTypeAndPreservesExecutionID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -1201,6 +1228,7 @@ func TestServerContinueAsNewDefaultsToWorkflowTypeAndPreservesExecutionID(t *tes
 }
 
 func TestServerContinueAsNewInheritsSearchAttributes(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 主动 CAN 的新 run 应继承旧 run 的 SearchAttributes（对标 Temporal 默认继承）
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -1256,6 +1284,7 @@ func TestServerContinueAsNewInheritsSearchAttributes(t *testing.T) {
 }
 
 func TestServerRecoverySchedulesWorkflowTaskAfterActivityCloseEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1309,6 +1338,7 @@ func TestServerRecoverySchedulesWorkflowTaskAfterActivityCloseEvent(t *testing.T
 }
 
 func TestServerRecoverySchedulesWorkflowTaskAfterMarkerEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1351,6 +1381,7 @@ func TestServerRecoverySchedulesWorkflowTaskAfterMarkerEvent(t *testing.T) {
 }
 
 func TestServerRecoveryCreatesMissingChildRunFromHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1431,6 +1462,7 @@ func TestServerRecoveryCreatesMissingChildRunFromHistory(t *testing.T) {
 }
 
 func TestServerRecoveryPropagatesClosedChildWorkflowToParent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1512,6 +1544,7 @@ func TestServerRecoveryPropagatesClosedChildWorkflowToParent(t *testing.T) {
 
 // 重启的副本不在启动恢复里重建 timer：已过期的 timer 由扫描者按到期列触发。
 func TestServerRecoverRunFiresExpiredTimerFromHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1550,6 +1583,7 @@ func TestServerRecoverRunFiresExpiredTimerFromHistory(t *testing.T) {
 }
 
 func TestServerFailWorkflowCancelsOpenActivityTimers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -1595,6 +1629,7 @@ func TestServerFailWorkflowCancelsOpenActivityTimers(t *testing.T) {
 }
 
 func TestServerDeduplicatesTerminalWorkflowCommandByEventStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1625,6 +1660,7 @@ func TestServerDeduplicatesTerminalWorkflowCommandByEventStore(t *testing.T) {
 }
 
 func TestServerGetRunStatusUsesTerminalEventHistory(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	run := &execution.Run{ID: "run-terminal-history-status", WorkflowID: "wf", WorkflowType: "wf", Status: historypkg.StatusRunning}
@@ -1645,6 +1681,7 @@ func TestServerGetRunStatusUsesTerminalEventHistory(t *testing.T) {
 }
 
 func TestServerGetRunStatusKeepsFirstTerminalEvent(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	run := &execution.Run{ID: "run-terminal-precedence", WorkflowID: "wf", WorkflowType: "wf", Status: historypkg.StatusRunning}
@@ -1668,6 +1705,7 @@ func TestServerGetRunStatusKeepsFirstTerminalEvent(t *testing.T) {
 }
 
 func TestServerRecoverRunReconcilesTerminalEventStatus(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -1708,6 +1746,7 @@ func TestServerRecoverRunReconcilesTerminalEventStatus(t *testing.T) {
 
 // 已过期的执行截止时间由扫描者触发（启动恢复不触发定时），扫描不补投任务。
 func TestServerRecoverRunAppliesExpiredWorkflowTimeoutBeforeQueueRecovery(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
@@ -1753,6 +1792,7 @@ func TestServerRecoverRunAppliesExpiredWorkflowTimeoutBeforeQueueRecovery(t *tes
 
 // Run 行还是 Running、History 已终态：取消读 execution state 拒绝，Run 行由 reconcile 写回终态。
 func TestServerCancelWorkflowRejectsTerminalExecutionState(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 
@@ -1788,6 +1828,7 @@ func TestServerCancelWorkflowRejectsTerminalExecutionState(t *testing.T) {
 }
 
 func TestServerDeduplicatesActivityLifecycleByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1835,6 +1876,7 @@ func TestServerDeduplicatesActivityLifecycleByScheduledEvent(t *testing.T) {
 }
 
 func TestServerRecordsActivityStartedPerAttempt(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 
@@ -1878,6 +1920,7 @@ func TestServerRecordsActivityStartedPerAttempt(t *testing.T) {
 }
 
 func TestServerIgnoresActivityStartedAfterActivityClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -1906,6 +1949,7 @@ func TestServerIgnoresActivityStartedAfterActivityClosed(t *testing.T) {
 }
 
 func TestServerIgnoresActivityStartedAfterAttemptClosed(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 
@@ -1933,6 +1977,7 @@ func TestServerIgnoresActivityStartedAfterAttemptClosed(t *testing.T) {
 }
 
 func TestServerIgnoresDuplicateActivityFailureForSameAttempt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -1983,6 +2028,7 @@ func TestServerIgnoresDuplicateActivityFailureForSameAttempt(t *testing.T) {
 }
 
 func TestServerIgnoresLateActivityCompletionForFailedAttempt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2030,6 +2076,7 @@ func TestServerIgnoresLateActivityCompletionForFailedAttempt(t *testing.T) {
 }
 
 func TestServerDeduplicatesActivityTimeoutForSameAttempt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2075,6 +2122,7 @@ func TestServerDeduplicatesActivityTimeoutForSameAttempt(t *testing.T) {
 }
 
 func TestServerIgnoresStaleActivityHeartbeatForOldAttempt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2122,6 +2170,7 @@ func TestServerIgnoresStaleActivityHeartbeatForOldAttempt(t *testing.T) {
 }
 
 func TestServerIgnoresActivityEventsAfterWorkflowTerminal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -2193,6 +2242,7 @@ func TestServerIgnoresActivityEventsAfterWorkflowTerminal(t *testing.T) {
 }
 
 func TestServerSkipsActivityTimeoutAfterActivityClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2234,6 +2284,7 @@ func TestServerSkipsActivityTimeoutAfterActivityClosed(t *testing.T) {
 
 // 早于投递意图的版本留下的 open WFT（没有投递意图）：启动恢复补写意图，兜底扫描在补投等待后投递。
 func TestServerRecoversOpenWorkflowTaskFromEventHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2281,6 +2332,7 @@ func TestServerRecoversOpenWorkflowTaskFromEventHistory(t *testing.T) {
 // Integration（崩溃恢复）: 早于投递意图的版本留下的 Scheduled Activity（没有投递意图）：RecoverRun 直读 ActivityState
 // 补写意图，兜底扫描投递，携带 state 上的 attempt/stamp/超时——不扫事件历史（mutable-state 架构）。
 func TestServerRecoversOpenActivityTaskFromState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -2512,6 +2564,7 @@ func (q *testTaskQueue) Nack(ctx context.Context, lease protocol.TaskLease) erro
 // 校验必须针对本次 lease 选中的 ProgramVersion，而不是 Run 的 current 内容。
 // current 是不要求 capability 的旧内容、latest 是 v2 内容时，无能力 worker 必须被 Nack。
 func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{}
 	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())

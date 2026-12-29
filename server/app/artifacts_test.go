@@ -18,6 +18,7 @@ import (
 
 // TestFindWorkflowArtifacts 锁住产物文件名：workflow.json 与 workflow.<函数名>.json，目录与文件路径都识别。
 func TestFindWorkflowArtifacts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var want []string
 	for _, name := range []string{"multi/workflow.Create.json", "multi/workflow.Update.json", "packed/workflow.Create.json.gz", "packed/workflow.json.gz", "single/workflow.json"} {
@@ -46,6 +47,7 @@ func TestFindWorkflowArtifacts(t *testing.T) {
 
 // TestRegisterGzipWorkflowArtifactDirectory 锁住 Server 启动时从目录登记 .gz 产物；损坏的文件阻止启动并带文件名。
 func TestRegisterGzipWorkflowArtifactDirectory(t *testing.T) {
+	t.Parallel()
 	generated, err := sdkgen.GenerateFromSource([]byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -93,6 +95,7 @@ func Flow(ctx workflow.Context) error { return nil }
 // TestPublishRejectsTwoArtifactsOfOneWorkflowType 锁住部署目录里残留旧产物时的行为：发布会让其中一份成为 latest，
 // 所以拒绝启动并指出两个文件；只登记内容版本时两份都登记。
 func TestPublishRejectsTwoArtifactsOfOneWorkflowType(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		t.Helper()

@@ -25,6 +25,7 @@ func laneCtx(lanePath string) workflowContext {
 // Happy Path: laneKey 的 lanePath 部分完全取自 ctx，不读 api 任何共享字段。
 // root ctx→ "#a1"；/0 ctx→ "/0#a1"；/1 ctx→ "/1#a1"（三个 ctx 各自独立命名空间）。
 func TestLaneCtx_LaneKeyReadsPathFromCtx(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 
 	if got := api.laneKey(laneCtx(""), "a"); got != "#a1" {
@@ -46,6 +47,7 @@ func TestLaneCtx_LaneKeyReadsPathFromCtx(t *testing.T) {
 // A 的第二次调用传入的仍是 A 自己的 /0 ctx，稳定得 /0#a2。计数器共享在 api 且按 lanePath\x00kind
 // 分桶，故 A 的 a 计数（1→2）与 B 的 a 计数（1→2）互不干扰。
 func TestLaneCtx_InterleavedLanesDoNotCrossContaminate(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 
 	ctxA := laneCtx("/0") // lane A 的协程作用域 ctx（随栈携带，模拟 park/resume 后恢复）
@@ -76,6 +78,7 @@ func TestLaneCtx_InterleavedLanesDoNotCrossContaminate(t *testing.T) {
 // Edge Case: 同一 lanePath 下不同 kind 各自独立命名空间（按 lanePath\x00kind 分桶），
 // 交错也不互挤——lane /0 的 activity 计数与 timer/child/random 计数分开，与旧五游标语义一致。
 func TestLaneCtx_KindBucketsIndependentPerLane(t *testing.T) {
+	t.Parallel()
 	api := &runtimeWorkflowAPI{}
 	ctx := laneCtx("/0")
 
@@ -96,6 +99,7 @@ func TestLaneCtx_KindBucketsIndependentPerLane(t *testing.T) {
 // Happy Path: 嵌套 Go 的 lanePath 派生——从 /0 的 ctx 再 withLanePath 得 /0/0（对标 Temporal
 // 子协程从父协程 ctx 派生）。守 Go host 的 childLane = parentLane(ctx)+"/"+i 计算在嵌套下正确。
 func TestLaneCtx_NestedDerivation(t *testing.T) {
+	t.Parallel()
 	root := workflowContext{}
 	if got := root.lanePath; got != "" {
 		t.Fatalf("root lanePath: want empty, got %q", got)

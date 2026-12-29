@@ -35,6 +35,7 @@ import (
 )
 
 func TestEngineRunsThroughRealTaskQ(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 64,
@@ -96,6 +97,7 @@ func TestEngineRunsThroughRealTaskQ(t *testing.T) {
 }
 
 func TestSeparateWorkerRegistersActivitiesAndRunsThroughRealTaskQ(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -150,6 +152,7 @@ func TestSeparateWorkerRegistersActivitiesAndRunsThroughRealTaskQ(t *testing.T) 
 }
 
 func TestTaskQAppWorkersConsumeRoutedActivityQueues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks":     4,
@@ -227,6 +230,7 @@ func TestTaskQAppWorkersConsumeRoutedActivityQueues(t *testing.T) {
 }
 
 func TestTaskQAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks":     4,
@@ -302,6 +306,7 @@ func TestTaskQAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) 
 }
 
 func TestGeneratedWorkflowRunsThroughRealTaskQWorker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 4,
@@ -372,6 +377,7 @@ func GeneratedWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -442,6 +448,7 @@ func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
 }
 
 func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -515,6 +522,7 @@ func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) 
 
 // 持久队列里没有这个 Workflow Task，投递意图被推后（入队失败后进程退出）：新进程的兜底扫描按 fire_at 重新入队。
 func TestTaskQRedeliversOpenWorkflowTaskWhoseEnqueueFailed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -590,6 +598,7 @@ func TestTaskQRedeliversOpenWorkflowTaskWhoseEnqueueFailed(t *testing.T) {
 
 // 持久队列里没有这个 Activity 任务，投递意图被推后（入队失败后进程退出）：新进程的兜底扫描按 fire_at 重新入队。
 func TestTaskQRedeliversOpenActivityWhoseEnqueueFailed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -683,6 +692,7 @@ func TestTaskQRedeliversOpenActivityWhoseEnqueueFailed(t *testing.T) {
 }
 
 func TestTaskQCompensationContinuesAfterServerWorkerRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -773,6 +783,7 @@ func TestTaskQCompensationContinuesAfterServerWorkerRestart(t *testing.T) {
 }
 
 func TestTaskQSkipsQueuedActivityAfterWorkflowTerminated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -835,6 +846,7 @@ func TestTaskQSkipsQueuedActivityAfterWorkflowTerminated(t *testing.T) {
 }
 
 func TestTaskQSkipsClosedActivityDuplicateByEventHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -909,6 +921,7 @@ func TestTaskQSkipsClosedActivityDuplicateByEventHistory(t *testing.T) {
 
 // 已 started 的 attempt 在队列里多出一份副本：Worker 领到后 Begin 判定不执行，确认丢弃。
 func TestTaskQSkipsStartedActivityDuplicate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -989,6 +1002,7 @@ func TestTaskQSkipsStartedActivityDuplicate(t *testing.T) {
 }
 
 func TestTaskQDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,
@@ -1048,6 +1062,7 @@ func TestTaskQDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
 }
 
 func TestTaskQWorkflowTaskTimeoutRequeuesAndCompletesWithNewWorker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks": 2,

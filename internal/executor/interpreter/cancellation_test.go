@@ -149,6 +149,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 取消请求在灌入之后、协程推进之前送达：根作用域取消 → 请求取消 Activity → Future 立即返回取消错误，
 // 代码在 disconnected context 上调度清理 Activity；返回取消错误时以 Cancelled 结束，details 保留。
 func TestCancellation_CleanupInDisconnectedContextThenCancelled(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(cancelCleanupSrc, "RESULT", `workflow.NewCanceledError("cleaned")`, 1))
 	expectCommands(t, sim.decide(), "ScheduleActivity(#a1)")
 	sim.requestCancel()
@@ -167,6 +168,7 @@ func TestCancellation_CleanupInDisconnectedContextThenCancelled(t *testing.T) {
 
 // 处理取消后返回 nil：Run 以 Completed 结束。
 func TestCancellation_CleanupThenReturnNilCompletes(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(cancelCleanupSrc, "RESULT", "nil", 1))
 	sim.decide()
 	sim.requestCancel()
@@ -177,6 +179,7 @@ func TestCancellation_CleanupThenReturnNilCompletes(t *testing.T) {
 
 // 不理会取消的代码继续运行：等待 Signal 不受取消影响，Signal 到达后正常完成。
 func TestCancellation_IgnoredCancellationKeepsRunning(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -195,6 +198,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // WithCancel 作用域只取消它里面的 Activity：B 完成后取消作用域，A 立即以取消错误返回，Workflow 完成。
 func TestCancellation_WithCancelScopeCancelsOneOfTwoActivities(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, `package flows
 
 import (
@@ -238,6 +242,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // timer 随作用域取消：已提交的 timer 产 CancelTimer，Sleep 立即返回取消错误。
 func TestCancellation_TimerCancelledByScope(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, `package flows
 
 import (
@@ -279,6 +284,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 同一批里发起又被取消的命令不发给 Server；已取消的 ctx 上发起的 Activity 与 timer 不产命令。
 func TestCancellation_CommandsCancelledBeforeSendAreWithdrawn(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, `package flows
 
 import (
@@ -328,6 +334,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // WaitForCancellation=false：取消请求一发出 Future 就返回取消错误。
 func TestCancellation_ActivityWithoutWaitResolvesImmediately(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(waitForCancellationSrc, "WAIT", "false", 1))
 	sim.decide()
 	sim.requestCancel()
@@ -336,6 +343,7 @@ func TestCancellation_ActivityWithoutWaitResolvesImmediately(t *testing.T) {
 
 // WaitForCancellation=true：Future 等 Activity 的结果；ActivityCancelled 到达后返回带 details 的取消错误。
 func TestCancellation_ActivityWithWaitResolvesOnActivityCancelled(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(waitForCancellationSrc, "WAIT", "true", 1))
 	sim.decide()
 	sim.requestCancel()
@@ -354,6 +362,7 @@ func TestCancellation_ActivityWithWaitResolvesOnActivityCancelled(t *testing.T) 
 
 // WaitForCancellation=true 且取消确认之前 Activity 完成：完成结果胜出，Workflow 完成。
 func TestCancellation_ActivityCompletionWinsOverCancellation(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(waitForCancellationSrc, "WAIT", "true", 1))
 	sim.decide()
 	sim.requestCancel()
@@ -364,6 +373,7 @@ func TestCancellation_ActivityCompletionWinsOverCancellation(t *testing.T) {
 
 // 子 Workflow：WaitForCancellation=false 立即返回取消错误；true 等子 Workflow 结束（ChildWorkflowCancelled 是取消错误）。
 func TestCancellation_ChildWorkflowCancelRequest(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -391,6 +401,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // ctx.Done 放进 Selector 与 Signal 一起等待；Await 在取消后返回取消错误。
 func TestCancellation_DoneChannelInSelectorAndAwait(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -418,6 +429,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 没有取消请求时返回取消错误同样以 Cancelled 结束（Temporal：SDK 对 CanceledError 产 CancelWorkflowExecution，
 // Server 不检查取消请求）；其他错误仍是 FailWorkflow。
 func TestCancellation_ReturnValueDecidesStatus(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ ret, want string }{
 		"canceled error":      {`workflow.NewCanceledError()`, "CancelWorkflow()"},
 		"ErrCanceled":         {`workflow.ErrCanceled`, "CancelWorkflow()"},
@@ -441,6 +453,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 重放时代码没有在历史记录的位置取消 Activity：非确定性错误。
 func TestCancellation_ReplayMismatchIsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	sim := newCancelSim(t, strings.Replace(waitForCancellationSrc, "WAIT", "true", 1))
 	sim.decide()
 	// 历史声称上一批请求取消了 #a1，但这段历史里没有取消请求，代码不会产出这条命令。
@@ -452,6 +465,7 @@ func TestCancellation_ReplayMismatchIsNonDeterministic(t *testing.T) {
 
 // canceledFailure 还原成 IsCanceledError 为 true 的错误。
 func TestCancellation_CanceledFailureRoundTrip(t *testing.T) {
+	t.Parallel()
 	if err := apperror.FromFailure(*canceledFailure(nil), apperror.JSONDecoder); !apperror.IsCanceled(err) {
 		t.Fatalf("canceled failure decodes to %v, want a canceled error", err)
 	}

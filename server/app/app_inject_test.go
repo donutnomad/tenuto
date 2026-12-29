@@ -42,6 +42,7 @@ func newUnconnectedDB(t *testing.T) *gorm.DB {
 // *gorm.DB 必须免适配器地满足注入接口，否则依赖方无法直接传入自己的连接。
 // 同时确认接口本身足以取回具体类型（Migrator/Callback 等靠 WithContext 派生）。
 func TestGormDBSatisfiesInjectionInterface(t *testing.T) {
+	t.Parallel()
 	var db infradb.DB = newUnconnectedDB(t)
 	if db.WithContext(t.Context()).Migrator() == nil {
 		t.Fatal("cannot reach *gorm.DB facilities through the DB interface")
@@ -50,6 +51,7 @@ func TestGormDBSatisfiesInjectionInterface(t *testing.T) {
 
 // 注入数据库后，对应的 DSN 与连接池配置不再是必填项。
 func TestValidateSkipsDSNWhenDatabasesInjected(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(mysqlTaskQEnv()), "demo-node")
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +74,7 @@ func TestValidateSkipsDSNWhenDatabasesInjected(t *testing.T) {
 
 // 只注入 workflow 一侧时，TaskQ 仍要自行拨号，故连接池配置必须继续校验。
 func TestValidateStillChecksPoolWhenOnlyWorkflowInjected(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(mysqlTaskQEnv()), "demo-node")
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +90,7 @@ func TestValidateStillChecksPoolWhenOnlyWorkflowInjected(t *testing.T) {
 
 // 注入的连接归调用方所有：应用关闭后它必须仍然可用。需要能执行查询的连接，只在 MySQL 上运行。
 func TestCloseKeepsInjectedDatabaseOpen(t *testing.T) {
+	t.Parallel()
 	injected := mysqltest.NewEmptyDB(t)
 	app := &application{
 		telemetry: telemetry.NoopProviders(),
@@ -103,6 +107,7 @@ func TestCloseKeepsInjectedDatabaseOpen(t *testing.T) {
 // 与上一条对偶：本进程自行拨号建立的连接池必须在关停时释放，否则每次重启都泄漏。
 // 这条不变式此前无人覆盖，Store.Close 的所有权守卫才得以静默吞掉默认部署的关闭。
 func TestSelfDialedDatabasesAreClosed(t *testing.T) {
+	t.Parallel()
 	_, workflowSQL := newSelfDialedDB(t)
 	_, taskQSQL := newSelfDialedDB(t)
 
@@ -138,6 +143,7 @@ func newSelfDialedDB(t *testing.T) (*gorm.DB, *sql.DB) {
 // GetResolver 能解析出 fake 返回的地址。这条覆盖注入口的**核心价值**——
 // 若 app.go 仍写死 a.taskQStore.Membership()，环上就不会出现该成员。
 func TestInjectedMembershipStoreDrivesServiceDiscovery(t *testing.T) {
+	t.Parallel()
 	const serviceName = "matching"
 	member := membership.MemberRecord{
 		RPCAddress:  net.IPv4(192, 0, 2, 10),
@@ -180,6 +186,7 @@ func TestInjectedMembershipStoreDrivesServiceDiscovery(t *testing.T) {
 // 注册方向：内嵌 matching 时 monitor 带 AdvertisedServices 与广播地址，心跳写进注入的 store，
 // 其它副本才能从同一数据源发现本节点。
 func TestInjectedMembershipStoreReceivesEmbeddedRegistration(t *testing.T) {
+	t.Parallel()
 	const serviceName = "matching"
 	addr := testAddrPort(t, "127.0.0.1:7235")
 	fake := &fakeMemberStore{}
@@ -248,6 +255,7 @@ func waitFor(t *testing.T, cond func() bool, message string) {
 
 // 注入口必须真的接到 app 的装配逻辑上，而不是只存进 options 就没人读。
 func TestMembershipStoreOptionIsResolved(t *testing.T) {
+	t.Parallel()
 	fake := &fakeMemberStore{}
 	resolved := resolveRunOptions([]RunOption{WithMembershipStore(fake)})
 	if resolved.membershipStore != membership.MemberStore(fake) {
@@ -261,6 +269,7 @@ func TestMembershipStoreOptionIsResolved(t *testing.T) {
 
 // 注入的 store 归调用方：应用关停不得把它关掉（与注入数据库的所有权语义一致）。
 func TestCloseKeepsInjectedMembershipStoreUsable(t *testing.T) {
+	t.Parallel()
 	fake := &fakeMemberStore{}
 	app := &application{
 		telemetry: telemetry.NoopProviders(),

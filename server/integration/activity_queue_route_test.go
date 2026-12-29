@@ -17,6 +17,7 @@ import (
 )
 
 func TestAppWorkersOnlyConsumeTheirActivityQueues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)

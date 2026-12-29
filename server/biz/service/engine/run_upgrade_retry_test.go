@@ -16,6 +16,7 @@ import (
 // Run 带 UpgradeError、尾部 WFT Failed 且没有 open WFT 时，启动恢复入口仍会调度新 WFT；
 // 新 WFT 重新选择 latest，而不是被上一次失败锁定或暂停。
 func TestRecoverFailedAutoUpgradeAttemptRetriesLatest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

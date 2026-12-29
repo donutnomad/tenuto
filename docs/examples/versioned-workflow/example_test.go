@@ -207,6 +207,7 @@ func runWorkflow(t *testing.T, nodes *program.WorkflowConfig, input map[string]a
 
 // TestSourceVersionCompatibility 把 v1 历史交给 v2 Program，验证 GetVersion 旧分支。
 func TestSourceVersionCompatibility(t *testing.T) {
+	t.Parallel()
 	v1 := generate(t, "v1")
 	v2 := generate(t, "v2")
 
@@ -257,6 +258,7 @@ func TestSourceVersionCompatibility(t *testing.T) {
 // TestMarkerlessHistoryIsOutsideSupportedRange 锁住 v2 源码注释里的第三条：历史越过 GetVersion
 // 却没有记录时得到 DefaultVersion(-1)，不在 [3, 6] 内，重放以非确定性错误失败。
 func TestMarkerlessHistoryIsOutsideSupportedRange(t *testing.T) {
+	t.Parallel()
 	v2 := generate(t, "v2")
 	started := historypkg.NewWorkflowStartedEvent(map[string]any{"order_id": "order-0"}, "", "", "", "", 0)
 	taskCompleted := historypkg.NewWorkflowTaskCompletedEvent(0, "")
@@ -323,6 +325,7 @@ func equalStrings(left, right []string) bool {
 // TestGeneratedArtifactsAreStable 守住二次运行字节稳定：重新生成必须与仓库里的
 // JSON 完全一致，否则说明存在时间戳、map 顺序或随机命名泄漏。
 func TestGeneratedArtifactsAreStable(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"v1", "v2"} {
 		t.Run(dir, func(t *testing.T) {
 			plan, err := sdkgen.Scan(dir)
@@ -377,6 +380,7 @@ func workflowBytes(t *testing.T, result sdkgen.PackageResult) []byte {
 // 用例从一份**没有任何 zz_*_contract_gen.go / JSON** 的副本开始，验证首次生成成功、
 // 二次生成字节稳定、删掉生成文件后仍能重建同样的产物。
 func TestRemoteContractFreshGeneration(t *testing.T) {
+	t.Parallel()
 	temp := copyExampleTree(t, "v1", "v2", "activities", "remote")
 	for _, dir := range []string{"v1", "v2"} {
 		t.Run(dir, func(t *testing.T) {
@@ -536,6 +540,7 @@ func mustArtifactJSON(t *testing.T, value any) []byte {
 // activities.RegisterActivities 注册全部本地实现，上报的契约与 workflow.json 的 activities 逐字段一致
 // （同一 wire 指纹算法），handler 可直接调用，remote 契约不被它注册。
 func TestRegisterActivitiesMatchesManifest(t *testing.T) {
+	t.Parallel()
 	registry := wfsdk.NewRegistry()
 	if err := activities.RegisterActivities(registry); err != nil {
 		t.Fatalf("RegisterActivities: %v", err)
@@ -582,6 +587,7 @@ func TestRegisterActivitiesMatchesManifest(t *testing.T) {
 // TestFreshGeneratedActivityHelperCompiles 锁住「首次生成即可编译」：
 // 从没有 zz_* 生成文件的副本出发，生成 activities/remote 的桥文件后直接构建这两个包。
 func TestFreshGeneratedActivityHelperCompiles(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("需要 go build")
 	}

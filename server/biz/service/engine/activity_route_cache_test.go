@@ -24,6 +24,7 @@ func (r *countingWorkerVersions) ListActiveActivityWorkerVersions(now time.Time)
 }
 
 func TestActivityRouteCatalogIsCachedBetweenCommands(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC))
 	versions := &countingWorkerVersions{WorkerVersionRepository: memory.NewWorkerVersionRepository()}
 	deps := assembleServerDeps(memory.NewExecutionManager(), newTestTaskQueue(), QueueActivityRouter{Queue: newTestTaskQueue()})

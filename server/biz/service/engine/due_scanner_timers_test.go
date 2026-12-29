@@ -126,6 +126,7 @@ func timerDeadline(t *testing.T, mgr execution.ExecutionManager, runID string, s
 // 提交 timer 的副本下线后，扫描者在截止时间触发它：窗口外不挂，进入窗口后挂上，截止时间之前不触发、到截止时间触发
 // 一次；重复扫描不改动 History，Run 能完成。
 func TestDueScannerFiresTimerOfStoppedReplicaOnTime(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-due-timer", time.Hour)
 	ref := timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: schedID}
@@ -162,6 +163,7 @@ func TestDueScannerFiresTimerOfStoppedReplicaOnTime(t *testing.T) {
 
 // 窗口内到期的 timer 同时挂在提交副本（加速）与扫描者上，同一时刻触发：第二个事务判为已触发，只写一次 TimerFired。
 func TestDueScannerAndCommittingReplicaFireTimerOnce(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-due-timer-twice", 3*time.Second)
 	ref := timerRef{Kind: timerDurable, RunID: runID, ScheduledEventID: schedID}
@@ -182,6 +184,7 @@ func TestDueScannerAndCommittingReplicaFireTimerOnce(t *testing.T) {
 
 // 两个副本同时触发同一个已过期的 timer（各自的 goroutine），state 行锁下的判定只让一次生效。
 func TestDueTimerConcurrentTriggersConvergeAcrossReplicas(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-due-concurrent", time.Hour)
 	first := loseReplica(t, srv, mgr, clk)
@@ -202,6 +205,7 @@ func TestDueTimerConcurrentTriggersConvergeAcrossReplicas(t *testing.T) {
 
 // 已过期的事项（扫描者刚接手，例如 leader 切换）在扫描时立即触发。
 func TestDueScannerFiresOverdueTimerImmediately(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-due-overdue", time.Hour)
 	srv.Stop()
@@ -219,6 +223,7 @@ func TestDueScannerFiresOverdueTimerImmediately(t *testing.T) {
 
 // 持有 Activity 超时的副本下线后，扫描者按到期列（最早生效的超时）在截止时间让它超时一次。
 func TestDueScannerTakesOverActivityTimeout(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	const runID = "run-due-activity"
 	seedRunningWorkflowWithActivity(t, srv, mgr, runID)
@@ -265,6 +270,7 @@ func TestDueScannerTakesOverActivityTimeout(t *testing.T) {
 
 // 心跳推后了 Activity 的超时：扫描者按旧截止时间挂上的触发判为未到期、不写入，下一轮按新的到期列重挂。
 func TestDueScannerActivityHeartbeatPushesTimeout(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	const runID = "run-due-heartbeat"
 	seedRunningWorkflowWithActivity(t, srv, mgr, runID)
@@ -307,6 +313,7 @@ func mustActivityStates(t *testing.T, mgr execution.ExecutionManager, runID stri
 
 // 带 RetryPolicy 的 Activity 超过 ScheduleToClose：扫描者只让它失败一次，正在运行的 attempt 被关闭、不产生新 attempt。
 func TestDueScannerScheduleToCloseEndsRetries(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	const runID = "run-due-s2c-retry"
 	seedRunningWorkflowWithActivity(t, srv, mgr, runID)
@@ -353,6 +360,7 @@ func TestDueScannerScheduleToCloseEndsRetries(t *testing.T) {
 
 // Run 的执行截止时间与 Run 截止时间由扫描者在截止时间触发；之前不触发，之后不再读出。
 func TestDueScannerFiresRunDeadlines(t *testing.T) {
+	t.Parallel()
 	for name, setDeadline := range map[string]func(*execution.Run, time.Time){
 		"execution timeout": func(run *execution.Run, at time.Time) { run.DeadlineAt = &at },
 		"run timeout":       func(run *execution.Run, at time.Time) { run.RunDeadlineAt = &at },
@@ -391,6 +399,7 @@ func TestDueScannerFiresRunDeadlines(t *testing.T) {
 // WFT 失败让 Run 进入 blocked：重试时刻写进 workflow_task_retry_at，提交副本下线后由扫描者在到期时调度重试的 WFT；
 // 退避期间到达的 Signal 不调度（review2-interactions M2 的回归），由这次重试一并处理。
 func TestDueScannerReschedulesBlockedRunAtRetryAt(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	srv.wftBackoffBase = time.Minute
 	srv.wftBackoffCap = time.Minute
@@ -440,6 +449,7 @@ func TestDueScannerReschedulesBlockedRunAtRetryAt(t *testing.T) {
 
 // 窗口内到期的 WFT 失败退避由失败的副本挂加速 timer，到期调度重试。
 func TestCommittingReplicaArmsNearWorkflowTaskRetry(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	srv.wftBackoffBase = time.Second
 	srv.wftBackoffCap = time.Second
@@ -460,6 +470,7 @@ func TestCommittingReplicaArmsNearWorkflowTaskRetry(t *testing.T) {
 // ConfigError 暂停的 Run：退避到期的触发不调度 WFT，并清掉重试时刻（不再排在到期索引的队头，也不进缺到期列的现算）；
 // set-policy 恢复照常调度。
 func TestDueScannerSkipsConfigErrorRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	srv.wftBackoffBase = time.Minute
 	srv.wftBackoffCap = time.Minute
@@ -520,6 +531,7 @@ func (c *timerReadCounter) count(runID string) int {
 // 触发槽位全部占满时（积压）多轮扫描读到同一批已过期的事项：在途的事项不再挂第二次，槽位空出之后每个事项的 handler
 // 只跑一次；排队时记槽位满的计数。
 func TestDueScannerDoesNotRearmItemsWaitingForATriggerSlot(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runs := []string{"run-backlog-1", "run-backlog-2", "run-backlog-3"}
 	schedIDs := map[string]int64{}
@@ -567,6 +579,7 @@ func TestDueScannerDoesNotRearmItemsWaitingForATriggerSlot(t *testing.T) {
 // 已 started 的 WFT 的 start-to-close 超时由扫描者按 workflow_task_timeout_at 接手：提交副本（领取 WFT 的副本）在窗口外
 // 不挂；扫描者在截止时间记超时并同事务调度下一个 WFT；迟到的触发不再写入。
 func TestDueScannerTakesOverWorkflowTaskTimeout(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	clk := clocktest.NewFake(testClockStart)
 	holder := assembleServerWithClock(mgr, &ackRecordingQueue{}, newTestTaskQueue(), clk)
@@ -606,6 +619,7 @@ func (failingRecoveryManager) ListRecoveryRunIDs() ([]string, error) {
 
 // 启动恢复失败不影响定时：重启的副本没有重建任何进程内 timer，到期事项仍由扫描者按到期列在截止时间触发（T2）。
 func TestStartupRecoveryFailureDoesNotDelayTimers(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-due-recovery-failed", time.Minute)
 	srv.Stop()
@@ -622,6 +636,7 @@ func TestStartupRecoveryFailureDoesNotDelayTimers(t *testing.T) {
 
 // 一轮扫描挂上全部到期的事项，触发让 Run 离开 Running 不影响其余事项。
 func TestDueScannerFiresManyOverdueRuns(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	const total = 2*runScanPageSize + 50
 	expired := clk.Now().Add(-time.Minute)
@@ -662,6 +677,7 @@ func (q *stalledWorkflowQueue) EnqueueSticky(ctx context.Context, _ string, task
 // 提交后的快路径在 TaskQ owner 失联时入队没有应答：触发 handler 持有的槽位（dueFireConcurrency）不能因此被占住，
 // 否则其余到期事项全部等不到槽位，Timer 在 owner 恢复之前都不触发。入队有期限（dispatchTimeout），到期按入队失败处理。
 func TestDueScannerFiresTimersWhileEnqueueStalls(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newOverdueServer(t)
 	var runs []string
 	schedIDs := map[string]int64{}

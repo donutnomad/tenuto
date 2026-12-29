@@ -34,6 +34,7 @@ func findListItem(items []execution.RunListItem, runID string) *execution.RunLis
 
 // L1 Happy Path: blocked run 进 list；item.Blocked 与 detail 页 GetRunWithBlocked 逐字段相等。
 func TestListRuns_BlockedRun_MatchesDetailBlockedInfo(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-blocked", "wf-blocked", history.StatusRunning, true)
 	seedBlockedHistory(t, mgr, "run-blocked", 2)
@@ -77,6 +78,7 @@ func TestListRuns_BlockedRun_MatchesDetailBlockedInfo(t *testing.T) {
 
 // L2 Happy Path: 非 blocked run（末个 WFT Completed，无 open）→ item.Blocked==nil。
 func TestListRuns_HealthyRun_BlockedNil(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 	seedRun(t, mgr, "run-healthy", "wf-healthy", history.StatusRunning, true)
 	schedID, err := mgr.Append("run-healthy", "run-healthy", "run-healthy", history.NewWorkflowTaskScheduledEvent(0))
@@ -102,6 +104,7 @@ func TestListRuns_HealthyRun_BlockedNil(t *testing.T) {
 
 // L3 Happy Path: BlockedOnly 过滤——5 run（2 blocked / 3 healthy）→ 只返回 2，Total==2。
 func TestListRuns_BlockedOnly_FiltersToBlocked(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 	// 2 个 blocked
 	for _, id := range []string{"b1", "b2"} {
@@ -170,6 +173,7 @@ func buildTailMisjudgeHistory(base time.Time) []history.Event {
 // 变异锚点：若 ListRuns 的 computeBlockedInfo(events) 被改成吃尾切片（如 events[len-3:]），
 // 该 run 尾窗漏看早位置 open WFT + 露出旧 Failed → 误判 Blocked → 本测转红。
 func TestListRuns_BlockedMustReadFullHistory_TailSliceMisjudges(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC)
 	events := buildTailMisjudgeHistory(base)
 
@@ -213,6 +217,7 @@ func TestListRuns_BlockedMustReadFullHistory_TailSliceMisjudges(t *testing.T) {
 // L5 Happy Path: open WFT 在早位置（Scheduled node 3）+ fan-out ≥30 activity 命令事件、尾部全 activity
 // → 全量 Blocked==false（防把 fan-out 当失败段）。
 func TestListRuns_OpenWFTEarly_FanOut_NotBlocked(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC)
 	events := []history.Event{
 		wftScheduled(1, base),
@@ -233,6 +238,7 @@ func TestListRuns_OpenWFTEarly_FanOut_NotBlocked(t *testing.T) {
 
 // L6 Edge Case: 尾部 3 连 WFT Failed → ConsecutiveFailures==3；中夹 WFTCompleted → streak 从其后重计。
 func TestListRuns_Streak_ThreeFailedThenBreak(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 7, 6, 10, 0, 0, 0, time.UTC)
 
 	// 尾部 3 连 Failed
@@ -266,6 +272,7 @@ func TestListRuns_Streak_ThreeFailedThenBreak(t *testing.T) {
 
 // L7 Edge Case: 终态 run（末事件 WorkflowCompleted/Failed，最后一个 WFT 是 Completed）→ Blocked==false。
 func TestListRuns_TerminalRun_NotBlocked(t *testing.T) {
+	t.Parallel()
 	svc, mgr := newCurrentReadRuntime(t)
 
 	// completed 终态

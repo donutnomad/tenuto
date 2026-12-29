@@ -88,6 +88,7 @@ func prefixRound2Events() []history.Event {
 // Error Case 转正: 轮 2 full replay 的 Select 决策必须与轮 1 live 相同（which=B）。
 // 整批灌表模型下曾实锤 which=A（laneA 在 replay 时提前 send，声明序命中 chA）。
 func TestPrefixConsistency_SelectorChannelCase_ReplayMatchesLive(t *testing.T) {
+	t.Parallel()
 	// 轮 1（live）：Select 命中 chB 后调度 root activity，Input.which=B 为 live 决策证据。
 	cmds1, err := probeExecFix(t, prefixSelectorSrc, prefixRound1Events())
 	if err != nil {
@@ -120,6 +121,7 @@ func TestPrefixConsistency_SelectorChannelCase_ReplayMatchesLive(t *testing.T) {
 // 前缀断言: 轮 1 live 产出的命令序是轮 2 replay 视角下已被历史核销的前缀——
 // 轮 2 不得重发轮 1 已调度的 activity（幂等核销），新增命令只能是轮 2 的新决策。
 func TestPrefixConsistency_CommandsArePrefix(t *testing.T) {
+	t.Parallel()
 	cmds1, err := probeExecFix(t, prefixSelectorSrc, prefixRound1Events())
 	if err != nil {
 		t.Fatalf("round1 execute err: %v", err)
@@ -148,6 +150,7 @@ func TestPrefixConsistency_CommandsArePrefix(t *testing.T) {
 // 若 UpdateAccepted 被错误归入批 1（命令侧），批 1 推进时 handler 输入即可见，
 // 工作流在批 1 就会走完 update 分支；正确分类下它属批 2。
 func TestPrefixConsistency_UpdateAcceptedOpensNewBatch(t *testing.T) {
+	t.Parallel()
 	// splitBatches 层面已锚定（TestSplitBatches_UpdateAccepted_IsExternal）；
 	// 端到端锚: update handler 的 AcceptedEventID 顺序语义依赖 updateAccepted 表——
 	// 分批下批 1 推进时表中不得含批 2 的 update。用 executor 内表状态断言。

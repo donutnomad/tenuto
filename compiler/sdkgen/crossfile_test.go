@@ -34,6 +34,7 @@ var crossFileMarkers = []string{"splitpkg.Charge", "splitpkg.Record", "splitpkg.
 // TestSamePackageCrossFileMarkers 覆盖 fresh 首次生成、marker 形态、二次字节稳定、
 // 生成包可编译，以及真实解释器的正向与补偿路径。
 func TestSamePackageCrossFileMarkers(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "splitpkg")
 
 	first := generateSplitFixture(t, dir)
@@ -91,6 +92,7 @@ func TestSamePackageCrossFileMarkers(t *testing.T) {
 // 的处理：翻译产物里 marker 是变量引用（Go 原意），生成器必须指出遮蔽原因，
 // 而不是只报“找不到 marker（实际符号 []）”。
 func TestActivityMarkerShadowedByLocalDeclaration(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "shadowed")
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {

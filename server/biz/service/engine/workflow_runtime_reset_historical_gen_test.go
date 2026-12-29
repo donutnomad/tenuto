@@ -26,6 +26,7 @@ import (
 
 // TestResetWorkflow_HistoricalGen_TerminatesRunningCurrent 钉死「reset 历史代时旧 current 被终止」。
 func TestResetWorkflow_HistoricalGen_TerminatesRunningCurrent(t *testing.T) {
+	t.Parallel()
 	// Happy Path: gen1 终态 + gen2 running(current)，reset gen1 → gen2 被终止、gen3 成为 running current。
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()

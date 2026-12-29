@@ -77,6 +77,7 @@ func runHeartbeatActivity(t *testing.T, runtime ActivityRuntime, task protocol.T
 }
 
 func TestHeartbeatThrottle(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		timeout, want time.Duration
 	}{
@@ -93,6 +94,7 @@ func TestHeartbeatThrottle(t *testing.T) {
 
 // 一个节流窗口内的心跳合并成一次 RPC：第一次立即发出，窗口内其余的只保留最新 details，窗口结束时发出。
 func TestRunActivityTaskThrottlesHeartbeats(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{}
 	outcome, _ := runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: 250 * time.Millisecond}, func(ctx context.Context) (map[string]any, error) {
 		for i := 1; i <= 100; i++ {
@@ -112,6 +114,7 @@ func TestRunActivityTaskThrottlesHeartbeats(t *testing.T) {
 
 // 以失败结束时，窗口内尚未发出的最新 details 在失败上报之前发出；成功结束时不再发出。
 func TestRunActivityTaskFlushesPendingHeartbeatBeforeFailure(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{}
 	outcome, _ := runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
 		activity.RecordHeartbeat(ctx, map[string]any{"progress": 1})
@@ -139,6 +142,7 @@ func TestRunActivityTaskFlushesPendingHeartbeatBeforeFailure(t *testing.T) {
 
 // Activity 每次心跳都改动同一个 map：窗口结束时发出的是最后一次 RecordHeartbeat 时的内容。
 func TestThrottledHeartbeatKeepsTheRecordedDetails(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{}
 	runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
 		done := []string{"a"}
@@ -162,6 +166,7 @@ func (panickingDetail) MarshalJSON() ([]byte, error) { panic("broken detail") }
 
 // details 编码时 panic：这次 attempt 按 panic 失败并上报，不会卡住执行槽。
 func TestThrottledHeartbeatWhoseDetailsPanicFailsTheAttempt(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		outcome, err := runHeartbeatActivity(t, &heartbeatRecordingRuntime{}, protocol.Task{HeartbeatTimeout: time.Minute}, func(ctx context.Context) (map[string]any, error) {
 			activity.RecordHeartbeat(ctx, nil)
@@ -176,6 +181,7 @@ func TestThrottledHeartbeatWhoseDetailsPanicFailsTheAttempt(t *testing.T) {
 
 // 取消请求由窗口结束时发出的心跳带回：逐条心跳的 Activity 在一个窗口内看到取消。
 func TestRunActivityTaskDeliversCancellationThroughThrottledHeartbeats(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{cancelOn: 2}
 	outcome, _ := runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: 100 * time.Millisecond}, func(ctx context.Context) (map[string]any, error) {
 		deadline := time.After(2 * time.Second)
@@ -197,6 +203,7 @@ func TestRunActivityTaskDeliversCancellationThroughThrottledHeartbeats(t *testin
 
 // Server 不可达超过 HeartbeatTimeout 时 Server 已判这次 attempt 超时：Activity context 被取消，结果不上报。
 func TestRunActivityTaskAbandonsAttemptWhenHeartbeatsFailPastTheTimeout(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{failHeartbeats: true}
 	outcome, _ := runHeartbeatActivity(t, runtime, protocol.Task{HeartbeatTimeout: 100 * time.Millisecond}, func(ctx context.Context) (map[string]any, error) {
 		deadline := time.After(2 * time.Second)
@@ -219,6 +226,7 @@ func TestRunActivityTaskAbandonsAttemptWhenHeartbeatsFailPastTheTimeout(t *testi
 
 // 结果上报的期限是 min(attempt 剩余时间, 60s)，不短于 5s：Server 重启超过 5s 时结果仍能送达。
 func TestRunActivityTaskReportsWithinTheAttemptDeadline(t *testing.T) {
+	t.Parallel()
 	runtime := &heartbeatRecordingRuntime{}
 	runHeartbeatActivity(t, runtime, protocol.Task{StartToCloseTimeout: 10 * time.Minute}, func(context.Context) (map[string]any, error) {
 		return map[string]any{"ok": true}, nil
@@ -229,6 +237,7 @@ func TestRunActivityTaskReportsWithinTheAttemptDeadline(t *testing.T) {
 }
 
 func TestReportTimeout(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	cases := []struct {
 		name     string

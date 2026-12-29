@@ -116,6 +116,7 @@ func followInputs(t *testing.T, commands []history.Command) []string {
 }
 
 func TestFanOutCompletionsDuringWorkflowTaskReplayLikeLive(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, fanOutSrc)
 	session := restoredNowSession(t, nodes)
 	h := &fanOutHistory{}

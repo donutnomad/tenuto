@@ -44,6 +44,7 @@ func countStartedAndSignaled(t *testing.T, srv *Server, runID string) (started, 
 // Happy Path: workflow 不存在 → SignalWithStart 先 start（产 WorkflowStarted）再 signal（产 WorkflowSignaled），
 // 历史恰好一条 WorkflowStarted + 一条 WorkflowSignaled，run 进入 Running，返回非空 runID + 非零 eventID。
 func TestSignalWithStart_NewWorkflow_StartsAndSignals(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-new")
 	ctx := context.Background()
 
@@ -88,6 +89,7 @@ func TestSignalWithStart_NewWorkflow_StartsAndSignals(t *testing.T) {
 // Happy Path: workflow 已在跑 → UseExisting：复用 current run，只追加 signal，不重复 start
 // （历史里仍只一条 WorkflowStarted，runID 不变）。
 func TestSignalWithStart_ExistingWorkflow_UseExisting(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-existing")
 	ctx := context.Background()
 
@@ -126,6 +128,7 @@ func TestSignalWithStart_ExistingWorkflow_UseExisting(t *testing.T) {
 // Edge Case: 并发 N 个 SignalWithStart 到同一个新 workflow → keyed lock 串行：
 // 只有一条 WorkflowStarted（首个 start 建 run，其余 UseExisting），恰好 N 条 WorkflowSignaled（无丢失）。
 func TestSignalWithStart_Concurrent_SerializedNoDoubleStart(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-atomic")
 	ctx := context.Background()
 
@@ -186,6 +189,7 @@ func TestSignalWithStart_Concurrent_SerializedNoDoubleStart(t *testing.T) {
 // Start 与 Signal 在同一个事务里：Signal 写入失败时 Run 与 current 指针一并回滚，
 // 重试重新启动并恰好记一条 Signal。
 func TestSignalWithStart_StartAndSignalRollBackAtomically(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-atomic")
 	ctx := context.Background()
 	mgr := env.mgr
@@ -213,6 +217,7 @@ func TestSignalWithStart_StartAndSignalRollBackAtomically(t *testing.T) {
 // TestSignalWithStart_EmptyName_Rejected
 // Error Case: 空 signalName → 返回 error，零副作用（不 start）。
 func TestSignalWithStart_EmptyName_Rejected(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-emptyname")
 	ctx := context.Background()
 
@@ -230,6 +235,7 @@ func TestSignalWithStart_EmptyName_Rejected(t *testing.T) {
 // TestSignalWithStart_EmptyWorkflowType_Rejected
 // Error Case: 空 workflowType → 返回 error。
 func TestSignalWithStart_EmptyWorkflowType_Rejected(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-emptywfid")
 	ctx := context.Background()
 
@@ -245,6 +251,7 @@ func TestSignalWithStart_EmptyWorkflowType_Rejected(t *testing.T) {
 // Edge Case (-race): 并发 N 个 SignalWithStart（各自新 workflow），断言无死锁（watchdog 超时即失败）
 // ——验证 start + signal 在同一 keyed lock 内串行、signal 无 long-poll Wait 段（比 update 更简单，死锁面更小）。
 func TestSignalWithStart_DeadlockRegression(t *testing.T) {
+	t.Parallel()
 	const n = 20
 	envs := make([]*updateWithStartTestEnv, n)
 	for i := range n {

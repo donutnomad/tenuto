@@ -82,6 +82,7 @@ func wftCompletedEvent(id int64) history.Event {
 // T6 Happy Path: body park 于 activity 时 handler 照常推进完成——
 // handler 是独立协程与 body 平权（照 Temporal），不再等 body 跑到末尾。
 func TestUpdateHandlerCoroutine_ConcurrentWithBody(t *testing.T) {
+	t.Parallel()
 	nodes := bodyActivityWithHandlerProgram("ping")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	// 批 1（replay）: live 当年 main 注册 handler 后调度了 body activity（#a1）
@@ -114,6 +115,7 @@ func TestUpdateHandlerCoroutine_ConcurrentWithBody(t *testing.T) {
 // T4 Happy Path（键迁移锚）: handler 内 ExecuteActivity 的确定性键在 update:<UpdateID> 专属桶
 // （update:u-1#a1），不再混用 main root 桶——两个 handler 各调 activity 不再互相挤占 #aN 序。
 func TestUpdateHandlerCoroutine_ActivityInside_ParksAndResumes(t *testing.T) {
+	t.Parallel()
 	nodes := activityHandlerProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	accepted := acceptedEvent(2, "enrich", "u-1", map[string]any{"id": "x"})
@@ -162,6 +164,7 @@ func TestUpdateHandlerCoroutine_ActivityInside_ParksAndResumes(t *testing.T) {
 // 构造: handler 内 SideEffect 在 replay 批读不到 marker → panicNonDeterministic 经 wlang
 // safeCall 上浮（typed 传播已落地，LangError.Cause 保留错误链）。
 func TestUpdateHandler_NonDetPanic_EscalatesNotDowngrades(t *testing.T) {
+	t.Parallel()
 	handlerFn := map[string]any{
 		"fn": map[string]any{
 			"params": []any{

@@ -14,6 +14,7 @@ import (
 // 覆盖的形态刻意包含 typed / 非 typed 两侧，以及会往 Types 里塞额外 descriptor
 // 的 GetInfo 路径（addWorkflowInfoDescriptors），那是 entry 之外唯一动 Types 的地方。
 func TestGeneratedArtifactsAlwaysPassRegistrationValidation(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		src  string

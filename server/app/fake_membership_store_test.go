@@ -11,6 +11,7 @@ import (
 
 // fakeMemberStore 必须能直接接进 Monitor：调用方只需要两个方法即可替换服务发现后端。
 func TestFakeMemberStoreSatisfiesMemberStore(t *testing.T) {
+	t.Parallel()
 	var store membership.MemberStore = &fakeMemberStore{}
 	ctx := t.Context()
 	if err := store.UpsertMember(ctx, membership.UpsertMemberRequest{ServiceName: "matching"}); err != nil {

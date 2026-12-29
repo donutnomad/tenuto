@@ -151,6 +151,7 @@ func countOf(values []string, want string) int {
 
 // 第 1 项：fire-and-forget。主函数不等待它，Activity 照常调度。
 func TestAuthorForms_FireAndForgetActivity(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -174,6 +175,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 第 1 项：动态 fan-out，future 存进切片后逐个 Get。
 func TestAuthorForms_AppendFuturesFanOut(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -213,6 +215,7 @@ func W(ctx workflow.Context, input Input) error {
 
 // 第 1 项：经典 for 循环体内的 future 变量。
 func TestAuthorForms_FutureInsideClassicFor(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -287,6 +290,7 @@ func wantField(t *testing.T, output map[string]any, field string, want any) {
 
 // 第 5 项：循环条件 i <= n 与独立的 i++ / i--。
 func TestAuthorForms_LoopLessEqualAndIncDec(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	n := 4
@@ -310,6 +314,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // 第 5 项：make([]T, n) 与 make([]T, 0, n)。
 func TestAuthorForms_MakeSlice(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	n := 3
@@ -329,6 +334,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // make 的长度在清空目标之前求值一次：`xs = make([]T, len(xs))` 得到与原切片等长的零值切片。
 func TestAuthorForms_MakeSliceSizedBySelf(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	xs := []int{4, 5, 6}
@@ -342,6 +348,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // 第 5 项：类型断言后取字段，以及多值赋值。
 func TestAuthorForms_TypeAssertionFieldAndMultiAssign(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	var a any = Out{Text: "pen", Sum: 2}
@@ -360,6 +367,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // 第 5 项：返回 (map[string]any, error)，map 字面量里是具体类型的值。
 func TestAuthorForms_ReturnMapLiteralOfConcreteValues(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	return map[string]any{"handled": true, "count": 2, "name": "x"}, nil
@@ -373,6 +381,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 第 2 项：time 常量与 time.Duration 运算。
 func TestAuthorForms_TimeConstantsAndDurationArithmetic(t *testing.T) {
+	t.Parallel()
 	result := driveSource(t, authorFormsHeader+`
 const pollInterval = 2 * time.Second
 func W(ctx workflow.Context, input map[string]any) error {
@@ -411,6 +420,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // 第 2 项：workflow.Now 返回的时间可以做确定性运算。
 func TestAuthorForms_WorkflowNowOperations(t *testing.T) {
+	t.Parallel()
 	output := runToOutput(t, `
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	start := workflow.Now(ctx)
@@ -434,6 +444,7 @@ func W(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // docs/develop/go-subset.md 里的示例：包级常量、time.Duration 运算、workflow.Now 的方法、<= 循环与 break。
 func TestAuthorForms_GoSubsetDocExample(t *testing.T) {
+	t.Parallel()
 	result := driveSource(t, `package flows
 
 import (

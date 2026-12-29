@@ -30,6 +30,7 @@ func evSchedM(stepID, activityType string) history.Event { // 与 batches_test.g
 
 // Happy Path: 四类命令各一与对应事件顺序全匹配 → nil。
 func TestMatchReplay_AllMatch(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{
 		cmdSched("#a1", "activities.A"),
 		{Type: history.CmdScheduleTimer, TimerID: "#t1"},
@@ -49,6 +50,7 @@ func TestMatchReplay_AllMatch(t *testing.T) {
 
 // Error Case: 同 StepID 不同 ActivityType → mismatch 错误。
 func TestMatchReplay_ActivityTypeMismatch(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{cmdSched("#a1", "activities.B")}
 	events := []history.Event{evSchedM("#a1", "activities.A")}
 	err := executor.MatchReplayWithHistory(commands, events)
@@ -59,6 +61,7 @@ func TestMatchReplay_ActivityTypeMismatch(t *testing.T) {
 
 // Error Case: 历史多一个 scheduled（代码少调）→ missing replay command。
 func TestMatchReplay_MissingCommand(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{cmdSched("#a1", "activities.A")}
 	events := []history.Event{evSchedM("#a1", "activities.A"), evSchedM("#a2", "activities.B")}
 	err := executor.MatchReplayWithHistory(commands, events)
@@ -69,6 +72,7 @@ func TestMatchReplay_MissingCommand(t *testing.T) {
 
 // Error Case: 命令多一个（代码多调）→ extra replay command。
 func TestMatchReplay_ExtraCommand(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{cmdSched("#a1", "activities.A"), cmdSched("#a2", "activities.B")}
 	events := []history.Event{evSchedM("#a1", "activities.A")}
 	err := executor.MatchReplayWithHistory(commands, events)
@@ -81,6 +85,7 @@ func TestMatchReplay_ExtraCommand(t *testing.T) {
 // 比对；update 命令已收紧为配对项（handler 协程 replay 批照常重放，
 // Complete 命令与历史 WorkflowUpdateCompleted 按 UpdateID+Name 配对）。
 func TestMatchReplay_SkipTable(t *testing.T) {
+	t.Parallel()
 	commands := []history.Command{
 		{Type: history.CmdRecordMarker, MarkerName: "GetVersion", MarkerID: "change-1"}, // 命令侧跳过
 		cmdSched("#a1", "activities.A"),
@@ -104,6 +109,7 @@ func TestMatchReplay_SkipTable(t *testing.T) {
 }
 
 func TestMatchReplay_V2UpdateComparesCanonicalOutcome(t *testing.T) {
+	t.Parallel()
 	replayPayload := protocol.Payload{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(`{"b":2,"a":1}`)}
 	historyPayload := protocol.Payload{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte("{\n  \"a\": 1, \"b\": 2\n}")}
 	commands := []history.Command{{
@@ -128,6 +134,7 @@ func TestMatchReplay_V2UpdateComparesCanonicalOutcome(t *testing.T) {
 }
 
 func TestMatchReplay_V2UpdateComparesFailureDetails(t *testing.T) {
+	t.Parallel()
 	detail, err := protocol.NewJSONPayload(map[string]any{"record_id": "r-1"})
 	if err != nil {
 		t.Fatal(err)

@@ -29,6 +29,7 @@ import (
 // ============================================
 
 func TestChildBridgeCrossPackageRewrite(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "childbridge")
 	first := generateChildFixture(t, dir)
 
@@ -128,6 +129,7 @@ func TestChildBridgeCrossPackageRewrite(t *testing.T) {
 }
 
 func TestChildBridgeSamePackageRecursion(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "childbridge")
 	result := generateChildFixture(t, filepath.Join(dir, "countdown"))
 	events := []historypkg.Event{historypkg.NewWorkflowStartedEvent(map[string]any{"n": 2}, "", "", "", "", 0)}
@@ -144,6 +146,7 @@ func TestChildBridgeSamePackageRecursion(t *testing.T) {
 }
 
 func TestChildBridgeSkipsOtherSignatures(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "childbridge")
 	src := `package noinput
 

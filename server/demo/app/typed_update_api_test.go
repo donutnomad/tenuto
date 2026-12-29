@@ -8,6 +8,7 @@ import (
 )
 
 func TestTypedApprovalWorkflowConfig(t *testing.T) {
+	t.Parallel()
 	wf, err := typedApprovalWorkflowConfig()
 	if err != nil {
 		t.Fatalf("generate typed approval workflow: %v", err)
@@ -24,6 +25,7 @@ func TestTypedApprovalWorkflowConfig(t *testing.T) {
 }
 
 func TestNoUpdateHandlerWorkflowConfig(t *testing.T) {
+	t.Parallel()
 	wf, err := noUpdateHandlerWorkflowConfig()
 	if err != nil {
 		t.Fatalf("generate no-handler workflow: %v", err)
@@ -34,6 +36,7 @@ func TestNoUpdateHandlerWorkflowConfig(t *testing.T) {
 }
 
 func TestPublicCreateRecordHandlerValidation(t *testing.T) {
+	t.Parallel()
 	handler := newPublicCreateRecordHandler(nil)
 	tests := []struct {
 		name   string

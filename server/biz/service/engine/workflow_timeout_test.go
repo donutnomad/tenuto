@@ -21,6 +21,7 @@ import (
 // Happy Path: execution timeout 跨代不重置
 // continue-as-new 后新 run 的 DeadlineAt == 旧 run 的 DeadlineAt（不是 now+timeout）
 func TestExecutionTimeoutNotResetOnContinueAsNew(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -76,6 +77,7 @@ func TestExecutionTimeoutNotResetOnContinueAsNew(t *testing.T) {
 // Happy Path: run timeout 每代重置
 // continue-as-new 后新 run 的 RunDeadlineAt 从新 run 启动时起算（不继承旧代）。假时钟推进两代之间的时间。
 func TestRunTimeoutResetsOnContinueAsNew(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -140,6 +142,7 @@ func failedTimeoutType(t *testing.T, mgr execution.ExecutionManager, runID strin
 
 // Happy Path: run timeout 到期触发单代失败，TimeoutType = "Run"；到期之前 run 保持运行。
 func TestRunTimeoutTriggersFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -172,6 +175,7 @@ func TestRunTimeoutTriggersFailure(t *testing.T) {
 
 // Happy Path: execution + run 共存，run 先超时
 func TestBothTimeoutsRunTimeoutWins(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -201,6 +205,7 @@ func TestBothTimeoutsRunTimeoutWins(t *testing.T) {
 
 // Happy Path: execution timeout 到期，TimeoutType = "Execution"
 func TestExecutionTimeoutTriggersFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -226,6 +231,7 @@ func TestExecutionTimeoutTriggersFailure(t *testing.T) {
 
 // Edge Case: 都没设，永不超时
 func TestNoTimeoutConfigured(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -261,6 +267,7 @@ func TestNoTimeoutConfigured(t *testing.T) {
 
 // Happy Path: 正常完成后 run 与 workflow 执行超时 timer 都停掉（不泄漏）
 func TestTimersCleanedUpOnCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -314,6 +321,7 @@ func TestTimersCleanedUpOnCompletion(t *testing.T) {
 
 // Error Case: run_timeout > execution_timeout 被 reject
 func TestRunTimeoutGreaterThanExecutionTimeoutReject(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()
@@ -332,6 +340,7 @@ func TestRunTimeoutGreaterThanExecutionTimeoutReject(t *testing.T) {
 
 // Happy Path: WorkflowFailedEvent 有正确的 TimeoutType（直接调 failWorkflow）
 func TestTimeoutTypeInFailedEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

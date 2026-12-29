@@ -20,6 +20,7 @@ import (
 )
 
 func TestNewApplicationMemoryBackendUsesOfficialRuntimeSurface(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":   "memory",
 		"WORKFLOW_HTTP_ADDR": "127.0.0.1:0",
@@ -46,6 +47,7 @@ func TestNewApplicationMemoryBackendUsesOfficialRuntimeSurface(t *testing.T) {
 
 // Integration：默认配置下 tenuto-server 自己消费 WFT，不需要任何外部 workflow worker。
 func TestRunEmbeddedWorkflowWorkerCompletesWorkflow(t *testing.T) {
+	t.Parallel()
 	url := runMemoryServer(t, nil)
 	c := dialMemoryServer(t, url)
 
@@ -56,6 +58,7 @@ func TestRunEmbeddedWorkflowWorkerCompletesWorkflow(t *testing.T) {
 
 // Integration：关闭开关后 WFT 留在队列，由独立 workflow worker 接管。
 func TestRunDisabledEmbeddedWorkflowWorkerLeavesWorkflowTasks(t *testing.T) {
+	t.Parallel()
 	url := runMemoryServer(t, map[string]string{"WORKFLOW_WORKER_ENABLED": "false"})
 	c := dialMemoryServer(t, url)
 
@@ -210,6 +213,7 @@ func waitRunCompleted(t *testing.T, run client.WorkflowRun) {
 
 // WORKFLOW_PPROF_ADDR 开启独立的 pprof 监听；业务 HTTP 端口不提供 /debug/pprof/。缺省不开启。
 func TestPprofListenerIsOptInAndSeparate(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

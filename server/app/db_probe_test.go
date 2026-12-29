@@ -34,6 +34,7 @@ func init() { sql.Register("tenuto-probe", probeDriver{down: &probeDown}) }
 
 // readiness 的数据库检查用专用连接：连接池被业务占满时照常通过，数据库失联时失败，恢复后重新取连接。
 func TestDBProbeDoesNotQueueOnBusyPool(t *testing.T) {
+	t.Parallel()
 	database, err := sql.Open("tenuto-probe", "")
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +72,7 @@ func TestDBProbeDoesNotQueueOnBusyPool(t *testing.T) {
 
 // DSN 没有给出 I/O 超时时用配置的缺省值；DSN 给出的值保留；迁移用的零值不设超时。
 func TestMySQLConfigAppliesDefaultIOTimeouts(t *testing.T) {
+	t.Parallel()
 	pool := DatabaseConfig{ReadTimeout: defaultDatabaseReadTimeout, WriteTimeout: defaultDatabaseWriteTimeout}
 	parsed, err := mysqlConfig("u:p@tcp(db:3306)/tenuto", pool)
 	if err != nil {
@@ -97,6 +99,7 @@ func TestMySQLConfigAppliesDefaultIOTimeouts(t *testing.T) {
 
 // 探针长期占用一条连接：连接上限为 1 的池在启动时报错，否则业务查询在池上无限等待而 readiness 照常通过。
 func TestDBProbeRejectsSingleConnectionPool(t *testing.T) {
+	t.Parallel()
 	database, err := sql.Open("tenuto-probe", "")
 	if err != nil {
 		t.Fatal(err)

@@ -18,6 +18,7 @@ import (
 // 多个副本同时启动带搜索属性的 Run（UUIDv7 的 Run ID 单调递增，新行都落在 tenuto_run_search_attributes 的同一个间隙里）、
 // 并改写各自的属性：任何一条语句都不出现死锁（1213，仓储的重放会把它藏起来，这里在语句层面观察），也不被串行化到超时。
 func TestConcurrentRunStartsWithSearchAttributesDoNotDeadlock(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	var deadlocks atomic.Int64
 	observe := func(tx *gorm.DB) {

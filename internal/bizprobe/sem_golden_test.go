@@ -83,7 +83,17 @@ func goldenProgram(t *testing.T, name string) (encoded []byte, version, ext stri
 
 // TestProgramGolden：语料库每个 Workflow 函数的生成产物与内容版本逐字节等于 golden。
 func TestProgramGolden(t *testing.T) {
+	t.Parallel()
 	names := corpusWorkflows(t)
+	// 先并行生成进 genCache，下面按顺序核对。
+	t.Run("generate", func(t *testing.T) {
+		for _, name := range names {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				_, _ = generate(t, name)
+			})
+		}
+	})
 	var versions bytes.Buffer
 	for _, name := range names {
 		encoded, version, ext := goldenProgram(t, name)

@@ -76,6 +76,7 @@ func timerFiredThenCancelled(t *testing.T, src string) []history.Command {
 
 // Edge Case: Timer 先触发、取消请求随后到达，代码不检查 ctx 时照常 ContinueAsNew，取消请求不带进接续 Run。
 func TestCancellationAfterTimerFiredInOneBatchDoesNotStopContinueAsNew(t *testing.T) {
+	t.Parallel()
 	commands := timerFiredThenCancelled(t, sleepThenContinueSrc)
 	if len(commands) != 1 || commands[0].Type != history.CmdContinueAsNew {
 		t.Fatalf("commands = %+v, want ContinueAsNew", commands)
@@ -84,6 +85,7 @@ func TestCancellationAfterTimerFiredInOneBatchDoesNotStopContinueAsNew(t *testin
 
 // Happy Path: 切换前检查 ctx.Err() 的代码看到同一批里的取消请求，以取消结束。
 func TestCancellationAfterTimerFiredInOneBatchSeenByCtxErr(t *testing.T) {
+	t.Parallel()
 	commands := timerFiredThenCancelled(t, sleepThenCheckedContinueSrc)
 	if len(commands) != 1 || commands[0].Type != history.CmdCancelWorkflow {
 		t.Fatalf("commands = %+v, want CancelWorkflow", commands)

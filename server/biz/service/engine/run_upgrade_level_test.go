@@ -35,6 +35,7 @@ func registerGeneratedWorkflowAt(t *testing.T, server *engine.Server, workflowTy
 // D8：AutoUpgrade 不跨语义级别。v1 的 Run 遇到 latest 是 v2 的内容时按 Pinned 对待：留在 v1 内容上完成，不暂停、
 // 不失败；新启动的 Run 用 latest（v2）。
 func TestAutoUpgradeDoesNotCrossSemanticsLevel(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-level"
@@ -85,6 +86,7 @@ func TestAutoUpgradeDoesNotCrossSemanticsLevel(t *testing.T) {
 
 // 运行中的 Run 不原地跨语义级别，与策略来源无关：set-policy auto_upgrade 之后仍留在当前内容上完成。
 func TestSetPolicyAutoUpgradeDoesNotCrossSemanticsLevel(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-level-explicit"
@@ -151,6 +153,7 @@ func Flow(ctx workflow.Context) error {
 
 // continue-as-new 新建的 Run 是全新 History，按 latest 选版，可以是另一个语义级别；旧 Run 在自己的 WFT 边界不跨级别。
 func TestContinueAsNewRunUsesLatestSemanticsLevel(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "upgrade-level-can"

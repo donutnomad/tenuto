@@ -6,6 +6,7 @@ import (
 )
 
 func TestGenerateFromSource_WorkflowInfoTranslatesWithDescriptor(t *testing.T) {
+	t.Parallel()
 	const source = `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

@@ -45,6 +45,7 @@ func refByType(t *testing.T, result sdkgen.PackageResult, activityType string) p
 // activity ref 的 type/queue/I/O 指纹与生成的 CallX 桥完全一致；没有注解的函数
 // 以符号写法作 type、不声明队列（由 Server 按 Worker 登记选路）、不带契约。
 func TestDirectExecuteActivityUsesAnnotation(t *testing.T) {
+	t.Parallel()
 	direct := generateFixtureDir(t, copyFixture(t, "executeactivity"))
 
 	bridgeDir := copyFixture(t, "executeactivity")
@@ -106,6 +107,7 @@ func TestDirectExecuteActivityUsesAnnotation(t *testing.T) {
 
 // 没有注解的函数也可以收 struct 字面量输入：record 绑定到 ExecuteActivity 的 any 形参，按类型表编码成 JSON。
 func TestDirectExecuteActivityWithoutAnnotationAcceptsStructLiteral(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "executeactivity")
 	workflowFile := filepath.Join(dir, "workflow.go")
 	source, err := os.ReadFile(workflowFile)

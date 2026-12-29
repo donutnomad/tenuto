@@ -15,6 +15,7 @@ import (
 )
 
 func TestLoadConfigProductionDefaults(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,7 @@ func TestLoadConfigProductionDefaults(t *testing.T) {
 
 // 外置 matching 模式：只关开关即可，地址字段不再参与校验。
 func TestLoadConfigExternalMatchingDisablesEmbeddedMatching(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["TASKQ_MATCHING_ENABLED"] = "false"
 	env["TASKQ_MATCHING_ADDR"] = "not-an-address"
@@ -63,6 +65,7 @@ func TestLoadConfigExternalMatchingDisablesEmbeddedMatching(t *testing.T) {
 }
 
 func TestLoadConfigEmbeddedWorkflowWorkerDefaults(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +81,7 @@ func TestLoadConfigEmbeddedWorkflowWorkerDefaults(t *testing.T) {
 }
 
 func TestLoadConfigParsesEmbeddedWorkflowWorkerSettings(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_WORKER_ENABLED"] = "false"
 	env["WORKFLOW_WORKER_CONCURRENCY"] = "3"
@@ -100,6 +104,7 @@ func TestLoadConfigParsesEmbeddedWorkflowWorkerSettings(t *testing.T) {
 }
 
 func TestLoadConfigParsesQueryConcurrency(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +124,7 @@ func TestLoadConfigParsesQueryConcurrency(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidEmbeddedWorkflowWorkerSettings(t *testing.T) {
+	t.Parallel()
 	for name, value := range map[string]string{
 		"WORKFLOW_WORKER_ENABLED":           "maybe",
 		"WORKFLOW_WORKER_CONCURRENCY":       "0",
@@ -138,6 +144,7 @@ func TestLoadConfigRejectsInvalidEmbeddedWorkflowWorkerSettings(t *testing.T) {
 }
 
 func TestLoadConfigMemoryBackendNeedsNoInfrastructureConfiguration(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":   "memory",
 		"WORKFLOW_HTTP_ADDR": "127.0.0.1:7400",
@@ -157,6 +164,7 @@ func TestLoadConfigMemoryBackendNeedsNoInfrastructureConfiguration(t *testing.T)
 }
 
 func TestLoadConfigOpenTelemetryDefaults(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":   "memory",
 		"WORKFLOW_HTTP_ADDR": "127.0.0.1:7400",
@@ -185,6 +193,7 @@ func TestLoadConfigOpenTelemetryDefaults(t *testing.T) {
 }
 
 func TestLoadConfigParsesOpenTelemetrySettings(t *testing.T) {
+	t.Parallel()
 	env := map[string]string{
 		"WORKFLOW_BACKEND":                   "memory",
 		"WORKFLOW_HTTP_ADDR":                 "127.0.0.1:7400",
@@ -210,6 +219,7 @@ func TestLoadConfigParsesOpenTelemetrySettings(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidOpenTelemetrySettings(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		value string
@@ -236,6 +246,7 @@ func TestLoadConfigRejectsInvalidOpenTelemetrySettings(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidProductionContracts(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		mutate  func(map[string]string)
@@ -355,6 +366,7 @@ func TestLoadConfigRejectsInvalidProductionContracts(t *testing.T) {
 }
 
 func TestLoadConfigParsesExplicitSettings(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_HTTP_ADDR"] = "127.0.0.1:8080"
 	env["WORKFLOW_NODE_ID"] = "workflow-01"
@@ -382,6 +394,7 @@ func TestLoadConfigParsesExplicitSettings(t *testing.T) {
 }
 
 func TestLoadConfigAllowsAbsentActivityQueues(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	delete(env, "TASKQ_ACTIVITY_QUEUES_JSON")
 
@@ -395,6 +408,7 @@ func TestLoadConfigAllowsAbsentActivityQueues(t *testing.T) {
 }
 
 func TestLoadConfigParsesObjectActivityQueues(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["TASKQ_ACTIVITY_QUEUES_JSON"] = `{"payments":{"physical":"payments-q","partitions":8}}`
 
@@ -409,6 +423,7 @@ func TestLoadConfigParsesObjectActivityQueues(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidActivityQueueValues(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"partitions must be at least 1 when present": `{"x":{"physical":"x-q","partitions":0}}`,
 		"has an empty physical queue":                `{"x":{"partitions":4}}`,
@@ -426,6 +441,7 @@ func TestLoadConfigRejectsInvalidActivityQueueValues(t *testing.T) {
 }
 
 func TestLoadConfigParsesWorkflowQueuePartitions(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["TASKQ_WORKFLOW_QUEUE_PARTITIONS"] = "6"
 
@@ -439,6 +455,7 @@ func TestLoadConfigParsesWorkflowQueuePartitions(t *testing.T) {
 }
 
 func TestLoadConfigRejectsPartitionsAboveMaximum(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["TASKQ_WORKFLOW_QUEUE_PARTITIONS"] = "1025"
 	if _, err := loadConfig(mapLookup(env), "workflow-node-a"); err == nil || !strings.Contains(err.Error(), "between 0 and 1024") {
@@ -452,6 +469,7 @@ func TestLoadConfigRejectsPartitionsAboveMaximum(t *testing.T) {
 }
 
 func TestLoadConfigWorkflowQueuePartitionsDefaultsToZero(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -462,6 +480,7 @@ func TestLoadConfigWorkflowQueuePartitionsDefaultsToZero(t *testing.T) {
 }
 
 func TestValidateRejectsActivityPhysicalEqualToWorkflowQueue(t *testing.T) {
+	t.Parallel()
 	cfg := Config{
 		Backend:                   BackendMySQLTaskQ,
 		TaskTokenSecret:           []byte("0123456789abcdef0123456789abcdef"),
@@ -488,6 +507,7 @@ func TestValidateRejectsActivityPhysicalEqualToWorkflowQueue(t *testing.T) {
 // ── 验收 7：retention 默认关闭，行为与引入 GC 之前完全一致 ──
 
 func TestLoadConfigRetentionDefaultsToDisabled(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -511,6 +531,7 @@ func TestLoadConfigRetentionDefaultsToDisabled(t *testing.T) {
 }
 
 func TestLoadConfigParsesRetentionSettings(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_RETENTION"] = "168h"
 	env["WORKFLOW_RETENTION_JITTER"] = "5m"
@@ -553,6 +574,7 @@ func TestLoadConfigParsesRetentionSettings(t *testing.T) {
 
 // 兜底扫描的三个参数可被环境变量覆盖。
 func TestLoadConfigParsesScavengeSettings(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_RETENTION"] = "168h"
 	env["WORKFLOW_GC_SCAVENGE_INTERVAL"] = "6h"
@@ -577,6 +599,7 @@ func TestLoadConfigParsesScavengeSettings(t *testing.T) {
 // min_age 的下界是**安全护栏**而非调优参数：兜底扫描判定孤儿靠「关联行查不到」，
 // 而正常写入存在短暂的不一致窗口。分钟级的 min_age 会把在途写入的数据当成孤儿删掉。
 func TestLoadConfigRejectsTinyScavengeMinAge(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_RETENTION"] = "168h"
 	env["WORKFLOW_GC_SCAVENGE_MIN_AGE"] = "5m"
@@ -595,6 +618,7 @@ func TestLoadConfigRejectsTinyScavengeMinAge(t *testing.T) {
 // 明确报错而非静默降级：memory 的 ForkBranch 是 copy-on-fork，无共享 tree，
 // GC 的整树模型不适用。配了却不生效会让使用方以为磁盘在被回收。
 func TestLoadConfigMemoryBackendRejectsRetention(t *testing.T) {
+	t.Parallel()
 	_, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":   "memory",
 		"WORKFLOW_HTTP_ADDR": "127.0.0.1:7400",
@@ -612,6 +636,7 @@ func TestLoadConfigMemoryBackendRejectsRetention(t *testing.T) {
 }
 
 func TestLoadConfigMemoryBackendAllowsZeroRetention(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":   "memory",
 		"WORKFLOW_HTTP_ADDR": "127.0.0.1:7400",
@@ -628,6 +653,7 @@ func TestLoadConfigMemoryBackendAllowsZeroRetention(t *testing.T) {
 // ── retention 下界校验：防误设秒删 ──
 
 func TestLoadConfigRejectsInvalidRetentionSettings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		env  map[string]string
@@ -694,6 +720,7 @@ func mapLookup(values map[string]string) envLookup {
 
 // migrate 只需要 MySQL 后端与 WORKFLOW_DB_DSN；配置不全时在连接数据库之前失败。
 func TestMigrateRequiresMySQLBackendAndDSN(t *testing.T) {
+	t.Parallel()
 	logger := slog.New(slog.DiscardHandler)
 	cases := map[string]struct {
 		env  map[string]string
@@ -712,6 +739,7 @@ func TestMigrateRequiresMySQLBackendAndDSN(t *testing.T) {
 }
 
 func TestLoadConfigPayloadSizeLimit(t *testing.T) {
+	t.Parallel()
 	cfg, err := loadConfig(mapLookup(validEnvironment()), "workflow-node-a")
 	if err != nil {
 		t.Fatal(err)
@@ -734,6 +762,7 @@ func TestLoadConfigPayloadSizeLimit(t *testing.T) {
 
 // WORKFLOW_HTTP_MAX_IN_FLIGHT 覆盖按连接池推导的缺省值，必须是正整数。
 func TestLoadConfigMaxInFlight(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_HTTP_MAX_IN_FLIGHT"] = "7"
 	cfg, err := loadConfig(mapLookup(env), "node")
@@ -748,6 +777,7 @@ func TestLoadConfigMaxInFlight(t *testing.T) {
 
 // TaskQ TLS 与外置 matching 一起配置时通过校验，客户端按 TLS 拨号。
 func TestLoadConfigAcceptsTaskQTLSWithExternalMatching(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["TASKQ_TLS_ENABLED"] = "true"
 	env["TASKQ_MATCHING_ENABLED"] = "false"

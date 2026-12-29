@@ -46,6 +46,7 @@ func setupPaginationRuns(t *testing.T, count int) (*Server, []*execution.Run) {
 }
 
 func TestListRunsPagination_FirstPage(t *testing.T) {
+	t.Parallel()
 	// Happy Path: limit=2 的第一页返回前 2 条（按 CreatedAt 升序），total=5
 	runtime, created := setupPaginationRuns(t, 5)
 
@@ -69,6 +70,7 @@ func TestListRunsPagination_FirstPage(t *testing.T) {
 }
 
 func TestListRunsPagination_SecondPage(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 用第一页的 next_page_token 取第 3、4 条
 	runtime, created := setupPaginationRuns(t, 5)
 
@@ -101,6 +103,7 @@ func TestListRunsPagination_SecondPage(t *testing.T) {
 }
 
 func TestListRunsPagination_DefaultLimit(t *testing.T) {
+	t.Parallel()
 	// Happy Path: limit=0 时默认使用 50，5 条数据全部返回
 	runtime, _ := setupPaginationRuns(t, 5)
 
@@ -121,6 +124,7 @@ func TestListRunsPagination_DefaultLimit(t *testing.T) {
 }
 
 func TestListRunsPagination_OrderDesc(t *testing.T) {
+	t.Parallel()
 	// Happy Path: OrderDesc=true 按 CreatedAt 降序，最新的排最前
 	runtime, created := setupPaginationRuns(t, 5)
 
@@ -151,6 +155,7 @@ func TestListRunsPagination_OrderDesc(t *testing.T) {
 }
 
 func TestListRunsPagination_LastPageHasNoToken(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 最后一页没有 next_page_token，total 仍为过滤后的数量
 	runtime, _ := setupPaginationRuns(t, 5)
 

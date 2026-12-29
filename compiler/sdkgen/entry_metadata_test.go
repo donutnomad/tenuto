@@ -24,6 +24,7 @@ func generatedArtifact(t *testing.T, src, funcName string) program.WLangProgram 
 // 透传进 artifact，且 entry 指向的 ID 必须是 Types 的 key——否则运行时
 // DecodeJSONValue 会因 "no JSON descriptor" 失败，而 artifact 看起来是合法的。
 func TestGeneratedArtifactCarriesEntryMetadata(t *testing.T) {
+	t.Parallel()
 	src := `package orders
 
 import "github.com/donutnomad/tenuto/sdk/workflow"
@@ -66,6 +67,7 @@ func OrderWorkflow(ctx workflow.Context, in OrderInput) (PaymentOutput, error) {
 // TestNonTypedWorkflowKeepsZeroEntry 守住版本不变性：无入参、无业务返回的 workflow
 // Entry 是零值，artifact 序列化逐字节不变、版本号不翻转。
 func TestNonTypedWorkflowKeepsZeroEntry(t *testing.T) {
+	t.Parallel()
 	artifact := generatedArtifact(t, `package orders
 
 import "github.com/donutnomad/tenuto/sdk/workflow"
@@ -79,6 +81,7 @@ func BareWorkflow(ctx workflow.Context) error { return nil }`, "BareWorkflow")
 // TestMapInputCarriesInputVar：map[string]any 入参不叫 input 时，Entry 只带 InputVar，
 // Worker 按它绑定入参；此前 InputVar 为空，body 引用 req 时报 [E_SYMBOL]。
 func TestMapInputCarriesInputVar(t *testing.T) {
+	t.Parallel()
 	artifact := generatedArtifact(t, `package orders
 
 import "github.com/donutnomad/tenuto/sdk/workflow"
@@ -95,6 +98,7 @@ func MapWorkflow(ctx workflow.Context, req map[string]any) error { return nil }`
 // TestWorkflowInputMustBeJSONObject：Run 的 Input 是 JSON object，标量、切片与 any 入参
 // 在生成时报出 文件:行:列。
 func TestWorkflowInputMustBeJSONObject(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, param, wantType string }{
 		{"标量", "name string", "string"},
 		{"切片", "ids []string", "[]string"},

@@ -10,6 +10,7 @@ import (
 )
 
 func TestCheckHistoryBudget_ExactBoundaries(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 普通事件可用区间扣除 close reserve，服务端 close 可消费完整 hard budget。
 	limits := history.HistoryLimits{WarningEvents: 5, WarningBytes: 50, HardEvents: 10, HardBytes: 100, ReservedCloseEvents: 2, ReservedCloseBytes: 20}
 	if err := history.CheckHistoryBudget("run-1", history.HistoryMetrics{EventCount: 4, SizeBytes: 40}, []int64{10}, limits, false); err != nil {
@@ -26,6 +27,7 @@ func TestCheckHistoryBudget_ExactBoundaries(t *testing.T) {
 }
 
 func TestApplyEventToExecutionState_ParallelWaitsAndBlockedLifecycle(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 并发等待点关闭一条后保留另一条，WFT 失败段形成精确 blocked projection。
 	run := &execution.Run{ID: "run-1", Status: history.StatusRunning}
 	state := execution.NewWorkflowExecutionState(run)
@@ -49,6 +51,7 @@ func TestApplyEventToExecutionState_ParallelWaitsAndBlockedLifecycle(t *testing.
 }
 
 func TestHistoryPageToken_TamperExpiryAndBinding(t *testing.T) {
+	t.Parallel()
 	// Error Case: token 签名与过期时间形成可验证的 opaque cursor。
 	secret := []byte("01234567890123456789012345678901")
 	now := time.Unix(100, 0)

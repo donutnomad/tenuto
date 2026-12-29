@@ -51,6 +51,7 @@ func newSingleConnStore(t *testing.T) *persistence.Store {
 // 形成自我死锁。本测试驱动 HandleActivityCompleted（其 RunInTx 闭包内原本调 runBranchInfo），
 // 用 channel + select 超时守护：修复前该路径在事务内死锁，超时即 Fatal；修复后秒级返回。
 func TestServerHandleActivityCompletedNoDeadlockUnderSingleConn(t *testing.T) {
+	t.Parallel()
 	store := newSingleConnStore(t)
 
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(store), WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
@@ -112,6 +113,7 @@ func TestServerHandleActivityCompletedNoDeadlockUnderSingleConn(t *testing.T) {
 // Integration（死锁回归）：HandleActivityFailed 的 RunInTx 闭包内同样调 runBranchInfo，
 // 且 backfillTransientStarted 也内嵌 runBranchInfo。覆盖终态失败路径不死锁。
 func TestServerHandleActivityFailedNoDeadlockUnderSingleConn(t *testing.T) {
+	t.Parallel()
 	store := newSingleConnStore(t)
 
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Persistent(store), WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})

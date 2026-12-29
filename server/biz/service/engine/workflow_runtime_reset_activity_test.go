@@ -24,6 +24,7 @@ import (
 // ============================================
 
 func TestResetActivityService_HappyPath(t *testing.T) {
+	t.Parallel()
 	// 通过 service → server.ResetActivity 全链路，
 	// pending activity 的 attempt 被重置回 1
 	mgr := memory.NewExecutionManager()
@@ -129,6 +130,7 @@ func TestResetActivityService_HappyPath(t *testing.T) {
 }
 
 func TestResetActivityService_TerminalActivityReturnsError(t *testing.T) {
+	t.Parallel()
 	// 对已写 ActivityFailed（终态）的 activity 调用 ResetActivity 应返回错误。
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

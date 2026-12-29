@@ -43,6 +43,7 @@ func resetTestEvents() []history.Event {
 }
 
 func TestResolveResetNodeID_WFTCloseAccepted(t *testing.T) {
+	t.Parallel()
 	// Happy Path: reset 到 WorkflowTaskCompleted（WFT 边界），返回该轮 Started 截断点
 	events := resetTestEvents()
 
@@ -58,6 +59,7 @@ func TestResolveResetNodeID_WFTCloseAccepted(t *testing.T) {
 }
 
 func TestResolveResetNodeID_NonBoundaryRejected(t *testing.T) {
+	t.Parallel()
 	// Error Case: reset 到非 WFT 边界事件（ActivityScheduled/Started/Completed）应被拒绝
 	events := resetTestEvents()
 
@@ -73,6 +75,7 @@ func TestResolveResetNodeID_NonBoundaryRejected(t *testing.T) {
 }
 
 func TestResolveResetNodeID_ExceedsMaxRejected(t *testing.T) {
+	t.Parallel()
 	// Error Case: reset_event_id 超过最大 event id 应被拒绝
 	events := resetTestEvents()
 
@@ -105,6 +108,7 @@ func startedAnchorEvents() []history.Event {
 }
 
 func TestResolveResetNodeID_StartedAnchor_ResolvesToCloseBoundary(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 锚点 Started(2) 所属 WFT 有 close 事件 Completed(3) → forkNodeID 取 2，
 	// 与直接传 Completed(3) 严格等价
 	events := startedAnchorEvents()
@@ -126,6 +130,7 @@ func TestResolveResetNodeID_StartedAnchor_ResolvesToCloseBoundary(t *testing.T) 
 }
 
 func TestResolveResetNodeID_StartedAnchor_PendingWFT_ResolvesToSelf(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 锚点 Started(6) 是 pending WFT（无 close）→ forkNodeID 取自身 6
 	events := startedAnchorEvents()
 

@@ -33,6 +33,7 @@ import (
 // STRICT_TRANS_TABLES。那不是修复：生产仍跑默认 sql_mode，照炸不误，而测试却变绿了。
 // 这条断言把"必须用默认严格模式"变成硬约束——谁再放宽，这里当场失败。
 func TestMySQLUsesDefaultStrictSQLMode(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 
 	var mode string
@@ -56,6 +57,7 @@ func TestMySQLUsesDefaultStrictSQLMode(t *testing.T) {
 // 可空的时间列（open_workflow_task_scheduled_at）用 *time.Time，无值时写 SQL NULL。
 // 本用例跑完整链路：Create → 调度 WFT → 事务内绑定 sticky → sticky 回落 → 领取 WFT → 回读，全程不得报错。
 func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 
 	run := &execution.Run{
@@ -123,6 +125,7 @@ func TestClearStickySessionUnderDefaultSQLMode(t *testing.T) {
 // retention GC 的 tree_id 索引列序正确。建表语句中途报错（如主键超出 InnoDB 3072 字节上限的
 // Error 1071）时后面的表都建不出来，这里会列出缺的表。
 func TestSchemaSQLBuildsEveryTableOnMySQL(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	dbName := currentDatabaseName(t, store.db)
 	tables := databaseTableColumns(t, store.db, dbName)
@@ -158,6 +161,7 @@ func TestSchemaSQLBuildsEveryTableOnMySQL(t *testing.T) {
 // schema.sql 建出的库上可以写 NULL：这些字段为 nil 时 GORM 写入 NULL，NOT NULL 列会报 Column cannot be null。
 // requiredJSONColumns 里的列每次写入都给出序列化结果，NOT NULL 与写入一致。
 func TestSchemaSQLAcceptsNullForNilableFields(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	nullable := databaseNullableColumns(t, store.db, currentDatabaseName(t, store.db))
 	for key := range nilableModelColumns(t) {
@@ -184,6 +188,7 @@ var requiredJSONColumns = []string{
 // TestSchemaSQLDatabaseAcceptsLongErrors 在按 schema.sql 建出的库上执行两类写入：带长错误文本的失败事件，以及带长
 // 错误文本的投递意图推后（last_error 按 MaxRunTaskErrorBytes 截断后写入）。
 func TestSchemaSQLDatabaseAcceptsLongErrors(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	longError := strings.Repeat("activity failed: upstream returned an unexpected response; ", 40)
 
@@ -262,6 +267,7 @@ func indexColumns(t *testing.T, db infradb.DB, dbName, table, index string) []st
 // 复合主键字节数必须落在 InnoDB 3072 上限内。直接查 information_schema 算账，
 // 而不是仅依赖"建表没报错"——后者在别的字符集下可能侥幸通过。
 func TestWorkerVersionsPrimaryKeyFitsInnoDBLimit(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	dbName := currentDatabaseName(t, store.db)
 

@@ -19,6 +19,7 @@ import (
 // 准备 Workflow Task 时的确定性失败（Run 采用的 Program 版本读不到）只处理一次：Run 以 ConfigError 暂停，这份投递被确认，
 // 队列里没有可以重投的任务。
 func TestWorkflowTaskPrepareDeterministicFailurePausesRunOnce(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	queue := &redeliveringTaskQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())
@@ -54,6 +55,7 @@ func TestWorkflowTaskPrepareDeterministicFailurePausesRunOnce(t *testing.T) {
 
 // 准备 Workflow Task 时的暂时性失败（存储读取出错）不暂停 Run、不确认投递：租约到期后任务重投，下一次准备成功。
 func TestWorkflowTaskPrepareTransientFailureIsRetried(t *testing.T) {
+	t.Parallel()
 	mgr := &flakyExecutionStateManager{ExecutionManager: memory.NewExecutionManager(), failures: 1}
 	queue := &redeliveringTaskQueue{}
 	server := assembleServer(mgr, queue, newTestTaskQueue())

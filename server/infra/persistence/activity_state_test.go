@@ -11,6 +11,7 @@ import (
 // Happy Path: gorm 全字段往返——含 RetryPolicy/LastHeartbeat 经 JSON 列、
 // StartedEventID=TransientEventID(-124)、Stamp、ActivityReset。
 func TestActivityStateGormRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	st := &execution.ActivityState{
@@ -71,6 +72,7 @@ func TestActivityStateGormRoundTrip(t *testing.T) {
 
 // Happy Path: List 按 run，Delete 按 run。
 func TestActivityStateGormListDelete(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	for _, id := range []int64{10, 20} {
 		_ = store.Executions.UpsertActivityState(&execution.ActivityState{RunID: "run-1", ScheduledEventID: id, Status: execution.ActivityStatusEnums.Scheduled, ScheduledTime: time.Now()})

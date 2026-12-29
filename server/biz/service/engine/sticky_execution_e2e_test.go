@@ -20,6 +20,7 @@ import (
 )
 
 func TestWorkerStickyExecutionRetainsSessionAndConsumesDelta(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)
 	activityTasks := memory.NewTaskQueue(16)
@@ -80,6 +81,7 @@ func TestWorkerStickyExecutionRetainsSessionAndConsumesDelta(t *testing.T) {
 }
 
 func TestStickyExecutionFallsBackToAnotherWorkerAfterOwnerStops(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC))
 	mgr := memory.NewExecutionManager().WithClock(clk)
 	workflowTasks := memory.NewTaskQueue(16)
@@ -211,6 +213,7 @@ func waitForStickyOwner(t *testing.T, mgr *memory.ExecutionManager, runID, owner
 // TestStickySessionAcceptsChangeVersionUpsertInCommittedTail 验证版本索引事件夹在命令事件之间时，
 // 粘性会话的权威尾部校验通过，增量激活继续命中缓存。
 func TestStickySessionAcceptsChangeVersionUpsertInCommittedTail(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := memory.NewTaskQueue(16)
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: engine.QueueActivityRouter{Queue: activityTasks}})

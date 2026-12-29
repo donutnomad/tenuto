@@ -23,6 +23,7 @@ func (queueInfoServer) GetQueueInfo(context.Context, *matching.GetQueueInfoReque
 
 // 刚停止的副本还在成员表里、workflow queue 归它时，启动等到它从成员表消失，再向存活的副本查询；一直连不上时在启动期限到时失败。
 func TestStartupWaitsForStoppedMemberToLeave(t *testing.T) {
+	t.Parallel()
 	member := func(address string) []membership.MemberRecord {
 		addr, err := net.ResolveTCPAddr("tcp", address)
 		if err != nil {

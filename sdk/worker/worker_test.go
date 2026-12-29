@@ -23,6 +23,7 @@ func queueActivity(context.Context, queueIn) (queueOut, error) { return queueOut
 
 // TestActivityTaskQueues 锁住 Worker 拉取队列的推导与校验。
 func TestActivityTaskQueues(t *testing.T) {
+	t.Parallel()
 	queued := func(t *testing.T) *activity.Registry {
 		t.Helper()
 		registry := activity.NewRegistry()
@@ -79,6 +80,7 @@ func TestActivityTaskQueues(t *testing.T) {
 // TestResolveBuildID 锁住 BuildID 的取值：显式值优先，其次是二进制里的 vcs.revision（前 12 位，
 // 有未提交改动时加 -dirty），两者都没有时返回错误（New 据此 panic）。
 func TestResolveBuildID(t *testing.T) {
+	t.Parallel()
 	info := func(settings ...debug.BuildSetting) func() (*debug.BuildInfo, bool) {
 		return func() (*debug.BuildInfo, bool) { return &debug.BuildInfo{Settings: settings}, true }
 	}
@@ -115,6 +117,7 @@ func TestResolveBuildID(t *testing.T) {
 
 // Server 拒绝超过 191 字符的 Worker identity 与 build id，New 在启动前报错。
 func TestNewRejectsOverlongWorkerIdentifiers(t *testing.T) {
+	t.Parallel()
 	c, err := client.Dial(client.Options{HostPort: "127.0.0.1:1"})
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 
 // Happy Path: 新建一个 initiated ChildWorkflowState，约定初始值 Status=Initiated、非终态。
 func TestNewChildWorkflowStateDefaults(t *testing.T) {
+	t.Parallel()
 	st := &execution.ChildWorkflowState{
 		RunID:            "parent-1",
 		ScheduledEventID: 10,
@@ -25,6 +26,7 @@ func TestNewChildWorkflowStateDefaults(t *testing.T) {
 
 // Happy Path: started 是非终态（已建子 Run、等待子终态）。
 func TestChildWorkflowStateStartedNotTerminal(t *testing.T) {
+	t.Parallel()
 	st := &execution.ChildWorkflowState{Status: execution.ChildWorkflowStatusEnums.Started, ChildRunID: "child-run-1"}
 	if st.IsTerminal() {
 		t.Fatal("started child must not be terminal")
@@ -36,6 +38,7 @@ func TestChildWorkflowStateStartedNotTerminal(t *testing.T) {
 
 // Happy Path / Edge Case: completed/failed/cancelled/terminated 都是终态。
 func TestChildWorkflowStateTerminalPredicates(t *testing.T) {
+	t.Parallel()
 	for _, s := range []execution.ChildWorkflowStatus{
 		execution.ChildWorkflowStatusEnums.Completed,
 		execution.ChildWorkflowStatusEnums.Failed,

@@ -63,6 +63,7 @@ func dbRoundTrip(t *testing.T, m map[string]any) map[string]any {
 // 观测手段：SideEffect 后紧跟一个 ExecuteActivity，其输入引用 SideEffect 返回值。若闭包执行且值同轮流回，
 // 则本轮同时产 marker 命令 + 用该值的调度命令（marker id 自动为 #se1）。
 func TestSideEffect_SE1_ClosureFirstRunExecutesRecordsAndGets(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -117,6 +118,7 @@ func SideEffectFlow(ctx workflow.Context, input map[string]any) error {
 // 命中）被跳过闭包；随后 WaitSignal park 结束 batch1；batch2 signal 放行 → Report activity live 调度（进
 // 返回 commands），其输入 = Get 读回值。断言输入 = 历史 sg（非 computed-live）→ 证明闭包未执行、值来自历史。
 func TestSideEffect_SE2_ReplaySkipsClosureReadsMarker(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -175,6 +177,7 @@ func SideEffectReplayFlow(ctx workflow.Context, input map[string]any) error {
 // SE3 Error（变异守护）: replay（history 含 WFTC → isReplay=true）缺 SideEffect marker →
 // panicNonDeterministic → Execute 返回 error。守护 isReplay 分支 load-bearing。
 func TestSideEffect_SE3_ReplayMissingMarkerPanicsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -247,6 +250,7 @@ type se4Struct struct {
 // replay 路径经 marker DB round-trip（int64→float64 等）+ assignAny JSON round-trip，才是坑真正生效处。
 // 变异自查：若 Get 改成 reflect.Set 直赋（不走 JSON），int64/[]string/struct 的 replay 路径会转红。
 func TestSideEffect_SE4_FirstRunEqualsReplayAcrossTypes(t *testing.T) {
+	t.Parallel()
 	// ── 类型 1：*int64（专锚 float64 漂移）──
 	t.Run("int64", func(t *testing.T) {
 		var first int64
@@ -325,6 +329,7 @@ func TestSideEffect_SE4_FirstRunEqualsReplayAcrossTypes(t *testing.T) {
 // 大整数死角: >2^53 int64 经 DB JSON round-trip 精度丢失，first-run 原生值 ≠ replay
 // 解码值——JSON round-trip 也救不回（精度已在 DB 层丢）。本测试固化这个已知边界（断言限制存在）。
 func TestSideEffect_BigInteger_PrecisionDeadZone(t *testing.T) {
+	t.Parallel()
 	const bigInt = int64(9007199254740993) // 2^53 + 1，float64 无法精确表示
 	var first int64
 	markerVal := se4RunClosure(t, bigInt, &first)
@@ -344,6 +349,7 @@ func TestSideEffect_BigInteger_PrecisionDeadZone(t *testing.T) {
 
 // SE5 Edge: 同 lane 两次 SideEffect → id #se1/#se2 各自 marker，不串；replay 各自读回一致。
 func TestSideEffect_SE5_MultipleSideEffectsDistinctLaneKeys(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -401,6 +407,7 @@ func TwoSideEffectFlow(ctx workflow.Context, input map[string]any) error {
 // SE7 Edge: 多批历史带 SideEffect marker → matchReplayWithHistory 不报 missing/extra（shadow 配对成立）。
 // 通过一个跨批工作流（WaitSignal 分批 + SideEffect）验证 replay 比对不误报。
 func TestSideEffect_SE7_ReplayMatchNoFalsePositive(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -440,6 +447,7 @@ func ReplayMatchSideEffectFlow(ctx workflow.Context, input map[string]any) error
 // main park 于 WaitSignal.Get（SideEffect 调用点未到达）；批2（live）signal 放行 → SideEffect 首见 → 记新
 // marker（照 Temporal :986-993 的 live 分支）。SideEffect 已迁移为闭包形态。
 func TestSideEffectFirstSeenInLiveBatch_RecordsNewMarker(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -484,6 +492,7 @@ func LiveBatchSideEffectFlow(ctx workflow.Context, input map[string]any) error {
 
 // Happy Path: replay 缺 GetVersion marker 且支持范围包含 -1 时，返回 DefaultVersion。
 func TestGetVersionReplayMissingMarkerReturnsDefaultVersion(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -518,6 +527,7 @@ func VersionGuardFlow(ctx workflow.Context, input map[string]any) error {
 
 // 第 9 项：作者用 workflow.DefaultVersion 写支持范围和分支判断；没有 marker 的历史走 DefaultVersion 分支。
 func TestGetVersionWithSDKDefaultVersionConstant(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -562,6 +572,7 @@ func VersionConstFlow(ctx workflow.Context, input map[string]any) (Out, error) {
 
 // Error Case: 旧历史没有 marker 且支持范围排除 DefaultVersion 时，重放报告非确定性错误。
 func TestGetVersionReplayMissingMarkerRejectsUnsupportedDefault(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -619,6 +630,7 @@ func assertGetVersionTwiceValues(t *testing.T, commands []historypkg.Command, fi
 
 // Edge Case: 照 Temporal changeVersions，replay 首见的 DefaultVersion 对同一 Run 的后续 live 调用生效。
 func TestGetVersionReplayDefaultAppliesToLaterLiveCall(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(getVersionTwiceSource), "sdk-version-twice", "TwiceFlow", "version_twice_flow.go")
 	history := []historypkg.Event{
 		historypkg.NewWorkflowStartedEvent(nil, "", "", "", "", 0),
@@ -635,6 +647,7 @@ func TestGetVersionReplayDefaultAppliesToLaterLiveCall(t *testing.T) {
 
 // Edge Case: 修复前写入的 History 含“先 -1、后 marker”序列，重放时 marker 优先，结果保持稳定。
 func TestGetVersionHistoryMarkerOverridesReplayDefault(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(getVersionTwiceSource), "sdk-version-twice-marker", "TwiceFlow", "version_twice_flow.go")
 	history := []historypkg.Event{
 		historypkg.NewWorkflowStartedEvent(nil, "", "", "", "", 0),
@@ -653,6 +666,7 @@ func TestGetVersionHistoryMarkerOverridesReplayDefault(t *testing.T) {
 
 // Happy Path: live 首见写入本次版本，并携带 Run 已确定的全部版本（含 DefaultVersion）。
 func TestGetVersionLiveUpsertsAccumulatedChangeVersions(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -688,6 +702,7 @@ func AccumulateFlow(ctx workflow.Context, input map[string]any) error {
 
 // Edge Case: 属性值达到 2048 字节时跳过写入，marker 继续保证版本语义。
 func TestGetVersionSkipsOversizedChangeVersionAttribute(t *testing.T) {
+	t.Parallel()
 	changeID := strings.Repeat("c", 2048)
 	src := []byte(`package flows
 
@@ -711,6 +726,7 @@ func OversizeFlow(ctx workflow.Context, input map[string]any) error {
 
 // Error Case: 照 Temporal，maxSupported < minSupported 经支持范围校验报告非确定性错误。
 func TestGetVersionMaxBelowMinIsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -729,6 +745,7 @@ func InvertedFlow(ctx workflow.Context, input map[string]any) error {
 
 // Happy Path: 首个 WFT GetVersion 首见（isReplay=false）→ maxSupported=3 + 记 marker 与版本索引 + 同步返回 3。
 func TestGetVersionFirstWFTComputesAndReturnsSameRound(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -776,6 +793,7 @@ func VersionFirstFlow(ctx workflow.Context, input map[string]any) error {
 // Error Case（变异守护，照 Temporal validateVersion :908-919）: replay 命中已存 version marker 时
 // 校验 min/max 边界——用户提高 minSupported 后，老 run 旧 version marker 越界 → panicNonDeterministic。
 func TestGetVersionMarkerHitBelowMinPanicsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -802,6 +820,7 @@ func VersionBoundFlow(ctx workflow.Context, input map[string]any) error {
 // Error Case（变异守护，照 Temporal validateVersion :914-918）: replay 命中的 version marker 高于
 // maxSupported（version=5 > 现 maxSupported=3）→ panicNonDeterministic → error。
 func TestGetVersionMarkerHitAboveMaxPanicsNonDeterministic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

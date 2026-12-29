@@ -47,6 +47,7 @@ func startedProgramVersions(t *testing.T, server *Server, runID string) []string
 // Integration：poll 按 auto_upgrade 的 Run 为 Workflow Task 准备了 latest；领取的事务提交之前，另一个副本把策略改成
 // pinned。领取的事务按锁下读到的 pinned 策略选版，不在 latest 上开始，这份投递放回队列；重新领取时在当前版本上开始。
 func TestWorkflowTaskStartHonoursPolicySetByAnotherTransaction(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	refA, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "policy-race", Name: "A", Program: programtest.Noop()})
 	if err != nil {
@@ -108,6 +109,7 @@ func TestWorkflowTaskStartHonoursPolicySetByAnotherTransaction(t *testing.T) {
 // Integration：poll 按未暂停的 Run 准备好 Workflow Task；领取的事务提交之前，另一个副本以 ConfigError 暂停了 Run。
 // 领取的事务读到暂停，不开始这个 WFT，投递被确认丢弃。
 func TestWorkflowTaskStartHonoursPauseByAnotherTransaction(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	if _, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "pause-race", Name: "A", Program: programtest.Noop()}); err != nil {
 		t.Fatal(err)
@@ -143,6 +145,7 @@ func TestWorkflowTaskStartHonoursPauseByAnotherTransaction(t *testing.T) {
 // Integration：Worker 完成 Workflow Task 之前的预检看到 Run 仍在运行；提交完成的事务之前，另一个副本终止了 Run。
 // 提交的事务在锁下读到终态，不写入完成，Run 保持 Terminated。
 func TestWorkflowTaskCompletionHonoursTerminationByAnotherTransaction(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	if _, err := server.Definitions().RegisterWorkflowInNamespace("default", &program.WorkflowConfig{Type: "terminate-race", Name: "A", Program: programtest.Noop()}); err != nil {
 		t.Fatal(err)

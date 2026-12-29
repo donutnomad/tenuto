@@ -32,6 +32,7 @@ func commitGormChangeVersion(t *testing.T, store *Store, value string) execution
 }
 
 func TestGormCommitSyncsSearchAttributesAndKeepsTerminalProjection(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createRunWF(t, store, "run-1", "wf-1", history.StatusRunning)
 

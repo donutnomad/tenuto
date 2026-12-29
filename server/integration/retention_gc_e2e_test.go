@@ -214,6 +214,7 @@ func expireDeletionTasks(t *testing.T, db *gorm.DB) {
 // ============================================================================
 
 func TestGCEndToEndReclaimsClosedWorkflowData(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	h.start(t, ctx)
@@ -276,6 +277,7 @@ func TestGCEndToEndReclaimsClosedWorkflowData(t *testing.T) {
 // ============================================================================
 
 func TestGCEndToEndAllTerminalStatesEnqueueDeletionTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 
@@ -471,6 +473,7 @@ func RollingWorkflow(ctx workflow.Context, input map[string]any) error {
 // ============================================================================
 
 func TestGCEndToEndCloseAndEnqueueAreAtomic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	h.start(t, ctx)
@@ -543,6 +546,7 @@ func TestGCEndToEndCloseAndEnqueueAreAtomic(t *testing.T) {
 // ============================================================================
 
 func TestGCEndToEndResetSharedTreeSurvivesUntilAllRunsTerminal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 
@@ -675,6 +679,7 @@ func TestGCEndToEndResetSharedTreeSurvivesUntilAllRunsTerminal(t *testing.T) {
 // ============================================================================
 
 func TestGCEndToEndDeleteOrderNeverLeavesReachableRunWithoutHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	h.start(t, ctx)
@@ -741,6 +746,7 @@ func (s *failingDeleteTreeStore) DeleteTree(treeID string) error {
 // 条件恒为假 —— 只断言成功路径等于什么都没验。判别力只存在于中断态，所以这里必须
 // **真的注入一次失败**，而不是跑一遍成功的 GC 再检查。
 func TestGCEndToEndDeleteOrderHoldsWhenEventDeletionFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	h.start(t, ctx)
@@ -792,6 +798,7 @@ func TestGCEndToEndDeleteOrderHoldsWhenEventDeletionFails(t *testing.T) {
 // ============================================================================
 
 func TestGCEndToEndRetentionZeroChangesNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// retention=0 → GC 关闭。
 	h := newGCHarness(t, 0)

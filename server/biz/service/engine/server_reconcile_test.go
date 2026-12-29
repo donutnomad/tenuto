@@ -69,6 +69,7 @@ func retryRunIDForTest(t *testing.T, mgr execution.ExecutionManager, runID strin
 
 // Error Case: WorkflowFailed 写不进去时 WFT 完成一起回滚，同一次完成重试后成功。
 func TestFailWorkflowCommand_TerminalAppendFailureRollsBackWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-fail-terminal-append-error", Program: programtest.Noop()})
@@ -96,6 +97,7 @@ func TestFailWorkflowCommand_TerminalAppendFailureRollsBackWorkflowTask(t *testi
 
 // Error Case: 子 run 启动失败不中断同批其余命令；周期补偿按 ChildWorkflowState 补建子 run。
 func TestWorkflowTaskPostCommit_ChildStartFailureKeepsRemainingCommands(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	childRef, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "child-start-error", Program: programtest.Noop()})
@@ -133,6 +135,7 @@ func TestWorkflowTaskPostCommit_ChildStartFailureKeepsRemainingCommands(t *testi
 
 // Error Case: 子终态向父传播失败 → 周期补偿经父的 open ChildWorkflowState 补传播并调度父 WFT。
 func TestReconcilePropagatesClosedChildToParent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	parentRunID, scheduledEventID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-reconcile-propagate")
@@ -162,6 +165,7 @@ func TestReconcilePropagatesClosedChildToParent(t *testing.T) {
 
 // Edge Case: 事件已提交但 WFT 没调度出去（提交后调度失败）→ 周期补偿补调度并投递。
 func TestReconcileSchedulesWorkflowTaskForUnactivatedEvents(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -201,6 +205,7 @@ func TestReconcileSchedulesWorkflowTaskForUnactivatedEvents(t *testing.T) {
 
 // Edge Case: 一个 run 补偿失败只计入返回的 error，其余 run 照常补偿；已终态的 run 不参与扫描。
 func TestReconcileRunningRuns_OneFailingRunDoesNotStopOthers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -268,6 +273,7 @@ func TestReconcileRunningRuns_OneFailingRunDoesNotStopOthers(t *testing.T) {
 
 // Edge Case: ctx 已取消时扫描立即停止并返回 ctx 错误。
 func TestReconcileRunningRuns_StopsOnContextCancel(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	srv := assembleServer(mgr, workflowTasks, newTestTaskQueue())
@@ -290,6 +296,7 @@ func TestReconcileRunningRuns_StopsOnContextCancel(t *testing.T) {
 
 // Edge Case: 超时处理的终态提交失败时保留进程内定时器，提交成功后才释放。
 func TestRunTimeoutReleasesTimersOnlyAfterTerminalCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-timeout-release-order", Program: programtest.Noop()})
@@ -328,6 +335,7 @@ func TestRunTimeoutReleasesTimersOnlyAfterTerminalCommit(t *testing.T) {
 
 // Edge Case: Stop 取消待触发的 WFT 退避重调度，停机后不再写 history。
 func TestStopCancelsPendingWorkflowTaskReschedule(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	run := &execution.Run{ID: "run-stop-wft-backoff", WorkflowID: "wf", WorkflowType: "wf", Status: historypkg.StatusRunning, CreatedAt: time.Now()}
 	if err := mgr.RunInTx(func(tx execution.ExecutionTx) error { return tx.CreateRun(WithRootBranch(run)) }); err != nil {
@@ -346,6 +354,7 @@ func TestStopCancelsPendingWorkflowTaskReschedule(t *testing.T) {
 
 // Happy Path: 不重试的失败命令在同一次提交后落 Failed 终态并释放 durable timer。
 func TestFailWorkflowCommand_WithoutRetryMarksFailed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-fail-no-retry", Program: programtest.Noop()})

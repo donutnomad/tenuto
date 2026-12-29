@@ -110,6 +110,7 @@ func planAndGenerate(t *testing.T, dir string) PackageResult {
 // TestGenerateRewritesBridgeCalls 锁住编排重写：三种语句形态都变成 ExecuteActivity+Get，
 // 且 ActivityRef 的 Type/Queue/Input/Output 来自注解。
 func TestGenerateRewritesBridgeCalls(t *testing.T) {
+	t.Parallel()
 	result := planAndGenerate(t, copyFixture(t))
 
 	program := string(mustJSON(t, result.Workflow.Program))
@@ -192,6 +193,7 @@ func TestGenerateRewritesBridgeCalls(t *testing.T) {
 // TestGenerateDoesNotDependOnGeneratedFiles 从零产物目录开始生成两次，要求字节稳定，
 // 且生成的桥文件不再作为注解输入。
 func TestGenerateDoesNotDependOnGeneratedFiles(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t)
 	first := planAndGenerate(t, dir)
 	firstBridge := readBridge(t, dir)
@@ -231,6 +233,7 @@ func readBridge(t *testing.T, dir string) []byte {
 
 // TestBridgeFilesCoverLocalAndRemote 锁住桥/marker 形状。
 func TestBridgeFilesCoverLocalAndRemote(t *testing.T) {
+	t.Parallel()
 	result := planAndGenerate(t, copyFixture(t))
 	content := string(readBridge(t, result.Dir))
 	for _, want := range []string{
@@ -265,6 +268,7 @@ func TestBridgeFilesCoverLocalAndRemote(t *testing.T) {
 
 // TestScanReportsAnnotationErrors 覆盖注解语法/缺字段/未知 key/未知 policy 的定位。
 func TestScanReportsAnnotationErrors(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		source  string

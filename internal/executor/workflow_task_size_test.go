@@ -28,6 +28,7 @@ func threeLargeCommands() []history.Command {
 
 // 命令总量超过上限：Worker 不提交，直接以 payload_size_limit_exceeded 让 Workflow Task 失败。
 func TestRunWorkflowTaskFailsCommandsOverTotalLimit(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf")}
 	result := RunWorkflowTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1", ScheduledEventID: 12}, backend, WorkflowTaskOptions{
 		Capabilities: program.CurrentWLangCapabilities(),
@@ -43,6 +44,7 @@ func TestRunWorkflowTaskFailsCommandsOverTotalLimit(t *testing.T) {
 
 // Server 以 413 拒绝提交：同样改报 payload_size_limit_exceeded，不等 Workflow Task 超时。
 func TestRunWorkflowTaskFailsWhenServerRejectsBodySize(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf"), completedErr: fmt.Errorf("complete: %w", protocol.ErrPayloadTooLarge)}
 	result := RunWorkflowTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1", ScheduledEventID: 12}, backend, WorkflowTaskOptions{
 		Capabilities: program.CurrentWLangCapabilities(),
@@ -57,6 +59,7 @@ func TestRunWorkflowTaskFailsWhenServerRejectsBodySize(t *testing.T) {
 
 // 增量路径：总量超限时不调用 Complete，丢弃 session，并以 payload_size_limit_exceeded 让 Workflow Task 失败。
 func TestIncrementalTaskFailsCommandsOverTotalLimit(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{commands: threeLargeCommands()}
 	opts := incrementalTestOptions(t, session)
 	completes := 0

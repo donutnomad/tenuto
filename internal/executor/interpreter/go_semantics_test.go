@@ -78,6 +78,7 @@ func normProbeValue(v any) any {
 }
 
 func TestGoSemanticsMatchNativeGo(t *testing.T) {
+	t.Parallel()
 	probes := []goProbe{
 		{"struct assign copies", `func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	a := Item{Name: "x", Qty: 1}

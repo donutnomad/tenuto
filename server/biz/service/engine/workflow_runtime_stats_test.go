@@ -19,6 +19,7 @@ import (
 // ============================================
 
 func TestRunStatsAggregatesCountsByStatus(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 创建多种状态的 Run，验证各状态计数正确
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -77,6 +78,7 @@ func TestRunStatsAggregatesCountsByStatus(t *testing.T) {
 }
 
 func TestRunStatsFiltersNamespace(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 不同 namespace 的 Run 互不影响
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -121,6 +123,7 @@ func TestRunStatsFiltersNamespace(t *testing.T) {
 }
 
 func TestRunStatsEmptyNamespace(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 空 namespace 默认归入 "default"，无 Run 时返回零计数
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -135,6 +138,7 @@ func TestRunStatsEmptyNamespace(t *testing.T) {
 }
 
 func TestRunStatsServiceRoundTrip(t *testing.T) {
+	t.Parallel()
 	// 验证运行时服务聚合 Run 状态。
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

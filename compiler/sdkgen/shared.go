@@ -210,8 +210,8 @@ type movedSources struct {
 }
 
 // load 对搬动后的 Workflow 包做类型检查。
-func (m *movedSources) load(filename, dir string) (loadedPackage, error) {
-	pkg, err := loadPackage(m.files, filename, dir)
+func (m *movedSources) load(loader *packageLoader, filename, dir string) (loadedPackage, error) {
+	pkg, err := loader.loadPackage(m.files, filename, dir)
 	// 搬动后部分 import 不再使用；原来的源码在 loadSharedPackages 里已经检查过。
 	pkg.typeErrors = slices.DeleteFunc(pkg.typeErrors, func(e gotypes.Error) bool {
 		_, edited := m.files[e.Fset.Position(e.Pos).Filename]

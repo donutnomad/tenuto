@@ -15,6 +15,7 @@ import (
 )
 
 func TestSignalWithStart_RetryAfterRunClosedReturnsFirstRun(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-retry-closed")
 	ctx := context.Background()
 	const requestID = "req-1"
@@ -63,6 +64,7 @@ func TestSignalWithStart_RetryAfterRunClosedReturnsFirstRun(t *testing.T) {
 
 // Signal 落在已在运行的 Run 上，之后那个 Run 结束：重发返回那个 Run 与事件 ID。
 func TestSignalWithStart_RetryAfterSignaledExistingRunClosed(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-sws-retry-existing")
 	ctx := context.Background()
 
@@ -88,6 +90,7 @@ func TestSignalWithStart_RetryAfterSignaledExistingRunClosed(t *testing.T) {
 
 // SignalWithStart 启动的 Run 失败后由重试 Run 接替：重发返回链首的 Run 与第一次的事件 ID，不在重试 Run 上再记 Signal。
 func TestSignalWithStart_RetryAfterChainContinuedReturnsChainHead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, _ := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

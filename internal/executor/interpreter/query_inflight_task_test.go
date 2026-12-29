@@ -57,6 +57,7 @@ func queryInflightHistory() []history.Event {
 // Error Case（复现）: TimerFired 之后、下一个 Workflow Task 完成之前 query → 不报 non-deterministic，
 // 读到最后一个已完成 Workflow Task 时的状态。
 func TestQueryWhileWorkflowTaskInFlight_ReadsCommittedState(t *testing.T) {
+	t.Parallel()
 	events := append(queryInflightHistory(),
 		history.Event{ID: 5, Timestamp: time.Now(), WorkflowTaskScheduled: &history.WorkflowTaskScheduledEvent{}},
 		history.Event{ID: 6, Timestamp: time.Now(), WorkflowTaskStarted: &history.WorkflowTaskStartedEvent{ScheduledEventID: 5}},
@@ -72,6 +73,7 @@ func TestQueryWhileWorkflowTaskInFlight_ReadsCommittedState(t *testing.T) {
 
 // Happy Path: 该 Workflow Task 完成、marker 落库后，query 读到推进后的状态。
 func TestQueryAfterWorkflowTaskCompleted_ReadsAdvancedState(t *testing.T) {
+	t.Parallel()
 	events := append(queryInflightHistory(),
 		wftCompletedEvent(5),
 		history.Event{ID: 6, Timestamp: time.Now(), MarkerRecorded: &history.MarkerRecordedEvent{MarkerName: "SideEffect", MarkerID: "#se1", Value: map[string]any{"value": map[string]any{"region": "sg"}}}},
@@ -89,6 +91,7 @@ func TestQueryAfterWorkflowTaskCompleted_ReadsAdvancedState(t *testing.T) {
 
 // Edge Case: 还没有任何 Workflow Task 完成 → query 被拒，错误说明原因。
 func TestQueryBeforeFirstWorkflowTaskCompleted_Rejected(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	nodes := compileWLangSource(t, []byte(queryInflightSrc), "probe-query-first", "W", "w.go")
 	_, rejected, message := QueryEvaluator{}.EvaluateQuery(t.Context(), nodes, []history.Event{started}, "stage", nil)
@@ -99,6 +102,7 @@ func TestQueryBeforeFirstWorkflowTaskCompleted_Rejected(t *testing.T) {
 
 // Replay: main 返回即完成的历史（协程仍阻塞在 signal 上）重放后 query 可读，Execute 不再产命令。
 func TestMainReturn_CompletedHistoryReplaysForQuery(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -134,6 +138,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // Error Case: query handler 里调用阻塞原语或 workflow.Go 时 query 被拒，求值不在调用方 goroutine 上
 // Goexit，也不留下协程。
 func TestQueryHandlerBlockingCallIsRejected(t *testing.T) {
+	t.Parallel()
 	for name, call := range map[string]string{
 		"await": "workflow.Await(ctx, func() bool { return false })",
 		"go":    "workflow.Go(ctx, func(ctx workflow.Context) {})",
@@ -178,6 +183,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // Error Case: query handler 让还没取走 Signal 的 SignalFuture 取走一条 Signal（Get 或 Selector）时 query 被拒：
 // query 只读，不改变 Signal 的消费序号。已经取走 Signal 的 Future 在 query 里 Get 只读返回原值。
 func TestQueryHandlerConsumingSignalIsRejected(t *testing.T) {
+	t.Parallel()
 	const prelude = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

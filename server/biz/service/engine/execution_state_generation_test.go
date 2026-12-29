@@ -10,6 +10,7 @@ import (
 
 // Activity reset 让执行代数加一：之前绑定的 sticky 会话不再 Bound，reducer 不碰会话本身。
 func TestActivityResetInvalidatesExecutionGenerationAndStickySession(t *testing.T) {
+	t.Parallel()
 	state := execution.NewWorkflowExecutionState(&execution.Run{ID: "reset-run", Status: history.StatusRunning})
 	session := sticky.NewSession("reset-run").Assign(state.ExecutionGeneration, 5, "worker-a", "build-a")
 	if !session.Bound(state.WorkflowTaskView()) {

@@ -21,6 +21,7 @@ const (
 )
 
 func TestBearerAuthProtectsRuntimeAndAdmin(t *testing.T) {
+	t.Parallel()
 	runtime := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	health := &healthState{}
 	handler := newHTTPHandler(runtime, health, nil, newBearerAuth([]string{testTokenCurrent, testTokenNext}))
@@ -59,6 +60,7 @@ func TestBearerAuthProtectsRuntimeAndAdmin(t *testing.T) {
 }
 
 func TestBearerAuthDisabledWithoutTokens(t *testing.T) {
+	t.Parallel()
 	if newBearerAuth(nil) != nil {
 		t.Fatal("no tokens must disable authentication")
 	}
@@ -71,6 +73,7 @@ func TestBearerAuthDisabledWithoutTokens(t *testing.T) {
 
 // 校验比较的是定长 SHA-256 摘要（subtle.ConstantTimeCompare），不保存、不直接比较明文。
 func TestBearerAuthStoresOnlyDigests(t *testing.T) {
+	t.Parallel()
 	auth := newBearerAuth([]string{testTokenCurrent, testTokenNext})
 	if len(auth.digests) != 2 || auth.digests[0] != sha256.Sum256([]byte(testTokenCurrent)) || auth.digests[1] != sha256.Sum256([]byte(testTokenNext)) {
 		t.Fatalf("digests = %x", auth.digests)
@@ -83,6 +86,7 @@ func TestBearerAuthStoresOnlyDigests(t *testing.T) {
 }
 
 func TestLoadConfigAuthTokens(t *testing.T) {
+	t.Parallel()
 	env := validEnvironment()
 	env["WORKFLOW_HTTP_AUTH_TOKEN"] = " " + testTokenCurrent + " , " + testTokenNext + " "
 	cfg, err := loadConfig(mapLookup(env), "node")
@@ -144,6 +148,7 @@ func TestLoadConfigAuthTokens(t *testing.T) {
 }
 
 func TestHTTPTLSRequiresClientCertificate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ca := testcert.NewCA(t, "tenuto-test-ca")
 	rogue := testcert.NewCA(t, "rogue-ca")
@@ -197,6 +202,7 @@ func TestHTTPTLSRequiresClientCertificate(t *testing.T) {
 }
 
 func TestHealthMuxServesOnlyHealth(t *testing.T) {
+	t.Parallel()
 	health := &healthState{}
 	health.ready.Store(true)
 	mux := health.mux()

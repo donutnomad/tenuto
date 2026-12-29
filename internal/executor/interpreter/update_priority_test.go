@@ -46,6 +46,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 同一批到达的 Signal 与 Update：Update handler 先于 main 运行，多个 handler 按事件顺序运行
 // （对标 Temporal Go SDK 的 SDKPriorityUpdateHandling）。冷重放、sticky 会话与 Query 三条路径的顺序一致。
 func TestUpdateHandlersRunBeforeMainDifferential(t *testing.T) {
+	t.Parallel()
 	result, err := sdkgen.GenerateFromSource([]byte(updatePrioritySrc), sdkgen.Options{WorkflowType: "update-priority", FuncName: "W", Filename: "w.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +140,7 @@ func TestUpdateHandlersRunBeforeMainDifferential(t *testing.T) {
 // Workflow 开始的同一批到达的 Update：main 尚未登记 handler，update 排队；main 登记 handler 时立即执行，
 // 排在 main 本次推进之后（对标 Temporal Go SDK 登记 handler 时处理排队的 update）。本批结束仍未登记的以 UnknownUpdate 失败。
 func TestQueuedUpdateRunsWhenHandlerRegistered(t *testing.T) {
+	t.Parallel()
 	result, err := sdkgen.GenerateFromSource([]byte(updatePrioritySrc), sdkgen.Options{WorkflowType: "update-priority", FuncName: "W", Filename: "w.go"})
 	if err != nil {
 		t.Fatal(err)
@@ -166,6 +168,7 @@ func TestQueuedUpdateRunsWhenHandlerRegistered(t *testing.T) {
 // 收下，Update u-1 在第 3 个 Workflow Task 执行时看到 "Sa|"。把整段增量当作一个 live 批执行会让 Update handler
 // 抢在 Signal 之前运行，状态变成 "U1|Sa|"，与冷重放不同。
 func TestStaleExecutionSessionReplaysCommittedTasksInDelta(t *testing.T) {
+	t.Parallel()
 	result, err := sdkgen.GenerateFromSource([]byte(updatePrioritySrc), sdkgen.Options{WorkflowType: "update-priority", FuncName: "W", Filename: "w.go"})
 	if err != nil {
 		t.Fatal(err)

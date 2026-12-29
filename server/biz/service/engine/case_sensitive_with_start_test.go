@@ -21,6 +21,7 @@ func (m caseFoldingCurrentRuns) GetCurrentRunID(namespace, workflowID string) (s
 // 存储把 order-AB12 解析到 order-ab12 的 current Run 时，signal-with-start 与 update-with-start 拒绝写入（409），
 // 不把 Signal 或 Update 写进另一个 Workflow。
 func TestWithStartRejectsCurrentRunOfAnotherWorkflowID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := assembleServer(caseFoldingCurrentRuns{memory.NewExecutionManager()}, newTestTaskQueue(), newTestTaskQueue())
 	defer server.Stop()

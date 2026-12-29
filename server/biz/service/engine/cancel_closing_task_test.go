@@ -31,6 +31,7 @@ func setCurrentRunForTest(t *testing.T, mgr execution.ExecutionManager, runID st
 }
 
 func TestCancelActivityInClosingWorkflowTask(t *testing.T) {
+	t.Parallel()
 	pending := []struct {
 		name  string
 		setup func(t *testing.T) (*buildRoutingHarness, string, int64)

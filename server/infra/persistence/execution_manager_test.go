@@ -11,6 +11,7 @@ import (
 
 // Happy Path: gorm *Store 实现 ExecutionManager；RunInTx 提交后 event + state 都落库。
 func TestStoreRunInTxCommits(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 	err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
@@ -33,6 +34,7 @@ func TestStoreRunInTxCommits(t *testing.T) {
 
 // Error Case: fn 返回 error → DB 事务回滚，event 与 state 都不落库。
 func TestStoreRunInTxRollsBack(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 	wantErr := errors.New("boom")

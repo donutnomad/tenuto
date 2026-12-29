@@ -9,6 +9,7 @@ import (
 )
 
 func TestClassifyUpdateHandlerSignature(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		sig     wlruntime.FunctionSignature

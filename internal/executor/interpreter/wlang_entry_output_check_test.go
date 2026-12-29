@@ -40,6 +40,7 @@ func recordValue(typeName string) types.Value {
 // 它参与版本哈希却不起作用。这条锁住它确实能挡住「artifact 声明返回 A、body 实际
 // 返回 B」：这类不一致会让下游按 A 去解码一份 B 的数据，错在消费端而非产生端。
 func TestCheckEntryOutputTypeRejectsMismatch(t *testing.T) {
+	t.Parallel()
 	reg := outputCheckRegistry(t)
 	err := checkEntryOutputType(reg, "orders.Out", recordValue("orders.Other"))
 	if err == nil {
@@ -51,6 +52,7 @@ func TestCheckEntryOutputTypeRejectsMismatch(t *testing.T) {
 }
 
 func TestCheckEntryOutputTypeAcceptsMatch(t *testing.T) {
+	t.Parallel()
 	reg := outputCheckRegistry(t)
 	if err := checkEntryOutputType(reg, "orders.Out", recordValue("orders.Out")); err != nil {
 		t.Fatalf("类型一致时不应报错: %v", err)
@@ -60,6 +62,7 @@ func TestCheckEntryOutputTypeAcceptsMatch(t *testing.T) {
 // TestCheckEntryOutputTypeSkipsWhenNotDeclared：没有 typed 出参的 workflow
 // （error-only、标量返回）不受影响。
 func TestCheckEntryOutputTypeSkipsWhenNotDeclared(t *testing.T) {
+	t.Parallel()
 	reg := outputCheckRegistry(t)
 	if err := checkEntryOutputType(reg, "", recordValue("orders.Other")); err != nil {
 		t.Fatalf("未声明 Output 时不应校验: %v", err)
@@ -76,6 +79,7 @@ func TestCheckEntryOutputTypeSkipsWhenNotDeclared(t *testing.T) {
 // Entry.Output 存的是 descriptor ID，而 value.TypeName() 返回 LanguageName，
 // 两者拼写可以不同（指针类型的 ID 带 "*" 前缀）。DescriptorID 负责归一。
 func TestCheckEntryOutputTypeNormalizesNameForms(t *testing.T) {
+	t.Parallel()
 	reg := wlregistry.New()
 	d := types.TypeDescriptor{
 		ID:           "github.com/acme/orders.Out",

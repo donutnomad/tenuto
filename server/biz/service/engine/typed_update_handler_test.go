@@ -12,6 +12,7 @@ import (
 )
 
 func TestTemporalUpdateHandlerCreateResultAwaitEndToEnd(t *testing.T) {
+	t.Parallel()
 	source := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -68,6 +69,7 @@ func ApprovalWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestTemporalUpdateHandlerMultipleArguments(t *testing.T) {
+	t.Parallel()
 	source := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -108,6 +110,7 @@ func MathWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestTemporalUpdateHandlerApplicationErrorDetails(t *testing.T) {
+	t.Parallel()
 	source := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -151,6 +154,7 @@ func ApprovalWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestTemporalUpdateHandlerReturnsTypedActivityResult(t *testing.T) {
+	t.Parallel()
 	source := []byte(`package flows
 
 import (
@@ -235,6 +239,7 @@ func ApprovalWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestDebugReplayExecutesTemporalUpdateHandler(t *testing.T) {
+	t.Parallel()
 	source := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

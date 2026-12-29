@@ -22,6 +22,7 @@ func (r *startedActivityRuntime) BeginActivityTask(context.Context, protocol.Tas
 // Activity 从 activity.GetInfo 读到所属 Workflow、Activity ID、时间点与 Task Token；Deadline 取
 // StartToClose 与 ScheduleToClose 中先到的一个。
 func TestRunActivityTaskProvidesActivityInfo(t *testing.T) {
+	t.Parallel()
 	scheduled := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Second)
 	started := scheduled.Add(5 * time.Second)
 	for name, tc := range map[string]struct {

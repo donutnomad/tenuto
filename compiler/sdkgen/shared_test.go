@@ -260,6 +260,7 @@ func driveShared(t *testing.T, wf *program.WorkflowConfig) []string {
 }
 
 func TestSharedFunctionsBehaveLikeSamePackageFunctions(t *testing.T) {
+	t.Parallel()
 	for _, lang := range []string{program.WLangLanguageV1, program.WLangLanguageV2} {
 		t.Run(lang, func(t *testing.T) {
 			same := sharedFixture(t, map[string]string{
@@ -303,6 +304,7 @@ func TestSharedFunctionsBehaveLikeSamePackageFunctions(t *testing.T) {
 // 同一契约包在各文件里别名不同、别名与参数同名、两个包同名、A 包调 B 包、同包其他文件的函数调用共用函数、入口文件
 // 不导入契约包。
 func TestSharedFunctionsAliasesAndNesting(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"flows/workflow.go": `package flows
 
@@ -411,6 +413,7 @@ func Join(a, b string) string { return strings.Join([]string{a, b}, string(sep))
 
 // 带自己 go.mod 的子目录属于另一个模块。
 func TestSharedScanStopsAtNestedModule(t *testing.T) {
+	t.Parallel()
 	dir := sharedFixture(t, map[string]string{
 		"flows/workflow.go": `package flows
 
@@ -437,6 +440,7 @@ func Flow(ctx workflow.Context, in map[string]any) (int, error) {
 }
 
 func TestSharedFunctionRejections(t *testing.T) {
+	t.Parallel()
 	const lib = `package lib
 
 import (
@@ -537,6 +541,7 @@ var (
 
 // 不带跨包调用：契约包只有同包另一个文件导入时，它的桥调用照样重写。
 func TestContractImportedOnlyByHelperFile(t *testing.T) {
+	t.Parallel()
 	dir := sharedFixture(t, map[string]string{
 		"flows/workflow.go": `package flows
 
@@ -573,6 +578,7 @@ func step(ctx workflow.Context) (map[string]any, error) {
 
 // 共用包里直接写自己的子 Workflow 桥、调用自己的 @Activity 实现，以及共用源文件里本来就有的类型错误。
 func TestSharedPackageOwnBridgesAndSourceErrors(t *testing.T) {
+	t.Parallel()
 	files := func(lib string) map[string]string {
 		return map[string]string{
 			"flows/workflow.go": `package flows
@@ -646,6 +652,7 @@ func Do(ctx workflow.Context) (map[string]any, error) {
 // 契约类型按值使用（var、结构体字面量、Activity 输入输出）时，程序里的类型名与类型表一致：别名导入、同名包的同名
 // 类型、别名让给同名参数。
 func TestAliasedContractTypesExecute(t *testing.T) {
+	t.Parallel()
 	const api = `package api
 
 import "context"
@@ -748,6 +755,7 @@ func Flow(ctx workflow.Context, in map[string]any) (map[string]any, error) {
 
 // 别名只改变类型名，Activity 引用的 wire 指纹不变。
 func TestContractAliasKeepsWireFingerprints(t *testing.T) {
+	t.Parallel()
 	refs := func(alias string) map[string]program.ActivityRef {
 		dir := sharedFixture(t, map[string]string{"flows/workflow.go": `package flows
 
@@ -814,6 +822,7 @@ func flowEntry(imports, body string) string {
 
 // 其他包变量上的方法值作 Activity marker：写在 Workflow 包、另一个共用包或变量所在的包里，都是同一个符号。
 func TestMethodValueMarkerOnForeignVariable(t *testing.T) {
+	t.Parallel()
 	const svc = `package svc
 
 import "context"
@@ -869,6 +878,7 @@ func ` + name + `(ctx workflow.Context) (string, error) {
 
 // 没有跨包调用时，同包其他文件的别名与入口文件或包名不一致，仍能执行。
 func TestSamePackageFileAliases(t *testing.T) {
+	t.Parallel()
 	step := func(name, alias, call string) string {
 		return `
 func ` + name + `(ctx workflow.Context) (string, error) {
@@ -916,6 +926,7 @@ func ` + name + `(ctx workflow.Context) (string, error) {
 
 // 两个契约包与本包各有一个同名的 @Activity 函数。
 func TestSameMarkerNameInSeveralPackages(t *testing.T) {
+	t.Parallel()
 	activity := func(pkg, kind string) string {
 		return "package " + pkg + "\n\nimport \"context\"\n\ntype " + strings.ToUpper(kind) + "In struct {\n\tNote string `json:\"note\"`\n}\n\n// @Activity(type=\"" + kind + ".reject\",queue=\"q\")\nfunc Reject(_ context.Context, in " + strings.ToUpper(kind) + "In) (" + strings.ToUpper(kind) + "In, error) { return in, nil }\n"
 	}
@@ -951,6 +962,7 @@ func all(ctx workflow.Context) (map[string]any, error) {
 
 // Activity 的输入输出可以用第三个包的类型。
 func TestActivityTypesFromThirdPackage(t *testing.T) {
+	t.Parallel()
 	executeSharedResult(t, map[string]string{
 		"flow/flow.go": `package flow
 
@@ -1005,6 +1017,7 @@ type SaveContract func(context.Context, f.Item) (f.Prepared, error)
 
 // 一个包两条 Workflow 各自调用不同的共用函数、导入两个同名的包：加入第二条不改变第一条的程序。
 func TestSharedSiblingWorkflowDoesNotChangeProgram(t *testing.T) {
+	t.Parallel()
 	lib := func(path, name string) string {
 		return flowFile("lib", "\t\"IMPORTBASE/"+path+"/util\"\n", "\nfunc "+name+"(ctx workflow.Context) (map[string]any, error) {\n\treturn map[string]any{\"v\": util.Label(\""+name+"\")}, nil\n}\n")
 	}
@@ -1046,6 +1059,7 @@ func TestSharedSiblingWorkflowDoesNotChangeProgram(t *testing.T) {
 
 // wlang 把名为 Context 的类型当作 context：Activity 的输入输出用它时生成失败并说明原因。
 func TestActivityTypeNamedContextError(t *testing.T) {
+	t.Parallel()
 	dir := sharedFixture(t, map[string]string{
 		"flow/flow.go": "package flow\n\ntype Context struct {\n\tNote string\n}\n",
 		"acts/acts.go": "package acts\n\nimport (\n\t\"context\"\n\n\t\"IMPORTBASE/flow\"\n)\n\ntype Input struct{ Note string }\n\n// @Activity(type=\"t.prepare\",queue=\"q\")\nfunc Prepare(context.Context, Input) (flow.Context, error) { return flow.Context{}, nil }\n",
@@ -1061,6 +1075,7 @@ func TestActivityTypeNamedContextError(t *testing.T) {
 
 // Workflow 包与它用到的包同名（都叫 flows），两边有同名的 Activity 与类型：各自调度自己的 Activity，类型按值使用。
 func TestPackageNamedLikeWorkflowPackage(t *testing.T) {
+	t.Parallel()
 	contract := func(kind string) string {
 		return "package flows\n\nimport \"context\"\n\ntype In struct {\n\tNote string `json:\"note\"`\n}\n\ntype Out struct {\n\tNote string `json:\"note\"`\n}\n\n// @RemoteActivity(type=\"" + kind + ".reject\",queue=\"q\")\ntype RejectContract func(context.Context, In) (Out, error)\n"
 	}
@@ -1140,6 +1155,7 @@ func ` + name + `(ctx workflow.Context) (string, error) {
 
 // `pkg.` 与函数名分在两行的调用能执行，后面的报错行号不变。
 func TestSharedCallAcrossLines(t *testing.T) {
+	t.Parallel()
 	entry := func(tail string) string {
 		return flowEntry("\t\"IMPORTBASE/lib\"\n", `	a := lib.
 		Join("x",

@@ -51,6 +51,7 @@ func pauseBeforeC(t *testing.T, name string) (*engine.Server, *memory.ExecutionM
 
 // 暂停的 Run 改成 auto_upgrade：恢复开启一个新的 Workflow Task，选版重新运行，Run 切到 latest 并完成。
 func TestSetPolicyAutoUpgradeResumesPausedRunOnLatestProgram(t *testing.T) {
+	t.Parallel()
 	server, mgr, activities, runID, refA, refB := pauseBeforeC(t, "resume-auto")
 
 	if _, err := server.SetRunPolicy(context.Background(), protocol.DefaultNamespace, runID, execution.RunPolicyAutoUpgrade); err != nil {
@@ -78,6 +79,7 @@ func TestSetPolicyAutoUpgradeResumesPausedRunOnLatestProgram(t *testing.T) {
 // 暂停的 Run 改成 pinned：保持内容 A，c 按 A 的声明调度。在线 Worker 只上报新输入，调度不对照契约，
 // Run 不再暂停；c 在队列里等兼容的 Worker，领取时对照。
 func TestSetPolicyPinnedKeepsProgramAndSchedulesWithoutPausing(t *testing.T) {
+	t.Parallel()
 	server, mgr, _, runID, refA, _ := pauseBeforeC(t, "resume-pinned")
 
 	if _, err := server.SetRunPolicy(context.Background(), protocol.DefaultNamespace, runID, execution.RunPolicyPinned); err != nil {

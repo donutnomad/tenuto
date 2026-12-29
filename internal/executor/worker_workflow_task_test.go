@@ -15,6 +15,7 @@ import (
 )
 
 func TestExecuteWorkerWorkflowTaskSkipsTerminalRun(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{status: history.StatusCompleted}
 	result := ExecuteWorkerWorkflowTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1"}, backend,
 		WorkerWorkflowTaskOptions{WorkflowTaskOptions: WorkflowTaskOptions{
@@ -29,6 +30,7 @@ func TestExecuteWorkerWorkflowTaskSkipsTerminalRun(t *testing.T) {
 }
 
 func TestExecuteWorkerWorkflowTaskSelectsIncrementalPath(t *testing.T) {
+	t.Parallel()
 	backend := &workflowTaskBackendStub{config: programtest.Workflow("wf")}
 	called := false
 	task := protocol.Task{RunID: "run-1", ExecutorABIVersion: "abi-v1"}
@@ -53,6 +55,7 @@ func TestExecuteWorkerWorkflowTaskSelectsIncrementalPath(t *testing.T) {
 }
 
 func TestExecuteWorkerWorkflowTaskReportsStatusReadTimeout(t *testing.T) {
+	t.Parallel()
 	taskCtx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
 	defer cancel()
 	backend := &workflowTaskBackendStub{}
@@ -94,6 +97,7 @@ func incrementalWorkerOptions(t *testing.T, backend *workflowTaskBackendStub, se
 }
 
 func TestExecuteWorkerWorkflowTaskReadsDefinitionOnlyOnCacheMiss(t *testing.T) {
+	t.Parallel()
 	task := protocol.Task{
 		RunID: "run-1", WorkflowType: "wf", ExecutorABIVersion: "abi-v1", ArtifactFingerprint: "sha256:artifact",
 	}

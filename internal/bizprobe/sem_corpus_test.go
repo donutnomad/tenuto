@@ -7,15 +7,19 @@ import "testing"
 // 写法，解释器以 workflow_panic 让 Workflow Task 失败（结果记为 "panic"）。sticky 落后若干 Workflow Task 后追赶的
 // 路径由多 Workflow Task 的脚本场景（bizWorld.check）覆盖。
 func TestCorpusDifferential(t *testing.T) {
+	t.Parallel()
 	for _, c := range Cases {
 		name := c.Name()
-		result := mustGenerate(t, name)
-		for _, input := range c.Inputs {
-			want := runNative(t, c.Fn, input)
-			cold, sticky := runInputWorkflow(t, result, input)
-			if cold != want || sticky != want {
-				t.Errorf("%s(%s):\n  Go     = %s\n  冷重放 = %s\n  sticky = %s", name, input, want, cold, sticky)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			result := mustGenerate(t, name)
+			for _, input := range c.Inputs {
+				want := runNative(t, c.Fn, input)
+				cold, sticky := runInputWorkflow(t, result, input)
+				if cold != want || sticky != want {
+					t.Errorf("%s(%s):\n  Go     = %s\n  冷重放 = %s\n  sticky = %s", name, input, want, cold, sticky)
+				}
 			}
-		}
+		})
 	}
 }

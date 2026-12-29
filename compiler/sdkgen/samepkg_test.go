@@ -116,6 +116,7 @@ func copyFixtureTree(t *testing.T, source, target, sourceImport, targetImport st
 // `return CallCharge(ctx, in)` → 生成器重写 → ExecuteActivity(flows.ChargeRemoteActivity)+Get
 // → 解释器干跑实际调度 payments.charge.v1 / payments 队列 → 完成后回写输出。
 func TestSamePackageRemoteBridgeIsRewrittenAndScheduled(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "samepkg")
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {
@@ -224,6 +225,7 @@ func mustMarshal(t *testing.T, value any) []byte {
 // 不生成的桥调用必须给 file:line 明确诊断，并指向生成的桥名；
 // 不能把它当普通函数内联进 WLang 而静默丢失 activity 派发。
 func TestDirectActivityCallFailsWithBridgeHint(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "directcall")
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {
@@ -247,6 +249,7 @@ func TestDirectActivityCallFailsWithBridgeHint(t *testing.T) {
 
 // [高熵密钥] 同包直调 @Activity 实现同样必须报显式错误（不给更多调用语法开后门）。
 func TestSamePackageDirectActivityCallFails(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "directcall_samepkg")
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {
@@ -270,6 +273,7 @@ func TestSamePackageDirectActivityCallFails(t *testing.T) {
 
 // [高熵密钥] 产物不能依赖 checkout 路径：登记按内容 hash 幂等，WorkflowConfig 里不能出现源码目录的绝对路径。
 func TestArtifactIgnoresCheckoutPath(t *testing.T) {
+	t.Parallel()
 	dir := copyFixture(t, "orders")
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {

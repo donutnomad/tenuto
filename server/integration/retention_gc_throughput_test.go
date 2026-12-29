@@ -46,6 +46,7 @@ func (noopGCMetrics) RecordGCFailure(context.Context, string)             {}
 func (noopGCMetrics) RecordGCBacklog(context.Context, int, time.Duration) {}
 
 func TestRetentionGCThroughput(t *testing.T) {
+	t.Parallel()
 	store, db := newGCStore(t, gcTestRetention)
 
 	started := time.Now()

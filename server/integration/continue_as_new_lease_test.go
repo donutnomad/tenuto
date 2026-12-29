@@ -21,6 +21,7 @@ import (
 // GetRunForUpdate → WorkflowContinuedAsNew → CommitContinuedRun）；「副本 B」是一个真实的 engine.Server。
 // B 的请求在 A 的事务提交前到达，排在旧 Run 的 execution state 行锁上。
 func TestSignalByWorkflowIDFollowsContinueAsNewOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	for name, send := range map[string]func(*engine.Server, string) error{
 		"SignalWorkflow": func(server *engine.Server, workflowID string) error {
 			_, err := server.SignalWorkflow(context.Background(), "", workflowID, "", "deposit", "req-1", map[string]any{"amount": 1})

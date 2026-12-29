@@ -27,6 +27,7 @@ func (q *ackFailingTaskQueue) Ack(context.Context, protocol.TaskLease) error { r
 // attempt started 落库之后 Worker 确认租约；确认失败时 AckActivityTask 不返回错误，只记 WARN。队列之后重投
 // 同一份任务时 BeginActivityTask 按 started 判定不执行，原 attempt 的结果照常落库，Activity 只执行一次。
 func TestActivityAckFailureAfterAttemptStartedDropsRedelivery(t *testing.T) {
+	t.Parallel()
 	for name, ackErr := range map[string]error{
 		"retries exhausted": errors.New("frontend: ack: max retries exceeded: rpc error: code = FailedPrecondition desc = not owner"),
 		"stale token":       errors.New("frontend: ack: rpc error: code = InvalidArgument desc = stale ack token: token epoch 3 does not match queue epoch 4"),
@@ -94,6 +95,7 @@ func TestActivityAckFailureAfterAttemptStartedDropsRedelivery(t *testing.T) {
 
 // WFT 的确认同样发生在结果上报落库之后：确认失败时 AckWorkflowTask 不返回错误。
 func TestWorkflowTaskAckFailureIsNotAnError(t *testing.T) {
+	t.Parallel()
 	workflowTasks := &ackFailingTaskQueue{testTaskQueue: newTestTaskQueue(), err: errors.New("frontend: ack: max retries exceeded")}
 	server := assembleServer(memory.NewExecutionManager(), workflowTasks, newTestTaskQueue())
 	defer server.Stop()

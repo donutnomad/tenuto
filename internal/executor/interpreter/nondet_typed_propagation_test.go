@@ -22,6 +22,7 @@ import (
 
 // Error Case: R 类 panic 穿过 wlang safeCall 后 errors.As 仍能判出 nonDeterministicError。
 func TestNonDetError_SurvivesExecuteUnwrapped_RGuardPath(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

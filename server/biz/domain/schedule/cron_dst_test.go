@@ -14,6 +14,7 @@ import (
 // 回拨日上一个时刻的下一次触发：美东 2026-11-01 02:00 EDT 回拨到 01:00 EST。计算必须返回，
 // 每天 09:00 的下一次是回拨日的 09:00 EST。
 func TestCronNextRunAt_DailyAcrossFallBackReturns(t *testing.T) {
+	t.Parallel()
 	newYork := loadLocation(t, "America/New_York")
 	done := make(chan *time.Time, 1)
 	go func() {
@@ -30,6 +31,7 @@ func TestCronNextRunAt_DailyAcrossFallBackReturns(t *testing.T) {
 
 // 回拨日重复的时刻只在第一次出现时触发；前拨日不存在的时刻当天跳过。
 func TestCronNextRunAt_DSTRepeatedAndSkippedTimes(t *testing.T) {
+	t.Parallel()
 	newYork := loadLocation(t, "America/New_York")
 	lordHowe := loadLocation(t, "Australia/Lord_Howe")
 	edt := time.FixedZone("EDT", -4*3600)
@@ -80,6 +82,7 @@ func TestCronNextRunAt_DSTRepeatedAndSkippedTimes(t *testing.T) {
 // 在每个时区的回拨与前拨前后逐分钟对照：CronNextRunAt 从任一时刻出发得到的下一次，等于逐分钟扫描时
 // 第一个匹配且墙上时间第一次出现的时刻；连续的触发时刻严格递增。
 func TestCronNextRunAt_MatchesMinuteScanAroundDSTTransitions(t *testing.T) {
+	t.Parallel()
 	exprs := []string{"0 9 * * *", "30 1 * * *", "0 2 * * *", "45 2 * * *", "*/20 * * * *", "0 0 * * *", "30 23 * * *", "0,30 0-3 * * 0"}
 	for _, zone := range []string{"America/New_York", "America/Santiago", "Europe/Berlin", "Australia/Lord_Howe"} {
 		loc := loadLocation(t, zone)

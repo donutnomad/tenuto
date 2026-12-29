@@ -61,6 +61,7 @@ func (r *registryStub) DeregisterActivityWorkerVersionInNamespace(context.Contex
 // 心跳得到「未登记」（登记在长时间失联后被 Server 清理）时 Worker 重新登记，登记失败按退避重试直到成功；
 // 其他心跳错误只记日志，不重新登记。
 func TestActivityWorkerVersionRegistryRegistersAgainWhenHeartbeatFindsNoRegistration(t *testing.T) {
+	t.Parallel()
 	registry := &registryStub{
 		heartbeatErrs: []error{
 			errors.New("connection refused"),
@@ -114,6 +115,7 @@ func (r *silentHeartbeats) HeartbeatActivityWorkerVersionInNamespace(ctx context
 
 // 一次心跳没有应答时，下一个间隔照常发出下一次心跳。
 func TestActivityWorkerVersionRegistryHeartbeatsAgainWhenOneStaysUnanswered(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		const interval = 15 * time.Second
 		registry := &silentHeartbeats{}

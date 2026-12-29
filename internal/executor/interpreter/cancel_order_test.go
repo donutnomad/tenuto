@@ -47,6 +47,7 @@ func cancelOrderHistory(cancelFirst bool) []history.Event {
 }
 
 func TestCancellationBeforeActivityResultInOneBatchCancelsTheActivity(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, cancelOrderSrc)
 	commands, err := NewWorkflowExecutor(nodes, cancelOrderHistory(true)).Execute()
 	if err != nil {
@@ -58,6 +59,7 @@ func TestCancellationBeforeActivityResultInOneBatchCancelsTheActivity(t *testing
 }
 
 func TestActivityResultBeforeCancellationInOneBatchWins(t *testing.T) {
+	t.Parallel()
 	nodes := compileSource(t, cancelOrderSrc)
 	commands, err := NewWorkflowExecutor(nodes, cancelOrderHistory(false)).Execute()
 	if err != nil {

@@ -185,6 +185,7 @@ func scheduledActivities(t *testing.T, result sdkgen.PackageResult, input map[st
 }
 
 func TestFuncBridge(t *testing.T) {
+	t.Parallel()
 	for _, lang := range []string{"wflang/v1", "wflang/v2"} {
 		t.Run(lang, func(t *testing.T) {
 			dir := funcxFixture(t, funcxFlow)
@@ -244,6 +245,7 @@ func TestFuncBridge(t *testing.T) {
 }
 
 func TestFuncBridgeRejections(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, old, new, want string }{
 		{"缺超时", `run(ops.FuncPrepare(ctx, ops.Req{ID: "arg"}, options))`, `run(ops.FuncPrepare(ctx, ops.Req{ID: "arg"}))`, "ops.FuncPrepare(ctx, ops.Req{ID: \"arg\"}) 没有设置 StartToCloseTimeout"},
 		{"选项展开", `run(ops.FuncPrepare(ctx, ops.Req{ID: "arg"}, options))`, `run(ops.FuncPrepare(ctx, ops.Req{ID: "arg"}, []workflow.ActivityOptions{options}...))`, "不支持用 ... 展开选项"},
@@ -272,6 +274,7 @@ func TestFuncBridgeRejections(t *testing.T) {
 
 // 包里手写的 FuncX：不生成这个桥、给出警告，对它的调用按普通 Go 函数处理。
 func TestFuncBridgeSkippedWhenNameAlreadyDeclared(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"own/flow.go": `package own
 
@@ -324,6 +327,7 @@ func Own(ctx workflow.Context, in In) (In, error) {
 // 跨包桥经 import 别名书写：改写出的调用与类型都按别名解析。这里只核对生成结果：别名与包名不同的契约包类型在
 // 解释器里尚未登记，CallX 同样如此。
 func TestFuncBridgeImportAlias(t *testing.T) {
+	t.Parallel()
 	dir := funcxFixture(t, `package flow
 
 import (
@@ -356,6 +360,7 @@ func Flow(ctx workflow.Context, in In) (o.Resp, error) {
 
 // FuncX 的实参里再写 FuncX：两处各自展开，内层先调度。
 func TestFuncBridgeNested(t *testing.T) {
+	t.Parallel()
 	dir := funcxFixture(t, `package flow
 
 import (

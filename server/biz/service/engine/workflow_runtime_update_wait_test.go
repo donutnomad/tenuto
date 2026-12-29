@@ -104,6 +104,7 @@ func (e *updateWaitTestEnv) driveUpdateComplete(t *testing.T, ctx context.Contex
 // TestUpdateResult_HasStageAndOutput
 // Happy Path: 验证 WorkflowUpdateResult 新增 Stage/Output/Outcome/Failure 字段存在且 JSON tag 正确。
 func TestUpdateResult_HasStageAndOutcome(t *testing.T) {
+	t.Parallel()
 	payload, err := protocol.NewJSONPayload(true)
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +144,7 @@ func TestUpdateResult_HasStageAndOutcome(t *testing.T) {
 // TestUpdateWaitStageEnums
 // Happy Path: 枚举值符合项目字符串枚举规范。
 func TestUpdateWaitStageEnums(t *testing.T) {
+	t.Parallel()
 	if protocol.UpdateWaitStageEnums.Accepted != "Accepted" || protocol.UpdateWaitStageEnums.Completed != "Completed" {
 		t.Fatalf("UpdateWaitStageEnums wrong: %+v", protocol.UpdateWaitStageEnums)
 	}
@@ -154,6 +156,7 @@ func TestUpdateWaitStageEnums(t *testing.T) {
 // TestFillCompleted
 // Happy Path + Error Case: fillCompleted 分别处理 success 与 failure outcome。
 func TestFillCompleted(t *testing.T) {
+	t.Parallel()
 	base := protocol.WorkflowUpdateResult{UpdateID: "u1", AcceptedEventID: 3, Stage: protocol.UpdateReachedStageEnums.Accepted}
 
 	successPayload, err := protocol.NewJSONPayload(map[string]any{"v": 1})
@@ -189,6 +192,7 @@ func TestFillCompleted(t *testing.T) {
 // TestUpdateWorkflow_WaitAccepted_IsOldBehavior
 // Happy Path: stage=Accepted（或空）只返回 accepted，无 Output——回归老 accept-only 语义。
 func TestUpdateWorkflow_WaitAccepted_IsOldBehavior(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-accept-old")
 	ctx := context.Background()
 
@@ -211,6 +215,7 @@ func TestUpdateWorkflow_WaitAccepted_IsOldBehavior(t *testing.T) {
 }
 
 func TestUpdateWorkflowRejectsInvalidEncodingBeforeHistory(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-invalid-payload")
 	_, err := env.runtime.UpdateWorkflow(
 		context.Background(), "", env.run.WorkflowID, env.run.ID, "create", "u-invalid",
@@ -233,6 +238,7 @@ func TestUpdateWorkflowRejectsInvalidEncodingBeforeHistory(t *testing.T) {
 // TestUpdateWorkflow_WaitCompleted_ReturnsOutput
 // Happy Path: stage=Completed，driver 完成 WFT 落 completed → waiter 命中 → Output 返回。
 func TestUpdateWorkflow_WaitCompleted_ReturnsOutput(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-complete-output")
 	ctx := context.Background()
 
@@ -261,6 +267,7 @@ func TestUpdateWorkflow_WaitCompleted_ReturnsOutput(t *testing.T) {
 // TestUpdateWorkflow_SignalWakeMatchesHistory
 // Integration: waiter 拿到的 Output == QueryWorkflow 历史里的 Output。
 func TestUpdateWorkflow_SignalWakeMatchesHistory(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-wake-matches-history")
 	ctx := context.Background()
 
@@ -297,6 +304,7 @@ func TestUpdateWorkflow_SignalWakeMatchesHistory(t *testing.T) {
 // Edge Case: completed 直接写入历史、没有唤醒任何等待方时，等待方读取的数据源（lookupUpdate）
 // 给出完成的结果。
 func TestUpdateWorkflow_WaitCompleted_SoftTimeoutFallsBackToPoll(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-poll-fallback")
 
 	// 预置一个已 accepted+completed 的 update（直接进历史，不经 Workflow Task 完成路径）。
@@ -332,6 +340,7 @@ func TestUpdateWorkflow_WaitCompleted_SoftTimeoutFallsBackToPoll(t *testing.T) {
 // TestUpdateWorkflow_WaitCompleted_TimeoutReturnsAcceptedStage
 // Edge Case: Run 没有变化、历史无 completed → 软超时返回 Stage=Accepted 不报错。
 func TestUpdateWorkflow_WaitCompleted_TimeoutReturnsAcceptedStage(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-timeout-accepted")
 	ctx := context.Background()
 
@@ -371,6 +380,7 @@ func TestUpdateWorkflow_WaitCompleted_TimeoutReturnsAcceptedStage(t *testing.T) 
 // Update 在写入 UpdateAccepted 之后、进入等结果的长等待之前调用 WithLongWaitRelease 的回调：入口的在途名额
 // 只覆盖拿锁与写库阶段。
 func TestUpdateWorkflow_ReleasesInFlightSlotBeforeWaiting(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-release-slot")
 	released := make(chan int, 1)
 	ctx := WithLongWaitRelease(context.Background(), func() {
@@ -411,6 +421,7 @@ func TestUpdateWorkflow_ReleasesInFlightSlotBeforeWaiting(t *testing.T) {
 // Edge Case (-race): 并发发起 N 个 WaitStage=Completed 的 update，driver 逐个完成，
 // 断言无死锁（watchdog 超时即失败）——验证"等在锁外、Notify 非阻塞"。
 func TestUpdateWaiter_DeadlockRegression(t *testing.T) {
+	t.Parallel()
 	const n = 30
 	envs := make([]*updateWaitTestEnv, n)
 	for i := range n {

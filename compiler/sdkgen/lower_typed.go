@@ -32,7 +32,7 @@ import (
 // 改写是 Go 到 Go 的等价变换，写在原来的行上，后续诊断的行号不变。一次类型检查算出全部改写；
 // 嵌套的改写（外层改写的操作数里还有改写）在拼外层文本时先应用内层。
 func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) error {
-	pkg, err := loadPackage(sources.files, workflowFile, dir)
+	pkg, err := sources.loader.loadPackage(sources.files, workflowFile, dir)
 	if err != nil {
 		return err
 	}

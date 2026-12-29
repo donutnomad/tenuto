@@ -10,6 +10,7 @@ import (
 
 // Happy Path: gorm RunInTx 提交后 ChildWorkflowStarted + ChildWorkflowState 都落库。
 func TestStoreRunInTxChildCommits(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "parent-1")
 	err := store.Executions.RunInTx(func(tx execution.ExecutionTx) error {
@@ -35,6 +36,7 @@ func TestStoreRunInTxChildCommits(t *testing.T) {
 
 // Error Case: fn 返回 error → DB 事务回滚，ChildWorkflowStarted 与 ChildWorkflowState 都不落库。
 func TestStoreRunInTxChildRollsBack(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "parent-1")
 	wantErr := errors.New("boom")

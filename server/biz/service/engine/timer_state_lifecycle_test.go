@@ -34,6 +34,7 @@ func scheduleDurableTimer(t *testing.T, srv *Server, mgr execution.ExecutionMana
 // Happy Path: schedule 一个 durable timer 后，TimerState 应为 Status=scheduled、
 // TimerID/Deadline 正确，且 history 有 1 个 TimerScheduled 事件，生命周期 key = 该事件 ID。
 func TestScheduleTimerCreatesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-schedule", time.Hour)
 
@@ -61,6 +62,7 @@ func TestScheduleTimerCreatesState(t *testing.T) {
 
 // Happy Path: timer fire 后 TimerState=fired，history 有 1 个 TimerFired 事件。
 func TestTimerFiredMarksStateFired(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-fire", time.Hour)
 
@@ -79,6 +81,7 @@ func TestTimerFiredMarksStateFired(t *testing.T) {
 
 // Edge Case（幂等）: 重复 fire 被 Status 终态拦截——不写第二个 TimerFired（替代 timerAlreadyClosed 历史扫描）。
 func TestTimerFiredIdempotentOnRepeat(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-dup", time.Hour)
 
@@ -95,6 +98,7 @@ func TestTimerFiredIdempotentOnRepeat(t *testing.T) {
 // Happy Path（崩溃恢复）: 写 TimerState(scheduled) 后"重启"（Stop 清空内存 timer，复用同 mgr），
 // 扫描者按到期列读回并挂上；deadline 已过的 timer 立即 fire（不扫历史）。
 func TestRecoverDurableTimersFromState(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-recover", time.Hour)
 
@@ -118,6 +122,7 @@ func TestRecoverDurableTimersFromState(t *testing.T) {
 
 // Edge Case: 已 fired 的 TimerState 不在到期索引里（不重挂、不重复 fire）。
 func TestRecoverDurableTimersSkipsFired(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-recover-fired", time.Hour)
 	clk.Advance(time.Hour)
@@ -141,6 +146,7 @@ func TestRecoverDurableTimersSkipsFired(t *testing.T) {
 
 // Edge Case: 未来 deadline 的 timer 不立即 fire，扫描者按持久化的 deadline 触发。
 func TestRecoverDurableTimersFutureDeadlineNotFiredImmediately(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	// schedule 一个 1 小时后到期的 timer（未来 deadline）。
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-future", time.Hour)
@@ -163,6 +169,7 @@ func TestRecoverDurableTimersFutureDeadlineNotFiredImmediately(t *testing.T) {
 
 // Happy Path: durable timer 在 delay 到期时落 TimerFired 并调度下一个 WFT，之前不触发。
 func TestDurableTimerFiresAtDeadline(t *testing.T) {
+	t.Parallel()
 	srv, mgr, clk := newFakeServerForTest(t)
 	runID, schedID := scheduleDurableTimer(t, srv, mgr, "run-timer-deadline", 10*time.Minute)
 	st, _, _ := mgr.GetTimerState(runID, schedID)
@@ -194,6 +201,7 @@ func newFakeServerForTest(tb testing.TB) (*Server, execution.ExecutionManager, *
 // Run 结束时仍未触发的 timer 随 Run 关闭（run_closed，不写事件）：完成与终止两条关闭路径；之后到期、恢复扫描
 // 与残留的内存句柄都不再触发它。
 func TestRunCloseClosesPendingTimers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		close func(t *testing.T, srv *Server, mgr execution.ExecutionManager, runID string)

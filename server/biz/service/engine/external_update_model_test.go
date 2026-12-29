@@ -570,6 +570,7 @@ func short(runID string) string {
 }
 
 func TestExternalUpdateModelRandom(t *testing.T) {
+	t.Parallel()
 	for seed := int64(1); seed <= modelSeeds; seed++ {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			m := newExternalUpdateModel(t, seed)
@@ -585,6 +586,7 @@ func TestExternalUpdateModelRandom(t *testing.T) {
 
 // 显式用例：之前评审的反例与回归场景，用同一个模型与不变式核对。
 func TestExternalUpdateModelCases(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(m *externalUpdateModel){
 		// 目标接受后被 Reset：调用方跟随到新 Run。
 		"reset after accept": func(m *externalUpdateModel) {

@@ -96,6 +96,7 @@ func Flow(ctx workflow.Context, in Input) (Output, error) {
 `
 
 func TestGeneratedV2WorkflowRunsOnMemoryBackend(t *testing.T) {
+	t.Parallel()
 	server, mgr, _ := newUpgradeReplayServer(t)
 	ctx := context.Background()
 	workflowID := "v2-sample"

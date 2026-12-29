@@ -48,6 +48,7 @@ func newCacheForTest(t *testing.T, config executor.ExecutionCacheConfig) *execut
 }
 
 func TestExecutionCacheAcquirePinsAndSerializesEntry(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 2, MaxEstimatedBytes: 200, IdleTTL: time.Minute})
 	session := &cacheTestSession{size: 80}
 	if err := cache.Admit(cacheTestKey("run-1"), session, executor.ExecutionCacheEntryMetadata{ExecutionGeneration: 1}); err != nil {
@@ -83,6 +84,7 @@ func TestExecutionCacheAcquirePinsAndSerializesEntry(t *testing.T) {
 }
 
 func TestExecutionCacheCapacityEvictsIdleLRU(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 2, MaxEstimatedBytes: 100, IdleTTL: time.Minute})
 	first := &cacheTestSession{size: 40}
 	second := &cacheTestSession{size: 40}
@@ -110,6 +112,7 @@ func TestExecutionCacheCapacityEvictsIdleLRU(t *testing.T) {
 }
 
 func TestExecutionCacheRejectsAdmissionWhenPinnedEntriesOwnCapacity(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 1, MaxEstimatedBytes: 100, IdleTTL: time.Minute})
 	first := &cacheTestSession{size: 80}
 	if err := cache.Admit(cacheTestKey("run-1"), first, executor.ExecutionCacheEntryMetadata{}); err != nil {
@@ -130,6 +133,7 @@ func TestExecutionCacheRejectsAdmissionWhenPinnedEntriesOwnCapacity(t *testing.T
 }
 
 func TestExecutionCacheInvalidateWaitsForActivationAndClosesOnce(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 1, MaxEstimatedBytes: 100, IdleTTL: time.Minute})
 	closed := make(chan struct{})
 	session := &cacheTestSession{size: 40, closeHook: func() { close(closed) }}
@@ -162,6 +166,7 @@ func TestExecutionCacheInvalidateWaitsForActivationAndClosesOnce(t *testing.T) {
 }
 
 func TestExecutionCacheSweepUsesIdleTTL(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(100, 0)
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{
 		MaxEntries:        2,
@@ -183,6 +188,7 @@ func TestExecutionCacheSweepUsesIdleTTL(t *testing.T) {
 }
 
 func TestExecutionCacheCloseDoesNotHoldGlobalLockDuringSessionClose(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 2, MaxEstimatedBytes: 200, IdleTTL: time.Minute})
 	closeEntered := make(chan struct{})
 	closeRelease := make(chan struct{})
@@ -218,6 +224,7 @@ func TestExecutionCacheCloseDoesNotHoldGlobalLockDuringSessionClose(t *testing.T
 // entry.mu before decrementing), which only delays eviction; it must never read
 // LOW, which would evict an in-use entry.
 func TestExecutionCacheReferenceCountNeverSkewsLow(t *testing.T) {
+	t.Parallel()
 	var active atomic.Int64
 	var closedWhileActive atomic.Int64
 
@@ -290,6 +297,7 @@ func TestExecutionCacheReferenceCountNeverSkewsLow(t *testing.T) {
 // ordering safe. Invalidate races an active lease that mutates entry state; the
 // session must never be closed until the lease is fully released.
 func TestExecutionCacheEvictionWaitsForLeaseUnderContention(t *testing.T) {
+	t.Parallel()
 	var inLease atomic.Bool
 	var violations atomic.Int64
 
@@ -343,6 +351,7 @@ func TestExecutionCacheEvictionWaitsForLeaseUnderContention(t *testing.T) {
 }
 
 func TestExecutionCacheConcurrentAcquireInvalidateAndClose(t *testing.T) {
+	t.Parallel()
 	cache := newCacheForTest(t, executor.ExecutionCacheConfig{MaxEntries: 8, MaxEstimatedBytes: 800, IdleTTL: time.Minute})
 	for i := 0; i < 8; i++ {
 		if err := cache.Admit(cacheTestKey(string(rune('a'+i))), &cacheTestSession{size: 50}, executor.ExecutionCacheEntryMetadata{}); err != nil {

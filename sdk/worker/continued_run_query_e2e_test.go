@@ -34,6 +34,7 @@ func Loop(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 查询已经 continue-as-new 的 Run：换一个 Worker 冷重放会执行到 ContinueAsNew，Query 照常返回那个 Run 的状态。
 func TestQueryContinuedRunOnAnotherWorker(t *testing.T) {
+	t.Parallel()
 	ctx, c := startE2E(t)
 	options := worker.Options{Workflows: []registration.Definition{e2eDefinition(t, "loop", "Loop", continuedQuerySrc)}, Identity: "w1", BuildID: "v1"}
 	first := startE2EWorker(t, ctx, c, options)

@@ -80,6 +80,7 @@ func (f *firedTimers) count() int {
 
 // 同键重复 Arm 时旧 timer 被替换：周期补偿每轮都会重排，同一个 timer 只到期一次，且按新的截止时间。
 func TestTimerSetRearmReplacesPreviousTimer(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(testClockStart)
 	var fired firedTimers
 	timers := newTimerSet(clk, fired.record)
@@ -102,6 +103,7 @@ func TestTimerSetRearmReplacesPreviousTimer(t *testing.T) {
 }
 
 func TestTimerSetStopPreventsFire(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(testClockStart)
 	var fired firedTimers
 	timers := newTimerSet(clk, fired.record)
@@ -125,6 +127,7 @@ func TestTimerSetStopPreventsFire(t *testing.T) {
 
 // 截止时间已过的 Arm 立即到期；到期回调在锁外执行，可以重新 Arm 同一个键。
 func TestTimerSetFireRunsOutsideLock(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(testClockStart)
 	ref := timerRef{Kind: timerActivityHeartbeat, RunID: "run-1", ScheduledEventID: 9}
 	var timers *timerSet
@@ -153,6 +156,7 @@ func TestTimerSetFireRunsOutsideLock(t *testing.T) {
 
 // 上一次 attempt 残留的 LastHeartbeatAt 不能让重试中的 Activity 丢失 heartbeat 定时器。
 func TestArmActivityTimeoutsIgnoresPreviousAttemptHeartbeat(t *testing.T) {
+	t.Parallel()
 	srv := assembleServer(memory.NewExecutionManager(), newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)
 
@@ -177,6 +181,7 @@ func TestArmActivityTimeoutsIgnoresPreviousAttemptHeartbeat(t *testing.T) {
 // 多副本下处理 Begin 与心跳的副本不一定处理结果：远期的 StartToClose / Heartbeat 截止时间由扫描器在进入窗口时挂上，
 // 本副本不常驻 timer；窗口内的截止时间照常挂上并按时触发超时。
 func TestStartedAttemptArmsOnlyNearTimeouts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		timeout time.Duration

@@ -48,6 +48,7 @@ func generateLang(t *testing.T, src, lang string) (Result, error) {
 
 // v1 的输出保留值语义补偿与具名类型擦除，v2 全部删除。
 func TestGenerateLangV2DropsValueSemanticsCompensation(t *testing.T) {
+	t.Parallel()
 	// float64(...) 在 v1 被生成期拒绝；其余比较与 nil 改写在 v1 生效。
 	v1Source := strings.Replace(langSource, "f := float64(in.N)\n\t_ = f\n", "", 1)
 	v1, err := generateLang(t, v1Source, "")
@@ -89,6 +90,7 @@ func TestGenerateLangV2DropsValueSemanticsCompensation(t *testing.T) {
 }
 
 func TestGenerateRejectsUnknownLang(t *testing.T) {
+	t.Parallel()
 	if _, err := generateLang(t, langSource, "wflang/v3"); err == nil || !strings.Contains(err.Error(), "wflang/v3") {
 		t.Fatalf("err = %v", err)
 	}
@@ -96,6 +98,7 @@ func TestGenerateRejectsUnknownLang(t *testing.T) {
 
 // v1 拒绝的转换在 v2 由 go2wlang 的 num.convert 执行；v1 的拒绝名单冻结。
 func TestGenerateConversionRejectionIsV1Only(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -119,6 +122,7 @@ func Flow(ctx workflow.Context, in map[string]any) (float64, error) {
 
 // 取址的拒绝在 v2 查能力表：名单与表一致时仍拒绝，错误带 file:line。
 func TestGenerateAddressOfRejectionUsesCapabilityTableAtV2(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -140,6 +144,7 @@ func Flow(ctx workflow.Context, in map[string]any) error {
 
 // v2 的类型表带上所有被引用的具名类型：字段、指针、slice、map 值里的具名类型各有描述符。
 func TestGenerateV2DescriptorsIncludeReferencedNamedTypes(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -180,6 +185,7 @@ func Flow(ctx workflow.Context, in Input) error { return nil }
 // map[string]int 与 map[Status]int 的 descriptor ID：ID 由 go2wlang 生成。v1 的 ID 冻结（已部署 Program 的指纹含它；
 // Tenuto 的 v1 生成器还把具名键擦成 string，两者共用 map[string]int64）；v2 把键写进 ID，两者各有描述符。
 func TestGenerateMapDescriptorIDsAcrossLevels(t *testing.T) {
+	t.Parallel()
 	src := `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

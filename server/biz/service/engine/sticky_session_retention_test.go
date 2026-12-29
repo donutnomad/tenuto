@@ -35,6 +35,7 @@ func (q *routeCountingQueue) EnqueueSticky(ctx context.Context, identity string,
 // sticky 绑定不随时间失效（Temporal 保留到 WFT 超时或失败）：Activity 运行远长于 sticky schedule-to-start 之后，
 // 下一个 WFT 仍投给持有缓存 session 的 Worker。
 func TestStickySessionOutlivesLongActivity(t *testing.T) {
+	t.Parallel()
 	clk := clocktest.NewFake(time.Date(2026, 11, 26, 8, 0, 0, 0, time.UTC))
 	mgr := memory.NewExecutionManager().WithClock(clk)
 	workflowTasks := &routeCountingQueue{TaskQueue: memory.NewTaskQueue(16)}

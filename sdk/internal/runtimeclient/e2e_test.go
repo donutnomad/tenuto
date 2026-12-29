@@ -22,6 +22,7 @@ import (
 )
 
 func TestWorkflowRuntimeHTTPClientStartsAndControlsRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
 	defer server.Stop()
@@ -55,6 +56,7 @@ func TestWorkflowRuntimeHTTPClientStartsAndControlsRun(t *testing.T) {
 }
 
 func TestWorkflowRuntimeHTTPClientSignalsQueriesAndUpdatesRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
 	defer server.Stop()
@@ -107,6 +109,7 @@ func TestWorkflowRuntimeHTTPClientSignalsQueriesAndUpdatesRun(t *testing.T) {
 }
 
 func TestWorkflowRuntimeHTTPClientRoundTripsUpdatePayloads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: memory.NewTaskQueue(8), ActivityRouter: memory.NewActivityQueueRouter(8)})
@@ -169,6 +172,7 @@ func TestWorkflowRuntimeHTTPClientRoundTripsUpdatePayloads(t *testing.T) {
 }
 
 func TestWorkflowTaskRuntimeHTTPClientCompletesWorkflowWithTaskToken(t *testing.T) {
+	t.Parallel()
 	// Worker 声明能执行 WLang 程序；轮询时服务端按它校验 Program 要求的能力。
 	ctx := protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{WorkflowCapabilities: program.CurrentWLangCapabilities()})
 	mgr := memory.NewExecutionManager()

@@ -23,6 +23,7 @@ import (
 //
 // 说明：本测试不经过 leader.Manager（dbleader 选主），直接验证 driver task 的触发逻辑端到端。
 func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	stores := newWorkflowStores(t)
 

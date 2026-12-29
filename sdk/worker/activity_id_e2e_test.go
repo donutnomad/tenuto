@@ -60,6 +60,7 @@ func Settle(ctx workflow.Context, input map[string]any) (map[string]any, error) 
 // ActivityOptions.ActivityID 经 sdk/client 与 sdk/worker 在内存 Server 上跑完：Sprintf 计算的 ID、关闭后复用的 ID
 // 与缺省 ID 都出现在 ActivityScheduled 事件与 activity.GetInfo(ctx).ActivityID 里；用历史从头重放没有不确定性错误。
 func TestActivityIDReachesHistoryAndActivityInfo(t *testing.T) {
+	t.Parallel()
 	hostPort, stop := startExampleServer()
 	defer stop()
 	c, err := client.Dial(client.Options{HostPort: hostPort})

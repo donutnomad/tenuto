@@ -84,6 +84,7 @@ func testWorkflowDefinition() registration.Definition {
 // TestWorkerRegisterFailStopsPoll 锁住「登记失败明确返回」：
 // Start 的错误经 WaitReady 返回，且 poll 一次都不启动。
 func TestWorkerRegisterFailStopsPoll(t *testing.T) {
+	t.Parallel()
 	api := &recordingWorkflowAPI{registerErr: errors.New("server rejected definition")}
 	worker := worker.NewWorkflowWorker(api, worker.WorkerOptions{
 		Namespace: "startup",
@@ -109,6 +110,7 @@ func TestWorkerRegisterFailStopsPoll(t *testing.T) {
 
 // TestWorkerRegisterBeforePoll 锁住「自动注册发生在 poll 之前」。
 func TestWorkerRegisterBeforePoll(t *testing.T) {
+	t.Parallel()
 	api := &recordingWorkflowAPI{}
 	worker := worker.NewWorkflowWorker(api, worker.WorkerOptions{
 		Namespace: "startup",
@@ -211,6 +213,7 @@ func newDefinitionActivityWorker(queue ActivityWorkerQueueAPI, registry worker.A
 
 // Happy Path：Activity-role Worker 先上报路由，再登记定义，最后才 poll。
 func TestActivityWorkerRegistersDefinitionsBeforePoll(t *testing.T) {
+	t.Parallel()
 	registrar := &recordingActivityRegistrar{}
 	worker := newDefinitionActivityWorker(registrar, registrar)
 	worker.Start(context.Background())
@@ -240,6 +243,7 @@ func TestActivityWorkerRegistersDefinitionsBeforePoll(t *testing.T) {
 
 // Error Case：登记失败或没有登记传输时，错误经 WaitReady 返回且不启动 poll。
 func TestActivityWorkerRegisterFailStopsPoll(t *testing.T) {
+	t.Parallel()
 	rejected := &recordingActivityRegistrar{registerErr: errors.New("server rejected definition")}
 	cases := map[string]struct {
 		queue    *recordingActivityRegistrar

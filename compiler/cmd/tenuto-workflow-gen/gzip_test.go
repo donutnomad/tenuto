@@ -30,6 +30,7 @@ func artifactFiles(t *testing.T, dir string) []string {
 
 // TestGenerateGzip 覆盖单条与多条 Workflow 的 -gzip：内容、内容版本、打包定义，以及两种形式间的切换。
 func TestGenerateGzip(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		sources []string
 		files   []string
@@ -121,6 +122,7 @@ import (
 )
 
 func TestDefinitions(t *testing.T) {
+	t.Parallel()
 	var got []byte
 	for _, definition := range `+tc.definitions+` {
 		_, data, err := definition.Load()
@@ -154,6 +156,7 @@ func TestDefinitions(t *testing.T) {
 
 // TestGenerateGzipKeepsEqualContent：解压内容相同的 .gz 保留原字节，内容变化或文件损坏时重写。
 func TestGenerateGzipKeepsEqualContent(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "workflow.json.gz")
 	data := []byte(strings.Repeat(`{"type":"a"}`, 100))
 	var other bytes.Buffer

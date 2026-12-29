@@ -24,6 +24,7 @@ import (
 // 广播地址推导：空 host 与未指定地址落到本机同一非回环 IP（否则成员表里会是 0.0.0.0
 // 或回环地址），具体 IP 与主机名原样解析，缺端口直接报错。
 func TestBroadcastAddr(t *testing.T) {
+	t.Parallel()
 	local, err := localIP()
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestBroadcastAddr(t *testing.T) {
 // 内嵌 matching 端到端：真实 taskq store + 真实 membership 注册 + gRPC 环回。
 // 断言本节点进入成员表、真实 matching 能按成员表路由并完成一次入队/出队，关闭后监听端口释放。
 func TestEmbeddedMatchingRoutesThroughMembership(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 	// 先探测空闲端口再关闭、由 matching 重新监听：探测与监听之间端口可能被别的进程占用，
 	// 遇到 "address already in use" 换端口重试。
@@ -181,6 +183,7 @@ func waitForMembershipRecord(t *testing.T, db *gormio.DB) {
 // probeListenAddr 在端口被占用时立即给出带地址的错误；:0 解析为具体端口，
 // 后续 matching 以该端口对外注册。
 func TestProbeListenAddrRejectsBusyPort(t *testing.T) {
+	t.Parallel()
 	busy, err := net.Listen("tcp", ":0")
 	if err != nil {
 		t.Fatal(err)
@@ -201,6 +204,7 @@ func TestProbeListenAddrRejectsBusyPort(t *testing.T) {
 // 内嵌模式下 readiness 必须反映 matching 的真实运行状态：matching 未在服务时返回 503，
 // 否则编排系统会在任务队列不可用时继续把流量送进来。外置模式不检查本进程的 matching 状态。
 func TestEmbeddedMatchingReadinessCheck(t *testing.T) {
+	t.Parallel()
 	enabled := &application{telemetry: telemetry.NoopProviders(), cfg: Config{TaskQ: TaskQConfig{}}}
 	if err := enabled.matchingHealthCheck()(t.Context()); err == nil {
 		t.Fatal("readiness passed before embedded matching started serving")
@@ -225,6 +229,7 @@ func TestEmbeddedMatchingReadinessCheck(t *testing.T) {
 // Stop 之后才就绪。信号在 Stop 返回后才可靠（Stop 内部先关分区、再 GracefulStop），
 // 因此 Run 的 select 在主动关闭期间只可能因其它分支结束，不会误判为故障。
 func TestRunStopsWhenEmbeddedMatchingExits(t *testing.T) {
+	t.Parallel()
 	store := newTaskQStore(t)
 
 	app := &application{telemetry: telemetry.NoopProviders(), cfg: Config{
@@ -280,6 +285,7 @@ func TestRunStopsWhenEmbeddedMatchingExits(t *testing.T) {
 // TASKQ_MATCHING_ADVERTISE_ADDR 非空时广播它而不是监听地址；空时沿用监听地址推导；
 // 校验拒绝缺端口与端口 0。
 func TestAdvertisedAddr(t *testing.T) {
+	t.Parallel()
 	got, err := advertisedAddr(MatchingConfig{AdvertiseAddr: "127.0.0.1:18501"}, "127.0.0.1:17501")
 	if err != nil || got != "127.0.0.1:18501" {
 		t.Fatalf("advertisedAddr with advertise = %q, %v", got, err)

@@ -13,6 +13,7 @@ import (
 // go2wlang 主路径。若本测试失败即触发 S1 预案（仅调 marker 签名匹配已支持形态）。
 // 预期：生成的 program JSON 中包含 "SetQueryHandler" host 调用。
 func TestGenerateFromSource_SetQueryHandler_KeepsClosure(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -43,6 +44,7 @@ func CounterWorkflow(ctx workflow.Context, input map[string]any) error {
 
 // 第 9 项：query handler 的形状在生成期校验，错误带文件与行号。
 func TestGenerateFromSource_SetQueryHandler_RejectsWrongShape(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		call string
 		want string
@@ -84,6 +86,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // handler 的 Context 形参必须是 sdk/workflow 的 Context，其他包里同名的 Context 不算。
 func TestGenerateFromSource_HandlerRejectsForeignContext(t *testing.T) {
+	t.Parallel()
 	for name, call := range map[string]string{
 		"query":  `workflow.SetQueryHandler(ctx, "q", func(c context.Context, in map[string]any) map[string]any { return in })`,
 		"update": `workflow.SetUpdateHandler(ctx, "u", func(c context.Context) error { return nil })`,

@@ -15,6 +15,7 @@ import (
 // Happy Path: 对一个 attempt=2 的 pending activity 调用 ResetActivity，
 // attempt 重置回 1、写入 ActivityReset 事件、activity 重新入队。
 func TestResetActivity_PendingActivityResetsToAttempt1(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	wfQueue := newTestTaskQueue()
 	actQueue := memory.NewActivityQueueRouter(16)
@@ -130,6 +131,7 @@ func TestResetActivity_PendingActivityResetsToAttempt1(t *testing.T) {
 
 // Error Case: 对已终态（已写 ActivityFailed）的 activity 调用 ResetActivity 返回错误。
 func TestResetActivity_TerminalActivityRejected(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 
@@ -172,6 +174,7 @@ func TestResetActivity_TerminalActivityRejected(t *testing.T) {
 
 // Error Case: workflow 非 Running（completed）时 ResetActivity 返回错误。
 func TestResetActivity_NonRunningWorkflowRejected(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 
@@ -205,6 +208,7 @@ func TestResetActivity_NonRunningWorkflowRejected(t *testing.T) {
 
 // Error Case: ActivityID 没有对应的未关闭 activity 时返回错误。
 func TestResetActivity_UnknownActivityRejected(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 

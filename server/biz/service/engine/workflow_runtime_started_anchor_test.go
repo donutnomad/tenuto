@@ -60,6 +60,7 @@ func eventTypeSeq(events []history.Event) []history.EventType {
 }
 
 func TestResetWorkflow_StartedAnchor_EquivalentToAdjacentCompleted(t *testing.T) {
+	t.Parallel()
 	// Integration: reset 传 Started(N) 与传相邻 Completed 产生结构一致的新 run history
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()

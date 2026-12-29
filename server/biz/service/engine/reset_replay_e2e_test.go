@@ -18,6 +18,7 @@ import (
 )
 
 func TestResetReplaysSelectedTaskPreservingPriorActivity(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"started", "completed"} {
 		t.Run(boundary, func(t *testing.T) {
 			mgr := memory.NewExecutionManager()
@@ -139,6 +140,7 @@ func TestResetReplaysSelectedTaskPreservingPriorActivity(t *testing.T) {
 // Happy Path: 分叉点上未结束的 Activity / Timer 不阻止 reset：已关闭的 Activity 不带入新 Run，
 // 未开始的 Activity 与未触发的 Timer 以新 Run 的 state 行保留，原 Run 被终止。
 func TestResetCarriesPendingWorkIntoNewRun(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"activity", "timer"} {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()

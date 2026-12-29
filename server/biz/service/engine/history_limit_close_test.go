@@ -18,6 +18,7 @@ import (
 // History 写到普通事件的上限（硬上限减去关闭预留）之后，非关闭路径（Signal、Update、WorkflowTaskScheduled）的写入
 // 超限：Run 用关闭预留以 WorkflowFailed(HistoryLimitExceeded) 关闭，失败信息写明指标、预计值与上限，不停在 running。
 func TestHistoryLimitClosesRunOnNonCloseWrites(t *testing.T) {
+	t.Parallel()
 	const hardEvents, reservedEvents = 12, 2
 	for _, tc := range []struct {
 		name string

@@ -16,6 +16,7 @@ import (
 // B5 端到端（server 级）: 真实 Worker 处理一个 non-det replay 历史 → 经真实 Server 的 Block 路径
 // 落 WorkflowTaskFailed 事件、run 不终结、无 WorkflowFailed 终态。
 func TestNonDetError_BlocksInsteadOfFails_EndToEnd(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()

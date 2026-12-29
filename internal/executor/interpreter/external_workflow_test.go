@@ -125,6 +125,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestSignalExternalWorkflowCommandAndResult(t *testing.T) {
+	t.Parallel()
 	t.Run("signaled", func(t *testing.T) {
 		sim := newExtSim(t, extSignalSrc)
 		commands := sim.decide()
@@ -204,6 +205,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestUpdateWithStartWorkflowCommandAndResult(t *testing.T) {
+	t.Parallel()
 	start := func(t *testing.T) (*extSim, history.Command) {
 		sim := newExtSim(t, extUpdateSrc)
 		commands := sim.decide()
@@ -311,6 +313,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 `
 
 func TestExternalWorkflowConcurrentAndSelector(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, extConcurrentSrc)
 	commands := sim.decide()
 	if len(commands) != 2 || commands[0].Type != history.CmdUpdateWithStartWorkflow || commands[1].Type != history.CmdUpdateWithStartWorkflow ||
@@ -348,6 +351,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 `
 
 func TestUpdateWithStartWorkflowCallerCancelled(t *testing.T) {
+	t.Parallel()
 	sim := newExtSim(t, extCancelSrc)
 	expectCommands(t, sim.decide(), "UpdateWithStartWorkflow()")
 	sim.requestCancel()

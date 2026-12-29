@@ -16,6 +16,7 @@ import (
 // 直接写入的 Run 截止时间与 timer 截止时间带亚毫秒部分时，落库前向下截到毫秒（MySQL 的 DATETIME(3) 会把它舍入到下一
 // 毫秒，持久化的截止时间晚于进程内的值，扫描按 <= now 读出、handler 却判为未到期，即 T5）。
 func TestDueColumnsTruncateSubMillisecondDeadlines(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	due := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	subMilli := due.Add(600 * time.Microsecond)
@@ -56,6 +57,7 @@ func TestDueColumnsTruncateSubMillisecondDeadlines(t *testing.T) {
 // idx_wf_exec_states_sticky_open_wft（调度时间在第一列，sticky_worker_identity 在同一索引里过滤）。换成全表扫描或别的索引
 // 时，扫描器每个周期都要读全部 execution state 行。
 func TestListDueItemsStickySegmentUsesOpenWorkflowTaskIndex(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	var captured string
 	var vars []any

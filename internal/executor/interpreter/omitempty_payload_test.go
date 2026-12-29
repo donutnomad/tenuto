@@ -10,6 +10,7 @@ import (
 
 // Update 的返回值按 encoding/json 的 omitempty 规则编码：指针与 any 只有 nil 才省略，空 slice 与空 map 省略。
 func TestUpdateResultFollowsJSONOmitEmpty(t *testing.T) {
+	t.Parallel()
 	type patch struct {
 		Key     string            `json:"key"`
 		Enabled *bool             `json:"enabled,omitempty"`

@@ -98,6 +98,7 @@ func (a *authServer) recorded() []authRequest {
 
 // Client 与从它创建的 Worker 的每个请求都带 Options.AuthToken 与 Options.TLS 的客户端证书。
 func TestClientAndWorkerSendTokenAndClientCertificate(t *testing.T) {
+	t.Parallel()
 	env, auth := newAuthTestEnv(t)
 	hostPort := strings.TrimPrefix(auth.url, "https://") // 没有 scheme：配置了 TLS 时按 https 连接
 	c, err := client.Dial(client.Options{HostPort: hostPort, Identity: "auth-test", AuthToken: sdkTestToken, TLS: auth.clientTLS(t, true)})
@@ -133,6 +134,7 @@ func TestClientAndWorkerSendTokenAndClientCertificate(t *testing.T) {
 
 // 401 不重试：重试策略开启时，凭证错误的调用也只发一次，返回 ErrUnauthenticated。
 func TestUnauthenticatedIsNotRetried(t *testing.T) {
+	t.Parallel()
 	_, auth := newAuthTestEnv(t)
 	for _, token := range []string{"", "wrong-token-0123456789"} {
 		c, err := client.Dial(client.Options{HostPort: auth.url, AuthToken: token, TLS: auth.clientTLS(t, true)})
@@ -155,6 +157,7 @@ func TestUnauthenticatedIsNotRetried(t *testing.T) {
 
 // Server 要求客户端证书时，没有证书的 Client 在 TLS 握手失败后不重试到超时。
 func TestMissingClientCertificateIsNotRetried(t *testing.T) {
+	t.Parallel()
 	_, auth := newAuthTestEnv(t)
 	c, err := client.Dial(client.Options{HostPort: auth.url, AuthToken: sdkTestToken, TLS: auth.clientTLS(t, false)})
 	must(t, err)
@@ -174,6 +177,7 @@ func TestMissingClientCertificateIsNotRetried(t *testing.T) {
 }
 
 func TestDialValidatesTLSOptions(t *testing.T) {
+	t.Parallel()
 	if _, err := client.Dial(client.Options{HostPort: "127.0.0.1:7400", TLS: &tls.Config{}, HTTPClient: http.DefaultClient}); err == nil {
 		t.Fatal("TLS together with HTTPClient was accepted")
 	}
@@ -184,6 +188,7 @@ func TestDialValidatesTLSOptions(t *testing.T) {
 
 // AuthToken 加在调用方 HTTPClient 的 Transport 之外，不修改调用方的 HTTPClient。
 func TestAuthTokenWrapsCallerHTTPClient(t *testing.T) {
+	t.Parallel()
 	var got atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.Store(r.Header.Get("Authorization") + "|" + r.Header.Get("X-Gateway"))

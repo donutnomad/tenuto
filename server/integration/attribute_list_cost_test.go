@@ -32,6 +32,7 @@ const attributeHashSQL = "UNHEX(SHA2(CONCAT(UNHEX(LPAD(HEX(LENGTH(?)), 16, '0'))
 // 沿 tenuto_run_search_attributes 的索引读：20 万个已结束的 Run 里只有最早的 5 个匹配时，一页的读行数与发给 Server 的
 // 字节数与匹配数成正比，不随 namespace 的 Run 数增长。会话计数器取自同一连接。
 func TestAttributeFilteredRunListReadsOnlyMatches(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	sqlDB, err := db.DB()
 	if err != nil {

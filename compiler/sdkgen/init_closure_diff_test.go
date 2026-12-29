@@ -34,6 +34,7 @@ var initClosureInputs = map[string][]int{
 }
 
 func TestInitStatementClosuresMatchNativeGo(t *testing.T) {
+	t.Parallel()
 	root := copyFixture(t, "initclosure")
 	moduleRoot, modulePath := moduleRootAndPath(t)
 	rootImport := modulePath + "/" + filepath.ToSlash(mustRel(t, moduleRoot, root))

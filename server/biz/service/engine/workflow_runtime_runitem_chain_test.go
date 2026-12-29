@@ -22,6 +22,7 @@ import (
 // ============================================
 
 func TestListRuns_MarksResetRun(t *testing.T) {
+	t.Parallel()
 	// Happy Path: 带 ResetType 的真 reset 新 run IsReset=true；源普通 run IsReset=false
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
@@ -69,6 +70,7 @@ func TestListRuns_MarksResetRun(t *testing.T) {
 }
 
 func TestListRuns_ContinueAsNewRunNotMarkedReset(t *testing.T) {
+	t.Parallel()
 	// Edge Case: continue-as-new 产出的新 run 有 ContinuedRunID，但不是 reset，IsReset 必须为 false。
 	// 钉死判据「有 ContinuedRunID ≠ is_reset」，防止有人把判据改成 ContinuedRunID != "" 而无回归报警。
 	ctx := context.Background()

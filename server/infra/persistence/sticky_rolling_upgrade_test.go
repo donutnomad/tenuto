@@ -32,6 +32,7 @@ func previousVersionWorkflowTaskFence(task protocol.Task, row *executionrepo.Wor
 // sticky_generation 与 sticky_worker_identity / build（换 Worker 与清除时代数加一），并照常把会话代数签进 token；
 // 上一版本副本按旧 fence 校验本版本签发的 token，结果与升级前相同：当前的 sticky 与普通 token 通过，会话更替之后的旧 token 被拒绝。
 func TestPreviousVersionFenceAcceptsTokensOfThisVersion(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runID = "run-sticky-rolling"
 	startTestRunWithHistory(t, store, runID, "wf-"+runID)

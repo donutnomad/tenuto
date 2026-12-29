@@ -46,7 +46,8 @@ func GenerateFromSource(src []byte, opts Options) (Result, error) {
 	if opts.FuncName == "" {
 		return Result{}, fmt.Errorf("func name is required")
 	}
-	pkg, err := loadPackage(map[string][]byte{opts.Filename: src}, opts.Filename, opts.Dir)
+	loader := newPackageLoader()
+	pkg, err := loader.loadPackage(map[string][]byte{opts.Filename: src}, opts.Filename, opts.Dir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -54,6 +55,7 @@ func GenerateFromSource(src []byte, opts Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	sources.loader = loader
 	return generateWithExtraTypes(sources, opts, nil)
 }
 
@@ -66,6 +68,7 @@ type workflowSources struct {
 	aliases map[string]string
 	// localName 是 Workflow 包在程序里的名字，为空时用包名（见 movedSources）。
 	localName string
+	loader    *packageLoader
 }
 
 // collectWorkflowSources 找出 workflow 函数调用的同包函数，并读入它们所在的文件。files 是入口文件的内容，搬动了共用
@@ -141,7 +144,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 			overlay[name] = content
 		}
 	}
-	translated, err := go2wlang.TranslateFileDetailed(src, go2wlang.Options{
+	translated, err := sources.loader.translate(src, go2wlang.Options{
 		FuncName:         opts.FuncName,
 		Filename:         opts.Filename,
 		Dir:              opts.Dir,

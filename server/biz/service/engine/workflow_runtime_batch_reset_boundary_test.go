@@ -54,6 +54,7 @@ func batchResetRunWithWFTs(t *testing.T, ctx context.Context, svc *Server, mgr e
 }
 
 func TestStartBatchOperation_BatchReset_PartialFailure_ContinuesAndCompletes(t *testing.T) {
+	t.Parallel()
 	// Error Case (容错): 一批 4 个 run reset，其中 2 个无 WFT close 会失败。
 	// 断言: 成功计入 SucceededCount、失败计入 FailedCount 且记入 Errors（含对应 run_id），
 	// 循环不中断（失败的 run 不阻断后续成功的 run），整批 Status=Completed（非全失败）。
@@ -131,6 +132,7 @@ func TestStartBatchOperation_BatchReset_PartialFailure_ContinuesAndCompletes(t *
 }
 
 func TestStartBatchOperation_BatchReset_PerRunDistinctTruncation(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 同批两个 history 长度不同的 run，A 有 1 个 WFT close、B 有 3 个，ResetType=last。
 	// 断言: 各自截到自己的 last 边界 —— 新 run 事件数随源 history 长度不同而不同，不共用一个 eventID。
 	ctx := context.Background()
@@ -182,6 +184,7 @@ func TestStartBatchOperation_BatchReset_PerRunDistinctTruncation(t *testing.T) {
 }
 
 func TestStartBatchOperation_BatchReset_AllFail_StatusFailed(t *testing.T) {
+	t.Parallel()
 	// Error Case: 一批 3 个 run 全部 reset 失败（都无 WFT close）。
 	// 断言: Status=Failed、SucceededCount=0、FailedCount=全部、Errors 覆盖全部 run。
 	ctx := context.Background()
@@ -221,6 +224,7 @@ func TestStartBatchOperation_BatchReset_AllFail_StatusFailed(t *testing.T) {
 }
 
 func TestStartBatchOperation_BatchReset_EmptyMatch_NoPanic(t *testing.T) {
+	t.Parallel()
 	// Edge Case: filter 匹配 0 个 run（不存在的 workflow_id）。
 	// 断言: 不 panic、TotalCount=0、SucceededCount=0、FailedCount=0、Status=Completed（无失败即非 Failed）。
 	mgr := memory.NewExecutionManager()

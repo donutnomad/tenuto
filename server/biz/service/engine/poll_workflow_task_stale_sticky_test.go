@@ -56,6 +56,7 @@ func countPollWorkflowTaskFrames() int {
 //  1. 陈旧 task 被逐个确认丢弃（不 Nack 回队列、不丢失后续 task），open WFT 的投递被返回；
 //  2. PollWorkflowTask 的栈帧数始终为 1，即没有发生递归。
 func TestPollWorkflowTaskDrainsStaleStickyTasksWithoutStackGrowth(t *testing.T) {
+	t.Parallel()
 	const staleTasks = 32
 
 	base := memory.NewExecutionManager()

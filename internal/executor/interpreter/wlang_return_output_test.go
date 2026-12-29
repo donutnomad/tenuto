@@ -42,6 +42,7 @@ func findCompleteCmd(cmds []history.Command) (history.Command, bool) {
 
 // Happy Path: body `return map[string]any{...}` → CmdCompleteWorkflow.Output 携带返回的数据。
 func TestReturnOutput_MapData_FlowsToCompleteWorkflow(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -73,6 +74,7 @@ func W(ctx workflow.Context, input map[string]any) map[string]any {
 
 // Edge Case: error 签名 + `return nil` → 正常完成且 Output 保持 nil（不把 nil error 误当数据）。
 func TestReturnOutput_NilErrorReturn_OutputStaysNil(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

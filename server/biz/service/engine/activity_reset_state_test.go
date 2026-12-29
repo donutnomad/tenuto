@@ -13,6 +13,7 @@ import (
 // Happy Path: ResetActivity 把 pending activity 的 attempt 归 1、Stamp++、StartedEventID 归 0、
 // Status 回 scheduled，并写 ActivityReset 事件，state.ActivityReset=true。
 func TestResetActivityResetsStateAndBumpsStamp(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr)
 	_ = srv.HandleActivityStarted(runID, schedID, 1, 1, time.Second, 0)
@@ -42,6 +43,7 @@ func TestResetActivityResetsStateAndBumpsStamp(t *testing.T) {
 // 这是整个架构改造要根除的 bug：旧架构 reset 后 activityAttemptStarted 漏过滤，
 // 重试链断裂。现在权威读 state + stamp 校验，旧 in-flight task 自动失效。
 func TestResetThenFailRetriesCleanly(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr) // MaxAttempts=2
 	// 第一轮：start attempt1 → fail（retry → attempt2, stamp2）
@@ -80,6 +82,7 @@ func TestResetThenFailRetriesCleanly(t *testing.T) {
 // **真的写进了 history**（撞键失明已根治）。reset 后 attempt 归 1，若 dedupe key 不含 stamp，
 // post-reset attempt-1 事件会撞 pre-reset 同 attempt 键、inserted=false、不写 history。
 func TestResetPostResetEventsActuallyWrittenToHistory(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newStateTestServer(t)
 	runID, schedID := scheduleRetryableActivity2(t, srv, mgr) // MaxAttempts=2
 

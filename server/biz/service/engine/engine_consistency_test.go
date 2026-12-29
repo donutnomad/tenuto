@@ -21,6 +21,7 @@ import (
 
 // 重试退避时间写在 ActivityState 与它的投递意图上：周期补偿与重启恢复都不提前派发，到点由兜底扫描派发下一个 attempt。
 func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
+	t.Parallel()
 	server, mgr, _, clk := newTimeoutServer(t)
 	runID, _ := scheduleTimedCommand(t, server, mgr, "retry-backoff", history.Command{
 		StartToCloseTimeout: time.Minute,
@@ -104,6 +105,7 @@ func TestActivityRetryBackoffSurvivesReconcileAndRestart(t *testing.T) {
 
 // 同一个 updateID 的重复请求在 Run 关闭后返回已记录的结果，按 runID 与按 workflowID 都一样。
 func TestUpdateWorkflowRepeatOnClosedRunReturnsRecordedResult(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	ctx := context.Background()
 	const workflowID, updateID = "update-closed-flow", "up-closed"
@@ -140,6 +142,7 @@ func TestUpdateWorkflowRepeatOnClosedRunReturnsRecordedResult(t *testing.T) {
 // Reset 一个运行中的子 Run：父 History 不出现 ChildWorkflowTerminated，父的子关联改指新 Run，
 // 新 Run 的结果照常传播给父。
 func TestResetRunningChildKeepsParentLink(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-reset-child")
 	ctx := context.Background()
@@ -180,6 +183,7 @@ func TestResetRunningChildKeepsParentLink(t *testing.T) {
 
 // 已 started 的 WFT 被重新投递时沿用 started 时选中的 Program 版本，期间注册的新版本留给下一个 WFT。
 func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
 	srv := assembleServer(mgr, workflowTasks, newTestTaskQueue())
@@ -232,6 +236,7 @@ func TestRedeliveredStartedWorkflowTaskKeepsProgramVersion(t *testing.T) {
 
 // Reset 搬运外部输入与建新 Run 同事务：搬运失败时没有新 Run。
 func TestResetWorkflowReapplyFailureCreatesNoRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := newFailingEventManager()
 	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -272,6 +277,7 @@ func TestResetWorkflowReapplyFailureCreatesNoRun(t *testing.T) {
 
 // 只带 runID 的 Signal 与同一个 (namespace, workflowID) 的其它操作共用一把锁。
 func TestSignalByRunIDTakesWorkflowLock(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWaitTestEnv(t, "run-signal-lock")
 	release, err := env.server.keyedMu.Lock(context.Background(), workflowLockKey(env.run.Namespace, env.run.WorkflowID))
 	if err != nil {
@@ -291,6 +297,7 @@ func TestSignalByRunIDTakesWorkflowLock(t *testing.T) {
 
 // 终态 Run 的策略不可改：请求被拒绝，已存的策略保持原值。
 func TestSetRunPolicyRejectsClosedRun(t *testing.T) {
+	t.Parallel()
 	server := newTestServer()
 	current := &execution.Run{ID: "policy-closed-run", Namespace: "default", WorkflowID: "policy-closed", WorkflowType: "policy-closed", WorkflowConfigVersion: "v1", OriginalWorkflowConfigVersion: "v1", Policy: execution.RunPolicyAutoUpgrade, PolicySource: "definition", Status: history.StatusRunning, CreatedAt: time.Now()}
 	createStartedRunForTest(t, server.mgr, current)

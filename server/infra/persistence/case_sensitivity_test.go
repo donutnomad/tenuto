@@ -24,6 +24,7 @@ func startCaseRun(t *testing.T, store *Store, runID, workflowID string) *executi
 
 // 只差大小写或尾随空格的 Workflow ID 各有自己的 current Run（tenuto_runs 的排序规则是 utf8mb4_0900_bin）。
 func TestWorkflowIDIsCaseSensitiveOnMySQL(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	upper := startCaseRun(t, store, "run-case-upper", "Order-aB")
 	lower := startCaseRun(t, store, "run-case-lower", "order-Ab")
@@ -39,6 +40,7 @@ func TestWorkflowIDIsCaseSensitiveOnMySQL(t *testing.T) {
 
 // 只差大小写或尾随空格的 Signal requestID 是不同的请求：tenuto_events.dedupe_key 区分大小写，两条 Signal 都记下。
 func TestSignalRequestIDDedupeIsCaseSensitiveOnMySQL(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runID = "run-case-signal"
 	startCaseRun(t, store, runID, "wf-case-signal")
@@ -73,6 +75,7 @@ func TestSignalRequestIDDedupeIsCaseSensitiveOnMySQL(t *testing.T) {
 
 // ListRunningTargetWorkers 只返回 Running Run 指定的 Worker，去重。
 func TestListRunningTargetWorkersOnMySQL(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	for i, target := range []string{"pod-a", "pod-a", ""} {
 		run := execution.NewRun(execution.NewRunOptions{ID: fmt.Sprintf("run-target-%d", i), WorkflowID: fmt.Sprintf("wf-target-%d", i), WorkflowType: "wf", WorkflowConfigVersion: "v1", CreatedAt: time.Now()})

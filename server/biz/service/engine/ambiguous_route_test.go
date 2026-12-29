@@ -16,6 +16,7 @@ import (
 // 并说明要声明队列，任务不入队、Run 不暂停；其中一个服务下线后，选路回到剩下的那个队列。
 // 两个服务的 Worker 登记本身都成功：调用方声明了队列时它们可以并存。
 func TestUndeclaredQueueAmbiguityBlocksScheduling(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	server := assembleServer(mgr, newTestTaskQueue(), activityTasks)

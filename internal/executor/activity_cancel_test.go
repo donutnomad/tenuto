@@ -23,6 +23,7 @@ func (r *cancellingActivityRuntime) RecordActivityHeartbeat(context.Context, pro
 // Workflow 请求取消 Activity 之后，Activity 以取消错误或 context.Canceled 结束时上报取消确认（CanceledError 失败，
 // 带 details）；返回其他错误时照常上报失败；成功仍上报完成。心跳说明结果无人接收时什么也不报。
 func TestRunActivityTaskReportsCancellation(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		reason      string

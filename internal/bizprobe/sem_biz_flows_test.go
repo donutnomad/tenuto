@@ -11,6 +11,7 @@ import (
 )
 
 func TestBizFlowSaga(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"BizSaga", "BizSagaSingle"} {
 		w := newBizWorld(t, name, `{"ID": "o1", "Amount": 100}`)
 		w.wft()
@@ -32,6 +33,7 @@ func TestBizFlowSaga(t *testing.T) {
 }
 
 func TestBizFlowReturnFuture(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizReturnFuture", `{"ID": "o1"}`)
 	w.wft()
 	w.complete("reserve", 0, `{"ID": "r-1", "Amount": 5}`)
@@ -40,6 +42,7 @@ func TestBizFlowReturnFuture(t *testing.T) {
 }
 
 func TestBizFlowFanOut(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizFanOut", `{"Regions": ["eu", "us", "ap"]}`)
 	w.wft()
 	w.complete("count", 0, `{"Counts": {"a": 1, "b": 2}, "Amount": 5}`)
@@ -57,6 +60,7 @@ func TestBizFlowFanOut(t *testing.T) {
 }
 
 func TestBizFlowQuoteRace(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizQuoteRace", `{"ID": "q"}`)
 	t.Logf("wft1: %s", semtest.CommandSummary(w.wft()))
 	w.complete("quoteB", 0, `{"Amount": 90}`)
@@ -80,6 +84,7 @@ func TestBizFlowQuoteRace(t *testing.T) {
 }
 
 func TestBizFlowApprovals(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizApprovals", `{"Need": 2}`)
 	w.wft()
 	w.signal("approve", `{"User": " Alice ", "OK": true}`)
@@ -104,6 +109,7 @@ func TestBizFlowApprovals(t *testing.T) {
 }
 
 func TestBizFlowPoll(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizPoll", `{"ID": "job"}`)
 	w.wft()
 	w.complete("poll", 0, `{"Status": "running"}`)
@@ -132,6 +138,7 @@ func TestBizFlowPoll(t *testing.T) {
 func jsonInt(v int64) string { b, _ := json.Marshal(v); return string(b) }
 
 func TestBizFlowContinueAsNew(t *testing.T) {
+	t.Parallel()
 	pages := []string{`{"ID": "c1", "Items": ["x", "y"]}`, `{"ID": "c2", "Items": ["y"]}`, `{"ID": "", "Items": ["z"]}`}
 	// 原生 Go 侧：同样的状态变化。
 	st := BizCanState{}
@@ -178,6 +185,7 @@ func TestBizFlowContinueAsNew(t *testing.T) {
 }
 
 func TestBizFlowChild(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizChildAgg", `{"Regions": ["eu", "us"]}`)
 	w.wft()
 	ids := []string{}
@@ -203,6 +211,7 @@ func TestBizFlowChild(t *testing.T) {
 }
 
 func TestBizFlowCart(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizCartFlow", `{}`)
 	w.wft()
 	w.update("add", "u1", `{"SKU": "a", "Qty": 2}`)
@@ -250,6 +259,7 @@ func TestBizFlowCart(t *testing.T) {
 }
 
 func TestBizFlowCancel(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizCancelCleanup", `{"ID": "x"}`)
 	w.wft()
 	w.cancelRequest()
@@ -273,6 +283,7 @@ func (w *bizWorld) firstOpen(typ string) string {
 }
 
 func TestBizFlowUpdateParamAssign(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizIsoUpdateParamAssign", `{}`)
 	w.wft()
 	w.update("add", "u1", `{"SKU": "a", "Qty": 0}`)
@@ -285,6 +296,7 @@ func TestBizFlowUpdateParamAssign(t *testing.T) {
 }
 
 func TestBizFlowNamedActivity(t *testing.T) {
+	t.Parallel()
 	w := newBizWorld(t, "BizNamedActivity", `{"Status": "done"}`)
 	cmds := w.wft()
 	wantInput := semtest.CanonicalJSON(BizNamedIn{Status: BizStDone, Prio: BizHigh, ByStatus: map[BizSt]int{BizStDone: 1}})

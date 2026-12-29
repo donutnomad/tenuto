@@ -38,6 +38,7 @@ func findScheduleCmds(cmds []history.Command) []history.Command {
 
 // E1 Happy Path: StartToCloseTimeout:30 * time.Second → CmdScheduleActivity.StartToCloseTimeout == 30s。
 func TestWLangActivity_PerCallTimeout(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -67,6 +68,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // E2 Happy Path: 4 类超时全传 → Command 全部生效。
 func TestWLangActivity_PerCallAllTimeouts(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -110,6 +112,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // E3 核心锚: 同一 activity type 两次 ExecuteActivity 带不同 StartToCloseTimeout（"30s"/"5s"）
 // → 两条 CmdScheduleActivity 各带各的超时。若误退回 per-type 表（末次覆盖）→ 两条超时相同 → 转红。
 func TestWLangActivity_PerCall_DifferentTimeouts(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -152,6 +155,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // E4 Happy Path: RetryPolicy 传递 → Command.RetryPolicy 各字段正确（含 string→duration + 默认值）。
 func TestWLangActivity_PerCallRetryPolicy(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -204,6 +208,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // E5 Happy Path: per-call TaskQueue 覆盖 per-type 默认，且与 per-call 超时共存。
 func TestWLangActivity_PerCallOverridesTaskQueue(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -238,6 +243,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // E6 回归: 超时不入 replay 比对。多批历史（scheduled 事件带不同超时值）+ 编排代码带超时，
 // replay 不误报 nondeterministic（commandMatchesEvent 只比 StepID+ActivityType）。
 func TestWLangActivity_TimeoutNotInReplayCompare(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"
@@ -275,6 +281,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // Error Case: 非法 duration "30x" → Execute 返回 evalErr（不静默）。
 func TestWLangActivity_BadDuration_EvalErr(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -301,6 +308,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // 调用点的 TaskQueue 只作用于这一次调用：同一个 Activity 的另一处不带选项的调用
 // 仍走缺省路由。
 func TestWLangActivity_CallSiteRouteDoesNotBecomeDefault(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -333,6 +341,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 // workflow.ActivityOptions 没有 BuildID：执行 Activity 的 build 由领取任务的 Worker 决定。Go 源码里写它编译不过；
 // 手写的程序产物里写它时，Workflow Task 以未知字段失败，不会被静默忽略。
 func TestWLangActivity_BuildIDOptionIsRejected(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"

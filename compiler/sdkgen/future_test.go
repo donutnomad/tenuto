@@ -5,6 +5,7 @@ import (
 )
 
 func TestFutureGetPatternCollectsActivity(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -35,6 +36,7 @@ func OrderWorkflow(ctx workflow.Context, input map[string]any) error {
 
 // fire-and-forget：不 Get 的 ExecuteActivity 照常生成，符号进 Activities 表。
 func TestGenerateFromSourceAcceptsFireAndForgetExecuteActivity(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

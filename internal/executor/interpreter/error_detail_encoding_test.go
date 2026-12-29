@@ -9,6 +9,7 @@ import (
 
 // detail 编码不了（JSON 不能表示 +Inf、NaN）时，错误保留 message、Type 与 NonRetryable，只去掉 details 与 cause。
 func TestApplicationErrorWithUnencodableDetailKeepsTypeAndRetryability(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, body   string
 		message      string

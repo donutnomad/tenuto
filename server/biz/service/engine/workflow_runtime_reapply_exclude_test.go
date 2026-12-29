@@ -52,6 +52,7 @@ func countType(seq []history.EventType, typ history.EventType) int {
 }
 
 func TestReapplyEvents_AllEligible_NoExclude_BackwardCompatible(t *testing.T) {
+	t.Parallel()
 	// Happy Path：空 exclude → reapply 全部 Signal+Update（2 Signal + 1 Update）
 	seq := runReapply(t, nil)
 	if got := countType(seq, history.EventWorkflowSignaled); got != 2 {
@@ -63,6 +64,7 @@ func TestReapplyEvents_AllEligible_NoExclude_BackwardCompatible(t *testing.T) {
 }
 
 func TestReapplyEvents_AllEligible_ExcludeSignal(t *testing.T) {
+	t.Parallel()
 	// Edge Case：exclude{signal} → 只 reapply Update，Signal 被反向排除
 	seq := runReapply(t, []string{string(execution.ResetReapplyExcludeTypeEnums.Signal)})
 	if got := countType(seq, history.EventWorkflowSignaled); got != 0 {
@@ -74,6 +76,7 @@ func TestReapplyEvents_AllEligible_ExcludeSignal(t *testing.T) {
 }
 
 func TestReapplyEvents_AllEligible_ExcludeUpdate(t *testing.T) {
+	t.Parallel()
 	// Edge Case：exclude{update} → 只 reapply Signal，Update 被反向排除
 	seq := runReapply(t, []string{string(execution.ResetReapplyExcludeTypeEnums.Update)})
 	if got := countType(seq, history.EventWorkflowSignaled); got != 2 {
@@ -85,6 +88,7 @@ func TestReapplyEvents_AllEligible_ExcludeUpdate(t *testing.T) {
 }
 
 func TestReapplyEvents_AllEligible_ExcludeBoth(t *testing.T) {
+	t.Parallel()
 	// Edge Case：exclude{signal,update} → 全部排除，无事件 reapply
 	seq := runReapply(t,
 		[]string{string(execution.ResetReapplyExcludeTypeEnums.Signal), string(execution.ResetReapplyExcludeTypeEnums.Update)})

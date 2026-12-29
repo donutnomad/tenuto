@@ -17,6 +17,7 @@ import (
 )
 
 func TestWorkerSkipsActivityTaskForTerminalRun(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{status: history.StatusTerminated}
 	registry := wfsdk.NewRegistry()
 	calls := 0
@@ -49,6 +50,7 @@ func TestWorkerSkipsActivityTaskForTerminalRun(t *testing.T) {
 }
 
 func TestWorkerSkipsWorkflowTaskForTerminalRun(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusCompleted,
 		wf:     &program.WorkflowConfig{Type: "already-done", Program: programtest.Noop()},
@@ -69,6 +71,7 @@ func TestWorkerSkipsWorkflowTaskForTerminalRun(t *testing.T) {
 }
 
 func TestWorkerSkipsClosedWorkflowTask(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		wf:     &program.WorkflowConfig{Type: "closed-task", Program: programtest.Noop()},
@@ -97,6 +100,7 @@ func TestWorkerSkipsClosedWorkflowTask(t *testing.T) {
 }
 
 func TestWorkerSkipsClosedActivityTask(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		events: []history.Event{
@@ -135,6 +139,7 @@ func TestWorkerSkipsClosedActivityTask(t *testing.T) {
 }
 
 func TestWorkerSkipsFailedActivityAttemptTask(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		events: []history.Event{
@@ -175,6 +180,7 @@ func TestWorkerSkipsFailedActivityAttemptTask(t *testing.T) {
 }
 
 func TestWorkerDiscardsStartedActivityAttemptRedelivery(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		events: []history.Event{
@@ -216,6 +222,7 @@ func TestWorkerDiscardsStartedActivityAttemptRedelivery(t *testing.T) {
 }
 
 func TestWorkerAcksActivityLeaseOnceAttemptStarts(t *testing.T) {
+	t.Parallel()
 	// Server 记录 started 后就确认租约，不等 Activity 函数结束；结果上报失败时不再退回租约，由 attempt 的超时负责重试。
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
@@ -248,6 +255,7 @@ func TestWorkerAcksActivityLeaseOnceAttemptStarts(t *testing.T) {
 }
 
 func TestWorkerLeavesActivityOpenWhenActivityReturnsPending(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		// scheduled（StartedEventID=Empty）→ Begin 走 fresh-start 分支，调 HandleActivityStarted。
@@ -280,6 +288,7 @@ func TestWorkerLeavesActivityOpenWhenActivityReturnsPending(t *testing.T) {
 }
 
 func TestWorkerInjectsActivityTaskTokenIntoActivityContext(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{
 		status: history.StatusRunning,
 		state:  &execution.ActivityState{RunID: "run-token-context", ScheduledEventID: 10, ActivityID: "async-step", Attempt: 1, StartedEventID: execution.EmptyEventID, Status: execution.ActivityStatusEnums.Scheduled},
@@ -327,6 +336,7 @@ func TestWorkerInjectsActivityTaskTokenIntoActivityContext(t *testing.T) {
 }
 
 func TestWorkerTreatsWrappedPendingAsPending(t *testing.T) {
+	t.Parallel()
 	api := &activityStatusAPI{status: history.StatusRunning}
 	registry := wfsdk.NewRegistry()
 	registry.Register("async_wait", func(ctx context.Context, input map[string]any) (map[string]any, error) {
@@ -351,6 +361,7 @@ func TestWorkerTreatsWrappedPendingAsPending(t *testing.T) {
 }
 
 func TestWorkerCancelsActivityContextWhenHeartbeatReportsCancellation(t *testing.T) {
+	t.Parallel()
 	runtime := &cancelOnHeartbeatRuntime{}
 	queue := &activityStatusAPI{status: history.StatusRunning}
 	registry := wfsdk.NewRegistry()

@@ -15,6 +15,7 @@ import (
 )
 
 func TestServerIsolatesWorkflowConfigsByNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newNamespaceTaskQueue(16), newNamespaceTaskQueue(16))
@@ -137,6 +138,7 @@ func (q *namespaceTaskQueue) Nack(ctx context.Context, lease protocol.TaskLease)
 }
 
 func TestActivityRoutesAreScopedByNamespace(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
 		Namespace:     "tenant-a",
@@ -178,6 +180,7 @@ func TestActivityRoutesAreScopedByNamespace(t *testing.T) {
 }
 
 func TestMemoryActivityQueueRouterPollsByNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	router := memory.NewActivityQueueRouter(16)
 	if err := router.Enqueue(ctx, "custodian", protocol.Task{Namespace: "tenant-a", Type: protocol.TaskTypeActivity, RunID: "run-a", ScheduledEventID: 1}); err != nil {

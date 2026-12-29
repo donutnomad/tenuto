@@ -71,6 +71,7 @@ func incrementalTestOptions(t *testing.T, session *incrementalTestSession) Incre
 }
 
 func TestRunIncrementalTaskReusesCommittedSession(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	reads, activations := 0, 0
@@ -97,6 +98,7 @@ func TestRunIncrementalTaskReusesCommittedSession(t *testing.T) {
 }
 
 func TestRunIncrementalTaskClosesFailedColdSession(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{restoreErr: errors.New("restore failed")}
 	opts := incrementalTestOptions(t, session)
 	result := RunIncrementalTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1"}, opts)
@@ -109,6 +111,7 @@ func TestRunIncrementalTaskClosesFailedColdSession(t *testing.T) {
 }
 
 func TestRunIncrementalTaskDropsSessionWhenCompletionNotAccepted(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	opts.Complete = func(context.Context, protocol.Task, history.ActivationResult) (history.WorkflowTaskCompletionAck, error) {
@@ -124,6 +127,7 @@ func TestRunIncrementalTaskDropsSessionWhenCompletionNotAccepted(t *testing.T) {
 }
 
 func TestRunIncrementalTaskClosesSessionWhenCompletionFails(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	completionErr := errors.New("completion failed")
@@ -139,6 +143,7 @@ func TestRunIncrementalTaskClosesSessionWhenCompletionFails(t *testing.T) {
 // Edge Case：Server 已提交本次 Workflow Task 之后 session 进不了缓存（例如 Worker 正在停止、缓存已关闭）
 // → 丢弃 session，任务照常算完成；已提交的任务不能再被当作失败重投。
 func TestRunIncrementalTaskDropsSessionWhenAdmitFailsAfterCommit(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	complete := opts.Complete
@@ -155,6 +160,7 @@ func TestRunIncrementalTaskDropsSessionWhenAdmitFailsAfterCommit(t *testing.T) {
 // Error Case（cache hit）：缓存 session 拒绝 activation 增量 → 逐出 Entry，返回 session 失败；
 // 下一次投递走 cold restore。
 func TestRunIncrementalTaskEvictsInvalidCachedSession(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	reads := 0
@@ -187,6 +193,7 @@ func TestRunIncrementalTaskEvictsInvalidCachedSession(t *testing.T) {
 
 // Error Case（cache miss）：cold restore 遇到形状错误的 history → session 失败，不进入缓存。
 func TestRunIncrementalTaskReportsInvalidHistoryOnColdRestore(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{restoreErr: fmt.Errorf("%w: event ID 3 does not follow 1", ErrExecutionSessionInvalid)}
 	opts := incrementalTestOptions(t, session)
 	result := RunIncrementalTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1"}, opts)
@@ -201,6 +208,7 @@ func TestRunIncrementalTaskReportsInvalidHistoryOnColdRestore(t *testing.T) {
 // Edge Case（cache miss）：命令事件与它的 WorkflowTaskCompleted 之间隔着外部事件 → 不建 session，
 // 交给按 SplitBatches 归批的 full-history 路径。
 func TestRunIncrementalTaskLeavesInterleavedCommandHistoryToFullHistoryPath(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{}
 	opts := incrementalTestOptions(t, session)
 	sessions := 0
@@ -227,6 +235,7 @@ func TestRunIncrementalTaskLeavesInterleavedCommandHistoryToFullHistoryPath(t *t
 
 // Error Case：workflow 执行错误保持 ExecutionFailure，由上报层 Fail/Block。
 func TestRunIncrementalTaskKeepsWorkflowErrorAsExecutionFailure(t *testing.T) {
+	t.Parallel()
 	session := &incrementalTestSession{activateErr: errors.New("workflow coroutine panic: boom")}
 	opts := incrementalTestOptions(t, session)
 	result := RunIncrementalTask(context.Background(), context.Background(), protocol.Task{RunID: "run-1"}, opts)

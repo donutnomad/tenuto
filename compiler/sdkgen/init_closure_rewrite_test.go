@@ -11,6 +11,7 @@ import (
 // `if err := workflow.SetUpdateHandler(ctx, ..., func(...) {...}); err != nil` 写法），闭包体里的 CallX 被重写两次，
 // 生成的源码无法解析。同一个闭包写成 `setErr := workflow.SetUpdateHandler(...)` 再判断时重写正常。
 func TestRewriteCallInsideClosureInIfInit(t *testing.T) {
+	t.Parallel()
 	forms := map[string]string{
 		"assign-then-if": `	setErr := workflow.SetUpdateHandler(ctx, "charge", func(ctx workflow.Context, id string) (ChargeOutput, error) {
 		out, err := CallCharge(ctx, ChargeInput{OrderID: id}, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})

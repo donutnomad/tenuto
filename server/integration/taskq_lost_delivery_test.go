@@ -94,6 +94,7 @@ func (f *lostDeliveryFixture) workflowTaskStarted(t *testing.T) int {
 }
 
 func TestRealTaskQStickyDeliveryStartsOpenWorkflowTaskAfterStickyClear(t *testing.T) {
+	t.Parallel()
 	f := newLostDeliveryFixture(t, "taskq-sticky-cleared-in-flight")
 	state, err := f.store.Executions.GetWorkflowExecutionState(f.runID)
 	if err != nil {
@@ -134,6 +135,7 @@ func TestRealTaskQStickyDeliveryStartsOpenWorkflowTaskAfterStickyClear(t *testin
 }
 
 func TestRealTaskQScanRedeliversLostWorkflowTask(t *testing.T) {
+	t.Parallel()
 	f := newLostDeliveryFixture(t, "taskq-lost-delivery")
 	if _, err := f.poll(t, "worker-a", 500*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("poll before the scan: err = %v, want no delivery", err)
@@ -163,6 +165,7 @@ func TestRealTaskQScanRedeliversLostWorkflowTask(t *testing.T) {
 }
 
 func TestRealTaskQStaleDeliveryIsAcknowledgedOnce(t *testing.T) {
+	t.Parallel()
 	f := newLostDeliveryFixture(t, "taskq-stale-delivery")
 	// WFT 1000 从未调度（等同早已关闭）：一份 sticky 路由已过期的陈旧投递，与故障注入里堆积的那些相同。
 	if err := f.queue.EnqueueSticky(context.Background(), "gone-worker", protocol.Task{

@@ -150,6 +150,7 @@ func (f stickyFallbackFixture) startedCount(t *testing.T) int {
 // 定向投递挂上的加速 timer 按期限触发：期限前 1ms 会话不变、不再投；到期时清除会话，内存队列的定向投递不会自己回落，
 // 同时按普通路由再投一份。不经兜底扫描的补投。
 func TestStickyFallbackRedispatchesAtDeadline(t *testing.T) {
+	t.Parallel()
 	queue := &countingStickyQueue{}
 	f := newStickyFallbackFixture(t, queue)
 	if queue.stickyEnqueues.Load() != 1 {
@@ -172,6 +173,7 @@ func TestStickyFallbackRedispatchesAtDeadline(t *testing.T) {
 
 // 队列自己在 routing deadline 把定向投递交给普通 poller 时（TaskQ），回落只清除会话、不再投。
 func TestStickyFallbackOnlyClearsWhenQueueHandlesDeadline(t *testing.T) {
+	t.Parallel()
 	queue := &countingStickyQueue{handlesDeadline: true}
 	f := newStickyFallbackFixture(t, queue)
 	normalAtStart := queue.normalEnqueues.Load()
@@ -186,6 +188,7 @@ func TestStickyFallbackOnlyClearsWhenQueueHandlesDeadline(t *testing.T) {
 
 // 提交副本 A 定向投递后退出（它的 timer 随之停掉）：共用后端的 B 是到期扫描者，期限进入扫描窗口时挂上，按期限回落。
 func TestStickyFallbackByScannerAfterCommitterStops(t *testing.T) {
+	t.Parallel()
 	queue := &countingStickyQueue{}
 	f := newStickyFallbackFixture(t, queue)
 	f.srv.Stop()
@@ -208,6 +211,7 @@ func TestStickyFallbackByScannerAfterCommitterStops(t *testing.T) {
 
 // 期限过后才成为扫描者的 Server（例如 leader 切换）在第一轮扫描就挂上已过期的事项，立即回落。
 func TestStickyFallbackOverdueFiresOnFirstScan(t *testing.T) {
+	t.Parallel()
 	queue := &countingStickyQueue{}
 	f := newStickyFallbackFixture(t, queue)
 	f.srv.Stop()
@@ -222,6 +226,7 @@ func TestStickyFallbackOverdueFiresOnFirstScan(t *testing.T) {
 
 // 已被领取的 WFT 留给领取它的 Worker：期限过后会话不变、不再投。
 func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
+	t.Parallel()
 	queue := memory.NewTaskQueue(16)
 	f := newStickyFallbackFixture(t, queue)
 	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 2*time.Second)
@@ -244,6 +249,7 @@ func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
 // 另一份领取时 WFT 已 started，被丢弃。两种先后各测一次：普通 Worker 先领，原 Worker 的迟到领取按已改投处理；原 Worker
 // 先领，普通投递被丢弃。
 func TestStickyFallbackThenLateClaimStartsOnce(t *testing.T) {
+	t.Parallel()
 	for _, first := range []string{"other-worker", "owner-worker"} {
 		t.Run(first+" first", func(t *testing.T) {
 			queue := memory.NewTaskQueue(16)
@@ -275,6 +281,7 @@ func TestStickyFallbackThenLateClaimStartsOnce(t *testing.T) {
 // 回落与 sticky Worker 的迟到领取并发：两者都取 Run 的 state 行锁，先拿到的一方生效。领取先：WFT started，回落不写；
 // 回落先：会话清除、改投一份，原 Worker 领到的定向投递按普通投递开始。无论先后 WFT 只开始一次。
 func TestStickyFallbackRacesLateClaim(t *testing.T) {
+	t.Parallel()
 	for i := range 20 {
 		queue := memory.NewTaskQueue(16)
 		f := newStickyFallbackFixture(t, queue)
@@ -324,6 +331,7 @@ func (q *pollDeadlineRecordingQueue) DequeueForWorker(ctx context.Context, _ str
 // Workflow Task 长轮询按调用方的期限进行，不截成每秒一轮：sticky 期限的回落由到期事项触发，与队列是否自己处理
 // sticky 期限无关。
 func TestWorkflowTaskPollUsesCallerDeadline(t *testing.T) {
+	t.Parallel()
 	for _, handles := range []bool{true, false} {
 		queue := &pollDeadlineRecordingQueue{countingStickyQueue: countingStickyQueue{handlesDeadline: handles}}
 		server := assembleServer(memory.NewExecutionManager(), queue, newTestTaskQueue())
@@ -361,6 +369,7 @@ func (m *fallbackTxCountingManager) GetStickySession(runID string) (sticky.Sessi
 // sticky WFT 被及时领取后，Run 活过 sticky 期限：回落 timer 随领取停掉，期限过后回落 handler 一次都不跑；直接调用
 // handler（例如另一个副本的 timer）时只花一条不加锁的读，不开加锁事务。
 func TestStickyFallbackClaimedWorkflowTaskOpensNoLockedTx(t *testing.T) {
+	t.Parallel()
 	queue := memory.NewTaskQueue(16)
 	f := newStickyFallbackFixture(t, queue)
 	counting := &fallbackTxCountingManager{ExecutionManager: f.mgr}
@@ -385,6 +394,7 @@ func TestStickyFallbackClaimedWorkflowTaskOpensNoLockedTx(t *testing.T) {
 // 会话已失效（执行代数变了，例如 ActivityReset）的 WFT 到期：会话只清除，内存队列也按普通路由改投一份，改投的任务带着
 // 投递意图的 TraceContext。
 func TestStickyFallbackRedispatchesAfterInvalidatedSession(t *testing.T) {
+	t.Parallel()
 	queue := &countingStickyQueue{}
 	f := newStickyFallbackFixture(t, queue)
 	key := execution.RunTaskKey{RunID: f.runID, Kind: execution.RunTaskWorkflowTask, ScheduledEventID: f.scheduledEventID}

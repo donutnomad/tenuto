@@ -306,6 +306,7 @@ func W(ctx workflow.Context, input map[string]any) (err error) {
 // Happy Path：Reserve/Pay 成功、Ship 失败 → Refund（后登记）先于 Release（先登记）执行，
 // 终态保留 Ship 的 typed Failure 且 message 为空。
 func TestWLangFunctionDeferSagaDirectActivity(t *testing.T) {
+	t.Parallel()
 	result := generateDeferProgram(t, wlangFunctionDeferDirectSrc)
 	nodes := result.Workflow
 
@@ -427,6 +428,7 @@ func W(ctx workflow.Context, input map[string]any) (err error) {
 // 因此这条用例走 Scan → 写桥 → Generate；临时目录建在 testdata 下并在 Cleanup 里删除，
 // 因为 Scan 要求 package 落在本模块内（t.TempDir() 在模块外，找不到 go.mod）。
 func TestWLangFunctionDeferSagaCallX(t *testing.T) {
+	t.Parallel()
 	fixtureDir := writeCallXFixture(t)
 	plan, err := sdkgen.Scan(fixtureDir)
 	if err != nil {
@@ -537,6 +539,7 @@ func deferModule(t *testing.T) (string, string) {
 // Error Case：后登记的 Refund 补偿失败 → 同一函数 frame 的 drain 继续，先登记的 Release 仍执行；
 // 终态仍是 Ship 的原 typed Failure（不是 RefundUnavailable），Execute 不返回运行时报错。
 func TestWLangFunctionDeferCompensationFailureKeepsBusinessFailure(t *testing.T) {
+	t.Parallel()
 	result := generateDeferProgram(t, wlangFunctionDeferDirectSrc)
 	nodes := result.Workflow
 
@@ -641,6 +644,7 @@ func W(ctx workflow.Context, input map[string]any) (err error) {
 // Error Case：Refund 补偿失败 → 写回 CompensationFailed（cause = 原 ShipRejected、details 带
 // refund-boom）→ 同一 frame 的 drain 继续调度 Release → 终态 CmdFailWorkflow 携带完整结构化失败。
 func TestWLangFunctionDeferCompensationFailureIsQueryable(t *testing.T) {
+	t.Parallel()
 	result := generateDeferProgram(t, wlangFunctionDeferCompensationWrapSrc)
 	nodes := result.Workflow
 

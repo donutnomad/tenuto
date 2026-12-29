@@ -17,6 +17,7 @@ import (
 )
 
 func TestMemoryActivityQueueRouterKeepsQueuesIsolated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	router := memory.NewActivityQueueRouter(8)
 
@@ -45,6 +46,7 @@ func TestMemoryActivityQueueRouterKeepsQueuesIsolated(t *testing.T) {
 }
 
 func TestActivityRouteCatalogResolvesWorkerVersionRoutes(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
 		App:           "custodian",
@@ -66,6 +68,7 @@ func TestActivityRouteCatalogResolvesWorkerVersionRoutes(t *testing.T) {
 }
 
 func TestActivityRouteCatalogRegistersAllWorkerTaskQueues(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
 		App:           "custodian",
@@ -91,6 +94,7 @@ func TestActivityRouteCatalogRegistersAllWorkerTaskQueues(t *testing.T) {
 }
 
 func TestActivityRouteCatalogUsesDefaultBuild(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
 		App:           "custodian",
@@ -126,6 +130,7 @@ func TestActivityRouteCatalogUsesDefaultBuild(t *testing.T) {
 }
 
 func TestActivityRouteCatalogUsesWeightedRoute(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
 		App:           "custodian",
@@ -175,6 +180,7 @@ func TestActivityRouteCatalogUsesWeightedRoute(t *testing.T) {
 }
 
 func TestActivityRouteCatalogIgnoresExpiredWorkerVersions(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 	if err := catalog.RegisterActivityWorkerVersion(protocol.ActivityWorkerVersion{
@@ -212,6 +218,7 @@ func TestActivityRouteCatalogIgnoresExpiredWorkerVersions(t *testing.T) {
 }
 
 func TestActivityRouteCatalogAllowsConfigWithOnlyActivityType(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{},
 		dispatch.ActivityRoute{Type: "custodian.Capture", TaskQueue: "custodian", BuildID: "custodian@v1"},
 	)
@@ -231,6 +238,7 @@ func TestActivityRouteCatalogAllowsConfigWithOnlyActivityType(t *testing.T) {
 // 显式指定 task queue 后不再要求目录里有匹配项（对齐 Temporal 的隐式队列语义）。
 // 本用例锁定放宽后的注册期契约：显式指定一律放行，未指定仍依赖目录。
 func TestActivityRouteCatalogAcceptsExplicitQueuesRegardlessOfCatalog(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{},
 		dispatch.ActivityRoute{Type: "custodian.Capture", TaskQueue: "custodian", BuildID: "custodian@v1"},
 	)
@@ -260,6 +268,7 @@ func TestActivityRouteCatalogAcceptsExplicitQueuesRegardlessOfCatalog(t *testing
 }
 
 func TestRegisterWorkflowAllowsWorkerVersionResolvedRoutes(t *testing.T) {
+	t.Parallel()
 	server := assembleServer(memory.NewExecutionManager(), newTestTaskQueue(), newTestTaskQueue())
 	if err := server.RegisterActivityWorkerVersion(context.Background(), protocol.ActivityWorkerVersion{
 		App:           "custodian",
@@ -284,6 +293,7 @@ func TestRegisterWorkflowAllowsWorkerVersionResolvedRoutes(t *testing.T) {
 }
 
 func TestServerRefreshActivityWorkerVersionsDropsStaleRoutes(t *testing.T) {
+	t.Parallel()
 	server := assembleServer(memory.NewExecutionManager(), newTestTaskQueue(), newTestTaskQueue())
 	first := protocol.ActivityWorkerVersion{
 		Identity:      "custodian-worker-1",
@@ -324,6 +334,7 @@ func TestServerRefreshActivityWorkerVersionsDropsStaleRoutes(t *testing.T) {
 }
 
 func TestScheduleActivityCommandUsesResolvedWorkerVersionRoute(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -396,6 +407,7 @@ func TestScheduleActivityCommandUsesResolvedWorkerVersionRoute(t *testing.T) {
 
 // 1. 核心对齐行为：显式指定一个目录里完全没有的队列 → resolve 成功，原样返回该队列。
 func TestResolveActivityRouteAllowsUnknownExplicitTaskQueue(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{},
 		dispatch.ActivityRoute{Type: "custodian.Capture", TaskQueue: "custodian", BuildID: "custodian@v1"},
 	)
@@ -418,6 +430,7 @@ func TestResolveActivityRouteAllowsUnknownExplicitTaskQueue(t *testing.T) {
 
 // 5. 防止改过头：未指定 TaskQueue 且目录无候选 → 仍然报错（目录是决定投哪的唯一依据）。
 func TestResolveActivityRouteStillFailsWithoutTaskQueue(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{})
 
 	_, err := catalog.ResolveActivityRoute(dispatch.ActivityRouteRef{
@@ -431,6 +444,7 @@ func TestResolveActivityRouteStillFailsWithoutTaskQueue(t *testing.T) {
 
 // 6. 注册期：含显式队列的 workflow 在无 worker 时能注册成功；不含显式队列的仍注册失败。
 func TestRegisterWorkflowDistinguishesExplicitTaskQueue(t *testing.T) {
+	t.Parallel()
 	server := assembleServer(memory.NewExecutionManager(), newTestTaskQueue(), newTestTaskQueue())
 	// 注册一个无关的 worker，让 server 持有一个非空目录（目录为 nil 时校验整体跳过，
 	// 那样测不到本用例要覆盖的区分逻辑）。custodian.Capture 依然不在目录里。
@@ -474,6 +488,7 @@ func TestRegisterWorkflowDistinguishesExplicitTaskQueue(t *testing.T) {
 // 的队列会永久静默挂起。决策是**不改默认超时**（会破坏滚动升级等合法的长等待场景），
 // 而是让「打错」这件事本身可观测。
 func TestResolveActivityRouteFlagsTaskQueueWithoutSubscriber(t *testing.T) {
+	t.Parallel()
 	catalog := dispatch.NewActivityRouteCatalog(systemclock.Clock{},
 		dispatch.ActivityRoute{Type: "custodian.Capture", TaskQueue: "custodian", BuildID: "custodian@v1"},
 	)

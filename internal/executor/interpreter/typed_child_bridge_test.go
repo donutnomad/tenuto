@@ -77,6 +77,7 @@ func runPayoutUntilTransfer(t *testing.T) (*cancelSim, string) {
 }
 
 func TestTypedChildBridgeBranchesOnOutputField(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		output map[string]any
@@ -103,6 +104,7 @@ func TestTypedChildBridgeBranchesOnOutputField(t *testing.T) {
 }
 
 func TestTypedChildBridgeFailureAndCancel(t *testing.T) {
+	t.Parallel()
 	t.Run("typed failure", func(t *testing.T) {
 		sim, transferID := runPayoutUntilTransfer(t)
 		sim.add(history.NewChildWorkflowFailedEvent(transferID, "child-run", sim.startedChild(transferID),

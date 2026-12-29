@@ -35,6 +35,7 @@ func (r *recordingActivityRuntime) FailActivityTask(_ context.Context, _ protoco
 
 // Error Case：Activity panic 被收成 PanicError 失败并走正常的失败上报，随后的任务照常执行。
 func TestRunActivityTaskRecoversPanic(t *testing.T) {
+	t.Parallel()
 	registry := activity.NewRegistry()
 	if err := registry.Register("boom", func(context.Context, map[string]any) (map[string]any, error) {
 		var orders map[string]int

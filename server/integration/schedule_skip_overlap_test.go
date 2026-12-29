@@ -42,6 +42,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 
 // SKIP 的 Schedule 启动的执行链 continue-as-new、第一代被保留期回收之后，接续的一代仍在运行时照常跳过。
 func TestScheduleSkipAfterRetentionOfTheFirstGeneration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	registerSignalFlow(t, h, "skip-poller")
@@ -76,6 +77,7 @@ func TestScheduleSkipAfterRetentionOfTheFirstGeneration(t *testing.T) {
 
 // 手动触发与到期触发并发（两个用例实例共享数据库）：SKIP 只启动一个 Run；ALLOW_ALL 各启动一个，run_count 逐个计数。
 func TestScheduleConcurrentTriggerAndFire(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newGCHarness(t, gcTestRetention)
 	registerSignalFlow(t, h, "skip-race")

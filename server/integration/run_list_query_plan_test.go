@@ -12,6 +12,7 @@ import (
 // 索引顺序读一页，不排序全部 Run；run-stats 只扫一个 namespace 的索引区间；list-namespaces 按索引顺序分组，
 // 不建临时表。任何一条出现 filesort、临时表或全表扫描都失败。
 func TestRunListAndStatsQueryPlans(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	if err := db.Exec("SET SESSION cte_max_recursion_depth = 300000").Error; err != nil {
 		t.Fatal(err)

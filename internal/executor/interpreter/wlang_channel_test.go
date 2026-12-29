@@ -93,6 +93,7 @@ func chProgram(activities map[string]programpkg.ActivityRef, stmts ...map[string
 // 容量 2 的 buffered channel，两次 Send 不阻塞入 buffer，两次 Receive 按 FIFO 取回 "a"、"b"。
 // 全程 main lane 单线、无阻塞 → workflow 完成（不 blocked、产 CmdCompleteWorkflow）。
 func TestChannel_Buffered_SendReceiveFIFO(t *testing.T) {
+	t.Parallel()
 	stmts := []map[string]any{
 		chNewBuffered("ch", 2),
 		chSend("ch", "a"),
@@ -121,6 +122,7 @@ func TestChannel_Buffered_SendReceiveFIFO(t *testing.T) {
 // → Send 检查-yield 循环设 blocked=true + park。主协程没有返回 → 不产 CmdCompleteWorkflow。
 // 变异：删掉 host Send 里的 e.blocked=true，此断言必红（工作流被误判完成）。
 func TestChannel_Unbuffered_SendNoReceiver_Blocks(t *testing.T) {
+	t.Parallel()
 	nodes := chProgram(nil,
 		chNew("ch"),
 		chSend("ch", "a"),
@@ -172,6 +174,7 @@ func wgGoLane(wgVar string, lane map[string]any) map[string]any {
 // 验证：不死循环、收敛正确、经 Wait 放行收尾。
 // 变异点：sendAsyncImpl 不触发 blockedReceives callback（或 host 没接线唤醒）→ receiver 永不醒 → 超时/永 blocked。
 func TestChannel_CrossLane_SendWakesReceive(t *testing.T) {
+	t.Parallel()
 	sendLane := laneFn(chSend("ch", "hello"))
 	recvLane := laneFn(chReceiveInto("ch", "r", "m")...)
 	nodes := chProgram(nil,
@@ -201,6 +204,7 @@ func TestChannel_CrossLane_SendWakesReceive(t *testing.T) {
 // lane0 的 callback 设 hasResult）→ 下轮 lane0 内层醒来命中 → 双方完成 → Wait 放行完成。
 // 验证 blockedReceive 被 send 唤醒的路径（与上一个测试的声明序相反，覆盖 receiver-先 park 分支）。
 func TestChannel_CrossLane_ReceiveFirstThenSend(t *testing.T) {
+	t.Parallel()
 	recvLane := laneFn(chReceiveInto("ch", "r", "m")...)
 	sendLane := laneFn(chSend("ch", "world"))
 	nodes := chProgram(nil,
@@ -230,6 +234,7 @@ func TestChannel_CrossLane_ReceiveFirstThenSend(t *testing.T) {
 // 下轮 lane0 醒来见 closed&empty → Receive 返回 more=false → lane0 return → wg.Done → n=0 → Wait 放行完成。
 // 验证 close 能唤醒阻塞的 receiver、工作流正常收尾（不死循环、不永 blocked）。
 func TestChannel_Close_WakesBlockedReceiver(t *testing.T) {
+	t.Parallel()
 	recvLane := laneFn(chReceiveInto("ch", "r", "m")...)
 	closeLane := laneFn(chClose("ch"))
 	nodes := chProgram(nil,

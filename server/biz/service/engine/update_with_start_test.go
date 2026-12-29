@@ -133,6 +133,7 @@ func (e *updateWithStartTestEnv) driveUpdateCompleteForCurrent(t *testing.T, ctx
 // Happy Path: workflow 不存在 → UpdateWithStart 先 start（产 WorkflowStarted）再 accept（产 WorkflowUpdateAccepted），
 // 历史恰好一条 WorkflowStarted + 一条 WorkflowUpdateAccepted，run 进入 Running。
 func TestUpdateWithStart_NewWorkflow_StartsAndAccepts(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-new")
 	ctx := context.Background()
 
@@ -178,6 +179,7 @@ func TestUpdateWithStart_NewWorkflow_StartsAndAccepts(t *testing.T) {
 }
 
 func TestUpdateWithStart_PreservesZeroArgs(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-payloads")
 	runID, result, err := env.runtime.UpdateWithStart(
 		context.Background(), "", env.workflowID, env.workflowID, map[string]any{"seed": 1},
@@ -205,6 +207,7 @@ func TestUpdateWithStart_PreservesZeroArgs(t *testing.T) {
 }
 
 func TestUpdateWithStartSeparatesWorkflowTypeAndExecutionID(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "approval-workflow")
 	ctx := context.Background()
 	activeRef, err := definition.ActiveWorkflowRef(env.server.workflowConfigs, protocol.DefaultNamespace, "approval-workflow")
@@ -264,6 +267,7 @@ func TestUpdateWithStartSeparatesWorkflowTypeAndExecutionID(t *testing.T) {
 }
 
 func TestUpdateWithStartPropagatesActiveConfigStoreFailure(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-config-store-failure")
 	storeErr := errors.New("config store unavailable")
 	env.server.workflowConfigs = failingActiveConfigStore{ConfigRepository: env.server.workflowConfigs, err: storeErr}
@@ -284,6 +288,7 @@ func TestUpdateWithStartPropagatesActiveConfigStoreFailure(t *testing.T) {
 // Happy Path: workflow 已在跑 → UseExisting 语义：复用 current run，只 accept update，不重复 start
 // （历史里无第二个 WorkflowStarted，runID 不变）。
 func TestUpdateWithStart_ExistingWorkflow_UseExisting(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-existing")
 	ctx := context.Background()
 
@@ -324,6 +329,7 @@ func TestUpdateWithStart_ExistingWorkflow_UseExisting(t *testing.T) {
 // TestUpdateWithStart_Completed_ReturnsInitResult
 // Integration: stage=Completed → 后台 driver 完成 handler → long-poll 拿到 handler 回传的结果。
 func TestUpdateWithStart_Completed_ReturnsInitResult(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-completed")
 	ctx := context.Background()
 
@@ -360,6 +366,7 @@ func TestUpdateWithStart_Completed_ReturnsInitResult(t *testing.T) {
 // 到同一个新 workflow，最终只有一条 WorkflowStarted（首个 start 建 run，其余走 UseExisting），
 // 且每个 updateID 各产一条 accepted，无重复 start。
 func TestUpdateWithStart_Atomic(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-atomic")
 	ctx := context.Background()
 
@@ -408,6 +415,7 @@ func TestUpdateWithStart_Atomic(t *testing.T) {
 // TestUpdateWithStart_Idempotent
 // Happy Path: 重复调用同 updateID → 只一条 accepted（AppendIdempotent 的 DedupeKey 去重）。
 func TestUpdateWithStart_Idempotent(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-idem")
 	ctx := context.Background()
 	const updateID = "up-idem"
@@ -439,6 +447,7 @@ func TestUpdateWithStart_Idempotent(t *testing.T) {
 // TestUpdateWithStart_RejectedInput_NoSideEffect
 // Error Case: 无状态 validator 拒绝 input → 返回 ErrUpdateRejected，且零副作用（不 start、不 accept）。
 func TestUpdateWithStart_RejectedInput_NoSideEffect(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-rejected")
 	ctx := context.Background()
 
@@ -466,6 +475,7 @@ func TestUpdateWithStart_RejectedInput_NoSideEffect(t *testing.T) {
 // Edge Case (-race): 并发 N 个 WaitStage=Completed 的 UpdateWithStart（各自新 workflow），
 // driver 逐个完成，断言无死锁（watchdog 超时即失败）——验证 start+accept 在锁内、Wait 在锁外。
 func TestUpdateWithStart_DeadlockRegression(t *testing.T) {
+	t.Parallel()
 	const n = 20
 	envs := make([]*updateWithStartTestEnv, n)
 	for i := range n {
@@ -508,6 +518,7 @@ func TestUpdateWithStart_DeadlockRegression(t *testing.T) {
 }
 
 func TestUpdateWithStart_StartAndAcceptRollBackAtomically(t *testing.T) {
+	t.Parallel()
 	env := newUpdateWithStartTestEnv(t, "wf-uws-atomic")
 	ctx := context.Background()
 

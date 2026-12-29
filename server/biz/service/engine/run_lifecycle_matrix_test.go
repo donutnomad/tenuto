@@ -61,6 +61,7 @@ func waitForNewCurrentRun(t *testing.T, mgr execution.ExecutionManager, namespac
 
 // Happy Path: running 时同 WorkflowID 再启动冲突；终态后复用成功并切换 current。
 func TestWorkflowIDConflictThenTerminalReuse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -110,6 +111,7 @@ func TestWorkflowIDConflictThenTerminalReuse(t *testing.T) {
 
 // Happy Path: RunTimeout 失败后按 retry policy 新建 Run，并保留 lineage 与 execution deadline。
 func TestRunTimeoutRetryCreatesRunWithInheritedLineage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -188,6 +190,7 @@ func TestRunTimeoutRetryCreatesRunWithInheritedLineage(t *testing.T) {
 
 // Happy Path: Continue-As-New 新建 Run 采用 active latest，保留 original 与 execution deadline。
 func TestContinueAsNewUsesActiveLatestAndInheritsLineage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -251,6 +254,7 @@ func TestContinueAsNewUsesActiveLatestAndInheritsLineage(t *testing.T) {
 
 // Continue-As-New 的选版与策略无关：新建 Run 引用 active latest，original/execution deadline 继承。
 func TestContinueAsNewVersionSelectionMatrix(t *testing.T) {
+	t.Parallel()
 	for _, policy := range []string{execution.RunPolicyPinned, execution.RunPolicyAutoUpgrade} {
 		t.Run(policy, func(t *testing.T) {
 			ctx := context.Background()
@@ -314,6 +318,7 @@ func TestContinueAsNewVersionSelectionMatrix(t *testing.T) {
 // 重试耗尽时终态 WorkflowFailed 的 RetryState 说明不再重试的原因（MaximumAttemptsReached），
 // TimeoutType 记录触发失败的 Run 超时。假时钟推进到 Run 超时时刻。
 func TestRunTimeoutFinalFailureRetryState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())

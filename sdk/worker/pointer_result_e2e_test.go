@@ -51,6 +51,7 @@ func Flow(ctx workflow.Context, in Input) (*Output, error) {
 
 // 结果类型是 *Output 的 Workflow 与 Update handler：值、nil 与错误经 Worker、Server 到达 Client。
 func TestPointerResult(t *testing.T) {
+	t.Parallel()
 	type output struct {
 		Result string `json:"result"`
 	}

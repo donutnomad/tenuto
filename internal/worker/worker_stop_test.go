@@ -145,6 +145,7 @@ func startActivityWorker(t *testing.T, graceful time.Duration, fn protocol.Activ
 }
 
 func TestStopWithNothingRunningReturnsPromptly(t *testing.T) {
+	t.Parallel()
 	queue := newStopTestQueue()
 	w := worker.NewActivityWorkerWithQueue(queue, &stopTestRuntime{}, activity.NewRegistry(), worker.WorkerOptions{})
 	w.Start(context.Background())
@@ -156,12 +157,14 @@ func TestStopWithNothingRunningReturnsPromptly(t *testing.T) {
 }
 
 func TestStopBeforeStartReturns(t *testing.T) {
+	t.Parallel()
 	w := worker.NewActivityWorkerWithQueue(newStopTestQueue(), &stopTestRuntime{}, activity.NewRegistry(), worker.WorkerOptions{})
 	w.Stop()
 	w.Stop()
 }
 
 func TestStopLetsInFlightActivityFinishWithinGracePeriod(t *testing.T) {
+	t.Parallel()
 	w, queue, runtime := startActivityWorker(t, 5*time.Second, func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		<-activity.GetWorkerStopChannel(ctx)
 		if ctx.Err() != nil {
@@ -179,6 +182,7 @@ func TestStopLetsInFlightActivityFinishWithinGracePeriod(t *testing.T) {
 }
 
 func TestStopReleasesActivityThatReturnsErrWorkerStopping(t *testing.T) {
+	t.Parallel()
 	w, _, runtime := startActivityWorker(t, 5*time.Second, func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		<-activity.GetWorkerStopChannel(ctx)
 		return nil, activity.ErrWorkerStopping
@@ -190,6 +194,7 @@ func TestStopReleasesActivityThatReturnsErrWorkerStopping(t *testing.T) {
 }
 
 func TestStopTimeoutCancelsActivityAndReleasesIt(t *testing.T) {
+	t.Parallel()
 	w, _, runtime := startActivityWorker(t, 20*time.Millisecond, func(ctx context.Context, _ map[string]any) (map[string]any, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -202,6 +207,7 @@ func TestStopTimeoutCancelsActivityAndReleasesIt(t *testing.T) {
 
 // ErrWorkerStopping 只在 Worker 停止时表示交还；平常返回它仍是失败。
 func TestErrWorkerStoppingOutsideStopIsAFailure(t *testing.T) {
+	t.Parallel()
 	w, _, runtime := startActivityWorker(t, 5*time.Second, func(context.Context, map[string]any) (map[string]any, error) {
 		return nil, activity.ErrWorkerStopping
 	})
@@ -222,6 +228,7 @@ func TestErrWorkerStoppingOutsideStopIsAFailure(t *testing.T) {
 }
 
 func TestConcurrentStopWaitsForDrain(t *testing.T) {
+	t.Parallel()
 	finish := make(chan struct{})
 	finished := make(chan struct{})
 	w, _, runtime := startActivityWorker(t, 5*time.Second, func(context.Context, map[string]any) (map[string]any, error) {
@@ -329,6 +336,7 @@ func startWorkflowWorker(t *testing.T, graceful time.Duration) (*worker.Worker, 
 }
 
 func TestStopLetsInFlightWorkflowTaskFinish(t *testing.T) {
+	t.Parallel()
 	w, api := startWorkflowWorker(t, 5*time.Second)
 	stopped := make(chan struct{})
 	go func() {
@@ -348,6 +356,7 @@ func TestStopLetsInFlightWorkflowTaskFinish(t *testing.T) {
 }
 
 func TestStopTimeoutAbandonsWorkflowTaskWithoutReporting(t *testing.T) {
+	t.Parallel()
 	w, api := startWorkflowWorker(t, 20*time.Millisecond)
 	w.Stop()
 	if acks, nacks := api.counts(); acks != 1 || nacks != 0 || api.timedOut != 0 || api.finished != 0 {
@@ -368,6 +377,7 @@ func (a lateWorkflowPoll) PollWorkflowTask(ctx context.Context) (protocol.TaskLe
 }
 
 func TestStopProcessesWorkflowTaskPolledAfterStopBegan(t *testing.T) {
+	t.Parallel()
 	api := lateWorkflowPoll{
 		stopTestWorkflowAPI: &stopTestWorkflowAPI{stopTestQueue: newStopTestQueue(), reading: make(chan struct{}), release: make(chan struct{})},
 		polling:             make(chan struct{}),

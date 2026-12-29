@@ -98,6 +98,7 @@ func receiveWithin[T any](t *testing.T, ch <-chan T, what string) T {
 
 // 没有等待者时不排定读取：时钟推进多久都不读库。
 func TestRunWatchIdleReadsNothing(t *testing.T) {
+	t.Parallel()
 	w, states, clk := newTestRunWatch()
 	clk.Advance(time.Minute)
 	if n := states.readCount(); n != 0 || clk.Pending() != 0 {
@@ -120,6 +121,7 @@ func TestRunWatchIdleReadsNothing(t *testing.T) {
 
 // 同一轮读取覆盖全部被等待的 Run，一个 Run 的多个等待者只读一次；没有变化的 Run 不唤醒。
 func TestRunWatchBatchesRunsAndWakesOnlyChangedRuns(t *testing.T) {
+	t.Parallel()
 	w, states, clk := newTestRunWatch()
 	states.set("run-a", 5)
 	states.set("run-b", 7)
@@ -151,6 +153,7 @@ func TestRunWatchBatchesRunsAndWakesOnlyChangedRuns(t *testing.T) {
 
 // 调用方读到的值已落后于已观察到的变化时立即返回；Notify 不经读库唤醒；Run 被删除时唤醒。
 func TestRunWatchStaleSeenNotifyAndDeletedRun(t *testing.T) {
+	t.Parallel()
 	w, states, clk := newTestRunWatch()
 	states.set("run-1", 3)
 	holder := startWait(t, w, "run-1", 3, 1)
@@ -185,6 +188,7 @@ func TestRunWatchStaleSeenNotifyAndDeletedRun(t *testing.T) {
 
 // timeout 与 ctx 结束时返回 false 并释放等待者。
 func TestRunWatchTimeoutAndCancel(t *testing.T) {
+	t.Parallel()
 	w, states, clk := newTestRunWatch()
 	states.set("run-1", 1)
 	timedOut := make(chan bool, 1)
@@ -257,6 +261,7 @@ func completePendingUpdate(t *testing.T, server *Server, runID string, output ma
 
 // 副本 A 上等待 Update 结果，副本 B 完成它：A 在一个读取间隔内拿到结果，不等 20s 软超时。
 func TestUpdateWaiterWokenByCompletionOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	env := newTwoReplicaEnv(t, "run-cross-replica-update")
 	type updateReturn struct {
 		result protocol.WorkflowUpdateResult
@@ -287,6 +292,7 @@ func TestUpdateWaiterWokenByCompletionOnAnotherReplica(t *testing.T) {
 
 // 副本 A 上等待 Update 结果，副本 B 终止 Run：A 在一个读取间隔内从 History 读到 Update 的失败终态。
 func TestUpdateWaiterWokenByRunCloseOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	env := newTwoReplicaEnv(t, "run-cross-replica-update-close")
 	returned := make(chan protocol.WorkflowUpdateResult, 1)
 	go func() {
@@ -312,6 +318,7 @@ func TestUpdateWaiterWokenByRunCloseOnAnotherReplica(t *testing.T) {
 // WaitRunClosed：Run 由另一个副本结束时一个读取间隔内返回，由本副本结束时不推进时钟即返回；
 // 期限到期时返回 ctx 的错误并释放等待者。
 func TestWaitRunClosedAcrossReplicas(t *testing.T) {
+	t.Parallel()
 	env := newTwoReplicaEnv(t, "run-wait-closed")
 	type closedReturn struct {
 		run     *execution.Run

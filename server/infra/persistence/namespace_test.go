@@ -12,6 +12,7 @@ import (
 )
 
 func TestWorkflowConfigLatestIsScopedByNamespace(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	wfA := &program.WorkflowConfig{
 		Type:    "tenant-flow",
@@ -64,6 +65,7 @@ func TestWorkflowConfigLatestIsScopedByNamespace(t *testing.T) {
 }
 
 func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Now()
 	_, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace("tenant-a", protocol.ActivityWorkerVersion{
@@ -103,6 +105,7 @@ func TestActivityWorkerVersionsAreScopedByNamespace(t *testing.T) {
 
 // Happy Path：CountRuns 用一条 GROUP BY 返回每个 (namespace, status) 的 Run 数量。
 func TestCountRunsGroupsByNamespaceAndStatus(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	runs := []*execution.Run{
 		{ID: "count-a-1", Namespace: "tenant-a", WorkflowID: "wf-1", WorkflowConfigVersion: "v1", Status: history.StatusRunning, CreatedAt: time.Now()},

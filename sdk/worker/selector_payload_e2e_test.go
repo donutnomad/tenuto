@@ -62,6 +62,7 @@ func Order(ctx workflow.Context, in Input) (Result, error) {
 `
 
 func TestSelectorSignalFieldRenamePausesAutoUpgradeRun(t *testing.T) {
+	t.Parallel()
 	v1 := generateSelectorWorkflow(t, "selector", "selector", "order_id")
 	v2 := generateSelectorWorkflow(t, "camel/selector2", "selector2", "orderId")
 	v1Version, err := program.WorkflowConfigVersion(v1)

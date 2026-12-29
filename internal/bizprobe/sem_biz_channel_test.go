@@ -6,6 +6,7 @@ import (
 
 // Channel 的 Receive 与 Go 相同按目标类型接收：string、bool、int 与结构体；目标是接口类型时生成期报错。
 func TestBizChannelReceiveTyped(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, want string }{
 		{"ChanString", `{"Flag":false,"Text":"hello"}`},
 		{"ChanSelectString", `{"Flag":false,"Text":"timeout"}`},

@@ -44,6 +44,7 @@ func childFailedEvents(failure protocol.Failure) []history.Event {
 
 // typed 子失败：父侧走 typed 分支，终态 cause 保留子流程的 type/message/details。
 func TestChildFailureKeepsStructuredPayload(t *testing.T) {
+	t.Parallel()
 	failure := protocol.Failure{
 		Message: "child declined", Type: "ChildDeclined", NonRetryable: true,
 		Details: protocol.Payloads{{
@@ -70,6 +71,7 @@ func TestChildFailureKeepsStructuredPayload(t *testing.T) {
 
 // 空 message 的 typed 子失败仍然是失败：不得因为 message 为空被判成成功。
 func TestChildFailureTypedEmptyMessageStaysFailure(t *testing.T) {
+	t.Parallel()
 	failure := protocol.Failure{Message: "", Type: "ChildDeclined"}
 	cmds, err := probeExecFix(t, childFailedBranchSrc, childFailedEvents(failure))
 	if err != nil {
@@ -86,6 +88,7 @@ func TestChildFailureTypedEmptyMessageStaysFailure(t *testing.T) {
 
 // live/replay 用同一份带结构化子失败的历史连跑两次，命令必须逐字段一致。
 func TestChildFailureReplayDeterministic(t *testing.T) {
+	t.Parallel()
 	failure := protocol.Failure{
 		Message: "child declined", Type: "ChildDeclined",
 		Details: protocol.Payloads{{Encoding: protocol.PayloadEncodingJSONPlainV1, Data: []byte(`1`)}},

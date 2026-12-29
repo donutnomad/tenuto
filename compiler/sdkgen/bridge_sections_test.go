@@ -12,6 +12,7 @@ import (
 // 桥文件里每组声明前有一行分隔，标题写明这组桥的名字与真正的实现；分隔行后空一行，不成为声明的文档注释。
 // 桥的组先写签名断言。
 func TestBridgeSections(t *testing.T) {
+	t.Parallel()
 	in, out := ast.NewIdent("In"), ast.NewIdent("Out")
 	activity := func(name, marker string) Contract {
 		return Contract{Type: "svc." + name, CallName: "Call" + name, BindName: "Func" + name, MarkerName: marker, Input: "In", Output: "Out", InputExpr: in, OutputExpr: out}

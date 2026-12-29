@@ -22,6 +22,7 @@ import (
 //
 //	TENUTO_TEST_MYSQL=1 GOWORK=off go test ./server/integration -run TestFullReconcileCostIsPerPage -count=1 -v
 func TestFullReconcileCostIsPerPage(t *testing.T) {
+	t.Parallel()
 	mysqltest.Require(t)
 	const (
 		idleRuns = 450 // 3 页（每页 200）

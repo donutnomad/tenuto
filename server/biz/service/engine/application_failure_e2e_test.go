@@ -93,6 +93,7 @@ func terminalFailureOf(t *testing.T, srv *Server, runID string) *protocol.Failur
 // Activity handler 通过 FailActivityTask 上报结构化失败：中间 attempt 事件、终态事件与
 // Run 终态派生失败三处 Type 一致。
 func TestAppFailureE2EStructured(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	srv := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -175,6 +176,7 @@ func TestAppFailureE2EStructured(t *testing.T) {
 
 // 旧入口 HandleActivityFailed（message-only）也落到 TerminalFailure，Type 保持空。
 func TestAppFailureE2ELegacy(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
 	srv := assembleServer(mgr, newTestTaskQueue(), activityTasks)
@@ -219,6 +221,7 @@ func TestAppFailureE2ELegacy(t *testing.T) {
 
 // Workflow 终态失败：CmdFailWorkflow 携带结构化 Failure 时 TerminalFailure 字段完整。
 func TestAppFailureE2ECmdFailWorkflow(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
 	t.Cleanup(srv.Stop)

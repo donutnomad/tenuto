@@ -17,6 +17,7 @@ import (
 // 导致 time.AfterFunc 延迟触发时 enqueueRetryActivity → dispatchActivityTask → actQueue.Enqueue 因 ctx.Done() 返回错误，
 // 错误被 _, _ = 丢弃，attempt 2 永不入队。
 func TestActivityRetryFails_WithCancelledContext(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	wfQueue := newTestTaskQueue()
 
@@ -111,6 +112,7 @@ func TestActivityRetryFails_WithCancelledContext(t *testing.T) {
 
 // 对照测试：使用有效的 context.Background()，验证重试正常工作
 func TestActivityRetrySucceeds_WithValidContext(t *testing.T) {
+	t.Parallel()
 	mgr := memory.NewExecutionManager()
 	wfQueue := newTestTaskQueue()
 	actQueue := memory.NewActivityQueueRouter(16)

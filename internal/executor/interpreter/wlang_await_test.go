@@ -116,6 +116,7 @@ func hasCompleteWorkflow(commands []history.Command) bool {
 
 // Happy Path: cond 立即满足（内联 ready=true）→ Await 返回 → workflow 跑完 → 产 CmdCompleteWorkflow。
 func TestAwait_ConditionTrue_Continues(t *testing.T) {
+	t.Parallel()
 	nodes := awaitInlineProgram(true)
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 
@@ -136,6 +137,7 @@ func TestAwait_ConditionTrue_Continues(t *testing.T) {
 // cond=false → host 设 e.blocked=true 并 park，主协程没有返回 → 不产 CmdCompleteWorkflow。
 // 若删掉 host 里的 e.blocked=true，此断言必红（守护 P0 漏洞不复现）。
 func TestAwait_BlockedPreventsFalseCompletion(t *testing.T) {
+	t.Parallel()
 	nodes := awaitInlineProgram(false)
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 
@@ -156,6 +158,7 @@ func TestAwait_BlockedPreventsFalseCompletion(t *testing.T) {
 // 第二轮历史 signal 值 ready=true → Await cond=true → workflow 完成。
 // 验证「设 blocked → Goexit → 下轮重放 → cond 满足 → 继续」的等待原语闭环。
 func TestAwait_ConditionFalse_Goexit_ThenReplayPasses(t *testing.T) {
+	t.Parallel()
 	nodes := awaitReadyProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 
@@ -194,6 +197,7 @@ func TestAwait_ConditionFalse_Goexit_ThenReplayPasses(t *testing.T) {
 
 // 确定性重放：同一历史多次重放，命令集合稳定（cond 求值 + blocked 判定确定）。
 func TestAwait_ReplayDeterminism(t *testing.T) {
+	t.Parallel()
 	nodes := awaitReadyProgram()
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	sigFalse := history.Event{ID: 2, Timestamp: time.Now(), WorkflowSignaled: &history.WorkflowSignaledEvent{

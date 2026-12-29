@@ -34,6 +34,7 @@ func startWorkflowTaskForTest(t *testing.T, mgr execution.ExecutionManager, runI
 
 // Error Case: signal 落在「WFT 已 started、尚未完成」的窗口内，完成不提交，Run 得到一个新的 open WFT。
 func TestWorkflowTaskCompletion_FactAfterStartedSupersedesTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-superseded-task", Program: programtest.Noop()})
@@ -92,6 +93,7 @@ func TestWorkflowTaskCompletion_FactAfterStartedSupersedesTask(t *testing.T) {
 
 // Happy Path: started 之后没有新事实，完成照常提交。
 func TestWorkflowTaskCompletion_NoFactAfterStartedCommits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-not-superseded-task", Program: programtest.Noop()})
@@ -113,6 +115,7 @@ func TestWorkflowTaskCompletion_NoFactAfterStartedCommits(t *testing.T) {
 // Error Case: Update 在「WFT 已 started、尚未完成」的窗口内被接收。Worker 这次决策没看到它，
 // 完成不提交；重做的 WFT 看得到 UpdateAccepted，Handler 才有机会运行。
 func TestWorkflowTaskCompletion_UpdateAcceptedAfterStartedSupersedesTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-superseded-by-update", Program: programtest.Noop()})
@@ -150,6 +153,7 @@ func TestWorkflowTaskCompletion_UpdateAcceptedAfterStartedSupersedesTask(t *test
 // Happy Path: 非终态命令照常提交。WFT 进行期间到达的 Signal 重放归入下一批；提交之后 Run 立即得到下一个 WFT 来处理它。
 // Signal 在命令事件之后 flush，WorkflowTaskStarted 与 WorkflowTaskCompleted 相邻，Signal 的应答事件 ID 为 0。
 func TestWorkflowTaskCompletion_FactAfterStartedLeavesNonTerminalCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-unseen-fact", Program: programtest.Noop()})
@@ -209,6 +213,7 @@ func TestWorkflowTaskCompletion_FactAfterStartedLeavesNonTerminalCommit(t *testi
 // 审查 A3 第 4 条：Signal 的到达间隔短于 WFT 往返时，每次完成仍然提交，Run 持续前进，History 只多出每轮的
 // Signal 与 WFT 事件。
 func TestWorkflowTaskCompletion_SteadySignalsDoNotStarveWorkflowTasks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-steady-signals", Program: programtest.Noop()})
@@ -250,6 +255,7 @@ func TestWorkflowTaskCompletion_SteadySignalsDoNotStarveWorkflowTasks(t *testing
 // Edge Case: 为没看到的事实调度下一个 WFT 与完成在同一事务提交：调度的写入失败时完成整体回滚，WFT 仍 open、
 // 仍 started，Worker 收到错误后重试完成；不会留下「完成已提交、下一个 WFT 没有调度」的状态。
 func TestWorkflowTaskCompletion_ScheduleFailureRollsBackCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-unseen-schedule-fail", Program: programtest.Noop()})
@@ -283,6 +289,7 @@ func TestWorkflowTaskCompletion_ScheduleFailureRollsBackCompletion(t *testing.T)
 
 // Error Case: open 的 WFT 没有 WorkflowTaskStarted 时，Worker 看到的边界无法确定：完成报错，不按猜测的边界提交。
 func TestWorkflowTaskCompletion_OpenTaskWithoutStartedIsRejected(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newServerForTest(t)
 	runID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "wf-no-started", Program: programtest.Noop()})

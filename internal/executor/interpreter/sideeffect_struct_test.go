@@ -62,6 +62,7 @@ func sideEffectStructOutput(t *testing.T, commands []history.Command) map[string
 }
 
 func TestSideEffectStructValueSurvivesPersistenceAndReplay(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(sideEffectStructSrc), "sdk-se-struct", "W", "se_struct.go")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	want := map[string]any{"region": "sg", "amount": float64(4200), "mutable_region": "eu", "mutable_amount": float64(77)}
@@ -145,6 +146,7 @@ func W(ctx workflow.Context, input map[string]any) (Quote, error) {
 // Edge Case: MutableSideEffect 的 equals 拿到的旧值是从 marker 解回的同类型 struct，
 // 值未变化时第二次调用复用旧 marker，不产新命令。
 func TestMutableSideEffectStructEqualsSeesPersistedValue(t *testing.T) {
+	t.Parallel()
 	nodes := compileWLangSource(t, []byte(mutableSideEffectStructEqualsSrc), "sdk-mse-struct", "W", "mse_struct.go")
 	started := history.NewWorkflowStartedEvent(nil, "", "", "", "", 0)
 	commands, err := NewWorkflowExecutor(nodes, []history.Event{started}).Execute()

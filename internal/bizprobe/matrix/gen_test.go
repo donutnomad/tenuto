@@ -317,6 +317,7 @@ type MHolder struct {
 
 // TestMatrixSourceUpToDate：提交的 matrix/matrix.go 与生成规则一致。
 func TestMatrixSourceUpToDate(t *testing.T) {
+	t.Parallel()
 	want := renderMatrixSource()
 	if *updateSource {
 		if err := os.WriteFile(matrixFile, want, 0o644); err != nil {

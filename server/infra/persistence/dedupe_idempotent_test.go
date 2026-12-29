@@ -39,6 +39,7 @@ func countEventsByDedupeKey(t *testing.T, store *Store, branchID, dedupeKey stri
 // schema 唯一索引的静态保证升级为回归测试。goroutine 在 MySQL 连接池上物理并行，
 // 在 execution state 行锁上排队。
 func TestGormAppendIdempotent_ConcurrentSameDedupeKey_ReturnsSingleEvent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	const runID = "run-idem-concurrent"
 	createTestRun(t, store, runID)
@@ -113,6 +114,7 @@ func TestGormAppendIdempotent_ConcurrentSameDedupeKey_ReturnsSingleEvent(t *test
 // 第一次 inserted=true 落库；第二次命中 OnConflict(DoNothing)，inserted=false 且必须返回
 // 第一次那条的既有非零 NodeID——直接钉住"冲突回查 existing.NodeID"这条返回路径。
 func TestGormAppendIdempotent_SecondSameDedupeKey_ReturnsExistingNodeID(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	const runID = "run-idem-sequential"
 	createTestRun(t, store, runID)
@@ -173,6 +175,7 @@ func TestGormAppendIdempotent_SecondSameDedupeKey_ReturnsExistingNodeID(t *testi
 // TestGormGetEventIDByDedupeKey 按去重键读回 Signal 事件 ID（SignalWithStart 重发据此认出已生效的请求）；
 // 不在这个 branch 上的键返回 found=false。
 func TestGormGetEventIDByDedupeKey(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	const runID = "run-dedupe-lookup"
 	createTestRun(t, store, runID)

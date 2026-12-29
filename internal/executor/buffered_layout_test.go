@@ -13,6 +13,7 @@ import (
 //     WorkflowTaskCompleted 相邻；
 //   - 混合布局：升级时正在进行的 WFT，升级前到达的 Signal 在旧位置，升级后到达的在 flush 位置。
 func TestBatchesAcrossBufferedEventLayouts(t *testing.T) {
+	t.Parallel()
 	numbered := func(events ...history.Event) []history.Event {
 		for i := range events {
 			events[i].ID = int64(i + 1)

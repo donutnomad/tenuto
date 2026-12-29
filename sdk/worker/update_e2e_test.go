@@ -41,6 +41,7 @@ func Counter(ctx workflow.Context, input map[string]any) (map[string]any, error)
 
 // UpdateWithStart 的 Update 在首个 Workflow Task 之前到达：主流程等在途 handler 归零才返回，调用方拿到结果。
 func TestUpdateWithStartIsHandledBeforeWorkflowReturns(t *testing.T) {
+	t.Parallel()
 	ctx, c := startE2E(t)
 	startE2EWorker(t, ctx, c, worker.Options{Workflows: []registration.Definition{e2eDefinition(t, "counter", "Counter", firstTaskUpdateSrc)}, Identity: "w", BuildID: "v1"})
 	start := c.NewWithStartWorkflowOperation(client.StartWorkflowOptions{ID: "counter", WorkflowIDConflictPolicy: client.WorkflowIDConflictPolicyUseExisting}, "counter", map[string]any{})
@@ -68,6 +69,7 @@ func TestUpdateWithStartIsHandledBeforeWorkflowReturns(t *testing.T) {
 // 首个 Workflow Task 用 UpdatesFirst 记录 Update 先运行。Reset 到任一 Workflow Task，新 Run 都得到同样的结果：重置点之前没有
 // 这条记录时重新决定，有记录时照它重放。
 func TestResetRunWhoseUpdateRanFirst(t *testing.T) {
+	t.Parallel()
 	ctx, c := startE2E(t)
 	startE2EWorker(t, ctx, c, worker.Options{Workflows: []registration.Definition{e2eDefinition(t, "counter", "Counter", firstTaskUpdateSrc)}, Identity: "w", BuildID: "v1"})
 	start := c.NewWithStartWorkflowOperation(client.StartWorkflowOptions{ID: "counter", WorkflowIDConflictPolicy: client.WorkflowIDConflictPolicyUseExisting}, "counter", map[string]any{})
@@ -171,6 +173,7 @@ func Parent(ctx workflow.Context, input map[string]any) (map[string]any, error) 
 
 // Server 接受的最长 UpdateID：handler 里的 Activity、Timer、SideEffect、子 Workflow 与外部 Update 都被 Server 接受。
 func TestHandlerOfLongUpdateIDCanScheduleEverything(t *testing.T) {
+	t.Parallel()
 	ctx, c := startE2E(t)
 	registry := activity.NewRegistry()
 	if err := activity.RegisterActivityOnQueue(registry, "orders", "orders.Charge", charge); err != nil {

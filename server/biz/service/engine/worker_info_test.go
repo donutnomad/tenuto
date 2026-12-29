@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkerInfoHeadersRoundTripWorkflowCapabilities(t *testing.T) {
+	t.Parallel()
 	request := httptest.NewRequest("POST", "/runtime/workflow-task/poll", nil)
 	want := protocol.WorkerInfo{
 		Identity:             "worker-1",

@@ -64,6 +64,7 @@ func W(ctx workflow.Context, s State) (State, error) {
 // Run 进入正在关闭状态：重做的 Workflow Task started 期间新的 Signal 与 Update 以 ErrWorkflowClosing 拒绝，
 // 重做的 continue-as-new 一定能提交。接续链持续推进，每代 History 都很短，没有 Run 卡在 running。
 func TestContinueAsNewCommitsUnderSignalAndUpdateStorm(t *testing.T) {
+	t.Parallel()
 	h := newGoWorkerHarness(t, 2)
 	h.register("can-storm", signalStormEntitySrc)
 	const wfID = "can-storm-1"
@@ -191,6 +192,7 @@ func W(ctx workflow.Context, s State) (State, error) {
 
 // 只有 Signal 的风暴：接续链持续推进，任何一代都不会因反复作废而越来越长。
 func TestContinueAsNewCommitsUnderSignalStorm(t *testing.T) {
+	t.Parallel()
 	h := newGoWorkerHarness(t, 2)
 	h.register("can-signal-storm", signalStormCounterSrc)
 	const wfID = "can-signal-storm-1"

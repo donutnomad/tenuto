@@ -10,6 +10,7 @@ import (
 
 // Activity 因超时失败时，Workflow 用 workflow.TimeoutTypeOf 读出超时种类；其他失败返回空串。
 func TestWorkflowReadsActivityTimeoutType(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import (
 	"time"

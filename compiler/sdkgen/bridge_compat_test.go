@@ -58,6 +58,7 @@ func vetPackage(dir string) (string, error) {
 // v1.0.0 写法的 Workflow，输入输出类型来自目录名与包名不同的包（go-dto/ 里的 package dto）：
 // 生成的子 Workflow 桥按真实包名导入它，包仍能编译。
 func TestBridgeImportsPackageWhoseNameDiffersFromDir(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"go-dto/dto.go": `package dto
 
@@ -94,6 +95,7 @@ func WfDto(ctx workflow.Context, in dto.In) (dto.Out, error) {
 
 // 包里已有与桥同名的函数（v1.2 之前的 helper）：不生成这个桥、给出警告，包仍能编译。
 func TestChildBridgeSkippedWhenNameAlreadyDeclared(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"coll/workflow.go": `package coll
 
@@ -143,6 +145,7 @@ func ExecutePayChild(ctx workflow.Context, in In) (Out, error) {
 
 // 子 Workflow 包的目录名与包名不同，调用方不写别名导入：桥调用照常改写成 ExecuteChildWorkflow。
 func TestChildBridgeCallerImportsPackageWhoseNameDiffersFromDir(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"go-transfer/workflow.go": `package transfer
 
@@ -203,6 +206,7 @@ func Caller(ctx workflow.Context, in In) (Out, error) {
 
 // 子 Workflow 的输入输出类型在没有契约的 dto 包里，调用方导入 dto 与子 Workflow 包并调用桥。
 func TestChildBridgeTypesFromPlainDtoPackage(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"dto/dto.go": `package dto
 
@@ -261,6 +265,7 @@ func Caller(ctx workflow.Context, in dto.In) (dto.Out, error) {
 
 // 包里有 @Activity，Workflow 的输入来自用户自己名为 activity 的包：桥文件给 SDK 的 activity 换一个导入名。
 func TestBridgeAliasesSDKImportOnNameClash(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"activity/types.go": `package activity
 
@@ -314,6 +319,7 @@ func Clash(ctx workflow.Context, in activity.Req) (Out, error) {
 
 // map 签名的子 Workflow 桥：调用方改写、执行、子 Workflow 失败时父 Workflow 失败。
 func TestChildBridgeMapSignature(t *testing.T) {
+	t.Parallel()
 	dir, _ := setupBridgeFixture(t, map[string]string{
 		"mp/workflow.go": `package mp
 
@@ -373,6 +379,7 @@ func Caller(ctx workflow.Context, in map[string]any) (map[string]any, error) {
 
 // 子 Workflow 的输出类型来自调用方没有导入的包：报错写出类型的原文与包路径。
 func TestChildBridgeTypeFromUnimportedPackageError(t *testing.T) {
+	t.Parallel()
 	dir, importBase := setupBridgeFixture(t, map[string]string{
 		"go-dto/dto.go": `package dto
 

@@ -13,6 +13,7 @@ import (
 
 // mapError 的映射表：每个状态码与调用种类对应一个错误；Server 发出的应答体原样进 Message。
 func TestErrorMappingTable(t *testing.T) {
+	t.Parallel()
 	const rejection = `{"message":"card has expired","type":"CardExpired","nonRetryable":true,"details":[{"encoding":"json/plain-v1","data":"InJlYXNvbiI="}]}`
 	cases := []struct {
 		name    string
@@ -82,6 +83,7 @@ func TestErrorMappingTable(t *testing.T) {
 }
 
 func TestDialValidatesHostPort(t *testing.T) {
+	t.Parallel()
 	for hostPort, wantErr := range map[string]bool{
 		"":                      true,
 		"ftp://example.com":     true,

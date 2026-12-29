@@ -8,6 +8,7 @@ import (
 
 // Program 引用 SDK 的常量与变量（只给源码生成时常量不折叠，workflow.ErrCanceled 总是符号）时 Trace 照常回放。
 func TestDebugReplayAcceptsSDKSymbols(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	opts := workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}

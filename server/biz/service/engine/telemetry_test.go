@@ -26,6 +26,7 @@ import (
 )
 
 func TestWorkerTelemetryPreservesParentAndEmitsAllSignals(t *testing.T) {
+	t.Parallel()
 	traceExporter := tracetest.NewInMemoryExporter()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(traceExporter))
 	metricReader := sdkmetric.NewManualReader()
@@ -103,6 +104,7 @@ func TestWorkerTelemetryPreservesParentAndEmitsAllSignals(t *testing.T) {
 }
 
 func TestTraceContextSurvivesHistoryAndStaysOutOfTaskToken(t *testing.T) {
+	t.Parallel()
 	carrier := map[string]string{
 		"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
 		"baggage":     "tenant=acme",
@@ -146,6 +148,7 @@ func TestTraceContextSurvivesHistoryAndStaysOutOfTaskToken(t *testing.T) {
 }
 
 func TestDelayedWorkflowTaskPreservesTraceContext(t *testing.T) {
+	t.Parallel()
 	exporter := tracetest.NewInMemoryExporter()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	propagator := propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
@@ -180,6 +183,7 @@ func TestDelayedWorkflowTaskPreservesTraceContext(t *testing.T) {
 }
 
 func TestActivityTimeoutPreservesScheduledTrace(t *testing.T) {
+	t.Parallel()
 	exporter := tracetest.NewInMemoryExporter()
 	tracerProvider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	propagator := propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})

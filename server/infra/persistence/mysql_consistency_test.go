@@ -74,6 +74,7 @@ func lockOrderRace(t *testing.T, store *Store, runID string, txA func(tx executi
 
 // Worker 上报 Activity 完成（execution.CompleteActivity）与取消这个 Activity 的 Workflow Task 提交并发。
 func TestActivityCompletionAndCancelCommandLockInSameOrder(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runID = "run-lock-order-activity"
 	startTestRunWithHistory(t, store, runID, "wf-lock-order-activity")
@@ -109,6 +110,7 @@ func TestActivityCompletionAndCancelCommandLockInSameOrder(t *testing.T) {
 
 // 用户 timer 触发（execution.FireTimer）与终止 Run（关闭未触发的 timer）并发。
 func TestTimerFireAndRunCloseLockInSameOrder(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runID = "run-lock-order-timer"
 	startTestRunWithHistory(t, store, runID, "wf-lock-order-timer")
@@ -137,6 +139,7 @@ func TestTimerFireAndRunCloseLockInSameOrder(t *testing.T) {
 // 已结束的 Run 不清 sticky 会话（惰性失效）：它们不能占住到期索引 sticky 回落段的名额。终态清空 open WFT 的调度时间，
 // 这一段的索引范围只经过仍有待领取 WFT 的 Run。这一段按调度时间升序取前 limit 行，已结束的 Run 调度得更早。
 func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const limit = 3
 	// 先调度一个早于期限的 WFT，再在一个事务里把会话绑定给 Worker：它的 sticky 期限已过、仍未被领取。
@@ -204,6 +207,7 @@ func TestClosedRunsLeaveStickyFallbackScan(t *testing.T) {
 // ListRecoveryRunIDs 的两条 Activity 查询从 idx_activity_states_status 读出这些行再逐行关联 tenuto_runs 过滤，
 // 每 30 秒一轮，代价随「结束时还有未完成 Activity 的 Run」的历史累计数线性增长（保留期关闭时永不回落）。
 func TestClosedRunClosesOpenActivityStates(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runs = 50
 	now := time.Now()
@@ -266,6 +270,7 @@ func TestClosedRunClosesOpenActivityStates(t *testing.T) {
 // execution.TimeoutActivity 在锁下按持久化截止时间复核，判定「尚未到期」并原样返回，这个进程内 timer 已消耗、不再重挂，
 // 超时改由周期补偿在 grace（30s）之后接管。触发到复核之间有 3 次查询的延迟，库在本机或同机房低延迟网络时落进这个窗口。
 func TestActivityTimeoutSurvivesSubMillisecondRounding(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	const runID = "run-rounding"
 	startTestRunWithHistory(t, store, runID, "wf-rounding")
@@ -310,6 +315,7 @@ func TestActivityTimeoutSurvivesSubMillisecondRounding(t *testing.T) {
 // 时间带亚毫秒部分。截断与整行插入共用 ActivityStatePO.ToPO，patch 写入的也是截断后的值：按读回的 state
 // 重算的截止时间不晚于进程内 timer，StartToClose 与 Heartbeat 超时都在进程内 timer 到期的时刻生效。
 func TestActivityPatchWritesTruncateSubMillisecondTimes(t *testing.T) {
+	t.Parallel()
 	store := requireMySQL(t)
 	base := time.Now().UTC().Truncate(time.Millisecond)
 	for _, tc := range []struct {
@@ -393,6 +399,7 @@ func TestActivityPatchWritesTruncateSubMillisecondTimes(t *testing.T) {
 // DSN 带 clientFoundRows=true 时，MySQL 对 ON DUPLICATE KEY UPDATE col = col 的撞键返回 1：去重命中被当成新写入。
 // ConfigureMySQL 把它固定为 false：DSN 里写成 true 也不生效，去重与 upsert 照常工作。
 func TestClientFoundRowsIsForcedOff(t *testing.T) {
+	t.Parallel()
 	base := requireMySQL(t)
 	var dbName string
 	if err := base.db.Raw("SELECT DATABASE()").Scan(&dbName).Error; err != nil {
@@ -475,6 +482,7 @@ func TestClientFoundRowsIsForcedOff(t *testing.T) {
 
 // 不经过 ConfigureMySQL、带 clientFoundRows=true 打开的句柄（app.WithDatabase 注入）由 New 的探测拒绝。
 func TestNewRejectsClientFoundRowsHandle(t *testing.T) {
+	t.Parallel()
 	base := requireMySQL(t)
 	var dbName string
 	if err := base.db.Raw("SELECT DATABASE()").Scan(&dbName).Error; err != nil {
@@ -508,6 +516,7 @@ func TestNewRejectsClientFoundRowsHandle(t *testing.T) {
 // InnoDB 选中的死锁牺牲者由 inTx 用新事务把整个闭包再执行一次，两个事务都成功。两个事务按相反顺序加锁，
 // 只在第一次执行时互相等待，构造出一次确定的死锁。
 func TestRunInTxRetriesDeadlockVictim(t *testing.T) {
+	t.Parallel()
 	// 这个测试故意以相反顺序加锁来制造死锁。
 	t.Cleanup(execution.AllowLockOrderViolationsForTest())
 	store := requireMySQL(t)

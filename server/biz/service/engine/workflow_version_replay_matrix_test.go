@@ -235,6 +235,7 @@ type contentUpgradeCase struct {
 }
 
 func TestUpgradeMatrix1(t *testing.T) {
+	t.Parallel()
 	abcd := map[string]int{
 		"activities.Step1": 1, "activities.Step2": 1, "activities.Step3": 1, "activities.Step4": 1,
 	}
@@ -434,6 +435,7 @@ func TestUpgradeMatrix1(t *testing.T) {
 
 // 发布发生在 Run 完成之后：完成状态与 current 内容都不再变化。
 func TestUpgradeMatrix2(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	workflowID := "upgrade-after-completed"
@@ -465,6 +467,7 @@ func TestUpgradeMatrix2(t *testing.T) {
 
 // 新 Run 直接走 B：GetVersion 记录 marker 并选新分支，Step3 不再调度。
 func TestUpgradeMatrix3(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server, mgr, activities := newUpgradeReplayServer(t)
 	workflowID := "upgrade-getversion-new-run"

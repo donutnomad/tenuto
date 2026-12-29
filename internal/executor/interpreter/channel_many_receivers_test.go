@@ -11,6 +11,7 @@ import (
 // 同一个 channel 上有多个接收方（Selector、Receive 或两者混合）时，每个发送的值恰好被一个接收方收到：
 // 多个 Selector 依次被交付的值不互相覆盖，没有接收方永远阻塞。live 执行后整段重放结果相同。
 func TestChannelManyReceiversEachValueReceivedOnce(t *testing.T) {
+	t.Parallel()
 	const receivers = 50
 	selectorLane := `		workflow.Go(ctx, func(ctx workflow.Context) {
 			sel := workflow.NewSelector(ctx)
@@ -85,6 +86,7 @@ LANES	}
 // workflow.Channel 可以放进 slice、作为函数参数：NewChannel 返回 SDK 型名 workflow.Channel 的值，append、
 // 按下标取出、range 与形参都按这个型名匹配。
 func TestChannelInSlice(t *testing.T) {
+	t.Parallel()
 	wf := compileManyCoroutines(t, `package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"

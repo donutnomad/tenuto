@@ -11,6 +11,7 @@ import (
 )
 
 func TestWorkflowRuntimeListsRunsWithSearchAttributesAndWaitingPoint(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -61,6 +62,7 @@ func TestWorkflowRuntimeListsRunsWithSearchAttributesAndWaitingPoint(t *testing.
 }
 
 func TestWorkflowRuntimeQueryReturnsFailureReason(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -90,6 +92,7 @@ func TestWorkflowRuntimeQueryReturnsFailureReason(t *testing.T) {
 }
 
 func TestWorkflowRuntimeUpdateOnlyAcceptsAndSchedulesWorkflowTask(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()
@@ -127,6 +130,7 @@ func TestWorkflowRuntimeUpdateOnlyAcceptsAndSchedulesWorkflowTask(t *testing.T) 
 }
 
 func TestWorkflowRuntimeListsRunsAndUpsertsSearchAttributes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -158,6 +162,7 @@ func TestWorkflowRuntimeListsRunsAndUpsertsSearchAttributes(t *testing.T) {
 }
 
 func TestWorkflowRuntimeHistoryPageAndLegacySnapshotParity(t *testing.T) {
+	t.Parallel()
 	// Integration: page endpoint 固定快照，v1 history 通过 iterator 返回同一有序内容。
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

@@ -32,6 +32,7 @@ func driveBatch(server *Server, req batches.StartRequest) (*batch.Operation, err
 }
 
 func TestBatchDriverStoppedBeforeProcessingLeavesOperationPending(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 停止中的驱动不处理 Run；下一任驱动从头处理完
 	server := newTestServer()
 

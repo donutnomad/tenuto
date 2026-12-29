@@ -13,6 +13,7 @@ import (
 )
 
 func TestHTTPHealthAndRuntimeReadiness(t *testing.T) {
+	t.Parallel()
 	var runtimeCalls atomic.Int64
 	runtime := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		runtimeCalls.Add(1)
@@ -40,6 +41,7 @@ func TestHTTPHealthAndRuntimeReadiness(t *testing.T) {
 }
 
 func TestReadinessChecksDependencies(t *testing.T) {
+	t.Parallel()
 	dependencyErr := atomic.Bool{}
 	health := &healthState{
 		checks: []func(context.Context) error{
@@ -60,6 +62,7 @@ func TestReadinessChecksDependencies(t *testing.T) {
 }
 
 func TestHealthEndpointsRequireGET(t *testing.T) {
+	t.Parallel()
 	handler := newHTTPHandler(http.NotFoundHandler(), &healthState{}, nil, nil)
 	assertStatus(t, handler, http.MethodPost, "/health/live", http.StatusMethodNotAllowed)
 	assertStatus(t, handler, http.MethodPost, "/health/ready", http.StatusMethodNotAllowed)
@@ -76,6 +79,7 @@ func assertStatus(t *testing.T, handler http.Handler, method, path string, want 
 
 // 非长轮询请求超过在途上限时立即应答 503 与 Retry-After；长轮询不计入上限。
 func TestLimitInFlightRejectsExcessRequests(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	entered := make(chan struct{}, 4)
 	handler := limitInFlight(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -119,6 +123,7 @@ func TestLimitInFlightRejectsExcessRequests(t *testing.T) {
 
 // Update 在拿锁与写库阶段占用在途名额（长等待之前由 engine.WithLongWaitRelease 归还）。
 func TestLimitInFlightCountsUpdateUntilItWaits(t *testing.T) {
+	t.Parallel()
 	waiting := make(chan struct{})
 	finish := make(chan struct{})
 	handler := limitInFlight(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

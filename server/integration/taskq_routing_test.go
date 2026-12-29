@@ -24,6 +24,7 @@ import (
 
 // Activity 任务不带 build：同一队列上两个 build 的 Worker 都能领取，Run 照常完成。
 func TestRealTaskQActivityWorkersOfAnyBuildServeTheQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{
 		"workflow-tasks":    2,
@@ -107,6 +108,7 @@ func TestRealTaskQActivityWorkersOfAnyBuildServeTheQueue(t *testing.T) {
 }
 
 func TestRealTaskQStickyWorkflowTasksStayWithOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{"workflow-tasks": 2, "activity-tasks": 2})
 	defer h.close()
@@ -153,6 +155,7 @@ func TestRealTaskQStickyWorkflowTasksStayWithOwner(t *testing.T) {
 }
 
 func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := newTaskQHarness(t, map[string]int{"workflow-tasks": 1, "activity-tasks": 1})
 	defer h.close()
@@ -396,6 +399,7 @@ func waitForCacheSnapshot(t *testing.T, cache *executor.ExecutionCache, ready fu
 
 // 发给 Run 目标 Worker 的任务在 Nack 与 frontend 重启之后仍只交给这个 Worker。
 func TestRealTaskQActivityTargetRoutingSurvivesNackAndFrontendRestart(t *testing.T) {
+	t.Parallel()
 	h := newTaskQHarness(t, map[string]int{"activity-payments": 2})
 	defer h.close()
 
@@ -473,6 +477,7 @@ func TestRealTaskQActivityTargetRoutingSurvivesNackAndFrontendRestart(t *testing
 }
 
 func TestRealTaskQActivitySharedPhysicalQueueIsolatesNamespaces(t *testing.T) {
+	t.Parallel()
 	h := newTaskQHarness(t, map[string]int{"activity-payments": 2})
 	defer h.close()
 

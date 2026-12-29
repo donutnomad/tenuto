@@ -91,6 +91,7 @@ func requireSingleDelivery(t *testing.T, s *Server, runID string, delivered hist
 
 // current CAS 输给另一个副本的 StartWorkflow：调用不返回冲突，Signal / Update 落到胜出的 Run。
 func TestWithStartDeliversToRunStartedByAnotherReplica(t *testing.T) {
+	t.Parallel()
 	for _, c := range withStartCalls {
 		t.Run(c.name, func(t *testing.T) {
 			hooked, first, second := newReplicas(t)
@@ -116,6 +117,7 @@ func TestWithStartDeliversToRunStartedByAnotherReplica(t *testing.T) {
 
 // 同一个 requestID / updateID 同时到达两个副本，胜出的 Run 立即结束：另一个副本返回同一个 Run，不再启动。
 func TestWithStartSameRequestDoesNotStartTwiceAfterWinnerClosed(t *testing.T) {
+	t.Parallel()
 	points := map[string]func(m *interleavingManager, f func()){
 		"after current read":     func(m *interleavingManager, f func()) { m.afterCurrentRead = f },
 		"before first write txn": func(m *interleavingManager, f func()) { m.beforeTx = f },

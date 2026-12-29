@@ -97,6 +97,7 @@ func gaugeInt64(t *testing.T, metrics metricdata.ResourceMetrics, name, attrKey,
 // 这个指标回答的运维问题是：「reconciler 是不是在持续替主投递路径擦屁股」。
 // 持续非零说明正常投递在丢任务，是必须告警的沉默故障。
 func TestBacklogMetricRecordsPendingDispatches(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	telemetry := newEngineTelemetry(providers, systemclock.Clock{})
 
@@ -122,6 +123,7 @@ func TestBacklogMetricRecordsPendingDispatches(t *testing.T) {
 //
 // 运维问题：GC 到底回收了什么、有没有在静默失败。此前 GC 只有日志，零指标。
 func TestRetentionGCMetricsRecordReclaimedAndFailures(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	server := &Server{keyedMu: NewKeyedLock(), telemetry: newEngineTelemetry(providers, systemclock.Clock{})}
 
@@ -156,6 +158,7 @@ func TestRetentionGCMetricsRecordReclaimedAndFailures(t *testing.T) {
 // 运维问题：回收是否跟得上到期速度。soak 里 GC 每分钟只删 100 棵，结束时 7 693 个任务过期未处理，
 // 此前没有任何指标能看到这个积压。
 func TestRetentionGCBacklogGauges(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	server := &Server{keyedMu: NewKeyedLock(), telemetry: newEngineTelemetry(providers, systemclock.Clock{})}
 
@@ -189,6 +192,7 @@ func TestRetentionGCBacklogGauges(t *testing.T) {
 // parked 非零 = 有 tree 反复删不掉已被搁置，数据在无界增长而没人知道。
 // 这是这组指标里**最该配告警**的一个。
 func TestRetentionGCParkedFailureIsMetered(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	server := &Server{keyedMu: NewKeyedLock(), telemetry: newEngineTelemetry(providers, systemclock.Clock{})}
 
@@ -208,6 +212,7 @@ func TestRetentionGCParkedFailureIsMetered(t *testing.T) {
 
 // TestRetentionGCScavengeMetricsRecordOrphans 断言兜底扫描回收的两类孤儿分别可见。
 func TestRetentionGCScavengeMetricsRecordOrphans(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	server := &Server{keyedMu: NewKeyedLock(), telemetry: newEngineTelemetry(providers, systemclock.Clock{})}
 
@@ -235,6 +240,7 @@ func TestRetentionGCScavengeMetricsRecordOrphans(t *testing.T) {
 // 运维问题：WaitCount 增长 = goroutine 正在排队等连接，此时加并发只会更慢，
 // 该调的是 MaxOpenConns。
 func TestDBPoolMetricsObserveSaturation(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	stats := &fakePoolStats{stats: sql.DBStats{
 		WaitCount:    9,
@@ -274,6 +280,7 @@ func TestDBPoolMetricsObserveSaturation(t *testing.T) {
 // TestRegisterDBPoolMetricsToleratesNilDB 断言 nil DB 不会炸——
 // 可观测性代码绝不该成为新的崩溃源。
 func TestRegisterDBPoolMetricsToleratesNilDB(t *testing.T) {
+	t.Parallel()
 	providers, _ := newMetricProbe(t)
 	unregister, err := RegisterDBPoolMetrics(providers, "workflow", nil)
 	if err != nil {
@@ -292,6 +299,7 @@ func (f *fakePoolStats) Stats() sql.DBStats { return f.stats }
 
 // 恢复审计补做子 Workflow 与关闭后动作时按动作种类计数（tenuto.recovery.child_repairs），没有补做时没有数据点。
 func TestChildRepairMetricCountsByKind(t *testing.T) {
+	t.Parallel()
 	providers, collect := newMetricProbe(t)
 	server := &Server{telemetry: newEngineTelemetry(providers, systemclock.Clock{}), logger: slog.New(slog.DiscardHandler)}
 

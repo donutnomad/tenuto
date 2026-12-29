@@ -15,6 +15,7 @@ import (
 // History 分页的事件数与字节数在首页按快照上界统计，写进分页令牌；后续页沿用令牌里的值，不再对可见范围做
 // COUNT / SUM（每页回表读整段 History）。首页之后追加的事件不改变后续页的统计值。
 func TestHistoryPageMetricsCarriedInToken(t *testing.T) {
+	t.Parallel()
 	db := mysqltest.NewDB(t)
 	var aggregates atomic.Int64
 	countAggregates := func(tx *gorm.DB) {

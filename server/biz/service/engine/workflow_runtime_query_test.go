@@ -126,6 +126,7 @@ func QCounter(ctx workflow.Context, input map[string]any) error {
 // 目的：验证 Layer 3 端到端接线 + M6 QueryResult 映射 + query 不改历史。
 // 预期：QueryResult["count"]==7；QueryRejected=false；query 前后 GetEvents 长度一致。
 func TestQueryWorkflow_HappyPath_NoEventsProduced(t *testing.T) {
+	t.Parallel()
 	env := newQueryE2EEnv(t, queryCounterE2ESrc, "wf-q-happy", "QCounter")
 
 	before, _ := env.server.GetEvents(env.runID)
@@ -149,6 +150,7 @@ func TestQueryWorkflow_HappyPath_NoEventsProduced(t *testing.T) {
 // 目的：验证 S4——未注册 query 类型不静默、给可辨识拒绝原因。
 // 预期：QueryRejected=true；QueryError 含 "unknown queryType: nope"。
 func TestQueryWorkflow_UnknownName_Rejected(t *testing.T) {
+	t.Parallel()
 	env := newQueryE2EEnv(t, queryCounterE2ESrc, "wf-q-unknown", "QCounter")
 	res := env.query(t, "nope", map[string]any{})
 
@@ -169,6 +171,7 @@ func TestQueryWorkflow_UnknownName_Rejected(t *testing.T) {
 // 目的：验证 F1 + M6——handler 约定失败键映射到 QueryRejected/QueryError。
 // 预期：QueryRejected=true；QueryError=="forbidden"；历史无新增。
 func TestQueryWorkflow_HandlerQueryError_Rejected(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func QReject(ctx workflow.Context, input map[string]any) error {
@@ -205,6 +208,7 @@ func QReject(ctx workflow.Context, input map[string]any) error {
 // 目的：验证只有 queryHandlerFailureKey("__query_error") 是 query 失败键。
 // 预期：QueryRejected=false；QueryResult["__error"]=="ignored"。
 func TestQueryWorkflow_ErrorKeyIsolation_NotRejected(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func QIsolate(ctx workflow.Context, input map[string]any) error {
@@ -239,6 +243,7 @@ func QIsolate(ctx workflow.Context, input map[string]any) error {
 // 目的：验证 S5——无 query handler 的旧 run 被 query 不崩、给可辨识拒绝；内置栈查询向后可用。
 // 预期：用户 name → QueryRejected + "unknown queryType"；__stack_trace → 不 rejected + 含 stack 键。
 func TestQueryWorkflow_LegacyNoHandler_S4AndStackTrace(t *testing.T) {
+	t.Parallel()
 	// 不含 SetQueryHandler 的 workflow：body 仅 WaitSignal 阻塞。
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
@@ -276,6 +281,7 @@ func QLegacy(ctx workflow.Context, input map[string]any) error {
 // 目的：验证 S2——重放复现非确定性时 query 归一到 QueryRejected，不崩溃、给可辨识原因。
 // 预期：QueryWorkflow 无 top-level error；QueryRejected=true；QueryError 含 "query replay failed"。
 func TestQueryWorkflow_NonDeterministicReplay_Rejected(t *testing.T) {
+	t.Parallel()
 	const src = `package flows
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 func QNonDet(ctx workflow.Context, input map[string]any) error {
@@ -310,6 +316,7 @@ func QNonDet(ctx workflow.Context, input map[string]any) error {
 // 目的：验证选项 2 第一步端到端——__stack_trace 返回 workflow 逻辑位置（而非无用的 Go 栈）。
 // 预期：不 rejected；waiting.activity_id 指向 pending activity；steps 非空；summary 描述卡在该 activity。
 func TestQueryWorkflow_StackTrace_LogicalPosition(t *testing.T) {
+	t.Parallel()
 	env := newQueryE2EEnv(t, queryCounterE2ESrc, "wf-q-stack", "QCounter")
 	// 构造「卡在 activity」：第 1 个 activity 已完成，第 2 个 scheduled 未完成。
 	id1 := env.appendActivityScheduled(t, "#a1", "activities.Reserve")
@@ -340,6 +347,7 @@ func TestQueryWorkflow_StackTrace_LogicalPosition(t *testing.T) {
 // 目的：验证 L2 进度序列端到端——多 activity 的执行轨迹被正确逐条呈现。
 // 预期：steps 长度 3；前 2 条 completed、第 3 条 running；waiting 指向第 3 条。
 func TestQueryWorkflow_StackTrace_ProgressSequence(t *testing.T) {
+	t.Parallel()
 	env := newQueryE2EEnv(t, queryCounterE2ESrc, "wf-q-seq", "QCounter")
 	id1 := env.appendActivityScheduled(t, "#a1", "activities.Reserve")
 	env.appendActivityCompleted(t, id1)
@@ -381,6 +389,7 @@ func TestQueryWorkflow_StackTrace_ProgressSequence(t *testing.T) {
 // 目的：验证 L1/L2 从事件历史正确推导「卡在哪个 activity + 走过哪些 step」。
 // 预期：waiting.activity_id=#a2；steps 长度 2；step1 completed、step2 running。
 func TestStackTraceProgress_RunningOnActivity(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0),
 		wftc(2),
@@ -419,6 +428,7 @@ func TestStackTraceProgress_RunningOnActivity(t *testing.T) {
 // 目的：验证已完成 run 的逻辑进度——无阻塞点，轨迹全绿（对齐 Temporal completed 无 pending）。
 // 预期：waiting 为空 map；steps 全 completed。
 func TestStackTraceProgress_CompletedRun(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0),
 		wftc(2),
@@ -445,6 +455,7 @@ func TestStackTraceProgress_CompletedRun(t *testing.T) {
 // 目的：验证 L1/L2 对「事件历史推不出位置」的场景不编造，诚实降级（不自相矛盾）。
 // 预期：waiting 空、steps 空、summary 非空且不谎称卡在某 activity。
 func TestStackTraceProgress_NoPendingActivity(t *testing.T) {
+	t.Parallel()
 	events := []history.Event{
 		history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0),
 		wftc(2),

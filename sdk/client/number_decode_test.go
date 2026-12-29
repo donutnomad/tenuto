@@ -47,6 +47,7 @@ type echoed struct {
 
 // Update 结果、应用错误 details 与 Workflow 结果解进 any、各种 map 和嵌入结构体时，大整数得到 int64 且值不变。
 func TestClientKeepsBigIntegersInUntypedTargets(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("echo", echoSrc)
 	ctx := context.Background()
@@ -107,6 +108,7 @@ func TestClientKeepsBigIntegersInUntypedTargets(t *testing.T) {
 
 // Payload.Decode 是 Workflow 内读错误 details 用的解码器：改变它解出的类型会改变存量 Run 的重放结果。
 func TestPayloadDecodeKeepsFloat64ForUntypedNumbers(t *testing.T) {
+	t.Parallel()
 	payload, err := protocol.NewJSONPayload(map[string]any{"n": 7})
 	must(t, err)
 	var got map[string]any

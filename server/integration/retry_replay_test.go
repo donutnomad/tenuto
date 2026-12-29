@@ -17,6 +17,7 @@ import (
 )
 
 func TestRetryAttemptFailureDoesNotStopReplay(t *testing.T) {
+	t.Parallel()
 	registry := activity.NewRegistry()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := memory.NewTaskQueue(16)

@@ -117,6 +117,7 @@ func waitActivityClosed(t *testing.T, server *engine.Server, runID string) histo
 }
 
 func TestActivityRequestsCarryTokenWithoutInput(t *testing.T) {
+	t.Parallel()
 	input := map[string]any{"blob": strings.Repeat("x", 1200*1024)} // 1.2MB：旧格式下 Begin 请求体超过 4MB
 	var executed atomic.Int64
 	server, _, recorder, runID := startPayloadActivity(t, "payload.big-input", input, func(context.Context, map[string]any) (map[string]any, error) {
@@ -140,6 +141,7 @@ func TestActivityRequestsCarryTokenWithoutInput(t *testing.T) {
 }
 
 func TestActivityResultWithinLimitIsReported(t *testing.T) {
+	t.Parallel()
 	input := map[string]any{"blob": strings.Repeat("x", 700*1024)}
 	output := map[string]any{"blob": strings.Repeat("y", 1600*1024)} // 1.6MB，低于 2MB 缺省上限
 	server, _, _, runID := startPayloadActivity(t, "payload.big-output", input, func(context.Context, map[string]any) (map[string]any, error) {
@@ -151,6 +153,7 @@ func TestActivityResultWithinLimitIsReported(t *testing.T) {
 }
 
 func TestActivityResultOverLimitFailsNonRetryable(t *testing.T) {
+	t.Parallel()
 	output := map[string]any{"blob": strings.Repeat("y", protocol.DefaultPayloadSizeLimit)}
 	var executed atomic.Int64
 	server, mgr, recorder, runID := startPayloadActivity(t, "payload.oversized-output", nil, func(context.Context, map[string]any) (map[string]any, error) {
@@ -172,6 +175,7 @@ func TestActivityResultOverLimitFailsNonRetryable(t *testing.T) {
 }
 
 func TestActivityHeartbeatOverLimitFailsNonRetryable(t *testing.T) {
+	t.Parallel()
 	details := map[string]any{"blob": strings.Repeat("h", protocol.DefaultPayloadSizeLimit)}
 	var executed atomic.Int64
 	server, _, recorder, runID := startPayloadActivity(t, "payload.oversized-heartbeat", nil, func(ctx context.Context, _ map[string]any) (map[string]any, error) {

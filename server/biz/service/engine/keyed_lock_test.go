@@ -23,6 +23,7 @@ import (
 
 // Happy Path: 同一个 key 必须串行——第二个 Lock 在第一个 release 之前阻塞。
 func TestKeyedLock_SameKeySerial(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 	ctx := context.Background()
 
@@ -70,6 +71,7 @@ func TestKeyedLock_SameKeySerial(t *testing.T) {
 
 // Happy Path: 不同 key 互不阻塞，可同时持有。
 func TestKeyedLock_DifferentKeysConcurrent(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 	ctx := context.Background()
 
@@ -104,6 +106,7 @@ func TestKeyedLock_DifferentKeysConcurrent(t *testing.T) {
 // 并发压力: 100 goroutine 抢同一 key，各自 Lock→改共享计数→release。
 // 串行化保证下最终计数精确为 N。配合 -race 验证无数据竞争。
 func TestKeyedLock_ConcurrentStressSameKey(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 	ctx := context.Background()
 
@@ -136,6 +139,7 @@ func TestKeyedLock_ConcurrentStressSameKey(t *testing.T) {
 // Error Case: ctx 已取消时 Lock 立即返回 ctx.Err()，且 refCount 正确归还——
 // 后续同 key 的 Lock 仍能成功（证明取消分支没泄漏 refCount）。
 func TestKeyedLock_CtxCancelledReturnsErrAndCleansUp(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 
 	// 先占住锁，使后来者只能阻塞在 ch 上。
@@ -176,6 +180,7 @@ func TestKeyedLock_CtxCancelledReturnsErrAndCleansUp(t *testing.T) {
 
 // Error Case: ctx 超时（非立即取消）下，等锁者超时返回，refCount 归还，持锁者照常。
 func TestKeyedLock_CtxTimeoutWhileWaiting(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 
 	holder, err := k.Lock(context.Background(), "wf-1")
@@ -205,6 +210,7 @@ func TestKeyedLock_CtxTimeoutWhileWaiting(t *testing.T) {
 
 // Edge Case: refCount 清理——一次 Lock+release 后 entry 必须从 map 删除，无泄漏。
 func TestKeyedLock_EntryRemovedAfterRelease(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 	ctx := context.Background()
 
@@ -224,6 +230,7 @@ func TestKeyedLock_EntryRemovedAfterRelease(t *testing.T) {
 
 // Edge Case: release 幂等——多次调用不 panic、不重复还令牌（否则后继会拿到"凭空"的令牌）。
 func TestKeyedLock_ReleaseIdempotent(t *testing.T) {
+	t.Parallel()
 	k := NewKeyedLock()
 	ctx := context.Background()
 

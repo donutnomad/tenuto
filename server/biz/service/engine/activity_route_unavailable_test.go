@@ -40,6 +40,7 @@ func registerRouteWorker(t *testing.T, server *engine.Server, identity string, a
 }
 
 func TestWorkflowPublishedBeforeActivityWorker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		sticky bool

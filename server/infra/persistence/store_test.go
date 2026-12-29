@@ -21,6 +21,7 @@ import (
 )
 
 func TestRunRowPreservesWorkflowType(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	run := &execution.Run{
 		ID: "run-typed", Namespace: "demo", WorkflowID: "create-rec-1", WorkflowType: "approval-workflow",
@@ -39,6 +40,7 @@ func TestRunRowPreservesWorkflowType(t *testing.T) {
 }
 
 func TestScheduledEventRowsPreserveTraceContext(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	carrier := map[string]string{
 		"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
@@ -97,6 +99,7 @@ func createTestRun(t *testing.T, store *Store, runID string) {
 }
 
 func TestRunStoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 
 	deadline := time.Now().Add(time.Hour).UTC().Truncate(time.Millisecond)
@@ -160,6 +163,7 @@ func TestRunStoreRoundTrip(t *testing.T) {
 }
 
 func TestWorkflowConfigStoreUsesContentVersionAndDeduplicates(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	wf := &program.WorkflowConfig{
 		Type:    "wf-1",
@@ -208,6 +212,7 @@ func TestWorkflowConfigStoreUsesContentVersionAndDeduplicates(t *testing.T) {
 }
 
 func TestActivityWorkerVersionUpsertRemovesStaleRoutes(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Now()
 	first := protocol.ActivityWorkerVersion{
@@ -242,6 +247,7 @@ func TestActivityWorkerVersionUpsertRemovesStaleRoutes(t *testing.T) {
 }
 
 func TestEventStoreAppendsGlobalIDsAndReadsRunHistoryInOrder(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 	createTestRun(t, store, "run-2")
@@ -285,6 +291,7 @@ func TestEventStoreAppendsGlobalIDsAndReadsRunHistoryInOrder(t *testing.T) {
 }
 
 func TestActivityEventStorePreservesIntegerTokens(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-activity-integers")
 	maximum := ^uint64(0)
@@ -318,6 +325,7 @@ func TestActivityEventStorePreservesIntegerTokens(t *testing.T) {
 
 // 直接写进 event_json 的整数读回是 int64，与写入路径经过的 Go 类型无关。
 func TestEventJSONDecodesIntegersAsInt64(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	row := &executionrepo.EventPO{
 		RunID: "raw-json", TreeID: "raw-json", BranchID: "raw-json", NodeID: 1,
@@ -339,6 +347,7 @@ func TestEventJSONDecodesIntegersAsInt64(t *testing.T) {
 }
 
 func TestTypedActivityUint64SurvivesSDKHistoryAndOutArg(t *testing.T) {
+	t.Parallel()
 	const maximum = ^uint64(0)
 	registry := activitysdk.NewRegistry()
 	type activityResult struct {
@@ -451,6 +460,7 @@ func InspectWorkflow(ctx workflow.Context, input map[string]any) error {
 }
 
 func TestEventStorePersistsWorkflowInteractionFields(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -490,6 +500,7 @@ func TestEventStorePersistsWorkflowInteractionFields(t *testing.T) {
 }
 
 func TestEventStoreRoundTripsLegacyWorkflowUpdateFailure(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-update-failure")
 
@@ -513,6 +524,7 @@ func TestEventStoreRoundTripsLegacyWorkflowUpdateFailure(t *testing.T) {
 }
 
 func TestEventStoreRoundTripsWorkflowUpdatePayloads(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-update-typed")
 	arg, err := protocol.NewJSONPayload(map[string]any{"record_id": "r-1"})
@@ -546,6 +558,7 @@ func TestEventStoreRoundTripsWorkflowUpdatePayloads(t *testing.T) {
 }
 
 func TestEventStoreRoundTripsWorkflowUpdateFailureDetails(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-update-typed-failure")
 	detail, err := protocol.NewJSONPayload(map[string]any{"record_id": "r-1", "retryable": false})
@@ -577,6 +590,7 @@ func TestEventStoreRoundTripsWorkflowUpdateFailureDetails(t *testing.T) {
 
 // Update 的入参随整条事件存进 event_json，载荷字节经 JSON 的 base64 原样往返。
 func TestUpdateAcceptedArgsRoundTrip(t *testing.T) {
+	t.Parallel()
 	arg, err := protocol.NewJSONPayload(map[string]any{"record_id": "r-1", "amount": int64(9007199254740993)})
 	if err != nil {
 		t.Fatal(err)
@@ -602,6 +616,7 @@ func TestUpdateAcceptedArgsRoundTrip(t *testing.T) {
 
 // 不合法的 Update 载荷在写入前被拒绝，两个后端共用 execution.NormalizeEventFailures。
 func TestUpdateAcceptedRejectsInvalidPayload(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-bad-args")
 	_, err := store.Executions.Append("run-bad-args", "run-bad-args", "run-bad-args",
@@ -615,6 +630,7 @@ func TestUpdateAcceptedRejectsInvalidPayload(t *testing.T) {
 }
 
 func TestEventStorePersistsWorkflowConfigVersion(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "parent-run")
 
@@ -634,6 +650,7 @@ func TestEventStorePersistsWorkflowConfigVersion(t *testing.T) {
 // ActivityScheduled 没有去重键：ActivityID 在前一个同名 Activity 结束后可以复用，
 // 重复提交由 WorkflowTaskCompleted 的去重拦截。
 func TestEventStoreAppendsRepeatedActivityScheduled(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 	event := historypkg.NewActivityScheduledEvent(historypkg.ActivityScheduledEvent{ActivityID: "charge", Input: map[string]any{"value": "first"}})
@@ -663,6 +680,7 @@ func TestEventStoreAppendsRepeatedActivityScheduled(t *testing.T) {
 }
 
 func TestEventStoreDeduplicatesActivityLifecycleByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -727,6 +745,7 @@ func TestEventStoreDeduplicatesActivityLifecycleByScheduledEvent(t *testing.T) {
 }
 
 func TestEventStoreDeduplicatesActivityAttemptEventsByTypeAndAttempt(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -791,6 +810,7 @@ func TestEventStoreDeduplicatesActivityAttemptEventsByTypeAndAttempt(t *testing.
 }
 
 func TestEventStoreDeduplicatesWorkflowTaskLifecycleByScheduledEvent(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -834,6 +854,7 @@ func TestEventStoreDeduplicatesWorkflowTaskLifecycleByScheduledEvent(t *testing.
 }
 
 func TestEventStoreDeduplicatesOpenWorkflowTaskAndReleasesOnClose(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -875,6 +896,7 @@ func TestEventStoreDeduplicatesOpenWorkflowTaskAndReleasesOnClose(t *testing.T) 
 }
 
 func TestEventStoreCompletesWorkflowTaskWithCommandEventsInTemporalOrder(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -922,6 +944,7 @@ func TestEventStoreCompletesWorkflowTaskWithCommandEventsInTemporalOrder(t *test
 }
 
 func TestEventStoreRollsBackWorkflowTaskCompletionWhenCommandEventFails(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -958,6 +981,7 @@ func TestEventStoreRollsBackWorkflowTaskCompletionWhenCommandEventFails(t *testi
 }
 
 func TestEventStoreDeduplicatesWorkflowTerminalEventByRun(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-1")
 
@@ -993,6 +1017,7 @@ func TestEventStoreDeduplicatesWorkflowTerminalEventByRun(t *testing.T) {
 }
 
 func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	worker := protocol.ActivityWorkerVersion{
@@ -1040,6 +1065,7 @@ func TestActivityWorkerVersionStorePersistsHeartbeatAndFiltersExpiry(t *testing.
 }
 
 func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 
@@ -1079,6 +1105,7 @@ func TestActivityWorkerVersionStoreKeepsMultipleBuildsForSameActivity(t *testing
 }
 
 func TestActivityWorkerVersionStorePersistsAllTaskQueues(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
@@ -1104,6 +1131,7 @@ func TestActivityWorkerVersionStorePersistsAllTaskQueues(t *testing.T) {
 }
 
 func TestActivityWorkerVersionHeartbeatUsesRegisteredTTL(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	now := time.Date(2026, 6, 9, 12, 0, 0, 0, time.UTC)
 	if _, err := store.WorkerVersions.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
@@ -1130,6 +1158,7 @@ func TestActivityWorkerVersionHeartbeatUsesRegisteredTTL(t *testing.T) {
 }
 
 func TestGormStore_ActivityResetRoundTrip(t *testing.T) {
+	t.Parallel()
 	// Integration: ActivityReset 事件写入 gormstore 列式存储后能完整读回
 	store := newTestStore(t)
 	createTestRun(t, store, "run-reset")
@@ -1189,6 +1218,7 @@ func countStoreEvents(history []historypkg.Event, typ historypkg.EventType) int 
 }
 
 func TestEventStorePersistsWorkflowFailedTimeoutType(t *testing.T) {
+	t.Parallel()
 	// Integration: WorkflowFailed 事件的 TimeoutType 必须在 gorm 持久化后完整取回，
 	// 避免生产重启后 TimeoutType 丢失导致超时类型统计失效。
 	store := newTestStore(t)
@@ -1220,6 +1250,7 @@ func TestEventStorePersistsWorkflowFailedTimeoutType(t *testing.T) {
 
 // Happy Path: WorkflowStarted 事件的 Attempt/Initiator 字段 gorm 持久化后完整取回。
 func TestEventStoreWorkflowStartedAttemptInitiatorRoundTrip(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-retry-started")
 
@@ -1260,6 +1291,7 @@ func countWorkflowTerminalEvents(history []historypkg.Event) int {
 // Edge Case: 两个调用方各持一份快照，先后更新不同字段。后提交的一方只写自己改过的字段，
 // 先提交的字段保留（多副本下的 Server 实例之间没有共享的进程内锁）。
 func TestRunUpdateWritesOnlyChangedFields(t *testing.T) {
+	t.Parallel()
 	store := newTestStore(t)
 	createTestRun(t, store, "run-stale")
 	stale, err := store.Executions.Get("run-stale")

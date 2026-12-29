@@ -23,6 +23,7 @@ func (q *blockedAckQueue) AckActivityTask(ctx context.Context, lease protocol.Ta
 
 // 租约确认不通时 Activity 照常执行并上报结果：attempt 的超时在 Server 记录 started 时已经开始计时。Worker 停止前等确认结束。
 func TestActivityRunsWhileItsAckIsBlocked(t *testing.T) {
+	t.Parallel()
 	queue := &blockedAckQueue{stopTestQueue: newStopTestQueue(), release: make(chan struct{})}
 	runtime := &stopTestRuntime{}
 	registry := activity.NewRegistry()

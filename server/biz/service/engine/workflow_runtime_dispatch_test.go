@@ -18,6 +18,7 @@ import (
 // 队列不可用期间调度的 Activity：快路径入队失败、把投递意图推后；队列恢复后兜底扫描投递一次，补投等待之内
 // 再扫描不重复投递。
 func TestScanDueDeliversActivityAfterQueueOutage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := &switchableTaskQueue{err: errors.New("workflow queue down")}
@@ -78,6 +79,7 @@ func TestScanDueDeliversActivityAfterQueueOutage(t *testing.T) {
 }
 
 func TestWorkflowRuntimeRegistersActivityWorkerVersion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	activityTasks := newTestTaskQueue()
@@ -151,6 +153,7 @@ func currentWorkflowTaskID(t *testing.T, events execution.EventStore, runID stri
 }
 
 func TestWorkflowRuntimeDispatchPendingTasksSkipsTerminalRuns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	workflowTasks := newTestTaskQueue()

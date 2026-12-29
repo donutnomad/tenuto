@@ -48,6 +48,7 @@ func recordText(r slog.Record) string {
 
 // record not found 与普通 SQL 不记；SQL 错误记 Error；慢查询记 Warn。
 func TestGormLoggerLevels(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sql := func() (string, int64) { return "SELECT * FROM t WHERE id = ?", 0 }
 	tests := []struct {
@@ -92,6 +93,7 @@ func ptr[T any](v T) *T { return &v }
 // 真实 MySQL：openMySQL 打开的句柄把 SQL 错误写进注入的 slog Logger，不存在的行与普通查询不记，
 // 参数值不进日志（TENUTO_TEST_MYSQL=1）。
 func TestOpenMySQLLogsThroughSlog(t *testing.T) {
+	t.Parallel()
 	mysqltest.Require(t)
 	ctx := context.Background()
 	base, err := mysqltest.AdminDSN(ctx)

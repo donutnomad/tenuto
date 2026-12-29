@@ -22,6 +22,7 @@ import (
 // ============================================
 
 func TestListRuns_FilterByRunIDs(t *testing.T) {
+	t.Parallel()
 	// Happy Path: filter.RunIDs 给 2 个 run，只返回这 2 个，Total 反映过滤后数量
 	ctx := context.Background()
 	server := newTestServer()
@@ -59,6 +60,7 @@ func TestListRuns_FilterByRunIDs(t *testing.T) {
 }
 
 func TestListRuns_FilterByRunIDs_IgnoresPaging(t *testing.T) {
+	t.Parallel()
 	// Edge Case: 启动 60 个 run（超过默认 50 页），勾选最后一个，RunIDs 过滤不分页仍能返回
 	ctx := context.Background()
 	server := newTestServer()
@@ -88,6 +90,7 @@ func TestListRuns_FilterByRunIDs_IgnoresPaging(t *testing.T) {
 }
 
 func TestListRuns_EmptyRunIDsReturnsAll(t *testing.T) {
+	t.Parallel()
 	// Edge Case: RunIDs 为空时退回到不按 run_ids 过滤，返回全部 3 个
 	ctx := context.Background()
 	server := newTestServer()

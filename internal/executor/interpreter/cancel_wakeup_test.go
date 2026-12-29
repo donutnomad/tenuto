@@ -28,6 +28,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 }`
 
 func TestCancelFromAnotherCoroutineWakesSelectorFuture(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, start, add string
 		firstTaskOnly    bool // historySim 不模拟外部操作的事件，只看第一个 Task 的命令
@@ -83,6 +84,7 @@ func TestCancelFromAnotherCoroutineWakesSelectorFuture(t *testing.T) {
 
 // Activity 完成早于取消请求且两者落在同一个 Workflow Task：先加入的 Activity Future 胜过 ctx.Done()。
 func TestSelectorPrefersActivityCompletedBeforeCancellationRequest(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	f := workflow.ExecuteActivity(ctx, "A", input, workflow.ActivityOptions{StartToCloseTimeout: time.Hour, WaitForCancellation: true})
@@ -103,6 +105,7 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 
 // 显式 ActivityID 撤回后在同一个 Task 复用：调度事件归第二次调用，冷重放与 sticky 一致并能完成。
 func TestWithdrawnExplicitActivityIDReusedInSameTask(t *testing.T) {
+	t.Parallel()
 	s := newHistorySim(t, `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 	opts := workflow.ActivityOptions{ActivityID: "pay", StartToCloseTimeout: time.Hour}

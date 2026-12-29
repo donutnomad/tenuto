@@ -17,6 +17,7 @@ import (
 )
 
 func TestCrossBatchPark_Activity_Completes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	events := []history.Event{
 		started,
@@ -45,6 +46,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 `
 
 func TestCrossBatchPark_Timer_Completes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	events := []history.Event{
 		started,
@@ -74,6 +76,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 `
 
 func TestCrossBatchPark_Child_Completes(t *testing.T) {
+	t.Parallel()
 	started := history.NewWorkflowStartedEvent(map[string]any{}, "", "", "", "", 0)
 	events := []history.Event{
 		started,

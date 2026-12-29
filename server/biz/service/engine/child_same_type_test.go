@@ -61,6 +61,7 @@ func completeChildrenAndExpectPropagation(t *testing.T, srv *Server, mgr executi
 
 // 一个父 Run 启动两个同类型的子 Workflow，两个都启动并完成。
 func TestSameTypeChildren_OneParentTwoChildrenBothComplete(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	childRef, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "same-type-child", Program: programtest.Noop()})
 	if err != nil {
@@ -87,6 +88,7 @@ func TestSameTypeChildren_OneParentTwoChildrenBothComplete(t *testing.T) {
 
 // 两个父 Run 各启动一个同类型的子 Workflow。
 func TestSameTypeChildren_TwoParentsOneChildEach(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	childRef, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "same-type-child-2p", Program: programtest.Noop()})
 	if err != nil {
@@ -102,6 +104,7 @@ func TestSameTypeChildren_TwoParentsOneChildEach(t *testing.T) {
 
 // 子 Workflow 的类型同时有一个正在运行的顶层 Run：子 Run 照常启动，顶层 Run 仍是该 WorkflowID 的 current。
 func TestSameTypeChildren_TypeHasRunningTopLevelRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	topLevelRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "same-type-child-top", Program: programtest.Noop()})
 	parentRunID := startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: "same-type-parent-top", Program: programtest.Noop()})
@@ -119,6 +122,7 @@ func TestSameTypeChildren_TypeHasRunningTopLevelRun(t *testing.T) {
 
 // 恢复时子 Run 启动失败：错误上报，同一父 Run 缺少的 Activity 投递意图仍被补写。
 func TestReconcileRun_ChildStartFailureKeepsRemainingRecoverySteps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	srv, mgr := newFailingServerForTest(t)
 	childRef, err := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "recover-child-start-error", Program: programtest.Noop()})

@@ -31,6 +31,7 @@ func W(ctx workflow.Context, in Request) (Out, error) {
 // Workflow 输入与 Activity 结果的键按 encoding/json 的规则对应结构体字段，大小写不同的键同样匹配；
 // map[string]Item 的键原样保留。
 func TestPayloadKeysMatchFieldsIgnoringCase(t *testing.T) {
+	t.Parallel()
 	input := map[string]any{"name": "in,", "ID": 1, "items": []any{map[string]any{"NAME": "x", "qty": 2}}}
 	result := driveSource(t, keyCaseSrc, input, func(command history.Command) map[string]any {
 		return map[string]any{"name": command.ActivityType + ",", "QTY": 10}
@@ -46,6 +47,7 @@ func TestPayloadKeysMatchFieldsIgnoringCase(t *testing.T) {
 
 // Signal 载荷按同样的规则解进结构体。
 func TestSignalPayloadKeysMatchFieldsIgnoringCase(t *testing.T) {
+	t.Parallel()
 	wf := compileSource(t, authorFormsHeader+`
 func W(ctx workflow.Context, input map[string]any) (Out, error) {
 	var item Item

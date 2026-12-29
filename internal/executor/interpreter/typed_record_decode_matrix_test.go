@@ -79,6 +79,7 @@ func decodeRecordField(t *testing.T, reg *wlregistry.Registry, raw string, goNam
 }
 
 func TestTypedRecordDecodeMissingAndRenamedFields(t *testing.T) {
+	t.Parallel()
 	// 新 DTO 的 memo 字段改为 JSON 名 note；旧历史仍写 memo。
 	reg := bindRecord(t,
 		types.FieldDescriptor{GoName: "Amount", JSONName: "amount", TypeID: types.TInt64},
@@ -102,6 +103,7 @@ func TestTypedRecordDecodeMissingAndRenamedFields(t *testing.T) {
 }
 
 func TestTypedRecordDecodeAddedFields(t *testing.T) {
+	t.Parallel()
 	// 新增可选 *string 与新增必填 string：旧 payload 缺两字段都解码成功。
 	reg := bindRecord(t,
 		types.FieldDescriptor{GoName: "Amount", JSONName: "amount", TypeID: types.TInt64},
@@ -130,6 +132,7 @@ func TestTypedRecordDecodeAddedFields(t *testing.T) {
 }
 
 func TestTypedRecordDecodeDeletedFieldIsIgnored(t *testing.T) {
+	t.Parallel()
 	// 新 DTO 删除 memo：旧 payload 的 memo 是未知字段，被忽略。
 	reg := bindRecord(t, types.FieldDescriptor{GoName: "Amount", JSONName: "amount", TypeID: types.TInt64})
 	amount := decodeRecordField(t, reg, `{"amount":7,"memo":"stale","removed":1}`, "Amount")
@@ -148,6 +151,7 @@ func TestTypedRecordDecodeDeletedFieldIsIgnored(t *testing.T) {
 }
 
 func TestTypedRecordDecodeTypeChangeIsError(t *testing.T) {
+	t.Parallel()
 	// int → string 不是零值问题：JSON 数字与 string descriptor 不兼容，必须报错。
 	reg := bindRecord(t, types.FieldDescriptor{GoName: "Memo", JSONName: "memo", TypeID: types.TString})
 	_, err := reg.DecodeJSONValue("new.Receipt", json.RawMessage(`{"memo":42}`))
@@ -171,6 +175,7 @@ func TestTypedRecordDecodeTypeChangeIsError(t *testing.T) {
 // 对照：Go encoding/json（worker adapter）与 WLang registry 对同一份旧 payload
 // 的唯一差异是未知字段处理方式，零值语义一致。
 func TestTypedRecordDecodeMatrixMatchesDocumentedContract(t *testing.T) {
+	t.Parallel()
 	reg := decodeMatrixRegistry(t)
 	value, err := reg.DecodeJSONValue("old.Receipt", json.RawMessage(`{"amount":"not-a-number","memo":"x"}`))
 	if err == nil {

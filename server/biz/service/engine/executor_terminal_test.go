@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkflowExecutorReturnsEmptyCommandsOnTerminalEvent(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		terminalEvent history.Event

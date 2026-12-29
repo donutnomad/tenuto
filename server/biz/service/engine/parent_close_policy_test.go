@@ -162,6 +162,7 @@ func (tree *policyTree) assertRunning(t *testing.T, runID string, cancelRequeste
 
 // 每种策略在父 Run 以每种方式关闭时生效，包括 continue-as-new：子 Workflow 属于关闭的那个 Run。
 func TestParentClosePolicyAppliesOnEveryParentClose(t *testing.T) {
+	t.Parallel()
 	kinds := []string{"completed", "failed", "timed_out", "cancelled", "terminated", "continued_as_new"}
 	policies := []protocol.ParentClosePolicy{"", protocol.ParentClosePolicyTerminate, protocol.ParentClosePolicyRequestCancel, protocol.ParentClosePolicyAbandon}
 	for _, kind := range kinds {
@@ -195,6 +196,7 @@ func TestParentClosePolicyAppliesOnEveryParentClose(t *testing.T) {
 
 // 策略记录在父 Run 的 ChildWorkflowStarted 事件与子关联上；未指定时记为 Terminate。
 func TestParentClosePolicyRecordedOnInitiation(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-recorded")
 	tree.startChild(t, tree.parentRunID, tree.childType, "abandoned", protocol.ParentClosePolicyAbandon)
 	tree.startChild(t, tree.parentRunID, tree.childType, "defaulted", "")
@@ -221,6 +223,7 @@ func TestParentClosePolicyRecordedOnInitiation(t *testing.T) {
 
 // 未知的策略让 Workflow Task 失败，不启动子 Workflow。
 func TestParentClosePolicyRejectsUnknownValue(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-unknown")
 	wftID := appendOpenWorkflowTaskForTest(t, tree.mgr, tree.parentRunID)
 	err := tree.srv.HandleWorkflowTaskCompleted(tree.srv.WorkflowTaskContext(context.Background(), tree.parentRunID, wftID), tree.parentRunID, wftID, []history.Command{{
@@ -236,6 +239,7 @@ func TestParentClosePolicyRejectsUnknownValue(t *testing.T) {
 
 // 被终止的子 Workflow 按它自己子关联的策略处理孙 Workflow。
 func TestParentClosePolicyPropagatesThroughTree(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-tree")
 	childRunID := tree.startChild(t, tree.parentRunID, tree.childType, "child_1", "")
 	terminatedGrandchild := tree.startChild(t, childRunID, tree.grandchildType, "grand_terminate", protocol.ParentClosePolicyTerminate)
@@ -252,6 +256,7 @@ func TestParentClosePolicyPropagatesThroughTree(t *testing.T) {
 
 // 子 Workflow continue-as-new 之后，策略作用在它的当前 Run 上。
 func TestParentClosePolicyFollowsChildContinuation(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-child-can")
 	firstChildRunID := tree.startChild(t, tree.parentRunID, tree.childType, "child_1", "")
 	tree.closeRun(t, firstChildRunID, tree.childType, "continued_as_new")
@@ -271,6 +276,7 @@ func TestParentClosePolicyFollowsChildContinuation(t *testing.T) {
 
 // 已结束的子 Workflow 不被处理；Abandon 的子 Workflow 在父 Run 关闭之后结束时，父 History 不再追加事件。
 func TestParentClosePolicyLeavesClosedChildrenAlone(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-closed-child")
 	doneRunID := tree.startChild(t, tree.parentRunID, tree.childType, "done", "")
 	abandonedRunID := tree.startChild(t, tree.parentRunID, tree.childType, "abandoned", protocol.ParentClosePolicyAbandon)
@@ -297,6 +303,7 @@ func TestParentClosePolicyLeavesClosedChildrenAlone(t *testing.T) {
 
 // 父 Run 的终态提交之后、处理子 Workflow 之前进程崩溃：恢复扫描到仍在运行的子 Run，补做父关闭策略。
 func TestParentClosePolicyRecoveredAfterCrash(t *testing.T) {
+	t.Parallel()
 	tree := newPolicyTree(t, "run-policy-crash")
 	terminateRunID := tree.startChild(t, tree.parentRunID, tree.childType, "terminate", "")
 	cancelRunID := tree.startChild(t, tree.parentRunID, tree.childType, "cancel", protocol.ParentClosePolicyRequestCancel)

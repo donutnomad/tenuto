@@ -10,6 +10,7 @@ import (
 )
 
 func TestGenerateFromSourceBuildsProgramAndUserView(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (
@@ -121,6 +122,7 @@ func OrderWorkflow(ctx workflow.Context, input Input) error {
 }
 
 func TestGenerateFromSourceReturnsGo2WLangDiagnostic(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 func Bad(input string) string {
 	return (&([]string{input}[0]))[0:]
@@ -138,6 +140,7 @@ func Bad(input string) string {
 
 // Activity 输入是任意表达式（下标、调用）时照常生成。
 func TestGenerateFromSourceAcceptsArbitraryActivityInputExpression(t *testing.T) {
+	t.Parallel()
 	src := []byte(`package flows
 
 import (

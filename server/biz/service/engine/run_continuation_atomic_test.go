@@ -102,6 +102,7 @@ func assertCurrentRun(t *testing.T, mgr execution.ExecutionManager, workflowID, 
 // Error Case: 接续 Run 的写入失败时，WorkflowContinuedAsNew 不会单独落库。旧做法先提交终态事件、再在第二个事务里建
 // 接续 Run，这个窗口里同 Workflow ID 的 StartWorkflow 抢走 current，Signal 被确认后记在终态事件之后丢失。
 func TestContinueAsNewCommitsContinuedRunWithTerminalEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const wfType = "wf-can-atomic"
 	srv, mgr := newFailingServerForTest(t)
@@ -158,6 +159,7 @@ func TestContinueAsNewCommitsContinuedRunWithTerminalEvent(t *testing.T) {
 // Error Case: 失败重试的重试 Run 写入失败时，WorkflowFailed 不会单独落库；重做后重试 Run、旧 Run 的 Failed 状态、
 // current 与 backoff timer 同事务生效，退避期内不调度重试 Run 的首个 WFT。
 func TestFailedWorkflowRetryCommitsRetryRunWithTerminalEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const wfType = "wf-retry-atomic"
 	srv, mgr := newFailingServerForTest(t)

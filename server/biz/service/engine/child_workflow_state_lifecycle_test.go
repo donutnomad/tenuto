@@ -59,6 +59,7 @@ func submitStartChildWorkflow(t *testing.T, srv *Server, parentRunID string, wft
 // Happy Path: 子完成后，父侧 ChildWorkflowState=completed（带 Output），父 history 有 1 个
 // ChildWorkflowCompleted，父被唤醒（多一个 WFT scheduled）。
 func TestChildCompletePropagatesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-complete")
 
@@ -84,6 +85,7 @@ func TestChildCompletePropagatesState(t *testing.T) {
 
 // Happy Path: 子失败后，父侧 ChildWorkflowState=failed（带 Error），父 history 有 1 个 ChildWorkflowFailed。
 func TestChildFailPropagatesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-fail")
 
@@ -104,6 +106,7 @@ func TestChildFailPropagatesState(t *testing.T) {
 // Edge Case（幂等，对标 timer 重复 fire）: 重复 propagate close 被 Status 终态拦截——不写第二个父 close 事件
 // （替代 childWorkflowAlreadyClosed 历史扫描）。
 func TestChildClosePropagateIdempotent(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, _, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-dup")
 	child, _ := mgr.Get(childRunID)
@@ -125,6 +128,7 @@ func TestChildClosePropagateIdempotent(t *testing.T) {
 // Happy Path（recovery 路径 A：子 Run 不存在 → 重建）: ChildWorkflowState=initiated 且子 Run 未建
 // （崩溃在 pass-2 建子 Run 前）。recovery 读 state 重建子 Run（不扫历史、不需父 history close）。
 func TestRecoverChildRebuildsMissingChildRun(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newFailingServerForTest(t)
 	const parentRunID = "run-parent-recover-rebuild"
 	wftID, childWorkflowType := openParentForChildWorkflow(t, srv, mgr, parentRunID)
@@ -154,6 +158,7 @@ func TestRecoverChildRebuildsMissingChildRun(t *testing.T) {
 // Happy Path（recovery 路径 B：子 Run 已存在终态 → 补 propagate）: 子 Run 已完成但父 ChildWorkflowState
 // 仍 started（崩溃在 propagate 前）。recovery 读 state 求 open child，发现子 Run 已终态 → 补 propagate。
 func TestRecoverChildPropagatesClosedChild(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-recover-propagate")
 	// 子 Run 直接置 completed（不经 completeWorkflow 的 propagate），父 state 留 started。
@@ -189,6 +194,7 @@ func TestRecoverChildPropagatesClosedChild(t *testing.T) {
 
 // Edge Case: 已终态的 ChildWorkflowState 在 recovery 时被跳过（不重建子 Run、不重复 propagate）。
 func TestRecoverChildSkipsTerminal(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-recover-skip")
 	if err := srv.completeWorkflow(childRunID, map[string]any{"ok": true}); err != nil {
@@ -213,6 +219,7 @@ func TestRecoverChildSkipsTerminal(t *testing.T) {
 // Edge Case（读 state 区分性）: 父 history 无 ChildWorkflowStarted 事件但 ChildWorkflowState=initiated
 // （state 是唯一权威）时，recovery 仍据 state 重建子 Run（证明读 state 而非扫父 history）。
 func TestRecoverChildReadsStateNotHistory(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRef, _ := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "parent-only-state", Program: programtest.Noop()})
 	childRef, _ := srv.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &program.WorkflowConfig{Type: "child-only-state", Program: programtest.Noop()})
@@ -236,6 +243,7 @@ func TestRecoverChildReadsStateNotHistory(t *testing.T) {
 // Happy Path: schedule 子后，父侧 ChildWorkflowState 应存在，Status=started（建子 Run 成功后），
 // ChildRunID 已填、ChildID/WorkflowID/Input 正确，生命周期 key = 父 ChildWorkflowStarted 事件 ID。
 func TestStartChildWorkflowCreatesState(t *testing.T) {
+	t.Parallel()
 	srv, mgr := newServerForTest(t)
 	parentRunID, schedID, childRunID := startChildWorkflow(t, srv, mgr, "run-parent-start")
 

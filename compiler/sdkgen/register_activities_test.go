@@ -10,6 +10,7 @@ import (
 // TestRenderBridgeRegisterActivities 锁住包级批量注册 helper 的验收点：
 // 本地实现全部注册且按 CallName 稳定排序，remote 契约只保留调用桥、绝不进入注册 helper。
 func TestRenderBridgeRegisterActivities(t *testing.T) {
+	t.Parallel()
 	contracts := []Contract{
 		{Type: "orders.alpha", Input: "AlphaInput", Output: "AlphaOutput", MarkerName: "Alpha", CallName: "CallAlpha"},
 		{Type: "orders.beta", Queue: "orders", Input: "BetaInput", Output: "BetaOutput", MarkerName: "Beta", CallName: "CallBeta"},
@@ -49,6 +50,7 @@ func TestRenderBridgeRegisterActivities(t *testing.T) {
 
 // helper 把 activity.RegisterActivity 的错误（I/O 类型不受支持、activity type 重复登记）原样返回。
 func TestRenderBridgeRegisterActivitiesErrorHandling(t *testing.T) {
+	t.Parallel()
 	content := string(renderBridge("", "orders", []Contract{
 		{Type: "orders.alpha", Input: "AlphaInput", Output: "AlphaOutput", MarkerName: "Alpha", CallName: "CallAlpha"},
 	}, nil))
@@ -61,6 +63,7 @@ func TestRenderBridgeRegisterActivitiesErrorHandling(t *testing.T) {
 // TestScanContractsQueueBelongsToActivity 锁住队列归属：queue 只来自 @Activity 自己的注解，与同包的 @Workflow
 // 无关。写了 queue 的连同队列登记；没写的不带队列登记，由 Worker 的 ActivityTaskQueues 决定。
 func TestScanContractsQueueBelongsToActivity(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src := `package orders
 

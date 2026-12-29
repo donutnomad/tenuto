@@ -26,6 +26,7 @@ import (
 // ============================================
 
 func TestScheduleRepositoryContract(t *testing.T) {
+	t.Parallel()
 	scheduletest.RunRepositoryContract(t, func(t *testing.T) schedule.Repository { return newTestStore(t).Schedules })
 }
 
@@ -50,6 +51,7 @@ func (startFunc) CronRunStarted(string, string) (string, error) {
 }
 
 func TestScheduleUpdateWithoutChangesIsNoOp(t *testing.T) {
+	t.Parallel()
 	// Integration: 没有经领域方法改动的 UpdateSchedule 不写库，也不撤销随后的 CAS 推进。
 	store := newTestStore(t)
 	service := schedules.NewUseCase(store.Schedules, nil, systemclock.Clock{}, slog.New(slog.DiscardHandler))
@@ -83,6 +85,7 @@ func TestScheduleUpdateWithoutChangesIsNoOp(t *testing.T) {
 }
 
 func TestScheduleTriggerKeepsPause(t *testing.T) {
+	t.Parallel()
 	// Integration: 触发期间的暂停保留空 NextRunAt，后续执行记录只保存本次变更。
 	store := newTestStore(t)
 	var service *schedules.UseCase

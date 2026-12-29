@@ -45,6 +45,7 @@ func openWorkflowTaskID(t *testing.T, mgr execution.ExecutionManager, runID stri
 // Blocked 的 Run 在退避期内收到的 Signal、Update 与取消请求只写入 History、记 ActivationPending，不调度 WFT；
 // 周期补偿在退避期内也不调度。退避到期时由一次重试一并处理（对标 Temporal 的 transient WFT）。
 func TestFactsDuringBlockedBackoffWaitForRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -97,6 +98,7 @@ func TestFactsDuringBlockedBackoffWaitForRetry(t *testing.T) {
 
 // 启动恢复遇到退避期内收到事实的 Blocked Run：不提前调度；重试时刻在到期列里，扫描者到期后调度。
 func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -129,6 +131,7 @@ func TestRecoveryOfBlockedRunWithPendingFactsKeepsBackoff(t *testing.T) {
 // WorkflowTaskTimedOut 提交之后、下一个 WFT 调度之前进程退出：超时让 ActivationPending 保持为 true，
 // 启动恢复与全量补偿都按 NeedsWorkflowTask 补上调度，WFT 进行期间到达的 Signal 得到处理。
 func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
+	t.Parallel()
 	for name, recover := range map[string]func(ctx context.Context, server *Server) error{
 		"startup recovery": func(ctx context.Context, server *Server) error {
 			return server.RecoverRunningWorkflows(ctx)
@@ -193,6 +196,7 @@ func TestWorkflowTaskTimeoutCrashWindowIsRecovered(t *testing.T) {
 // 走全量路径完成的 WFT 清除 sticky 绑定（对标 Temporal 完成请求不带 StickyAttributes 时的 ClearStickyTaskQueue）：
 // 之后的 WFT 不再先投给上一个增量 Worker。
 func TestFullHistoryCompletionClearsStickyBinding(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -240,6 +244,7 @@ func TestFullHistoryCompletionClearsStickyBinding(t *testing.T) {
 
 // 同一个 RequestID 的 Reset 只生效一次：重复的请求返回第一次 reset 出的 Run；不同的 RequestID 照常 reset。
 func TestResetRequestIDReturnsFirstResult(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -270,6 +275,7 @@ func TestResetRequestIDReturnsFirstResult(t *testing.T) {
 // RequestID 去重只看 reset 出的 Run 自己 branch 上的 reset 标记：A 以 K reset 出 B，B 在它的 reset 标记之后以 K2
 // reset 出 C（C 的祖先前缀里带着 B 的 K 标记），再以 K reset B 时照常 reset，不返回 C。
 func TestResetRequestIDIgnoresInheritedResetMarker(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
@@ -324,6 +330,7 @@ func (b *barrierRuns) List(filter execution.StoreListFilter) (execution.StoreLis
 
 // 两个重叠的批量驱动处理同一页：批量 Reset 用 (batch ID, run ID) 的确定性 RequestID，同一个 Run 只 reset 一次。
 func TestBatchResetByOverlappingDriversResetsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := memory.NewExecutionManager()
 	server := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())

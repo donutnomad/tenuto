@@ -16,6 +16,7 @@ import (
 )
 
 func TestWorkerKeepsPollingWorkflowTasksAfterTransientError(t *testing.T) {
+	t.Parallel()
 	api := &retryWorkflowTaskAPI{secondPoll: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	api.cancel = cancel
@@ -33,6 +34,7 @@ func TestWorkerKeepsPollingWorkflowTasksAfterTransientError(t *testing.T) {
 }
 
 func TestWorkerKeepsPollingActivityTasksAfterTransientError(t *testing.T) {
+	t.Parallel()
 	queue := &retryActivityTaskQueue{secondPoll: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	queue.cancel = cancel
@@ -50,6 +52,7 @@ func TestWorkerKeepsPollingActivityTasksAfterTransientError(t *testing.T) {
 }
 
 func TestActivityWorkerPollCarriesWorkerInfoAndNamespace(t *testing.T) {
+	t.Parallel()
 	queue := &pollMetadataActivityTaskQueue{seen: make(chan activityPollMetadata, 1)}
 	ctx, cancel := context.WithCancel(context.Background())
 	queue.cancel = cancel
