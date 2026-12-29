@@ -16,8 +16,8 @@ import (
 // 结构体方法上的 @Activity
 // ============================================
 // 测试策略:
-// - Happy Path: 指针与值接收者、未导出结构体、带与不带 queue、同包与跨包调用；生成的登记函数在真实 Go 程序里执行到
-//   传入的实例
+// - Happy Path: 指针与值接收者、未导出结构体、带与不带 queue、同包与跨包调用；直接写 type（字面量、常量、共用函数里）
+//   与桥得到同样的队列和契约；生成的登记函数在真实 Go 程序里执行到传入的实例
 // - Edge Case: 方法与结构体改名后 workflow.json 逐字节不变
 // - Error Cases: Workflow 里用到方法（调用、当值、作 ExecuteActivity 的参数、经嵌入提升）、泛型接收者、生成的名字
 //   与已有声明同名，都报 file:line
@@ -107,18 +107,104 @@ func methodFiles(service, flow string) map[string]string {
 
 func TestMethodActivities(t *testing.T) {
 	executeSharedResult(t, methodFiles(methodService, methodFlow), func(t *testing.T, dir string, result sdkgen.PackageResult) {
-		for symbol, want := range map[string]string{
-			"svc.PointerActivityMarker": "svc.pointer", "svc.ValueActivityMarker": "svc.value",
-			"svc.HiddenActivityMarker": "svc.hidden", "flows.LocalActivityMarker": "flows.local",
-		} {
-			if got := result.Workflow.Activities[symbol].Type; got != want {
-				t.Errorf("activity %s has type %q, want %q", symbol, got, want)
+		checkMethodRefs(t, result, map[string]string{"svc.pointer": "q", "svc.value": "", "svc.hidden": "q", "flows.local": "q"})
+		for _, bridge := range result.Bridges {
+			if strings.Contains(string(bridge.Content), "Marker") {
+				t.Errorf("%s has a marker function:\n%s", bridge.Path, bridge.Content)
 			}
 		}
-		if len(result.Workflow.Activities) != 4 {
-			t.Errorf("activities = %v", result.Workflow.Activities)
-		}
 	}, "svc.pointer", "svc.hidden", "svc.value", "flows.local")
+}
+
+// checkMethodRefs 核对 activities 以 type 为 key，队列取自注解，并带输入输出契约；queues 是 type → 队列。
+func checkMethodRefs(t *testing.T, result sdkgen.PackageResult, queues map[string]string) {
+	t.Helper()
+	if len(result.Workflow.Activities) != len(queues) {
+		t.Errorf("activities = %v, want %v", result.Workflow.Activities, queues)
+	}
+	for name, queue := range queues {
+		ref := result.Workflow.Activities[name]
+		if ref.Type != name || ref.Symbol != name || ref.TaskQueue != queue || ref.Input == "" || ref.Output == "" {
+			t.Errorf("activity %s = %+v, want queue %q and both contracts", name, ref, queue)
+		}
+	}
+}
+
+// 直接写 type 的 ExecuteActivity 与桥一样带上注解的队列和契约；几个 Activity 可以先发起再等待。
+func TestMethodActivityByType(t *testing.T) {
+	files := methodFiles(methodService+`
+const HiddenType = "svc.hidden"
+`, `
+const valueType = "svc.value"
+
+// @Workflow(type="t.flow")
+func Flow(ctx workflow.Context, in map[string]any) (map[string]any, error) {
+	options := workflow.ActivityOptions{StartToCloseTimeout: time.Second}
+	first := workflow.ExecuteActivity(ctx, "svc.pointer", svc.In{Note: "a"}, options)
+	second := workflow.ExecuteActivity(ctx, valueType, svc.In{Note: "b"}, options)
+	third := workflow.ExecuteActivity(ctx, svc.HiddenType, svc.In{Note: "c"}, options)
+	var a, b, c svc.Out
+	if err := first.Get(ctx, &a); err != nil {
+		return nil, err
+	}
+	if err := second.Get(ctx, &b); err != nil {
+		return nil, err
+	}
+	if err := third.Get(ctx, &c); err != nil {
+		return nil, err
+	}
+	d, err := shared.Run(ctx, svc.In{Note: a.Note + b.Note + c.Note})
+	return map[string]any{"note": d.Note}, err
+}
+`)
+	files["flows/flow.go"] = strings.Replace(files["flows/flow.go"], "\t\"IMPORTBASE/svc\"\n", "\t\"IMPORTBASE/shared\"\n\t\"IMPORTBASE/svc\"\n", 1)
+	files["shared/shared.go"] = flowFile("shared", "\t\"IMPORTBASE/store\"\n\t\"IMPORTBASE/svc\"\n", `
+func Run(ctx workflow.Context, in svc.In) (svc.Out, error) {
+	var out svc.Out
+	err := workflow.ExecuteActivity(ctx, store.SaveType, in, workflow.ActivityOptions{StartToCloseTimeout: time.Second}).Get(ctx, &out)
+	return out, err
+}
+`)
+	files["store/store.go"] = `package store
+
+import (
+	"context"
+
+	"IMPORTBASE/svc"
+)
+
+const SaveType = "store.save"
+
+type Store struct{}
+
+// @Activity(type="store.save",queue="s")
+func (*Store) Save(_ context.Context, in svc.In) (svc.Out, error) { return svc.Out{Note: in.Note}, nil }
+`
+	executeSharedResult(t, files, func(t *testing.T, dir string, result sdkgen.PackageResult) {
+		checkMethodRefs(t, result, map[string]string{"svc.pointer": "q", "svc.value": "", "svc.hidden": "q", "store.save": "s"})
+	}, "svc.pointer", "svc.value", "svc.hidden", "store.save")
+}
+
+// 两个包的方法声明同一个 type 时，桥与直接写的 type 都只认被桥调用的那一个。
+func TestMethodActivityTypeInTwoPackages(t *testing.T) {
+	files := methodFiles(methodService, `
+// @Workflow(type="t.flow")
+func Flow(ctx workflow.Context, in map[string]any) (map[string]any, error) {
+	options := workflow.ActivityOptions{StartToCloseTimeout: time.Second}
+	a, err := svc.CallPointer(ctx, svc.In{Note: "a"}, options)
+	if err != nil {
+		return nil, err
+	}
+	var b svc.Out
+	err = workflow.ExecuteActivity(ctx, "svc.pointer", another.In{Note: a.Note}, options).Get(ctx, &b)
+	return map[string]any{"note": b.Note}, err
+}
+`)
+	files["flows/flow.go"] = strings.Replace(files["flows/flow.go"], "\t\"IMPORTBASE/svc\"\n", "\t\"IMPORTBASE/another\"\n\t\"IMPORTBASE/svc\"\n", 1)
+	files["another/another.go"] = strings.NewReplacer("package svc", "package another", `queue="q"`, `queue="other"`).Replace(methodService)
+	executeSharedResult(t, files, func(t *testing.T, dir string, result sdkgen.PackageResult) {
+		checkMethodRefs(t, result, map[string]string{"svc.pointer": "q"})
+	}, "svc.pointer")
 }
 
 // 生成的登记函数由真实 Go 程序调用：每个 type 执行到传入实例的方法，RegisterActivities 只登记普通函数。
@@ -194,7 +280,7 @@ func main() {
 	}
 }
 
-// 标记函数的名字取自 type：方法与结构体改名不改变 Workflow 程序。
+// 程序里只有 type：方法与结构体改名不改变 Workflow 程序。
 func TestRenamedMethodKeepsProgram(t *testing.T) {
 	dir := sharedFixture(t, methodFiles(methodService, methodFlow))
 	moduleRoot, modulePath := moduleRootAndPath(t)
@@ -245,7 +331,6 @@ func TestMethodActivityMisuse(t *testing.T) {
 		{"method value", "", use("\t_ = options\n\tl := &Local{}\n\tf := l.Finish\n\t_ = f\n\treturn nil, nil"), []string{"flow.go:28:", "用生成的桥 CallLocal 调度"}},
 		{"generic receiver", methodService + "\ntype Box[T any] struct{}\n\n// @Activity(type=\"svc.box\")\nfunc (b *Box[T]) Do(_ context.Context, in In) (Out, error) { return Out{}, nil }\n", methodFlow, []string{"svc.go:", "接收者必须是本包的非泛型类型"}},
 		{"register name taken", methodService + "\nfunc RegisterServiceActivities() {}\n", methodFlow, []string{"svc.go:", "RegisterServiceActivities", "同名"}},
-		{"marker name taken", methodService + "\nvar PointerActivityMarker int\n", methodFlow, []string{"svc.go:", "PointerActivityMarker", "同名"}},
 		{"types differ in first letter", methodService + "\ntype Gateway struct{}\n\n// @Activity(type=\"svc.gate\")\nfunc (g *Gateway) Gate(_ context.Context, in In) (Out, error) { return Out{}, nil }\n", methodFlow, []string{"svc.go:", "登记函数都叫 RegisterGatewayActivities"}},
 		{"bad signature", strings.Replace(methodService, "Pointer(_ context.Context, in In)", "Pointer(in In)", 1), methodFlow, []string{"svc.go:", "必须有两个参数"}},
 	} {

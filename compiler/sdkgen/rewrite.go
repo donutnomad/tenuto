@@ -664,7 +664,7 @@ func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualif
 		}
 	}
 	return fmt.Sprintf("%s.ExecuteActivity(%s, %s, %s%s).Get(%s, %s)",
-		w.wfAlias, ctxExpr, contract.markerExpr(qualifier), inExpr, opts.String(), ctxExpr, outArg)
+		w.wfAlias, ctxExpr, contract.activityExpr(qualifier), inExpr, opts.String(), ctxExpr, outArg)
 }
 
 // isPredeclaredTypeName 判断预声明类型名（不能加包限定）。

@@ -16,9 +16,9 @@ func TestBridgeSections(t *testing.T) {
 	activity := func(name, marker string) Contract {
 		return Contract{Type: "svc." + name, CallName: "Call" + name, BindName: "Func" + name, MarkerName: marker, Input: "In", Output: "Out", InputExpr: in, OutputExpr: out}
 	}
-	pointer := activity("PrepareAdd", "PrepareAddActivityMarker")
+	pointer := activity("PrepareAdd", "")
 	pointer.Receiver, pointer.Method, pointer.PointerReceiver = "Service", "Prepare", true
-	value := activity("Quote", "QuoteActivityMarker")
+	value := activity("Quote", "")
 	value.Receiver, value.Method = "Pricing", "Quote"
 	remote := activity("Charge", "ChargeRemoteActivity")
 	remote.Remote = true

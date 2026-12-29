@@ -38,7 +38,7 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 
 可以改：包名与包路径、Go 类型名、Go 字段名（`json` tag 不变）、Workflow 与 Activity 的函数名。保持不变：`@Workflow(type)`、`@Activity(type)`、JSON 字段名、JSON 字段类型。
 
-- 类型表的名字是 `<import path>.<类型名>`，Activity 符号是 `<包名>.<函数名>`：改名产出新的内容版本。`pinned` Run 留在旧 Program；`auto_upgrade` Run 下一个 Workflow Task 换到新 Program，用新类型表解码 History 里的 JSON 载荷，结果不变。
+- 类型表的名字是 `<import path>.<类型名>`，Activity 符号是 `<包名>.<函数名>`（结构体方法是注解的 `type`）：改名产出新的内容版本。`pinned` Run 留在旧 Program；`auto_upgrade` Run 下一个 Workflow Task 换到新 Program，用新类型表解码 History 里的 JSON 载荷，结果不变。
 - Activity 契约指纹只由 JSON 字段名与类型算出，改名前后相同，新旧 build 互相承接。
 - Execution Cache Key 含内容版本：换版的 Run 在该 Worker 上冷恢复一次（miss → 完整 History 恢复 → 新 Key 入缓存）。
 - 改 JSON 字段名（`order_id` → `orderId`）：History 里已有旧形状载荷的 `auto_upgrade` Run 被换版前的载荷检查拒绝，留在旧 Program 以 `ConfigError` 暂停（下一节）；`pinned` Run 的 Activity 只有旧契约的 build 能执行，旧 build 下线时任务留在队列里，新 build 的领取被拒绝（日志 `contract mismatch ... input expected ... actual ...`），旧 build 回来后自动继续。字段改名按下一节的三步发布。

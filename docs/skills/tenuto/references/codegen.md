@@ -46,7 +46,7 @@ Workflow 函数规则：
 | 形态 | 写法 | 生成内容 |
 | --- | --- | --- |
 | 本地实现 | `@Activity` 标在包级函数上 | 桥 `CallX` 与 `FuncX`、`activity.Caller` 与 `activity.Handler` 签名断言、进入 `RegisterActivities` |
-| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`，非泛型） | 桥 `CallX` 与 `FuncX`、标记函数 `<X>ActivityMarker`、登记函数 `Register<结构体名>Activities(registry, receiver)` |
+| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`，非泛型） | 桥 `CallX` 与 `FuncX`、登记函数 `Register<结构体名>Activities(registry, receiver)` |
 | 远程契约 | `@RemoteActivity` 标在 `type X func(context.Context, In) (Out, error)` 上 | 桥 `CallX`、`FuncX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`）；实现由拥有它的 Worker 用 `activity.RegisterActivityOnQueue` 登记 |
 
 约束：
@@ -66,8 +66,8 @@ func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput
 ```
 
 - `RegisterActivities` 只登记普通函数；包里只有方法时不生成。
-- 桥名与标记函数名取自 `type`，方法、结构体改名不改变 `workflow.json`；普通函数改成方法会改变内容版本。
-- Workflow 里写 `w.Reserve(...)` 或 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 在生成期报错；需要 Future 时传 `pkg.ReserveActivityMarker`。
+- 桥名取自 `type`，`workflow.json` 只记 `type`，方法、结构体改名不改变它；普通函数改成方法会改变内容版本。
+- Workflow 里写 `w.Reserve(...)` 或 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 在生成期报错。需要 Future 时直接写 type（字面量或常量）：`workflow.ExecuteActivity(ctx, "warehouse.reserve", in, options)`；方法所在的包是本包或被导入时，队列与契约自动取自注解。
 
 ### 桥名
 
@@ -132,7 +132,7 @@ make build-example    # 先生成再构建示例二进制
 | 文件 | 内容 |
 | --- | --- |
 | `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
-| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
+| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
 只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`；只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥与 Workflow 定义。每组前有一行 `// ======================== PrepareAdd: (*Service).PrepareAdd ========================`，写明桥名 X 与真正的实现，下面先是签名断言，再是 `CallX`、`FuncX`；v1.2.8 及更早单独生成的 `zz_<pkg>_artifacts_gen.go` 在重新生成时并入并删除。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
 

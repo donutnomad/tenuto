@@ -323,20 +323,31 @@ func generateWorkflow(plan Plan, spec workflowSpec, sources workflowSources) (*p
 			}
 		}
 	}
-	probeTypes, ids, err := probeContractDescriptors(rewritten.Used, plan.Lang)
+	translate := func() (Result, descriptorIDs, error) {
+		probeTypes, ids, err := probeContractDescriptors(rewritten.Used, plan.Lang)
+		if err != nil {
+			return Result{}, nil, err
+		}
+		result, err := generateWithExtraTypes(sources, Options{
+			WorkflowType: spec.Annotation.Type,
+			Name:         spec.Annotation.Name,
+			FuncName:     spec.FuncName,
+			Filename:     spec.File,
+			Dir:          plan.Dir,
+			Lang:         plan.Lang,
+		}, probeTypes)
+		return result, ids, err
+	}
+	generated, ids, err := translate()
 	if err != nil {
 		return nil, err
 	}
-	generated, err := generateWithExtraTypes(sources, Options{
-		WorkflowType: spec.Annotation.Type,
-		Name:         spec.Annotation.Name,
-		FuncName:     spec.FuncName,
-		Filename:     spec.File,
-		Dir:          plan.Dir,
-		Lang:         plan.Lang,
-	}, probeTypes)
-	if err != nil {
-		return nil, err
+	// 作者直接写 type 的结构体方法在翻译后才认得出（常量此时已经是字面量）；带上它们的类型再翻译一次。
+	if direct := directMethods(plan.Contracts, collectProgramSymbols(generated.Workflow.Program.Program).types, rewritten.Used); len(direct) > 0 {
+		rewritten.Used = append(rewritten.Used, direct...)
+		if generated, ids, err = translate(); err != nil {
+			return nil, err
+		}
 	}
 	fingerprints := make(map[string]struct{ input, output string }, len(rewritten.Used))
 	for _, contract := range rewritten.Used {
@@ -383,16 +394,32 @@ func generateWorkflow(plan Plan, spec workflowSpec, sources workflowSources) (*p
 	return generated.Workflow, nil
 }
 
+// directMethods 返回程序直接按 type 调度、又不在 used 里的结构体方法契约，按 type 排序；一个 type 只取一条。
+func directMethods(byImportPath map[string][]Contract, types map[string]bool, used []Contract) []Contract {
+	var direct []Contract
+	for _, path := range slices.Sorted(maps.Keys(byImportPath)) {
+		for _, contract := range byImportPath[path] {
+			sameType := func(other Contract) bool { return other.Type == contract.Type }
+			if contract.Receiver != "" && types[contract.Type] && !slices.ContainsFunc(used, sameType) && !slices.ContainsFunc(direct, sameType) {
+				direct = append(direct, contract)
+			}
+		}
+	}
+	slices.SortFunc(direct, func(a, b Contract) int { return strings.Compare(a.Type, b.Type) })
+	return direct
+}
+
 // programMarkers 是 WLang 程序里 ExecuteActivity 的 marker 写法：真正的函数符号，
-// 以及被翻译成变量引用的标识符（局部变量/函数值遮蔽，或包未完成类型检查）。
+// 被翻译成变量引用的标识符（局部变量/函数值遮蔽，或包未完成类型检查），以及直接写的 type 字符串。
 type programMarkers struct {
+	types   map[string]bool
 	symbols map[string]bool
 	vars    map[string]bool
 }
 
 // collectProgramSymbols 收集 WLang 程序里 ExecuteActivity 的 marker 写法。
 func collectProgramSymbols(program []any) programMarkers {
-	markers := programMarkers{symbols: map[string]bool{}, vars: map[string]bool{}}
+	markers := programMarkers{types: map[string]bool{}, symbols: map[string]bool{}, vars: map[string]bool{}}
 	collectSymbols(program, markers)
 	return markers
 }
@@ -410,6 +437,10 @@ func collectSymbols(node any, out programMarkers) {
 					if name, ok := marker["var"].(string); ok {
 						out.vars[name] = true
 					}
+					if literal, ok := marker["literal"].(map[string]any); ok {
+						name, _ := literal["value"].(string)
+						out.types[name] = true
+					}
 				}
 			}
 		}
@@ -424,8 +455,14 @@ func collectSymbols(node any, out programMarkers) {
 }
 
 // matchProgramSymbol 找出契约 marker 在产物里的符号：跨包是调用处的 import 别名加 marker 名（inventory.Reserve），
-// 同包是本包在程序里的名字加 marker 名（orders.Charge）。两个契约包可以有同名的 marker。
+// 同包是本包在程序里的名字加 marker 名（orders.Charge）。两个契约包可以有同名的 marker。结构体方法在产物里就是它的 type。
 func matchProgramSymbol(markers programMarkers, contract Contract, qualifier string) (string, error) {
+	if contract.Receiver != "" {
+		if !markers.types[contract.Type] {
+			return "", fmt.Errorf("%s: 翻译产物里找不到 activity %s", contract.Pos, contract.Type)
+		}
+		return contract.Type, nil
+	}
 	symbol := qualifier + "." + contract.MarkerName
 	if !markers.symbols[symbol] {
 		return "", markerMissingError(markers, contract)

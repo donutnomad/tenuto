@@ -20,16 +20,12 @@ var _ func(*Service, context.Context, AddInput) (approvalflow.StepOutput, error)
 
 func CallApproveAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
-	err := workflow.ExecuteActivity(ctx, ApproveAddActivityMarker, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, "shared-flow.address-book.approve-add", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 func FuncApproveAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallApproveAdd(ctx, in, opts...) }
-}
-
-func ApproveAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.StepOutput, error) {
-	panic("activity marker ApproveAddActivityMarker is bound by symbol only")
 }
 
 // ======================== PrepareAdd: (*Service).PrepareAdd ========================
@@ -39,16 +35,12 @@ var _ func(*Service, context.Context, AddInput) (approvalflow.PrepareOutput, err
 
 func CallPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.PrepareOutput, error) {
 	var out approvalflow.PrepareOutput
-	err := workflow.ExecuteActivity(ctx, PrepareAddActivityMarker, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, "shared-flow.address-book.prepare-add", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) {
 	return func() (approvalflow.PrepareOutput, error) { return CallPrepareAdd(ctx, in, opts...) }
-}
-
-func PrepareAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.PrepareOutput, error) {
-	panic("activity marker PrepareAddActivityMarker is bound by symbol only")
 }
 
 // ======================== RejectAdd: (*Service).RejectAdd ========================
@@ -58,16 +50,12 @@ var _ func(*Service, context.Context, AddInput) (approvalflow.StepOutput, error)
 
 func CallRejectAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) (approvalflow.StepOutput, error) {
 	var out approvalflow.StepOutput
-	err := workflow.ExecuteActivity(ctx, RejectAddActivityMarker, in, opts...).Get(ctx, &out)
+	err := workflow.ExecuteActivity(ctx, "shared-flow.address-book.reject-add", in, opts...).Get(ctx, &out)
 	return out, err
 }
 
 func FuncRejectAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.StepOutput, error) {
 	return func() (approvalflow.StepOutput, error) { return CallRejectAdd(ctx, in, opts...) }
-}
-
-func RejectAddActivityMarker(_ context.Context, _ AddInput) (approvalflow.StepOutput, error) {
-	panic("activity marker RejectAddActivityMarker is bound by symbol only")
 }
 
 // ======================== 子 Workflow AddAddress ========================

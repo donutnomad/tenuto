@@ -22,8 +22,8 @@ import (
 
 // Contract 是源码里一条 `@Activity` 注解解析出的 activity 契约。
 //
-// 本地实现用实现函数本身作稳定 marker（Symbol = pkg.Charge）；remote 契约与结构体方法用生成器
-// 产出的标记函数（Symbol = pkg.ChargeRemoteActivity、pkg.ChargeActivityMarker）。它们的 Type/Queue
+// 普通函数用实现函数本身作稳定 marker（Symbol = pkg.Charge）；remote 契约用生成器产出的标记函数
+// （Symbol = pkg.ChargeRemoteActivity）；结构体方法没有包级函数，程序里直接写 Type。Type/Queue
 // 完全来自注解，不再从函数名猜测。
 type Contract struct {
 	PkgDir     string // 契约所在包目录（绝对路径）
@@ -42,7 +42,7 @@ type Contract struct {
 	// Structs 是契约包里声明的结构体类型名，用于核对输入输出是 JSON object。
 	Structs    map[string]bool
 	CallName   string // 生成的桥名，如 CallCharge；子 Workflow 桥如 ExecuteTransferChild
-	MarkerName string // 稳定 marker 名：实现函数名、remote 契约的 <Type>Activity 或方法的 <X>ActivityMarker 标记函数；子 Workflow 桥为空
+	MarkerName string // 稳定 marker 名：实现函数名或 remote 契约的 <Type>Activity；结构体方法与子 Workflow 桥为空
 	Pos        string // file:line
 	// Receiver、Method 是实现为方法时的结构体名与方法名，普通函数为空；PointerReceiver 表示接收者是指针。
 	Receiver        string
@@ -96,8 +96,12 @@ func (c Contract) kindName() string {
 	return "activity"
 }
 
-// markerExpr 是 marker 在 Go 源码里的写法：同包裸标识符，跨包带 import 别名。
-func (c Contract) markerExpr(qualifier string) string {
+// activityExpr 是 ExecuteActivity 的 Activity 参数在 Go 源码里的写法：marker 同包是裸标识符、跨包带 import 别名，
+// 结构体方法是 Type 字符串。
+func (c Contract) activityExpr(qualifier string) string {
+	if c.Receiver != "" {
+		return strconv.Quote(c.Type)
+	}
 	if qualifier == "" {
 		return c.MarkerName
 	}
@@ -261,10 +265,8 @@ func nameBinds(dir string, contracts []Contract) error {
 	for i, contract := range contracts {
 		if contract.Receiver != "" {
 			register := registerMethodsName(contract.Receiver)
-			for _, name := range []string{contract.MarkerName, register} {
-				if pos, exists := declared[name]; exists {
-					return fmt.Errorf("%s: 要为方法 %s 生成的函数 %s 与 %s 的声明同名；给自己的声明改名", contract.Pos, contract.implementationKey(), name, pos)
-				}
+			if pos, exists := declared[register]; exists {
+				return fmt.Errorf("%s: 要为方法 %s 生成的函数 %s 与 %s 的声明同名；给自己的声明改名", contract.Pos, contract.implementationKey(), register, pos)
 			}
 			if previous, exists := registers[register]; exists && previous.Receiver != contract.Receiver {
 				return fmt.Errorf("%s: 类型 %s 与 %s（%s）的登记函数都叫 %s；给其中一个类型改名", contract.Pos, contract.Receiver, previous.Receiver, previous.Pos, register)
@@ -372,8 +374,7 @@ func fileContracts(fset *token.FileSet, file *ast.File, src []byte, pkgDir, pkgN
 					return nil, fmt.Errorf("%s: @Activity 方法的接收者必须是本包的非泛型类型 T 或 *T，实际 %s", entry.pos(), exprString(receiver))
 				}
 				contract.Receiver, contract.Method, contract.PointerReceiver = named.Name, declaration.Name.Name, pointer
-				// 标记函数的名字取自 type：方法与结构体改名不改变 Workflow 程序。
-				contract.MarkerName = strings.TrimPrefix(contract.CallName, "Call") + "ActivityMarker"
+				contract.MarkerName = ""
 			}
 			contracts = append(contracts, contract)
 		case *ast.GenDecl:
@@ -875,7 +876,7 @@ func renderBridge(dir, pkgName string, contracts []Contract, artifacts []string)
 		builder.WriteString("\nfunc " + contract.CallName + "(ctx " + wfPkg + ".Context, in " + input +
 			", opts ..." + wfPkg + ".ActivityOptions) (" + output + ", error) {\n")
 		builder.WriteString("\tvar out " + output + "\n")
-		builder.WriteString("\terr := " + wfPkg + ".ExecuteActivity(ctx, " + contract.MarkerName + ", in, opts...).Get(ctx, &out)\n")
+		builder.WriteString("\terr := " + wfPkg + ".ExecuteActivity(ctx, " + contract.activityExpr("") + ", in, opts...).Get(ctx, &out)\n")
 		builder.WriteString("\treturn out, err\n")
 		builder.WriteString("}\n")
 		if contract.BindName != "" {
@@ -884,8 +885,8 @@ func renderBridge(dir, pkgName string, contracts []Contract, artifacts []string)
 			builder.WriteString("\treturn func() (" + output + ", error) { return " + contract.CallName + "(ctx, in, opts...) }\n")
 			builder.WriteString("}\n")
 		}
-		if contract.Remote || contract.Receiver != "" {
-			// 标记函数在 Workflow 程序里代表没有本地普通函数的实现。必须是函数：go2wlang 只把包级函数翻译成 symbol。
+		if contract.Remote {
+			// 标记函数在 Workflow 程序里代表别的进程里的实现。必须是函数：go2wlang 只把包级函数翻译成 symbol。
 			builder.WriteString("\nfunc " + contract.MarkerName + "(_ " + ctxPkg + ".Context, _ " + input + ") (" + output + ", error) {\n")
 			builder.WriteString("\tpanic(\"activity marker " + contract.MarkerName + " is bound by symbol only\")\n}\n")
 		}

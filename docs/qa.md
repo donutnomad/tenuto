@@ -760,7 +760,7 @@ type ChargeRemote func(context.Context, ChargeInput) (ChargeOutput, error)
 | --- | --- | --- |
 | 标注在 | 有函数体的实现函数或结构体方法 | 函数类型 |
 | `CallX` 调用桥 | 生成 | 生成，Workflow 里写 `contracts.CallCharge(ctx, in)` |
-| 标记符号 | 实现函数本身（`orders.Notify`）；结构体方法是生成的 `NotifyActivityMarker` | 生成的 `ChargeRemoteActivity`，函数体只有 panic，Server 只按符号绑定到 `payments.charge` |
+| Workflow 程序里的写法 | 实现函数的符号（`orders.Notify`）；结构体方法是它的 `type` 字符串 | 生成的 `ChargeRemoteActivity`，函数体只有 panic，Server 只按符号绑定到 `payments.charge` |
 | `RegisterActivities` | 登记；结构体方法由 `Register<结构体名>Activities(registry, 实例)` 登记 | 不登记；只有 remote 契约的包不生成 `RegisterActivities`（`compiler/sdkgen/contracts.go` 的 `renderRegisterActivities`） |
 | `workflow.json` 的契约 | type、queue、入参出参指纹 | 同左，指纹从函数类型的 `In`、`Out` 算出 |
 

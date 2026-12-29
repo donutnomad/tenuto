@@ -33,7 +33,7 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 | 形态 | 写法 | 生成内容 |
 | --- | --- | --- |
 | 本地实现 | `@Activity` 标在普通函数上 | 桥 `CallX` 与 `FuncX`、签名断言、进入 `RegisterActivities` |
-| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`） | 桥 `CallX` 与 `FuncX`、签名断言、标记函数 `<X>ActivityMarker`、登记函数 `Register<结构体名>Activities` |
+| 结构体方法 | `@Activity` 标在方法上（接收者 `T` 或 `*T`） | 桥 `CallX` 与 `FuncX`、签名断言、登记函数 `Register<结构体名>Activities` |
 | 远程契约 | `@RemoteActivity` 标在命名函数类型上 | 桥 `CallX`、`FuncX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`），实现由拥有该 Activity 的 Worker 注册 |
 
 约束（均由生成器检查）：
@@ -63,8 +63,9 @@ func RegisterWarehouseActivities(registry *activity.Registry, receiver *Warehous
 
 - 任何一个 `@Activity` 方法的接收者是指针时，参数是指针；全部是值接收者时，参数是值。
 - `RegisterActivities(registry)` 只登记普通函数；包里只有方法时不生成它。
-- 桥名、标记函数名取自 `type`：方法与结构体改名不改变 `workflow.json`。把普通函数改成方法会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
-- Workflow 里没有接收者实例：调用 `w.Reserve(...)`、写 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 都在生成期报错并写出该用的桥。需要 Future 时传标记函数：`workflow.ExecuteActivity(ctx, warehouse.ReserveActivityMarker, in, options)`。
+- 桥名取自 `type`，`workflow.json` 里也只记 `type`：方法与结构体改名不改变它。把普通函数改成方法会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
+- Workflow 里没有接收者实例：调用 `w.Reserve(...)`、写 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 都在生成期报错并写出该用的桥。
+- 需要 Future（先发起几个 Activity 再一起等待）时直接写 `type`，字面量与常量都可以：`workflow.ExecuteActivity(ctx, "warehouse.reserve", in, options)`。方法所在的包是本包，或被 Workflow 与它调用的函数所在的包导入时，注解里的队列与输入输出契约自动带上，与 `CallReserve` 相同。
 - 同一结构体要用几个实例分别提供不同的 Activity 时，用 `@RemoteActivity` 声明契约，再用 `activity.RegisterActivityOnQueue(registry, queue, type, w.Reserve)` 逐个登记。
 
 示例：`docs/examples/shared-flow/addressbooks`。
@@ -158,7 +159,7 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 | 文件 | 内容 |
 | --- | --- |
 | `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
-| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
+| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
 只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`。只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
 

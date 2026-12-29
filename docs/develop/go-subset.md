@@ -287,7 +287,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 
 | 调用 | 约束 |
 | --- | --- |
-| `workflow.ExecuteActivity` | 第二个参数是 Activity 函数的符号（`Charge`、`activities.Charge`）；返回的 Future 可以立即 `Get`、存进变量或切片、交给 `Selector.AddFuture`，也可以丢弃 |
+| `workflow.ExecuteActivity` | 第二个参数是 Activity 函数的符号（`Charge`、`activities.Charge`），`@Activity` 方法写它的 `type` 字符串；返回的 Future 可以立即 `Get`、存进变量或切片、交给 `Selector.AddFuture`，也可以丢弃 |
 | `workflow.Go`、`WaitGroup.Go` | 参数是内联闭包 `func(ctx workflow.Context) { ... }`，传包级函数名在运行期被拒绝 |
 | `workflow.SideEffect`、`MutableSideEffect` | 闭包参数是内联闭包或保存闭包的局部变量 |
 | `workflow.SetUpdateHandler` | Handler 是内联函数，第一个参数是 `workflow.Context`，业务参数个数固定（不支持 `...T`），返回 `error` 或 `(Result, error)` |

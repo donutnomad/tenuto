@@ -182,7 +182,7 @@ Activity 内部实现可以常规发布；它的输入输出结构和错误 Type
 
 原因：
 
-- Program 的类型表以 `<import path>.<类型名>` 命名，Activity 符号是 `<包名>.<函数名>`，所以改名后生成器产出新的内容版本，按 Run 的 `policy` 处理：`pinned` 的 Run 留在旧 Program，`auto_upgrade` 的 Run 在下一个 Workflow Task 换到新 Program。
+- Program 的类型表以 `<import path>.<类型名>` 命名，Activity 符号是 `<包名>.<函数名>`（结构体方法是注解的 `type`），所以改名后生成器产出新的内容版本，按 Run 的 `policy` 处理：`pinned` 的 Run 留在旧 Program，`auto_upgrade` 的 Run 在下一个 Workflow Task 换到新 Program。
 - History 只保存 JSON 载荷（Activity 输入与结果、子 Workflow 输入与结果、Signal），每份 Program 用自己的类型表解码。新 Program 按同样的 JSON 字段读出同样的值。
 - 重放比较命令种类、ID 与 ActivityType，不比较 Go 名字。Activity 契约指纹由 JSON 字段名与类型算出，改名前后相同，新旧 build 互相承接 Activity。
 - Execution Cache Key 含内容版本：换到新 Program 的 Run 在这个 Worker 上按完整 History 恢复一次，以新的 Key 入缓存。

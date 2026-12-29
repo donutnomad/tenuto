@@ -175,7 +175,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 | 调用 | 约束 |
 | --- | --- |
 | 桥 `CallX` | 只能是 `out, err :=`、`out, err =`、`return`、`if _, err := ...; err != nil` 的完整右值 |
-| `workflow.ExecuteActivity` | 第二个参数是 Activity 函数符号（`Charge`、`activities.Charge`）；Future 可以立即 `Get`、存进变量或切片、交给 `Selector.AddFuture`、丢弃 |
+| `workflow.ExecuteActivity` | 第二个参数是 Activity 函数符号（`Charge`、`activities.Charge`），`@Activity` 方法写 `type` 字符串；Future 可以立即 `Get`、存进变量或切片、交给 `Selector.AddFuture`、丢弃 |
 | `workflow.Go`、`WaitGroup.Go` | 参数是内联闭包 `func(ctx workflow.Context) { ... }` |
 | `workflow.SideEffect`、`MutableSideEffect` | 闭包参数是内联闭包或保存闭包的局部变量 |
 | `workflow.SetUpdateHandler` | 内联函数，首参 `workflow.Context`，业务参数个数固定，返回 `error` 或 `(Result, error)` |
