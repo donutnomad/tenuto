@@ -1,6 +1,9 @@
 package registration
 
 import (
+	"bytes"
+	"compress/gzip"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -40,5 +43,48 @@ func TestDefinitionLoadBad(t *testing.T) {
 				t.Fatal("Load should fail")
 			}
 		})
+	}
+}
+
+// TestDefinitionLoadNamedFile 锁住 File 指向的产物与错误信息里的文件名。
+func TestDefinitionLoadNamedFile(t *testing.T) {
+	fs := fstest.MapFS{
+		"workflow.Create.json": &fstest.MapFile{Data: []byte(`{"type":"create"}`)},
+		"workflow.Update.json": &fstest.MapFile{Data: []byte(`{`)},
+	}
+	if id, _, err := (Definition{FS: fs, File: "workflow.Create.json"}).Load(); err != nil || id != "create" {
+		t.Fatalf("Load = %q, %v", id, err)
+	}
+	for _, file := range []string{"workflow.Update.json", "workflow.Delete.json"} {
+		if _, _, err := (Definition{FS: fs, File: file}).Load(); err == nil || !strings.Contains(err.Error(), file) {
+			t.Fatalf("Load %s error = %v", file, err)
+		}
+	}
+}
+
+// TestDefinitionLoadGzip 锁住 .gz 产物返回解压后的 JSON，损坏的文件报错并带文件名。
+func TestDefinitionLoadGzip(t *testing.T) {
+	content := []byte(`{"type":"create"}`)
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if _, err := writer.Write(content); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fs := fstest.MapFS{
+		"workflow.json.gz":           &fstest.MapFile{Data: compressed.Bytes()},
+		"workflow.Plain.json.gz":     &fstest.MapFile{Data: content},
+		"workflow.Truncated.json.gz": &fstest.MapFile{Data: compressed.Bytes()[:compressed.Len()-4]},
+	}
+	id, data, err := (Definition{FS: fs, File: "workflow.json.gz"}).Load()
+	if err != nil || id != "create" || !bytes.Equal(data, content) {
+		t.Fatalf("Load = %q, %s, %v", id, data, err)
+	}
+	for _, file := range []string{"workflow.Plain.json.gz", "workflow.Truncated.json.gz"} {
+		if _, _, err := (Definition{FS: fs, File: file}).Load(); err == nil || !strings.Contains(err.Error(), file) {
+			t.Fatalf("Load %s error = %v", file, err)
+		}
 	}
 }

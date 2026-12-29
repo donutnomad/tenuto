@@ -25,6 +25,11 @@ func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 
 var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
 
+// FuncCharge 绑定参数，返回调度 activity ledger.charge 的函数。
+func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
+	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
+}
+
 // CallCheck 调度 activity inventory.check（queue inventory）。
 // 稳定 marker：CheckStockRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 inventory.check，从不调用它；
@@ -40,6 +45,11 @@ func CallCheck(ctx workflow.Context, in CheckStockInput, opts ...workflow.Activi
 }
 
 var _ activity.Caller[CheckStockInput, CheckStockOutput] = CallCheck
+
+// FuncCheck 绑定参数，返回调度 activity inventory.check 的函数。
+func FuncCheck(ctx workflow.Context, in CheckStockInput, opts ...workflow.ActivityOptions) func() (CheckStockOutput, error) {
+	return func() (CheckStockOutput, error) { return CallCheck(ctx, in, opts...) }
+}
 
 // CallHold 调度 activity inventory.hold（queue inventory）。
 // 稳定 marker：HoldStockRemoteActivity 是 remote 契约的可导出标记函数。
@@ -57,6 +67,11 @@ func CallHold(ctx workflow.Context, in HoldStockInput, opts ...workflow.Activity
 
 var _ activity.Caller[HoldStockInput, HoldStockOutput] = CallHold
 
+// FuncHold 绑定参数，返回调度 activity inventory.hold 的函数。
+func FuncHold(ctx workflow.Context, in HoldStockInput, opts ...workflow.ActivityOptions) func() (HoldStockOutput, error) {
+	return func() (HoldStockOutput, error) { return CallHold(ctx, in, opts...) }
+}
+
 // CallRelease 调度 activity inventory.release（queue inventory）。
 // 稳定 marker：ReleaseHoldRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 inventory.release，从不调用它；
@@ -72,6 +87,11 @@ func CallRelease(ctx workflow.Context, in ReleaseHoldInput, opts ...workflow.Act
 }
 
 var _ activity.Caller[ReleaseHoldInput, ReleaseHoldOutput] = CallRelease
+
+// FuncRelease 绑定参数，返回调度 activity inventory.release 的函数。
+func FuncRelease(ctx workflow.Context, in ReleaseHoldInput, opts ...workflow.ActivityOptions) func() (ReleaseHoldOutput, error) {
+	return func() (ReleaseHoldOutput, error) { return CallRelease(ctx, in, opts...) }
+}
 
 // CallReview 调度 activity risk.review（queue ledger）。
 // 稳定 marker：RiskReviewRemoteActivity 是 remote 契约的可导出标记函数。
@@ -89,6 +109,11 @@ func CallReview(ctx workflow.Context, in RiskReviewInput, opts ...workflow.Activ
 
 var _ activity.Caller[RiskReviewInput, RiskReviewOutput] = CallReview
 
+// FuncReview 绑定参数，返回调度 activity risk.review 的函数。
+func FuncReview(ctx workflow.Context, in RiskReviewInput, opts ...workflow.ActivityOptions) func() (RiskReviewOutput, error) {
+	return func() (RiskReviewOutput, error) { return CallReview(ctx, in, opts...) }
+}
+
 // CallSettle 调度 activity ledger.settle（queue ledger）。
 // 稳定 marker：SettleRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 ledger.settle，从不调用它；
@@ -104,3 +129,8 @@ func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityO
 }
 
 var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
+
+// FuncSettle 绑定参数，返回调度 activity ledger.settle 的函数。
+func FuncSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) func() (SettleOutput, error) {
+	return func() (SettleOutput, error) { return CallSettle(ctx, in, opts...) }
+}

@@ -17,6 +17,11 @@ func CallInspect(ctx workflow.Context, in InspectInput, opts ...workflow.Activit
 var _ activity.Caller[InspectInput, InspectOutput] = CallInspect
 var _ activity.Handler[InspectInput, InspectOutput] = Inspect
 
+// FuncInspect 绑定参数，返回调度 activity fulfillment.inspect 的函数。
+func FuncInspect(ctx workflow.Context, in InspectInput, opts ...workflow.ActivityOptions) func() (InspectOutput, error) {
+	return func() (InspectOutput, error) { return CallInspect(ctx, in, opts...) }
+}
+
 // CallQuote 调度 activity fulfillment.quote（queue fulfillment）。
 func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) (QuoteOutput, error) {
 	var out QuoteOutput
@@ -26,6 +31,11 @@ func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOpt
 
 var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
 var _ activity.Handler[QuoteInput, QuoteOutput] = Quote
+
+// FuncQuote 绑定参数，返回调度 activity fulfillment.quote 的函数。
+func FuncQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) func() (QuoteOutput, error) {
+	return func() (QuoteOutput, error) { return CallQuote(ctx, in, opts...) }
+}
 
 // CallReserve 调度 activity fulfillment.reserve（queue fulfillment）。
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
@@ -37,6 +47,11 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
 
+// FuncReserve 绑定参数，返回调度 activity fulfillment.reserve 的函数。
+func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
+	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
+}
+
 // CallRestock 调度 activity fulfillment.restock（queue fulfillment）。
 func CallRestock(ctx workflow.Context, in RestockInput, opts ...workflow.ActivityOptions) (RestockOutput, error) {
 	var out RestockOutput
@@ -47,6 +62,11 @@ func CallRestock(ctx workflow.Context, in RestockInput, opts ...workflow.Activit
 var _ activity.Caller[RestockInput, RestockOutput] = CallRestock
 var _ activity.Handler[RestockInput, RestockOutput] = Restock
 
+// FuncRestock 绑定参数，返回调度 activity fulfillment.restock 的函数。
+func FuncRestock(ctx workflow.Context, in RestockInput, opts ...workflow.ActivityOptions) func() (RestockOutput, error) {
+	return func() (RestockOutput, error) { return CallRestock(ctx, in, opts...) }
+}
+
 // CallShip 调度 activity fulfillment.ship（queue fulfillment）。
 func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) (ShipOutput, error) {
 	var out ShipOutput
@@ -56,6 +76,11 @@ func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 
 var _ activity.Caller[ShipInput, ShipOutput] = CallShip
 var _ activity.Handler[ShipInput, ShipOutput] = Ship
+
+// FuncShip 绑定参数，返回调度 activity fulfillment.ship 的函数。
+func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
+	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
+}
 
 // ExecuteReturnFlowChild 启动子 Workflow return-flow 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "return-flow", in, opts...).Get(ctx, &out)。

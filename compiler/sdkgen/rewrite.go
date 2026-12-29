@@ -1,6 +1,7 @@
 package sdkgen
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -35,54 +36,16 @@ type rewriteResult struct {
 //	return pkg.CallX(ctx, in [, opts])
 //
 // 其他形态（嵌在任意表达式、多返回值重组、丢弃返回值）报 file:line 明确错误。
+// 绑定参数的桥 FuncX 可以出现在任意表达式位置，先由 rewriteBoundCalls 展开成内部 `return pkg.CallX(...)` 的闭包。
 func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath string, byImportPath map[string][]Contract) (rewriteResult, error) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
+	src, err := rewriteBoundCalls(src, filename, funcName, ownImportPath, byImportPath)
 	if err != nil {
 		return rewriteResult{}, err
 	}
-	fn := findFuncDecl(file, funcName)
-	if fn == nil {
-		return rewriteResult{}, fmt.Errorf("%s: 找不到函数 %s", filename, funcName)
-	}
-	rewriter := &rewriter{
-		src:       src,
-		fset:      fset,
-		file:      file,
-		filename:  filename,
-		info:      fileObjects(fset, file),
-		used:      map[string]Contract{},
-		rewritten: map[*ast.CallExpr]bool{},
-	}
-	rewriter.pathAlias = map[string]string{}
-	rewriter.local = indexContracts(byImportPath[ownImportPath])
-	rewriter.localImpls = indexActivityImplementations(byImportPath[ownImportPath])
-	rewriter.localMarkers = indexMarkers(byImportPath[ownImportPath])
-	rewriter.imported = map[string]map[string]Contract{}
-	rewriter.importedImpls = map[string]map[string]Contract{}
-	rewriter.importedMarkers = map[string]map[string]Contract{}
-	for _, spec := range file.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		contracts := byImportPath[path]
-		if len(contracts) == 0 {
-			continue
-		}
-		alias := importAlias(spec, contracts)
-		rewriter.pathAlias[path] = alias
-		rewriter.imported[alias] = indexContracts(contracts)
-		rewriter.importedMarkers[alias] = indexMarkers(contracts)
-		if impls := indexActivityImplementations(contracts); len(impls) > 0 {
-			rewriter.importedImpls[alias] = impls
-		}
-	}
-	rewriter.wfAlias, err = rewriter.workflowAlias()
+	rewriter, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath)
 	if err != nil {
 		return rewriteResult{}, err
 	}
-	rewriter.names = collectNames(fn)
 	rewriter.walkStmts(fn.Body.List)
 	if rewriter.err != nil {
 		return rewriteResult{}, rewriter.err
@@ -117,20 +80,174 @@ func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath s
 	if rewriter.err != nil {
 		return rewriteResult{}, rewriter.err
 	}
-	edits := rewriter.edits
-	if rewriter.wfAlias == "" && len(edits) > 0 {
-		importEdit, err := rewriter.injectWorkflowImport()
+	out, err := rewriter.applyEdits()
+	if err != nil {
+		return rewriteResult{}, err
+	}
+	return rewriteResult{Source: out, Used: rewriter.usedOrder}, nil
+}
+
+// newRewriter 解析 src，找到函数 funcName，按文件的导入索引可见的契约。
+func newRewriter(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract) (*rewriter, *ast.FuncDecl, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
+	if err != nil {
+		return nil, nil, err
+	}
+	fn := findFuncDecl(file, funcName)
+	if fn == nil {
+		return nil, nil, fmt.Errorf("%s: 找不到函数 %s", filename, funcName)
+	}
+	rewriter := &rewriter{
+		src:       src,
+		fset:      fset,
+		file:      file,
+		filename:  filename,
+		info:      fileObjects(fset, file),
+		used:      map[string]Contract{},
+		rewritten: map[*ast.CallExpr]bool{},
+	}
+	rewriter.pathAlias = map[string]string{}
+	rewriter.local = indexContracts(byImportPath[ownImportPath])
+	rewriter.localImpls = indexActivityImplementations(byImportPath[ownImportPath])
+	rewriter.localMarkers = indexMarkers(byImportPath[ownImportPath])
+	rewriter.localBinds = indexBinds(byImportPath[ownImportPath])
+	rewriter.importedBinds = map[string]map[string]Contract{}
+	rewriter.imported = map[string]map[string]Contract{}
+	rewriter.importedImpls = map[string]map[string]Contract{}
+	rewriter.importedMarkers = map[string]map[string]Contract{}
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
 		if err != nil {
-			return rewriteResult{}, err
+			continue
+		}
+		contracts := byImportPath[path]
+		if len(contracts) == 0 {
+			continue
+		}
+		alias := importAlias(spec, contracts)
+		rewriter.pathAlias[path] = alias
+		rewriter.imported[alias] = indexContracts(contracts)
+		rewriter.importedMarkers[alias] = indexMarkers(contracts)
+		rewriter.importedBinds[alias] = indexBinds(contracts)
+		if impls := indexActivityImplementations(contracts); len(impls) > 0 {
+			rewriter.importedImpls[alias] = impls
+		}
+	}
+	rewriter.wfAlias, err = rewriter.workflowAlias()
+	if err != nil {
+		return nil, nil, err
+	}
+	rewriter.names = collectNames(fn)
+	return rewriter, fn, nil
+}
+
+// applyEdits 返回应用全部改写后的源码副本；改写引用了 workflow 包而文件没有导入它时补上导入。
+func (w *rewriter) applyEdits() ([]byte, error) {
+	edits := w.edits
+	if w.wfAlias == "" && len(edits) > 0 {
+		importEdit, err := w.injectWorkflowImport()
+		if err != nil {
+			return nil, err
 		}
 		edits = append(edits, importEdit)
 	}
 	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := append([]byte(nil), src...)
+	out := append([]byte(nil), w.src...)
 	for _, edit := range edits {
 		out = append(out[:edit.start], append([]byte(edit.text), out[edit.end:]...)...)
 	}
-	return rewriteResult{Source: out, Used: rewriter.usedOrder}, nil
+	return out, nil
+}
+
+// rewriteBoundCalls 把函数体里的 `pkg.FuncX(ctx, in, opts)` 改写成立即调用的函数字面量
+//
+//	func() func() (Out, error) {
+//		c, i, o := ctx, in, opts
+//		return func() (Out, error) { return pkg.CallX(c, i, o) }
+//	}()
+//
+// 实参与 Go 里一样在调用 FuncX 时求值并复制一次。改写不写出输入类型，实参留在原来的行上。
+func rewriteBoundCalls(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract) ([]byte, error) {
+	w, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath)
+	if err != nil {
+		return nil, err
+	}
+	called := map[ast.Expr]bool{}
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if w.err != nil {
+			return false
+		}
+		switch x := node.(type) {
+		case *ast.CallExpr:
+			if contract, qualifier, ok := w.matchIn(x.Fun, w.localBinds, w.importedBinds); ok {
+				called[x.Fun] = true
+				w.rewriteBoundCall(x, contract, qualifier)
+			} else if _, _, ok := w.matchBridge(x); ok {
+				w.rejectBindInArgs(x)
+			}
+		case *ast.SelectorExpr:
+			// 同包 FuncX 当值使用由 workflowHelpers 报错。
+			if _, _, ok := w.matchIn(x, w.localBinds, w.importedBinds); ok && !called[x] {
+				w.err = fmt.Errorf("%s: 函数 %s 不能作为值使用；需要函数值时写 %s(ctx, in, options)", w.position(x.Pos()), w.source(x), w.source(x))
+			}
+		}
+		return w.err == nil
+	})
+	if w.err != nil {
+		return nil, w.err
+	}
+	return w.applyEdits()
+}
+
+func (w *rewriter) rewriteBoundCall(call *ast.CallExpr, contract Contract, qualifier string) {
+	if len(call.Args) < 2 {
+		w.err = fmt.Errorf("%s: %s 至少需要 (ctx, in) 两个参数", w.position(call.Pos()), w.callText(call))
+		return
+	}
+	if call.Ellipsis.IsValid() {
+		// 内层调用与 CallX 一样改写成 ExecuteActivity，翻译器不支持其中的展开。
+		w.err = fmt.Errorf("%s: %s 不支持用 ... 展开选项；直接传入 %s.ActivityOptions", w.position(call.Pos()), w.callText(call), w.workflowPackageName())
+		return
+	}
+	if !w.checkActivityTimeouts(call, call.Args[2:]) {
+		return
+	}
+	outputType, err := w.qualifyType(contract.OutputExpr, contract, qualifier)
+	if err != nil {
+		w.err = err
+		return
+	}
+	names := []string{w.freeName("bridgeCtx"), w.freeName("bridgeIn")}
+	for range call.Args[2:] {
+		names = append(names, w.freeName("bridgeOpts"))
+	}
+	callName := contract.CallName
+	if qualifier != "" {
+		callName = qualifier + "." + callName
+	}
+	result := "func() (" + outputType + ", error)"
+	// 实参原样留在原处：只替换左括号之前与末个实参之后的部分，后者可能带尾随逗号与换行。
+	open := sourceEdit{start: w.fset.Position(call.Pos()).Offset, end: w.fset.Position(call.Lparen).Offset + 1}
+	open.text = "func() " + result + " { " + strings.Join(names, ", ") + " := "
+	end := sourceEdit{start: w.fset.Position(call.Args[len(call.Args)-1].End()).Offset, end: w.fset.Position(call.End()).Offset}
+	end.text = fmt.Sprintf(";%s return %s { return %s(%s) } }()",
+		strings.Repeat("\n", bytes.Count(w.src[end.start:end.end], []byte("\n"))), result, callName, strings.Join(names, ", "))
+	w.edits = append(w.edits, open, end)
+}
+
+// rejectBindInArgs 拒绝写在桥调用实参里的 FuncX：桥调用按实参原文整句改写。
+func (w *rewriter) rejectBindInArgs(bridge *ast.CallExpr) {
+	for _, arg := range bridge.Args {
+		ast.Inspect(arg, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok && w.err == nil {
+				if _, _, matched := w.matchIn(call.Fun, w.localBinds, w.importedBinds); matched {
+					w.err = fmt.Errorf("%s: %s 不能写在 %s 的实参里；先赋值给变量", w.position(call.Pos()), w.callText(call), w.source(bridge.Fun))
+				}
+			}
+			return w.err == nil
+		})
+	}
 }
 
 // findFuncDecl 按 funcKey 查找函数：函数名，方法写成 "Type.Method"。
@@ -158,6 +275,16 @@ func indexContracts(contracts []Contract) map[string]Contract {
 	out := make(map[string]Contract, len(contracts))
 	for _, contract := range contracts {
 		out[contract.CallName] = contract
+	}
+	return out
+}
+
+func indexBinds(contracts []Contract) map[string]Contract {
+	out := make(map[string]Contract, len(contracts))
+	for _, contract := range contracts {
+		if contract.BindName != "" {
+			out[contract.BindName] = contract
+		}
 	}
 	return out
 }
@@ -209,6 +336,9 @@ type rewriter struct {
 	// localMarkers/importedMarkers 是 marker 名 → 契约，用于识别直接写的 ExecuteActivity。
 	localMarkers    map[string]Contract
 	importedMarkers map[string]map[string]Contract
+	// localBinds/importedBinds 是绑定参数的桥 FuncX → 契约。
+	localBinds    map[string]Contract
+	importedBinds map[string]map[string]Contract
 	// pathAlias 是 import path → 本文件使用的别名，跨包限定类型时用。
 	pathAlias map[string]string
 	// used 按注解位置去重记录被调用契约。
@@ -340,6 +470,9 @@ func (w *rewriter) walkCaseBodies(body *ast.BlockStmt) {
 	for _, raw := range body.List {
 		switch clause := raw.(type) {
 		case *ast.CaseClause:
+			for _, expr := range clause.List {
+				w.walkFuncLits(expr)
+			}
 			w.walkStmts(clause.Body)
 		case *ast.CommClause:
 			w.walkStmts(clause.Body)
@@ -347,12 +480,12 @@ func (w *rewriter) walkCaseBodies(body *ast.BlockStmt) {
 	}
 }
 
-// walkFuncLits 递归处理语句里内联闭包（如 workflow.Go(ctx, func(...){...})）的语句体，
+// walkFuncLits 递归处理语句或表达式里内联闭包（如 workflow.Go(ctx, func(...){...})）的语句体，
 // 但不深入子语句（if/for/switch 的 Init、Post、语句体，标签语句的目标）——那些由 walkStmt 逐层处理，
 // 这里再进入会把同一个闭包重写两次。
-func (w *rewriter) walkFuncLits(stmt ast.Stmt) {
-	ast.Inspect(stmt, func(node ast.Node) bool {
-		if node == stmt {
+func (w *rewriter) walkFuncLits(root ast.Node) {
+	ast.Inspect(root, func(node ast.Node) bool {
+		if node == root {
 			return true
 		}
 		if _, ok := node.(ast.Stmt); ok {
@@ -654,18 +787,18 @@ func (w *rewriter) matchImplementation(call *ast.CallExpr) (Contract, string, bo
 	return Contract{}, "", false
 }
 
-// matchMarker 判断表达式是不是某个契约的 marker：同包裸标识符，跨包带 import 别名。
-func (w *rewriter) matchMarker(expr ast.Expr) (Contract, string, bool) {
+// matchIn 在索引里查表达式指向的契约（marker 名或 FuncX）：同包裸标识符，跨包带 import 别名。
+func (w *rewriter) matchIn(expr ast.Expr, local map[string]Contract, imported map[string]map[string]Contract) (Contract, string, bool) {
 	switch target := expr.(type) {
 	case *ast.Ident:
-		contract, ok := w.localMarkers[target.Name]
+		contract, ok := local[target.Name]
 		return contract, "", ok
 	case *ast.SelectorExpr:
 		root, ok := target.X.(*ast.Ident)
 		if !ok {
 			return Contract{}, "", false
 		}
-		contract, ok := w.importedMarkers[root.Name][target.Sel.Name]
+		contract, ok := imported[root.Name][target.Sel.Name]
 		return contract, root.Name, ok
 	}
 	return Contract{}, "", false
@@ -677,7 +810,7 @@ func (w *rewriter) rewriteDirectExecute(call *ast.CallExpr) {
 	if len(call.Args) >= 3 && !w.checkActivityTimeouts(call, call.Args[3:]) {
 		return
 	}
-	if contract, qualifier, annotated := w.matchMarker(call.Args[1]); annotated {
+	if contract, qualifier, annotated := w.matchIn(call.Args[1], w.localMarkers, w.importedMarkers); annotated {
 		w.recordUse(contract, qualifier)
 	}
 }
@@ -737,6 +870,7 @@ func (w *rewriter) recordUse(contract Contract, qualifier string) {
 	if _, exists := w.used[contract.Pos]; exists {
 		return
 	}
+	contract.Qualifier = qualifier
 	w.used[contract.Pos] = contract
 	w.usedOrder = append(w.usedOrder, contract)
 }
@@ -828,13 +962,13 @@ func (w *rewriter) workflowAlias() (string, error) {
 // injectWorkflowImport 给没有导入 workflow 包的文件补一条别名 import。
 func (w *rewriter) injectWorkflowImport() (sourceEdit, error) {
 	w.wfAlias = "workflow"
-	return workflowImportEdit(w.fset, w.file, w.src, w.filename)
+	return importEdit(w.fset, w.file, w.filename, "workflow "+strconv.Quote(workflowSDKPath))
 }
 
-// workflowImportEdit 返回给 file 补 `import workflow "<sdk/workflow>"` 的改写。import 写在已有 import
-// 或 package 子句的同一行，后续诊断的行号不变。
-func workflowImportEdit(fset *token.FileSet, file *ast.File, src []byte, filename string) (sourceEdit, error) {
-	spec := "workflow " + strconv.Quote(workflowSDKPath)
+// importEdit 返回给 file 补 import 的改写，specs 是 `alias "path"`。import 写在已有 import 或 package 子句的
+// 同一行，后续诊断的行号不变。
+func importEdit(fset *token.FileSet, file *ast.File, filename string, specs ...string) (sourceEdit, error) {
+	separate := "; import " + strings.Join(specs, "; import ")
 	for _, declaration := range file.Decls {
 		gen, ok := declaration.(*ast.GenDecl)
 		if !ok || gen.Tok != token.IMPORT {
@@ -846,17 +980,17 @@ func workflowImportEdit(fset *token.FileSet, file *ast.File, src []byte, filenam
 		}
 		if gen.Lparen.IsValid() {
 			offset := tokenFile.Offset(gen.Lparen) + 1
-			return sourceEdit{start: offset, end: offset, text: spec + ";"}, nil
+			return sourceEdit{start: offset, end: offset, text: strings.Join(specs, ";") + ";"}, nil
 		}
 		offset := tokenFile.Offset(gen.End())
-		return sourceEdit{start: offset, end: offset, text: "; import " + spec}, nil
+		return sourceEdit{start: offset, end: offset, text: separate}, nil
 	}
 	tokenFile := fset.File(file.Name.End())
 	if tokenFile == nil {
 		return sourceEdit{}, fmt.Errorf("%s: 无法定位 package 子句", filename)
 	}
 	offset := tokenFile.Offset(file.Name.End())
-	return sourceEdit{start: offset, end: offset, text: "; import " + spec}, nil
+	return sourceEdit{start: offset, end: offset, text: separate}, nil
 }
 
 // collectNames 收集函数定义里出现的所有标识符，供临时变量避让。

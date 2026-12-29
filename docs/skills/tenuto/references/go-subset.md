@@ -15,7 +15,7 @@
 | `any` 与 nil 比较、指针比较 | 生成器改写为 `workflow.Equal`/`IsNil`/`SamePointer`/`TypeAssert*` | 直接翻译，由解释器按 Go 语义执行 |
 | 带 init 的 `switch`、具名类型 | 生成器套 `if true`、擦除具名类型 | 不改写，descriptor 保留全部被引用的具名类型 |
 | `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
-| 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、同包函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
+| 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
 
 v2 下「比较」一节的改写与「与 Go 的差异」的编号项（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
 
@@ -72,10 +72,16 @@ for round := 1; round <= maxRounds; round++ {
 Workflow 函数可以调用同包普通函数和值接收者方法（任意文件），被调用的函数再调用的也一起翻译进程序。
 
 - 支持：多返回值、命名返回值、`defer`、递归与互相调用（调用深度上限 128）、`workflow.Context` 参数（在函数里调度 Activity、timer、子 Workflow，调用桥 `CallX`）、标准库清单、包级常量。
-- 结构体参数是副本（值语义），slice / map 共享。参数（含 Workflow 入口参数）可以赋值。函数只看见自己的参数、局部变量、常量和其他同包函数。
+- 结构体参数是副本（值语义），slice / map 共享。参数（含 Workflow 入口参数）可以赋值。函数只看见自己的参数、局部变量、常量和可调用的函数。
 - 生成期拒绝（`file:line`）：泛型函数、可变参数函数、指针接收者方法、提升方法、经本包接口调用的方法、读写包级变量、把同包函数或方法当值（`f := helper`，改写成闭包；`workflow.ExecuteActivity` 的 Activity 参数除外）。
 - 同包函数的函数体在产物里：只改它也改变 Workflow 内容版本。
-- 生成器对这些函数做与 Workflow 函数相同的检查和改写；直接调用 `@Activity` 实现仍报错。
+- 生成器对这些函数做与 Workflow 函数相同的检查和改写；直接调用 `@Activity` 实现会报错。直接调用 `@Workflow` 函数也会报错，用 `ExecuteXxxChild`。
+
+## 其他包的函数
+
+同一 Go 模块里其他包的普通函数可以调用（可继续调用别的函数），函数体进入调用它的每个 Workflow 的产物：改它，这些 Workflow 的内容版本都改变。用法是把共用流程写成普通包的函数，步骤用函数参数传入（桥 `FuncX` 或闭包）。
+
+拒绝（报原文件 `file:line`）：其他包的方法、变量、当值使用的函数（`workflow.ExecuteActivity` 的 Activity 参数除外）；共用函数里的未导出类型与字段；其他模块的函数（含带自己 `go.mod` 的子目录）；直接调用 `@Activity` 实现或 `@Workflow` 函数；泛型、可变参数函数。
 
 ## 生成期拒绝的包与调用
 
@@ -97,7 +103,8 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 | `select` | `workflow.NewSelector(ctx)` |
 | `chan`、`ch <- v`、`<-ch` | `workflow.NewChannel(ctx)` / `NewBufferedChannel(ctx, n)`、`Send`、`Receive` |
 | `errors` 包 | `fmt.Errorf`、`workflow.NewApplicationError`；判断用 `workflow.IsApplicationError`、`workflow.IsCanceledError` |
-| 清单外的标准库函数与类型、其他包的函数与方法 | Activity |
+| 清单外的标准库函数与类型、其他模块的函数 | Activity |
+| 其他包的方法、变量、当值使用的函数 | 普通函数、常量或参数、闭包 |
 | 同包函数或方法当值 | 闭包 |
 | `int8(v)`、`int32(v)`、`uint*(v)`、`float32(v)`、`float64(v)`、`string(v)`、`byte(v)`、`rune(v)`、`int(f)`（`f` 为浮点）、`[]byte(s)` | 只有不改变数值表示的转换：`int`、`int64` 互转，`time.Duration(n)`（`n` 为整数），具名基础类型与底层类型互转（`string(status)`、`float64(amount)`）；其余放进 Activity |
 
@@ -131,7 +138,8 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - 内建函数：`len`、`cap`、`copy`（目标可为 `b[2:]`、`o.Data` 等 slice 表达式）、`delete`、`append`（语句 `xs = append(xs, v...)`，含 `ys...`；参数里的函数调用先于读取 `xs` 执行）。`byte`、`rune`、`type ID = int` 等同于所指类型。map 的值可以是 slice、map、函数、`error`；`[]error` 元素可以是 nil。
 - `make(map[K]V)`；`make([]T, n)`、`make([]T, n, c)` 可写在任意位置：`cap`、超出 `len` 不超过 `cap` 的切片、`append` 复用容量与共享底层数组都与 Go 相同，`c < n` panic。
 - 类型转换：`int` / `int64` 互转、`time.Duration(n)`、具名基础类型与底层类型互转。
-- 取址 `&x`、`&x.F` 只能直接作为调用实参：`Get(ctx, &out)`，或本包函数的指针形参（`fill(&order)`，经形参的字段赋值写回调用方变量）。形参指向基础类型、slice、map 时只读，`*p = v` 生成期报错。
+- 取址 `&x`、`&x.F` 直接作为调用实参：`Get(ctx, &out)`，或被调用函数的指针形参（`fill(&order)`，经形参的字段赋值写回调用方变量）。形参指向基础类型、slice、map 时只读，`*p = v` 生成期报错。
+- `&x`、`&x.F`（`x` 是局部变量或参数）与 `&T{...}` 可以直接写作 `return` 结果（指向结构体，结果类型是结构体指针）：`return &out, nil`、`return &Output{...}, nil`、`return nil, err`。适用于 Workflow 函数、同包函数、共用函数与函数字面量。`@Activity` 的输入输出是 struct 或 `map[string]any`，`*T` 被拒绝。
 - 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`。嵌套数组与对象用 `x.([]any)`、`x.(map[string]any)`、`case []any`、`case map[string]any` 读取，失败语义与 Go 相同（非 comma-ok panic → `workflow_panic`，comma-ok 得 nil 与 `false`）。`var x any = []Order{}` 这类保存在 `any` 变量里的值保留动态类型，与 Go 相同。差异（GD-4）：类型化的 slice、map（`[]Order`、`[]string`、`map[string]Order`）存进 `map[string]any`、`[]any` 后再取出，断言回它自己的类型不成立（非 comma-ok panic），元素是结构体的 slice / map 与 nil 的 `map[string]int` 对 `[]any` / `map[string]any` 的断言与 case 成立（Go 相反）；不经 `any` 容器传递。结构体与指向结构体的指针经容器后可以断言回自己的类型。
 
 ## 生成期拒绝的语法
@@ -140,8 +148,9 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 - 类型检查得不到类型的比较、`switch`、map 读取（包有编译错误或导入无法解析）：修正编译错误后重新生成。
 - `goto`、`fallthrough`；`range` 遍历 string、channel、函数。
 - 可变参数展开 `fn(xs...)`（桥调用里的 `opts...` 由生成器处理）；可变参数函数字面量。
-- `&xs[i]`、`&T{...}` 等复杂取址：先存入局部变量再传 `&local`；`new(T)`（`T` 为本包结构体）。
-- 调用实参之外的 `&x`（`p := &a`、`return &a`）：没有指针别名，直接用值。
+- `&xs[i]` 等复杂取址、`return` 之外的 `&T{...}`（包括作实参）：先存入局部变量再传 `&local`；`new(T)`（`T` 为本包结构体）。
+- 调用实参与 `return` 结果之外的 `&x`（`p := &a`、`Out{P: &a}`、`[]*T{&a}`）：没有指针别名，直接用值。
+- `return` 里指向非结构体的指针（`&n`、`&[]int{1}`）、结果类型是非空接口时返回地址、命名结果变量的地址（用另一个局部变量）、包级变量的地址。
 - 带标签、带初始化语句、tag 是 `any` 的 `switch`。
 - 匿名参数的函数字面量。
 - Channel `Receive` 到接口类型目标（`var v any`）：目标写成发送方的具体类型。

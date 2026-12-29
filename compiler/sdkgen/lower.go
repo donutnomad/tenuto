@@ -202,8 +202,8 @@ var wallClockReplacements = map[string]string{
 
 // reject 拒绝在 workflow 里没有确定性语义、或运行期必然失败的写法。
 func (p *lowerPass) reject(fn *ast.FuncDecl) {
-	// callArgs 是直接作为调用实参的表达式：&x 只在这里有意义（输出参数）。
-	callArgs := map[ast.Expr]bool{}
+	// &x 可以直接作为调用实参（输出参数）；&x、&T{...} 可以直接作为 return 的结果（由 lowerTyped 改写）。
+	callArgs, returned := map[ast.Expr]bool{}, map[ast.Expr]bool{}
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
 		if p.err != nil {
 			return false
@@ -221,8 +221,14 @@ func (p *lowerPass) reject(fn *ast.FuncDecl) {
 			if x.Op == token.ARROW {
 				p.fail(x, "workflow 里不能用 <-ch；用 workflow.Channel 的 Receive(ctx, &v)")
 			}
-			if x.Op == token.AND && !callArgs[x] && isOutOperand(x.X) {
-				p.rejectAddressOf(x)
+			if x.Op == token.AND && !returned[x] {
+				if _, literal := unparen(x.X).(*ast.CompositeLit); literal || !callArgs[x] && isOutOperand(x.X) {
+					p.rejectAddressOf(x)
+				}
+			}
+		case *ast.ReturnStmt:
+			for _, result := range x.Results {
+				returned[unparen(result)] = true
 			}
 		case *ast.SelectorExpr:
 			p.rejectPackageUse(x)
@@ -235,13 +241,17 @@ func (p *lowerPass) reject(fn *ast.FuncDecl) {
 	})
 }
 
-// rejectAddressOf 拒绝调用实参之外的取址。v1 的名单冻结，总是拒绝；v2 查 wlang 能力表的 syntax.address-of，
+// rejectAddressOf 拒绝调用实参与 return 结果之外的取址。v1 的名单冻结，总是拒绝；v2 查 wlang 能力表的 syntax.address-of，
 // 表里不再拒绝时由 go2wlang 翻译。
 func (p *lowerPass) rejectAddressOf(x *ast.UnaryExpr) {
 	if p.level == capability.V2 && capability.Effective(p.level, "syntax.address-of") != capability.Rejected {
 		return
 	}
-	p.fail(x, "workflow 里 %s 只能直接作为调用实参（输出参数，如 Get(ctx, &out)）：Workflow 程序没有指针别名，`p := &a` 之后经 p 的读写不会作用到 a；直接使用值 a", p.source(x))
+	if _, literal := unparen(x.X).(*ast.CompositeLit); literal {
+		p.fail(x, "workflow 里 %s 只能直接写在 return 里（return &T{...}, nil）；其他位置先存入局部变量 v，再使用值 v 或把 &v 直接作为调用实参", p.source(x))
+		return
+	}
+	p.fail(x, "workflow 里 %s 只能直接作为调用实参（输出参数，如 Get(ctx, &out)）或直接写在 return 里（return &out, nil）：Workflow 程序没有指针别名，`p := &a` 之后经 p 的读写不会作用到 a；直接使用值 a", p.source(x))
 }
 
 // isOutOperand 报告 &x 的 x 是否为 go2wlang 当作输出参数翻译的形态（标识符或字段选择）；

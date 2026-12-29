@@ -28,7 +28,7 @@ type Client struct {
 	AuthToken string
 }
 
-// Submit 把 workflow.json 提交到 path（RegisterPath 或 PublishPath）。两个入口都只接收
+// Submit 把一份产物提交到 path（RegisterPath 或 PublishPath）。两个入口都只接收
 // namespace 与 workflow，目录里的其他产物文件不上传。
 func (c Client) Submit(ctx context.Context, path string, artifacts Artifacts) ([]byte, error) {
 	return c.post(ctx, path, map[string]any{

@@ -17,6 +17,11 @@ func CallSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.Activ
 var _ activity.Caller[SayHelloInput, SayHelloOutput] = CallSayHello
 var _ activity.Handler[SayHelloInput, SayHelloOutput] = SayHello
 
+// FuncSayHello 绑定参数，返回调度 activity startup.say-hello 的函数。
+func FuncSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.ActivityOptions) func() (SayHelloOutput, error) {
+	return func() (SayHelloOutput, error) { return CallSayHello(ctx, in, opts...) }
+}
+
 // ExecuteStartupGreetingChild 启动子 Workflow startup-greeting 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "startup-greeting", in, opts...).Get(ctx, &out)。
 func ExecuteStartupGreetingChild(ctx workflow.Context, in GreetInput, opts ...workflow.ChildWorkflowOptions) (GreetOutput, error) {

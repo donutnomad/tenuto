@@ -17,6 +17,11 @@ func CallBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptio
 var _ activity.Caller[BeatInput, BeatOutput] = CallBeat
 var _ activity.Handler[BeatInput, BeatOutput] = Beat
 
+// FuncBeat 绑定参数，返回调度 activity r4.beat 的函数。
+func FuncBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptions) func() (BeatOutput, error) {
+	return func() (BeatOutput, error) { return CallBeat(ctx, in, opts...) }
+}
+
 // ExecuteR4HbChild 启动子 Workflow r4-hb 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r4-hb", in, opts...).Get(ctx, &out)。
 func ExecuteR4HbChild(ctx workflow.Context, in BeatInput, opts ...workflow.ChildWorkflowOptions) (BeatOutput, error) {

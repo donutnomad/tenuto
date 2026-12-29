@@ -2,10 +2,16 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/donutnomad/tenuto/compiler/sdkgen"
+	"github.com/donutnomad/tenuto/sdk/registration"
 )
 
 // marshalJSON 输出稳定、可审阅的 JSON。
@@ -33,5 +39,57 @@ func writeIfChanged(path string, data []byte, stdout io.Writer) error {
 		return fmt.Errorf("写入 %s 失败: %w", path, err)
 	}
 	fmt.Fprintf(stdout, "generated %s\n", path)
+	return nil
+}
+
+// writeGzipIfChanged 把 data 经 gzip 写到 path。已有文件解压后等于 data 时保留原字节：
+// 压缩结果随 Go 版本可能不同。gzip 头不带文件名与时间，相同输入得到相同字节。
+func writeGzipIfChanged(path string, data []byte, stdout io.Writer) error {
+	if existing, err := os.ReadFile(path); err == nil {
+		if decoded, err := registration.DecodeArtifact(path, existing); err == nil && bytes.Equal(decoded, data) {
+			fmt.Fprintf(stdout, "up-to-date %s\n", path)
+			return nil
+		}
+	}
+	var compressed bytes.Buffer
+	writer, err := gzip.NewWriterLevel(&compressed, gzip.BestCompression)
+	if err != nil {
+		return err
+	}
+	if _, err := writer.Write(data); err != nil {
+		return fmt.Errorf("压缩 %s 失败: %w", path, err)
+	}
+	if err := writer.Close(); err != nil {
+		return fmt.Errorf("压缩 %s 失败: %w", path, err)
+	}
+	return writeIfChanged(path, compressed.Bytes(), stdout)
+}
+
+// removeStaleArtifacts 删除上次生成记录过、本次不再产出的产物。记录是打包文件 record 的 //go:embed 行；
+// record 不存在或不是生成文件时保留全部文件。
+func removeStaleArtifacts(record string, current map[string]bool, stdout io.Writer) error {
+	source, err := os.ReadFile(record)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取 %s 失败: %w", record, err)
+	}
+	if !sdkgen.IsGeneratedSource(source) {
+		return nil
+	}
+	for line := range strings.Lines(string(source)) {
+		name, ok := strings.CutPrefix(strings.TrimSpace(line), "//go:embed ")
+		if !ok || current[name] {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(record), name)
+		if err := os.Remove(path); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return fmt.Errorf("删除 %s 失败: %w", path, err)
+		}
+		fmt.Fprintf(stdout, "removed %s\n", path)
+	}
 	return nil
 }

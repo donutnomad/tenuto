@@ -33,13 +33,12 @@ type helperFunc struct {
 // 同时拒绝把同包函数当成值使用：程序里只有被调用的 helper，函数值在运行期没有对应符号。
 // 唯一的例外是 workflow.ExecuteActivity 的 Activity 参数，它是 Activity 的 marker。
 //
-// dir 为空时只检查 filename 这一个文件（GenerateFromSource）。
-func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls map[string]bool) ([]helperFunc, error) {
-	fset, files, info, pkgPath, typeErrors, err := loadPackage(map[string][]byte{filename: src}, filename, dir)
-	if err != nil {
-		return nil, err
-	}
-	if err := sourceTypeErrors(files, typeErrors); err != nil {
+// 其他包的变量、函数值与本模块其他包的方法同样拒绝：程序里没有它们。
+//
+// workflows 是本包 @Workflow 函数名 → 启动它的写法：直接调用其他 Workflow 函数时报错。
+func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls map[string]bool, workflows map[string]string) ([]helperFunc, error) {
+	fset, files, info, pkgPath := pkg.fset, pkg.files, pkg.info, pkg.path
+	if err := sourceTypeErrors(files, pkg.typeErrors); err != nil {
 		return nil, err
 	}
 	decls := map[gotypes.Object]*ast.FuncDecl{}
@@ -73,7 +72,7 @@ func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls m
 		if err := rejectFixedArrays(fset, info, fn); err != nil {
 			return nil, err
 		}
-		allowed := map[ast.Node]bool{}
+		allowed, markers := map[ast.Node]bool{}, map[ast.Node]bool{}
 		var walkErr error
 		ast.Inspect(fn.Body, func(node ast.Node) bool {
 			if walkErr != nil {
@@ -84,11 +83,17 @@ func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls m
 				callee := unwrapTypeArgs(x.Fun)
 				allowed[callee] = true
 				if isWorkflowFunc(info, callee, "ExecuteActivity") && len(x.Args) >= 2 {
-					allowed[x.Args[1]] = true
+					for _, expr := range markerChain(x.Args[1]) {
+						allowed[expr], markers[expr] = true, true
+					}
 				}
 				decl := calledDecl(info, decls, callee, pkgPath)
 				if decl == nil || seen[decl] || generated[decl] || (decl.Recv == nil && activityImpls[decl.Name.Name]) {
 					return true
+				}
+				if start, ok := workflows[decl.Name.Name]; ok && decl.Recv == nil {
+					walkErr = fmt.Errorf("%s: %s 是 @Workflow，不能直接调用；用 %s 启动子 Workflow", fset.Position(x.Pos()), decl.Name.Name, start)
+					return false
 				}
 				seen[decl] = true
 				helpers = append(helpers, helperFunc{file: fset.Position(decl.Pos()).Filename, key: funcKey(decl)})
@@ -99,6 +104,12 @@ func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls m
 				}
 			case *ast.SelectorExpr:
 				selection := info.Selections[x]
+				if !markers[x] {
+					walkErr = rejectForeignUse(pkg, x, allowed[x])
+					if walkErr != nil {
+						return false
+					}
+				}
 				if selection != nil && selection.Kind() == gotypes.MethodVal && !allowed[x] && selection.Obj().Pkg() != nil && selection.Obj().Pkg().Path() == pkgPath {
 					walkErr = fmt.Errorf("%s: 方法 %s 不能作为值使用：Workflow 程序只包含被调用的同包方法；需要函数值时写闭包", fset.Position(x.Pos()), x.Sel.Name)
 				}
@@ -113,6 +124,40 @@ func workflowHelpers(src []byte, filename, dir, funcName string, activityImpls m
 		}
 	}
 	return helpers, nil
+}
+
+// rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法。宿主包与
+// 标准库按原样处理。
+func rejectForeignUse(pkg loadedPackage, sel *ast.SelectorExpr, called bool) error {
+	pos := pkg.fset.Position(sel.Pos())
+	inModule := func(other *gotypes.Package) bool {
+		return other != nil && other.Path() != pkg.path && !slices.Contains(hostPackages, other.Path()) &&
+			(other.Path() == pkg.modulePath || strings.HasPrefix(other.Path(), pkg.modulePath+"/"))
+	}
+	if selection := pkg.info.Selections[sel]; selection != nil {
+		if selection.Kind() != gotypes.FieldVal && inModule(selection.Obj().Pkg()) {
+			return foreignMethodError(pos, selection.Obj())
+		}
+		return nil
+	}
+	object := pkg.info.Uses[sel.Sel]
+	if object == nil || object.Pkg() == nil {
+		return nil
+	}
+	path := object.Pkg().Path()
+	if path == pkg.path || slices.Contains(hostPackages, path) || isStdImportPath(path) && !inModule(object.Pkg()) {
+		return nil
+	}
+	name := object.Pkg().Name() + "." + object.Name()
+	switch object.(type) {
+	case *gotypes.Var:
+		return foreignVariableError(pos, name)
+	case *gotypes.Func:
+		if !called {
+			return foreignFuncValueError(pos, name)
+		}
+	}
+	return nil
 }
 
 // rejectFixedArrays 拒绝 workflow 函数（含签名）里类型为定长数组的表达式，包括 [N]T 类型字面量、
@@ -172,29 +217,45 @@ func undefinedInWorkflow(fn *ast.FuncDecl, typeErrors []gotypes.Error) error {
 	return errors.Join(errs...)
 }
 
+// loadedPackage 是一次类型检查的结果。
+type loadedPackage struct {
+	fset       *token.FileSet
+	files      []*ast.File
+	types      *gotypes.Package
+	info       *gotypes.Info
+	path       string
+	modulePath string // 所在模块；只检查单个文件时为空
+	typeErrors []gotypes.Error
+}
+
 // loadPackage 加载 filename 所在包的语法树、类型信息与类型错误，files（路径 → 内容）覆盖磁盘上的同名文件。
 // dir 为空时只检查 filename 这一个文件，解析不了非标准库的依赖，不返回类型错误。
-func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet, []*ast.File, *gotypes.Info, string, []gotypes.Error, error) {
+func loadPackage(files map[string][]byte, filename, dir string) (loadedPackage, error) {
 	fset := token.NewFileSet()
 	if dir != "" {
 		overlay, err := changedFiles(files)
 		if err != nil {
-			return nil, nil, nil, "", nil, err
+			return loadedPackage{}, err
 		}
 		loaded, err := packages.Load(&packages.Config{
 			Dir:     dir,
 			Fset:    fset,
 			Overlay: overlay,
-			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+			Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo |
+				packages.NeedModule,
 		}, ".")
 		if err == nil && len(loaded) == 1 && loaded[0].TypesInfo != nil {
-			return fset, loaded[0].Syntax, loaded[0].TypesInfo, loaded[0].PkgPath, loaded[0].TypeErrors, nil
+			pkg := loadedPackage{fset: fset, files: loaded[0].Syntax, types: loaded[0].Types, info: loaded[0].TypesInfo, path: loaded[0].PkgPath, typeErrors: loaded[0].TypeErrors}
+			if loaded[0].Module != nil {
+				pkg.modulePath = loaded[0].Module.Path
+			}
+			return pkg, nil
 		}
 	}
 	src := files[filename]
 	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
 	if err != nil {
-		return nil, nil, nil, "", nil, err
+		return loadedPackage{}, err
 	}
 	info := &gotypes.Info{
 		Defs:       map[*ast.Ident]gotypes.Object{},
@@ -203,8 +264,8 @@ func loadPackage(files map[string][]byte, filename, dir string) (*token.FileSet,
 		Types:      map[ast.Expr]gotypes.TypeAndValue{},
 	}
 	config := gotypes.Config{Importer: singleFileImporter{std: importer.Default()}, Error: func(error) {}}
-	_, _ = config.Check(file.Name.Name, fset, []*ast.File{file}, info)
-	return fset, []*ast.File{file}, info, file.Name.Name, nil, nil
+	types, _ := config.Check(file.Name.Name, fset, []*ast.File{file}, info)
+	return loadedPackage{fset: fset, files: []*ast.File{file}, types: types, info: info, path: file.Name.Name}, nil
 }
 
 // changedFiles 返回 files 里与磁盘内容不同的文件（键为绝对路径），用作 packages.Config.Overlay。

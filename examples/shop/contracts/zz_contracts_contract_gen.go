@@ -25,6 +25,11 @@ func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 
 var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
 
+// FuncCharge 绑定参数，返回调度 activity payments.charge 的函数。
+func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
+	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
+}
+
 // CallRelease 调度 activity warehouse.release（queue warehouse）。
 // 稳定 marker：ReleaseRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 warehouse.release，从不调用它；
@@ -40,6 +45,11 @@ func CallRelease(ctx workflow.Context, in ReleaseInput, opts ...workflow.Activit
 }
 
 var _ activity.Caller[ReleaseInput, ReleaseOutput] = CallRelease
+
+// FuncRelease 绑定参数，返回调度 activity warehouse.release 的函数。
+func FuncRelease(ctx workflow.Context, in ReleaseInput, opts ...workflow.ActivityOptions) func() (ReleaseOutput, error) {
+	return func() (ReleaseOutput, error) { return CallRelease(ctx, in, opts...) }
+}
 
 // CallReserve 调度 activity warehouse.reserve（queue warehouse）。
 // 稳定 marker：ReserveRemoteActivity 是 remote 契约的可导出标记函数。
@@ -57,6 +67,11 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 
 var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 
+// FuncReserve 绑定参数，返回调度 activity warehouse.reserve 的函数。
+func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
+	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
+}
+
 // CallShip 调度 activity warehouse.ship（queue warehouse）。
 // 稳定 marker：ShipRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 warehouse.ship，从不调用它；
@@ -72,3 +87,8 @@ func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 }
 
 var _ activity.Caller[ShipInput, ShipOutput] = CallShip
+
+// FuncShip 绑定参数，返回调度 activity warehouse.ship 的函数。
+func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
+	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
+}

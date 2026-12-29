@@ -46,7 +46,11 @@ func GenerateFromSource(src []byte, opts Options) (Result, error) {
 	if opts.FuncName == "" {
 		return Result{}, fmt.Errorf("func name is required")
 	}
-	sources, err := collectWorkflowSources(src, opts.Filename, opts.Dir, opts.FuncName, nil)
+	pkg, err := loadPackage(map[string][]byte{opts.Filename: src}, opts.Filename, opts.Dir)
+	if err != nil {
+		return Result{}, err
+	}
+	sources, err := collectWorkflowSources(pkg, map[string][]byte{opts.Filename: src}, opts.Filename, opts.FuncName, nil, nil)
 	if err != nil {
 		return Result{}, err
 	}
@@ -58,18 +62,26 @@ func GenerateFromSource(src []byte, opts Options) (Result, error) {
 type workflowSources struct {
 	files map[string][]byte
 	funcs []helperFunc
+	// aliases 是入口文件之外的文件用到的 import 别名 → path，只在搬动了共用函数时设置。
+	aliases map[string]string
+	// localName 是 Workflow 包在程序里的名字，为空时用包名（见 movedSources）。
+	localName string
 }
 
-// collectWorkflowSources 找出 workflow 函数调用的同包函数，并读入它们所在的文件。
-func collectWorkflowSources(src []byte, filename, dir, funcName string, activityImpls map[string]bool) (workflowSources, error) {
-	helpers, err := workflowHelpers(src, filename, dir, funcName, activityImpls)
+// collectWorkflowSources 找出 workflow 函数调用的同包函数，并读入它们所在的文件。files 是入口文件的内容，搬动了共用
+// 函数时还有改写过与新增的文件（见 movedSources），其中的内容代替磁盘。
+func collectWorkflowSources(pkg loadedPackage, files map[string][]byte, filename, funcName string, activityImpls map[string]bool, workflows map[string]string) (workflowSources, error) {
+	helpers, err := workflowHelpers(pkg, filename, funcName, activityImpls, workflows)
 	if err != nil {
 		return workflowSources{}, err
 	}
 	filename = filepath.Clean(filename)
 	sources := workflowSources{
-		files: map[string][]byte{filename: src},
+		files: map[string][]byte{},
 		funcs: []helperFunc{{file: filename, key: funcName}},
+	}
+	for name, content := range files {
+		sources.files[filepath.Clean(name)] = content
 	}
 	for _, helper := range helpers {
 		helper.file = filepath.Clean(helper.file)
@@ -137,6 +149,8 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		Overlay:          overlay,
 		TranslateHelpers: true,
 		HostPackages:     hostPackages,
+		PackageAliases:   sources.aliases,
+		LocalPackageName: sources.localName,
 		Lang:             opts.Lang,
 	})
 	if err != nil {
@@ -199,6 +213,11 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	for id, descriptor := range extraTypes {
 		if artifact.Types == nil {
 			artifact.Types = make(map[string]programpkg.WLangTypeDescriptor, len(extraTypes))
+		}
+		// 翻译出的描述符按入口文件的 import 别名给类型命名，程序按这个名字取类型；契约包里探测出的同一类型
+		// 用的是包名，只补翻译没有产生的。
+		if _, translated := artifact.Types[id]; translated {
+			continue
 		}
 		artifact.Types[id] = descriptor
 	}

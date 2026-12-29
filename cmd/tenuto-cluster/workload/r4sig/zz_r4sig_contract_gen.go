@@ -17,6 +17,11 @@ func CallSigdone(ctx workflow.Context, in DoneInput, opts ...workflow.ActivityOp
 var _ activity.Caller[DoneInput, DoneOutput] = CallSigdone
 var _ activity.Handler[DoneInput, DoneOutput] = Done
 
+// FuncSigdone 绑定参数，返回调度 activity r4.sigdone 的函数。
+func FuncSigdone(ctx workflow.Context, in DoneInput, opts ...workflow.ActivityOptions) func() (DoneOutput, error) {
+	return func() (DoneOutput, error) { return CallSigdone(ctx, in, opts...) }
+}
+
 // ExecuteR4SigChild 启动子 Workflow r4-sig 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r4-sig", in, opts...).Get(ctx, &out)。
 func ExecuteR4SigChild(ctx workflow.Context, in SigInput, opts ...workflow.ChildWorkflowOptions) (SigOutput, error) {

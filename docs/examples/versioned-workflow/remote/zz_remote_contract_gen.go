@@ -24,3 +24,8 @@ func CallSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityO
 }
 
 var _ activity.Caller[SettleInput, SettleOutput] = CallSettle
+
+// FuncSettle 绑定参数，返回调度 activity payments.settle 的函数。
+func FuncSettle(ctx workflow.Context, in SettleInput, opts ...workflow.ActivityOptions) func() (SettleOutput, error) {
+	return func() (SettleOutput, error) { return CallSettle(ctx, in, opts...) }
+}

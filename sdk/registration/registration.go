@@ -1,49 +1,57 @@
 // Package registration 携带随二进制发布的 Workflow 定义，并在 Worker 启动时登记。
 //
-// 生成器在 Workflow 源码包里写出 zz_<pkg>_artifacts_gen.go，把同目录的 workflow.json
-// embed 进二进制；作者把生成的 WorkflowDefinition() 放进 worker.Options.Workflows（sdk/worker）。
+// 生成器在 Workflow 源码包里写出 zz_<pkg>_artifacts_gen.go，把同目录的产物 JSON embed 进二进制；作者把生成的
+// WorkflowDefinition()（包里多条 Workflow 时是 WorkflowDefinitions()）放进 worker.Options.Workflows（sdk/worker）。
 // 运行期不需要源码目录，也不需要磁盘上的 JSON。
 package registration
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 )
 
-// ArtifactFile 是 Definition 必须提供的文件名（Runtime 接受的 WorkflowConfig bundle）。
+// ArtifactFile 是 Definition.File 为空时读取的文件名（Runtime 接受的 WorkflowConfig bundle）。
 const ArtifactFile = "workflow.json"
 
 // Definition 是一份随二进制发布的 Workflow 产物。
 //
-// 生成代码把 embed.FS 放进 FS；FS 只需要在根目录提供 workflow.json。
+// 生成代码把 embed.FS 放进 FS；FS 在根目录提供 File 指向的产物。
 type Definition struct {
 	FS fs.FS
+	// File 是 FS 里的产物文件名，空值表示 workflow.json；以 .gz 结尾的文件是 gzip 压缩的产物。
+	File string
 }
 
-// Load 读出 workflow.json 并返回 Workflow Type，便于错误信息定位到具体定义。
+// Load 读出产物并返回 Workflow Type 与 JSON（.gz 产物已解压），Type 便于错误信息定位到具体定义。
 func (d Definition) Load() (workflowType string, workflowJSON []byte, err error) {
 	if d.FS == nil {
 		return "", nil, fmt.Errorf("registration: workflow definition has no filesystem")
 	}
-	data, err := fs.ReadFile(d.FS, ArtifactFile)
+	file := cmp.Or(d.File, ArtifactFile)
+	data, err := fs.ReadFile(d.FS, file)
 	if err != nil {
-		return "", nil, fmt.Errorf("registration: read embedded %s: %w", ArtifactFile, err)
+		return "", nil, fmt.Errorf("registration: read embedded %s: %w", file, err)
+	}
+	data, err = DecodeArtifact(file, data)
+	if err != nil {
+		return "", nil, fmt.Errorf("registration: decompress embedded %s: %w", file, err)
 	}
 	var header struct {
 		Type string `json:"type"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
-		return "", nil, fmt.Errorf("registration: decode embedded %s: %w", ArtifactFile, err)
+		return "", nil, fmt.Errorf("registration: decode embedded %s: %w", file, err)
 	}
 	if header.Type == "" {
-		return "", nil, fmt.Errorf("registration: embedded %s has an empty workflow type", ArtifactFile)
+		return "", nil, fmt.Errorf("registration: embedded %s has an empty workflow type", file)
 	}
 	return header.Type, data, nil
 }
 
-// Registrar 登记一份 workflow.json 原文。
+// Registrar 登记一份产物 JSON 原文。
 //
 // Worker 经它连接的 Server 登记定义，作者不需要实现或配置它。
 type Registrar interface {

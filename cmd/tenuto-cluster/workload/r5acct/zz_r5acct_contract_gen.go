@@ -17,6 +17,11 @@ func CallBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptio
 var _ activity.Caller[BookInput, BookOutput] = CallBook
 var _ activity.Handler[BookInput, BookOutput] = Book
 
+// FuncBook 绑定参数，返回调度 activity r5.book 的函数。
+func FuncBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) func() (BookOutput, error) {
+	return func() (BookOutput, error) { return CallBook(ctx, in, opts...) }
+}
+
 // ExecuteR5AcctChild 启动子 Workflow r5-acct 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)。
 func ExecuteR5AcctChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {

@@ -17,6 +17,11 @@ func CallCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.Activit
 var _ activity.Caller[ComputeInput, ComputeOutput] = CallCompute
 var _ activity.Handler[ComputeInput, ComputeOutput] = Compute
 
+// FuncCompute 绑定参数，返回调度 activity cluster.compute 的函数。
+func FuncCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.ActivityOptions) func() (ComputeOutput, error) {
+	return func() (ComputeOutput, error) { return CallCompute(ctx, in, opts...) }
+}
+
 // ExecuteClusterOrderChild 启动子 Workflow cluster-order 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "cluster-order", in, opts...).Get(ctx, &out)。
 func ExecuteClusterOrderChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {

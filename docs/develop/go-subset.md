@@ -21,7 +21,7 @@ Workflow 函数体由翻译器 go2wlang 转成 WLang，再由 Worker 里的解�
 | `any` 与 nil 比较、指针比较 | 生成器改写为 `workflow.Equal`/`IsNil`/`SamePointer`/`TypeAssert*` | 直接翻译，由解释器按 Go 语义执行 |
 | 带 init 的 `switch`、具名类型 | 生成器套 `if true`、擦除具名类型 | 不改写，descriptor 保留全部被引用的具名类型 |
 | `map[string]int` 与 `map[Status]int` 的 descriptor ID | 相同（保持，避免改变已部署 Program 的指纹） | 不同（ID 包含 key 类型） |
-| 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、同包函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
+| 生成期拒绝 | 下文各节的完整名单 | 产品规则（标准库清单、函数形态、SDK 调用形态、数据类型）与 wlang 能力表标为拒绝的项（如定长数组 `[N]T`） |
 
 v2 下「比较」一节的改写与「与 Go 的差异」的编号表（GD-1～GD-8）为空：这些差异是 v1 的行为，v1 冻结保留。编号表之后另列的几项按各自的「级别」列。下文的拒绝名单、比较改写与差异表按 v1 书写；v2 Program 的 Go 签名里 `int` 就是 `int`（v1 映射为 `int64`）。
 
@@ -38,7 +38,7 @@ v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m =
 - Workflow 文件及契约包里的结构体类型。
 - `time.Time` 值（来自 `workflow.Now(ctx)`）的方法：`Add`、`Sub`、`Before`、`After`、`Equal`、`Unix`、`UnixMilli`、`Format`、`String`。其他 `time.Time` 方法（`Year`、`Weekday` 等）与 `time.Duration` 的方法（`Seconds`、`Milliseconds` 等；`time.Duration` 在 Workflow 里是 int64 纳秒）在生成期报 `file:line`。
 - 下表列出的确定性标准库函数（见[标准库函数](#标准库函数)）。
-- Workflow 函数调用的同包函数与方法（见[同包函数](#同包函数)）：它们的函数体与 Workflow 函数一起翻译进同一个程序。
+- Workflow 函数调用的同包函数与方法（见[同包函数](#同包函数)）、同一 Go 模块其他包的函数（见[其他包的函数](#其他包的函数)）：它们的函数体与 Workflow 函数一起翻译进同一个程序。
 
 生成器在生成期把下列写法折叠成字面量：
 
@@ -74,7 +74,8 @@ for round := 1; round <= maxRounds; round++ {
 | `os`、`os/*`、`net`、`net/*` | 放进 Activity，或用 `workflow.SideEffect` 记录一次结果 |
 | `errors` 包 | 构造错误用 `fmt.Errorf` 或 `workflow.NewApplicationError`，判断错误用 `workflow.IsApplicationError`、`workflow.IsCanceledError` |
 | [标准库函数](#标准库函数)表以外的标准库函数（`sort.Strings`、`strings.Title`、`math.Pow` 等）与类型（`strings.Builder`） | 报错列出该包可调用的函数；其余计算放进 Activity |
-| 其他包的函数与方法（`sdk/workflow` 与 `time.Time` 值的方法除外） | 放进 Activity |
+| 其他 Go 模块的函数 | 放进 Activity |
+| 其他包的方法（`sdk/workflow` 与 `time.Time` 值的方法除外）、变量、当值使用的函数 | 见[其他包的函数](#其他包的函数) |
 | 把同包函数或方法当成值（`f := helper`） | 写闭包 `func(x int) int { return helper(x) }`；`workflow.ExecuteActivity` 的 Activity 参数不受此限 |
 
 ## 标准库函数
@@ -121,10 +122,49 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 ```
 
 - 支持：多返回值与命名返回值、`defer`、递归与互相调用（调用深度上限 128）、把 `workflow.Context` 作为参数并在函数里调度 Activity、timer、子 Workflow、调用桥 `CallX`、调用上表的标准库函数、读取包级常量。
-- 参数按 Go 语义传值：结构体参数是副本，slice 与 map 共享。参数是普通局部变量，可以赋值（`in.Region = "us"`、`st.Iter++`），Workflow 入口参数也一样。函数只看得见自己的参数、局部变量、常量与其他同包函数。
+- 参数按 Go 语义传值：结构体参数是副本，slice 与 map 共享。参数是普通局部变量，可以赋值（`in.Region = "us"`、`st.Iter++`），Workflow 入口参数也一样。函数只看得见自己的参数、局部变量、常量与可调用的函数。
 - 生成期拒绝，报函数声明或调用点的 `file:line`：泛型函数、可变参数函数、指针接收者方法、嵌入字段提升的方法、经本包接口类型调用的方法、读写包级变量、把函数或方法当成值。
 - 被调用函数的函数体属于产物：只改一个同包函数也会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
-- 生成器对这些函数做与 Workflow 函数相同的检查与改写（`time.Now`、原生并发、桥调用形态等）。直接调用 `@Activity` 实现函数仍然报错，要经桥 `CallX` 调度。
+- 生成器对这些函数做与 Workflow 函数相同的检查与改写（`time.Now`、原生并发、桥调用形态等）。直接调用 `@Activity` 实现函数会报错，要经桥 `CallX` 调度。
+- 直接调用 `@Workflow` 函数会报错，用子 Workflow 桥 [`ExecuteXxxChild`](/develop/code-generation#子-workflow-桥) 启动。
+
+## 其他包的函数
+
+Workflow 函数、同包函数可以调用同一 Go 模块里其他包的普通函数，这些函数可以继续调用别的函数。多个业务包共用的流程写成一个普通包里的函数，各步骤用函数参数传入：
+
+```go
+package approvalflow
+
+func Run(ctx workflow.Context, order Order, prepare func() (PrepareOutput, error),
+    approve, reject func() (StepOutput, error)) (Output, error) { ... }
+```
+
+```go
+package riskscreens
+
+// @Workflow(type="create-risk-screen")
+func CreateRiskScreen(ctx workflow.Context, in CreateInput) (approvalflow.Output, error) {
+    options := approvalflow.Options()
+    return approvalflow.Run(ctx, in.Order,
+        FuncPrepareCreate(ctx, in, options),
+        FuncApproveCreate(ctx, in, options),
+        FuncRejectCreate(ctx, in, options))
+}
+```
+
+`FuncPrepareCreate` 是生成器写出的[绑定参数的桥](/develop/code-generation#绑定参数的桥-funcx)。完整示例见 `docs/examples/shared-flow`。
+
+共用函数的函数体进入每个调用它的 Workflow 的产物：改一个共用函数，所有调用它的 Workflow 的内容版本都改变。共用函数遵守与同包函数相同的规则（泛型、可变参数函数同样拒绝）。下列写法报原文件的 `file:line`：
+
+| 写法 | 替代 |
+| --- | --- |
+| 调用其他包的方法 `money.Twice()` | 写成普通函数，接收者作为参数传入 |
+| 读写其他包的变量 `lib.Limit` | 常量或参数 |
+| 把其他包的函数当值 `f := lib.Double` | 闭包 `func(x int) int { return lib.Double(x) }`；`workflow.ExecuteActivity` 的 Activity 参数不受此限 |
+| 共用函数里使用未导出的类型或字段 | 导出它 |
+| 其他 Go 模块的函数（包括子目录里带自己 `go.mod` 的包） | Activity |
+| 直接调用其他包的 `@Activity` 实现 | 桥 `pkg.CallX` |
+| 直接调用其他包的 `@Workflow` 函数 | 子 Workflow 桥 `pkg.ExecuteXxxChild` |
 
 ## 支持的语句
 
@@ -160,7 +200,8 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 - map 的值可以是 slice、map 或函数：`handlers := map[string]func(int) int{...}`、`handlers[k](v)`。
 - `make`：`make(map[K]V)` 得到空 map；`make([]T, n)`、`make([]T, n, c)` 得到 n 个零值、容量为 c 的 slice，可以写在任意表达式位置。`cap`、超出长度的切片 `xs[:k]`（`k` 不超过 `c`）、`append` 复用剩余容量与共享底层数组都与 Go 相同；`n < 0` 或 `c < n` 与 Go 一样 panic。
 - 类型转换：不改变数值表示的转换，`int` 与 `int64` 互转、`time.Duration(n)`（`n` 为整数）、具名基础类型与其底层类型互转（`string(status)`、`Status("paid")`、`float64(amount)`、`int(prio)`）。
-- 取址实参：`&x`、`&x.F` 直接作为调用实参，用于 `Get(ctx, &out)`，也可以传给本包函数与函数字面量的指针形参（`func fill(o *Order)`、`fill(&order)`）：形参指向调用方的变量，`o.Total = 3`、`o.Ship.Fee++` 写回 `order`，形参存进字段、map 或闭包之后仍指向它。`&x` 指向基础类型、slice、map 变量时形参可以读（`*p`），给 `*p` 赋值在生成期报错。
+- 取址实参：`&x`、`&x.F` 直接作为调用实参，用于 `Get(ctx, &out)`，也可以传给被调用的函数与函数字面量的指针形参（`func fill(o *Order)`、`fill(&order)`）：形参指向调用方的变量，`o.Total = 3`、`o.Ship.Fee++` 写回 `order`，形参存进字段、map 或闭包之后仍指向它。`&x` 指向基础类型、slice、map 变量时形参可以读（`*p`），给 `*p` 赋值在生成期报错。
+- 返回地址：`&x`、`&x.F`（`x` 是局部变量或参数）与 `&T{...}` 可以直接写作 `return` 的结果，指向的类型是结构体，结果类型是 `*Output` 这类结构体指针：`return &out, nil`、`return &Output{...}, nil`、`return nil, err`。Workflow 函数、同包函数、共用函数与函数字面量都适用。
 - 类型断言 `x.(T)`、`v, ok := x.(T)`、type switch，以及赋值、`return`、表达式语句里的 `x.(T).Field`（生成器先把断言赋给临时变量）。载荷里的嵌套数组与嵌套对象用 `x.([]any)`、`x.(map[string]any)` 与 `case []any`、`case map[string]any` 读取，结果与 Go 相同：动态类型不对时非 comma-ok 形式 panic（Workflow Task 以 `workflow_panic` 失败），comma-ok 形式得到 nil 与 `false`。保存在 `any` 变量或参数里的类型化 slice、map（`var x any = []Order{...}`）保留动态类型，`x.([]any)` 不成立、`x.([]Order)` 成立，与 Go 相同。差异见下文「与 Go 的差异」GD-4：类型化的 slice、map 存进 `map[string]any`、`[]any` 之后再取出来断言。
 
 ## 生成期拒绝的语法
@@ -173,8 +214,9 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 - `goto`、`fallthrough`。
 - `range` 遍历 string、channel 或函数。
 - 可变参数展开 `fn(xs...)`（桥调用里的 `opts...` 由生成器处理）。
-- `&xs[i]`、`&T{...}` 等复杂取址表达式，先存入局部变量再传 `&local`；`new(T)`（`T` 为本包结构体）。
-- 调用实参之外的 `&x`、`&x.F`，例如 `p := &a`、`return &a`、`Out{P: &a}`：Workflow 程序没有指针别名，经 `p` 的读写不会作用到 `a`；直接使用值。
+- `&xs[i]` 等复杂取址表达式、`return` 之外的 `&T{...}`（包括作实参），先存入局部变量再传 `&local`；`new(T)`（`T` 为本包结构体）。
+- 调用实参与 `return` 结果之外的 `&x`、`&x.F`，例如 `p := &a`、`Out{P: &a}`、`[]*T{&a}`：Workflow 程序没有指针别名，经 `p` 的读写不会作用到 `a`；直接使用值。
+- `return` 里指向非结构体的指针（`int` 变量的 `&n`、`&[]int{1}`）、结果类型是非空接口时返回地址、返回命名结果变量的地址（先存进另一个局部变量再 `return &local, nil`）、包级变量的地址。
 - 匿名参数的函数字面量、可变参数函数字面量 `func(xs ...int)`。
 - Channel 的 `Receive` 目标是接口类型（`var v any; ch.Receive(ctx, &v)`）：Channel 传递的值不带 Go 类型，目标写成发送方的具体类型。
 - Activity、Signal、子 Workflow Future 的 `Get` 目标是基础类型（含具名基础类型）、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`var tags []string`、`map[string]int`、`*int`）：这些结果按对象解码，目标写成结构体或 `map[string]any`，单个值包进结构体字段。
@@ -191,7 +233,7 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 
 ## 数据类型
 
-Workflow 代码接触到的每个数据类型都登记进 Program 的类型表（`workflow.json` 里 `program.types`），嵌套深度不限：入口签名、局部变量、复合字面量（包括只出现在 `ExecuteChildWorkflow`、`ExecuteActivity`、`ContinueAsNew` 实参或 Query 结果里的字面量）、闭包与同包函数的参数和结果、Signal 与 Activity 结果的接收变量、Update Handler 的参数和结果，以及从这些类型经字段、指针、slice、map 元素和具名类型的底层类型能到达的全部类型。
+Workflow 代码接触到的每个数据类型都登记进 Program 的类型表（`workflow.json` 里 `program.types`），嵌套深度不限：入口签名、局部变量、复合字面量（包括只出现在 `ExecuteChildWorkflow`、`ExecuteActivity`、`ContinueAsNew` 实参或 Query 结果里的字面量）、闭包与被调用函数的参数和结果、Signal 与 Activity 结果的接收变量、Update Handler 的参数和结果，以及从这些类型经字段、指针、slice、map 元素和具名类型的底层类型能到达的全部类型。
 
 - 当前包与其他非 SDK 包（契约包、DTO 包）声明的 struct、具名基础类型、具名 slice / map 都可以用；定长数组见下文「数据类型」。具名基础类型（`type Status string`、`type Priority int`）与具名 slice / map（`type Tags []string`、`type Stock map[string]int`）在 Program 里按底层类型表示：Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 结果解进结构体后，具名字段与常量、字面量的 `==`、`!=`、`switch`、有序比较与算术，以及 `range`、`append`、下标、map 读写、`var t Tags` 的零值与这些类型上的方法，都与 Go 相同。
 - 递归与互相递归的类型可以用，递归要经过指针、slice 或 map，与 Go 相同：

@@ -616,18 +616,18 @@ Terminate 仍然立即关闭 Run，不运行 Workflow 代码。完整说明见 [
 
 ## 问题 12：生成器产出哪些 JSON？为什么先用 Go 定义，再生成 JSON，最后用 JSON 注册到 Server？
 
-**每个 Workflow 包只产出一个 JSON：`workflow.json`。它是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `zz_<pkg>_artifacts_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()` 在 Worker 启动时把它登记到 Server。**
+**每个 Workflow 产出一个 JSON：包里只有一条 `@Workflow` 时是 `workflow.json`，多条时是各自的 `workflow.<函数名>.json`（加 `-gzip` 时文件名带 `.gz`）。它是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `zz_<pkg>_artifacts_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()`（多条时 `WorkflowDefinitions()`）在 Worker 启动时把它登记到 Server。**
 
 | 产物 | 内容 | 运行时 |
 | --- | --- | --- |
 | `workflow.json` | WorkflowConfig：`program`、`activities`（符号 → `type`、`task_queue`、入参出参 wire 指纹）、`policy`、`version` | 嵌入二进制，Worker 启动时登记 |
-| `zz_<pkg>_artifacts_gen.go` | embed `workflow.json`，导出 `WorkflowDefinition()` | 编译进二进制 |
-| `zz_<pkg>_contract_gen.go` | `CallX` 调用桥、签名断言、`RegisterActivities` | 编译进二进制 |
+| `zz_<pkg>_artifacts_gen.go` | embed 产物 JSON，导出 `WorkflowDefinition()` 或 `WorkflowDefinitions()` | 编译进二进制 |
+| `zz_<pkg>_contract_gen.go` | `CallX` / `FuncX` 调用桥、签名断言、`RegisterActivities` | 编译进二进制 |
 
 先生成 JSON 的原因：
 
 - **Server 执行 Workflow 时手里没有业务 Go 代码。** Workflow Task 可以由 Server 内嵌的 Worker 执行，Console 用浏览器里的 WASM 重放 Trace，它们都需要一份可解释的程序描述。
-- **版本有据可查。** 定义按 `workflow.json` 的内容算 hash（`program.WorkflowConfigVersion`），Run 绑定的是一份具体的内容，`pinned` 和 `auto_upgrade` 都以它为依据。
+- **版本有据可查。** 定义按产物 JSON 的内容算 hash（`program.WorkflowConfigVersion`），Run 绑定的是一份具体的内容，`pinned` 和 `auto_upgrade` 都以它为依据。
 - **部署单元是一个二进制。** JSON 嵌在二进制里，运行时不读外部文件，产物与二进制不会错配。
 - **产物与源码一致由 CI 保证。** CI 执行 `go generate ./...` 后用 `git diff --exit-code` 检查产物已提交。
 

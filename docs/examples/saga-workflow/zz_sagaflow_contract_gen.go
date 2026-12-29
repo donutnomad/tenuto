@@ -17,6 +17,11 @@ func CallChargePayment(ctx workflow.Context, in ChargePaymentInput, opts ...work
 var _ activity.Caller[ChargePaymentInput, ChargePaymentOutput] = CallChargePayment
 var _ activity.Handler[ChargePaymentInput, ChargePaymentOutput] = ChargePayment
 
+// FuncChargePayment 绑定参数，返回调度 activity saga.charge-payment 的函数。
+func FuncChargePayment(ctx workflow.Context, in ChargePaymentInput, opts ...workflow.ActivityOptions) func() (ChargePaymentOutput, error) {
+	return func() (ChargePaymentOutput, error) { return CallChargePayment(ctx, in, opts...) }
+}
+
 // CallCreateShipment 调度 activity saga.create-shipment（queue saga）。
 func CallCreateShipment(ctx workflow.Context, in CreateShipmentInput, opts ...workflow.ActivityOptions) (CreateShipmentOutput, error) {
 	var out CreateShipmentOutput
@@ -26,6 +31,11 @@ func CallCreateShipment(ctx workflow.Context, in CreateShipmentInput, opts ...wo
 
 var _ activity.Caller[CreateShipmentInput, CreateShipmentOutput] = CallCreateShipment
 var _ activity.Handler[CreateShipmentInput, CreateShipmentOutput] = CreateShipment
+
+// FuncCreateShipment 绑定参数，返回调度 activity saga.create-shipment 的函数。
+func FuncCreateShipment(ctx workflow.Context, in CreateShipmentInput, opts ...workflow.ActivityOptions) func() (CreateShipmentOutput, error) {
+	return func() (CreateShipmentOutput, error) { return CallCreateShipment(ctx, in, opts...) }
+}
 
 // CallRefundPayment 调度 activity saga.refund-payment（queue saga）。
 func CallRefundPayment(ctx workflow.Context, in RefundPaymentInput, opts ...workflow.ActivityOptions) (RefundPaymentOutput, error) {
@@ -37,6 +47,11 @@ func CallRefundPayment(ctx workflow.Context, in RefundPaymentInput, opts ...work
 var _ activity.Caller[RefundPaymentInput, RefundPaymentOutput] = CallRefundPayment
 var _ activity.Handler[RefundPaymentInput, RefundPaymentOutput] = RefundPayment
 
+// FuncRefundPayment 绑定参数，返回调度 activity saga.refund-payment 的函数。
+func FuncRefundPayment(ctx workflow.Context, in RefundPaymentInput, opts ...workflow.ActivityOptions) func() (RefundPaymentOutput, error) {
+	return func() (RefundPaymentOutput, error) { return CallRefundPayment(ctx, in, opts...) }
+}
+
 // CallReleaseInventory 调度 activity saga.release-inventory（queue saga）。
 func CallReleaseInventory(ctx workflow.Context, in ReleaseInventoryInput, opts ...workflow.ActivityOptions) (ReleaseInventoryOutput, error) {
 	var out ReleaseInventoryOutput
@@ -47,6 +62,11 @@ func CallReleaseInventory(ctx workflow.Context, in ReleaseInventoryInput, opts .
 var _ activity.Caller[ReleaseInventoryInput, ReleaseInventoryOutput] = CallReleaseInventory
 var _ activity.Handler[ReleaseInventoryInput, ReleaseInventoryOutput] = ReleaseInventory
 
+// FuncReleaseInventory 绑定参数，返回调度 activity saga.release-inventory 的函数。
+func FuncReleaseInventory(ctx workflow.Context, in ReleaseInventoryInput, opts ...workflow.ActivityOptions) func() (ReleaseInventoryOutput, error) {
+	return func() (ReleaseInventoryOutput, error) { return CallReleaseInventory(ctx, in, opts...) }
+}
+
 // CallReserveInventory 调度 activity saga.reserve-inventory（queue saga）。
 func CallReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts ...workflow.ActivityOptions) (ReserveInventoryOutput, error) {
 	var out ReserveInventoryOutput
@@ -56,6 +76,11 @@ func CallReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts .
 
 var _ activity.Caller[ReserveInventoryInput, ReserveInventoryOutput] = CallReserveInventory
 var _ activity.Handler[ReserveInventoryInput, ReserveInventoryOutput] = ReserveInventory
+
+// FuncReserveInventory 绑定参数，返回调度 activity saga.reserve-inventory 的函数。
+func FuncReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts ...workflow.ActivityOptions) func() (ReserveInventoryOutput, error) {
+	return func() (ReserveInventoryOutput, error) { return CallReserveInventory(ctx, in, opts...) }
+}
 
 // ExecuteSagaOrderChild 启动子 Workflow saga-order 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "saga-order", in, opts...).Get(ctx, &out)。

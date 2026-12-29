@@ -402,7 +402,7 @@ func W1(ctx workflow.Context) error { return nil }
 
 // @Workflow(type="dup")
 func W2(ctx workflow.Context) error { return nil }`,
-			wantErr: []string{"@Workflow 注解只能有一个"},
+			wantErr: []string{`@Workflow type="dup" 重复声明（另一处在 `, "workflow.go:5", "workflow.go:8"},
 		},
 	}
 

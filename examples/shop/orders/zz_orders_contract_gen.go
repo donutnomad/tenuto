@@ -17,6 +17,11 @@ func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityO
 var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
 var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
 
+// FuncNotify 绑定参数，返回调度 activity orders.notify 的函数。
+func FuncNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) func() (NotifyOutput, error) {
+	return func() (NotifyOutput, error) { return CallNotify(ctx, in, opts...) }
+}
+
 // ExecutePlaceOrderChild 启动子 Workflow place-order 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "place-order", in, opts...).Get(ctx, &out)。
 func ExecutePlaceOrderChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {

@@ -19,6 +19,11 @@ func CallPrice(ctx workflow.Context, in PriceInput, opts ...workflow.ActivityOpt
 var _ activity.Caller[PriceInput, PriceOutput] = CallPrice
 var _ activity.Handler[PriceInput, PriceOutput] = Price
 
+// FuncPrice 绑定参数，返回调度 activity orders.price 的函数。
+func FuncPrice(ctx workflow.Context, in PriceInput, opts ...workflow.ActivityOptions) func() (PriceOutput, error) {
+	return func() (PriceOutput, error) { return CallPrice(ctx, in, opts...) }
+}
+
 // CallQuote 调度 activity fulfillment.quote（queue fulfillment）。
 // 稳定 marker：QuoteRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 fulfillment.quote，从不调用它；
@@ -34,6 +39,11 @@ func CallQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOpt
 }
 
 var _ activity.Caller[QuoteInput, QuoteOutput] = CallQuote
+
+// FuncQuote 绑定参数，返回调度 activity fulfillment.quote 的函数。
+func FuncQuote(ctx workflow.Context, in QuoteInput, opts ...workflow.ActivityOptions) func() (QuoteOutput, error) {
+	return func() (QuoteOutput, error) { return CallQuote(ctx, in, opts...) }
+}
 
 // CallReserve 调度 activity fulfillment.reserve（queue fulfillment）。
 // 稳定 marker：ReserveRemoteActivity 是 remote 契约的可导出标记函数。
@@ -51,6 +61,11 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 
 var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 
+// FuncReserve 绑定参数，返回调度 activity fulfillment.reserve 的函数。
+func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
+	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
+}
+
 // CallShip 调度 activity fulfillment.ship（queue fulfillment）。
 // 稳定 marker：ShipRemoteActivity 是 remote 契约的可导出标记函数。
 // runtime 只按该符号 BindSymbol 到 fulfillment.ship，从不调用它；
@@ -66,6 +81,11 @@ func CallShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 }
 
 var _ activity.Caller[ShipInput, ShipOutput] = CallShip
+
+// FuncShip 绑定参数，返回调度 activity fulfillment.ship 的函数。
+func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptions) func() (ShipOutput, error) {
+	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
+}
 
 // ExecuteOrderFlowChild 启动子 Workflow order-flow 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)。

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -22,12 +23,13 @@ func main() {
 
 const usage = `usage: tenuto-workflow-gen generate [flags] <pkgdir>...
 
-从 <pkgdir> 里的 @Workflow/@Activity 注解生成 workflow.json，
-并写出契约桥文件 zz_<pkg>_contract_gen.go。
+从 <pkgdir> 里的 @Workflow/@Activity 注解生成 workflow.json（包里多条 @Workflow 时每条一个
+workflow.<函数名>.json），并写出契约桥文件 zz_<pkg>_contract_gen.go。
 
 flags:
   -lang <level>   程序的语义级别：wflang/v1（默认，输出与既有产物逐字节相同）或 wflang/v2
                   （解释器实现完整的 Go 值语义；v2 Program 只有声明 v2 能力的 Worker 能领取）
+  -gzip           产物写成 workflow.json.gz（紧凑 JSON 经 gzip 压缩），打包文件 embed 压缩产物
   -watch          监听依赖源码的内容哈希，保存后重新生成；失败保留上次成功产物
   -url <base>     生成成功后提交到该服务端（默认不联网）
   -namespace <ns> 提交使用的 namespace（默认 default）
@@ -46,6 +48,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	lang := flags.String("lang", programpkg.WLangLanguageV1, "程序的语义级别：v1 或 v2（也接受 wflang/v1、wflang/v2）")
+	gzipArtifacts := flags.Bool("gzip", false, "产物写成 gzip 压缩的紧凑 JSON")
 	watch := flags.Bool("watch", false, "监听依赖源码内容哈希并重新生成")
 	url := flags.String("url", "", "服务端 URL；留空表示不联网")
 	namespace := flags.String("namespace", "default", "提交使用的 namespace")
@@ -66,6 +69,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		stdout:    stdout,
 		stderr:    stderr,
 		lang:      *lang,
+		gzip:      *gzipArtifacts,
 	}
 	// 短写法 v1、v2 规范化成 Program 里的 wflang/v1、wflang/v2。
 	switch options.lang {
@@ -90,9 +94,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "generation failed: %v\n", err)
 			exitCode = 1
-			continue
 		}
-		results = append(results, result)
+		if result.Dir != "" {
+			results = append(results, result)
+		}
 	}
 	if *watch {
 		if err := watchAllDirs(ctx, dirs, results, options, stderr, watchInterval); err != nil {
@@ -115,15 +120,20 @@ type generateOptions struct {
 	stderr io.Writer
 	// lang 是程序的语义级别；空串等价 wflang/v1。
 	lang string
+	// gzip 为 true 时产物写成 .json.gz。
+	gzip bool
 }
 
-// generatePackage 完成一次「扫描 → 写桥 → 翻译 → 写 JSON → 提交」。
+// generatePackage 完成一次「扫描 → 写桥 → 翻译 → 写 JSON → 提交」。扫描成功之后的失败也返回读过的源码（Dir、Bridges、
+// WatchFiles），-watch 靠它监听报错所在的包。
 func generatePackage(ctx context.Context, dir string, options generateOptions) (sdkgen.PackageResult, error) {
 	plan, err := sdkgen.Scan(dir)
 	if err != nil {
 		return sdkgen.PackageResult{}, err
 	}
 	plan.Lang = options.lang
+	plan.Gzip = options.gzip
+	scanned := sdkgen.PackageResult{Dir: plan.Dir, Bridges: plan.Bridges, WatchFiles: plan.WatchFiles}
 	if options.stderr != nil {
 		for _, warning := range plan.Warnings {
 			fmt.Fprintf(options.stderr, "warning: %s\n", warning)
@@ -131,52 +141,77 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 	}
 	for _, bridge := range plan.Bridges {
 		if err := writeIfChanged(bridge.Path, bridge.Content, options.stdout); err != nil {
-			return sdkgen.PackageResult{}, err
+			return scanned, err
 		}
 	}
-	if plan.Spec.File == "" {
-		return sdkgen.PackageResult{Dir: plan.Dir, Bridges: plan.Bridges, WatchFiles: plan.WatchFiles}, nil
+	if len(plan.Specs) == 0 {
+		return scanned, nil
 	}
 	result, err := sdkgen.Generate(plan)
 	if err != nil {
-		return sdkgen.PackageResult{}, err
+		return scanned, err
 	}
 	if err := writeArtifacts(result, options.stdout); err != nil {
-		return sdkgen.PackageResult{}, err
+		return scanned, err
 	}
-	artifacts, err := artifact.LoadDir(result.Dir)
-	if err != nil {
-		return sdkgen.PackageResult{}, err
+	for _, workflow := range result.Workflows {
+		artifacts, err := artifact.LoadFile(filepath.Join(result.Dir, workflow.File))
+		if err != nil {
+			return scanned, err
+		}
+		// 只有一条时输出包目录，多条时输出各自的文件。
+		output := result.Dir
+		if len(result.Workflows) > 1 {
+			output = filepath.Join(result.Dir, workflow.File)
+		}
+		fmt.Fprintf(options.stdout, "output: %s (content version %s)\n", output, artifacts.ContentVersion)
+		if options.url == "" {
+			continue
+		}
+		client := artifact.Client{BaseURL: options.url, Namespace: options.namespace, AuthToken: options.authToken}
+		path, verb := artifact.RegisterPath, "registered"
+		if options.publish {
+			path, verb = artifact.PublishPath, "published"
+		}
+		body, err := client.Submit(ctx, path, artifacts)
+		if err != nil {
+			return scanned, err
+		}
+		fmt.Fprintf(options.stdout, "%s: %s\n", verb, strings.TrimSpace(string(body)))
 	}
-	fmt.Fprintf(options.stdout, "output: %s (content version %s)\n", result.Dir, artifacts.ContentVersion)
-	if options.url == "" {
-		return result, nil
-	}
-	client := artifact.Client{BaseURL: options.url, Namespace: options.namespace, AuthToken: options.authToken}
-	path, verb := artifact.RegisterPath, "registered"
-	if options.publish {
-		path, verb = artifact.PublishPath, "published"
-	}
-	body, err := client.Submit(ctx, path, artifacts)
-	if err != nil {
-		return sdkgen.PackageResult{}, err
-	}
-	fmt.Fprintf(options.stdout, "%s: %s\n", verb, strings.TrimSpace(string(body)))
 	return result, nil
 }
 
-// writeArtifacts 写出 workflow.json 与打包文件；内容相同时不重写。
+// writeArtifacts 写出各产物与打包文件，并删除过期的产物；内容相同时不重写。
 func writeArtifacts(result sdkgen.PackageResult, stdout io.Writer) error {
-	data, err := marshalJSON(result.Workflow)
-	if err != nil {
-		return fmt.Errorf("%s: %w", artifact.WorkflowFile, err)
+	contents := make([][]byte, len(result.Workflows))
+	current := map[string]bool{}
+	for i, workflow := range result.Workflows {
+		marshal := marshalJSON
+		if strings.HasSuffix(workflow.File, ".gz") {
+			// 压缩产物不供直接阅读，用紧凑 JSON。
+			marshal = json.Marshal
+		}
+		data, err := marshal(workflow.Workflow)
+		if err != nil {
+			return fmt.Errorf("%s: %w", workflow.File, err)
+		}
+		contents[i] = data
+		current[workflow.File] = true
 	}
-	if err := writeIfChanged(filepath.Join(result.Dir, artifact.WorkflowFile), data, stdout); err != nil {
+	// 要在打包文件被覆盖之前读它。先删后写：不区分大小写的文件系统上，只改函数名大小写时新旧文件名指向同一个文件。
+	if err := removeStaleArtifacts(result.Embedded.Path, current, stdout); err != nil {
 		return err
 	}
-	// 打包文件把 workflow.json embed 进二进制；作者构建后启动即携带定义。
-	if err := writeIfChanged(result.Embedded.Path, result.Embedded.Content, stdout); err != nil {
-		return err
+	for i, workflow := range result.Workflows {
+		write := writeIfChanged
+		if strings.HasSuffix(workflow.File, ".gz") {
+			write = writeGzipIfChanged
+		}
+		if err := write(filepath.Join(result.Dir, workflow.File), contents[i], stdout); err != nil {
+			return err
+		}
 	}
-	return nil
+	// 打包文件把产物 embed 进二进制；作者构建后启动即携带定义。
+	return writeIfChanged(result.Embedded.Path, result.Embedded.Content, stdout)
 }

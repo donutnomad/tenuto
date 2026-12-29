@@ -41,6 +41,11 @@ type Contract struct {
 	CallName   string // 生成的桥名，如 CallCharge；子 Workflow 桥如 ExecuteTransferChild
 	MarkerName string // 稳定 marker 名：实现函数名，或 remote 契约的 <Type>Activity 标记函数；子 Workflow 桥为空
 	Pos        string // file:line
+	// Qualifier 是调用处引用契约包用的 import 别名，同包时为空；只在重写结果里设置。
+	Qualifier string
+	// BindName 是绑定参数的桥名，如 FuncCharge；包里已声明同名标识符时为空，BindWarning 说明原因。子 Workflow 桥没有。
+	BindName    string
+	BindWarning string
 	// Child 表示这是 @Workflow 的子 Workflow 桥：Type 是 Workflow Type，FuncName 是 Workflow 函数名。
 	// 调用点改写成 workflow.ExecuteChildWorkflow(ctx, Type, in, opts...).Get(ctx, &out)，不进入 Program 的 activities。
 	Child    bool
@@ -210,7 +215,32 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 		}
 	}
 	sort.Slice(contracts, func(i, j int) bool { return contracts[i].CallName < contracts[j].CallName })
+	if err := nameBinds(absolute, contracts); err != nil {
+		return nil, nil, err
+	}
 	return contracts, sources, nil
+}
+
+// nameBinds 给每个契约取绑定参数的桥名 FuncXxx。包里已经声明了同名的包级标识符时不生成这个桥：调用方引用的
+// 是用户自己的声明，按普通 Go 处理。
+func nameBinds(dir string, contracts []Contract) error {
+	if len(contracts) == 0 {
+		return nil
+	}
+	declared, err := packageTopLevelNames(dir)
+	if err != nil {
+		return err
+	}
+	for i, contract := range contracts {
+		name := "Func" + strings.TrimPrefix(contract.CallName, "Call")
+		if pos, exists := declared[name]; exists {
+			contracts[i].BindWarning = fmt.Sprintf("%s: 包里已经声明了 %s（%s），不生成桥 %s；调用 %s 的代码按普通 Go 函数处理，要用生成的桥就把自己的声明改名",
+				contract.Pos, name, pos, name, name)
+			continue
+		}
+		contracts[i].BindName = name
+	}
+	return nil
 }
 
 // isStringAnyMap 判断类型表达式是否为 map[string]any。
@@ -501,17 +531,46 @@ func validateActivitySignature(pos string, params, results []ast.Expr) error {
 	return nil
 }
 
-// childContract 从包里唯一的 @Workflow 得到子 Workflow 桥 ExecuteXxxChild 的契约。Workflow 的签名是
+// childContracts 得到包里各 @Workflow 的子 Workflow 桥契约与没有生成桥的原因；两条桥同名时报错。
+func childContracts(specs []workflowSpec, pkgDir, importPath string) ([]Contract, []string, error) {
+	if len(specs) == 0 {
+		return nil, nil, nil
+	}
+	declared, err := packageTopLevelNames(pkgDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	var contracts []Contract
+	var warnings []string
+	callNames := map[string]string{}
+	for _, spec := range specs {
+		contract, ok, warning, err := childContract(spec, declared, pkgDir, importPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+		if !ok {
+			continue
+		}
+		if previous, exists := callNames[contract.CallName]; exists {
+			return nil, nil, fmt.Errorf("%s: 生成的桥名 %s 与 %s 冲突：桥名取自 Workflow type 的末段，改其中一个 type", contract.Pos, contract.CallName, previous)
+		}
+		callNames[contract.CallName] = contract.Pos
+		contracts = append(contracts, contract)
+	}
+	return contracts, warnings, nil
+}
+
+// childContract 从一条 @Workflow 得到子 Workflow 桥 ExecuteXxxChild 的契约。Workflow 的签名是
 // func(workflow.Context, In) (Out, error)、Workflow Type 能派生出 Go 标识符时生成；其他签名（没有输入、只返回
 // error 或只返回数据）不生成桥，ok 为 false，父 Workflow 继续用 workflow.ExecuteChildWorkflow。
 //
 // 包里已经声明了同名的包级标识符（v1.2 之前写的 helper 常叫这个名字）时也不生成桥：ok 为 false，warning 说明
 // 原因。调用方引用的就是用户自己的声明，按普通 Go 处理。
-func childContract(spec workflowSpec, pkgDir, importPath string) (contract Contract, ok bool, warning string, err error) {
-	src, err := os.ReadFile(spec.File)
-	if err != nil {
-		return Contract{}, false, "", err
-	}
+func childContract(spec workflowSpec, declared map[string]string, pkgDir, importPath string) (contract Contract, ok bool, warning string, err error) {
+	src := spec.Source
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, spec.File, src, 0)
 	if err != nil {
@@ -531,10 +590,6 @@ func childContract(spec workflowSpec, pkgDir, importPath string) (contract Contr
 		return Contract{}, false, "", nil
 	}
 	callName := "Execute" + base + "Child"
-	declared, err := packageTopLevelNames(pkgDir)
-	if err != nil {
-		return Contract{}, false, "", err
-	}
 	if pos, exists := declared[callName]; exists {
 		return Contract{}, false, fmt.Sprintf("%s: 包里已经声明了 %s（%s），不生成子 Workflow 桥 %s；调用 %s 的代码按普通 Go 函数处理，要用生成的桥就把自己的声明改名",
 			spec.Annotation.Pos, callName, pos, callName, callName), nil
@@ -719,8 +774,8 @@ func exportedName(raw string) (string, error) {
 	return string(runes), nil
 }
 
-// renderBridge 渲染 `zz_<pkg>_contract_gen.go`：每个 Activity 契约一个 typed 桥 + 稳定 marker，
-// 包里的 @Workflow 一个子 Workflow 桥。
+// renderBridge 渲染 `zz_<pkg>_contract_gen.go`：每个 Activity 契约的 typed 桥 CallX、绑定参数的桥 FuncX 与稳定 marker，
+// 包里每个 @Workflow 一个子 Workflow 桥。
 func renderBridge(pkgName string, contracts []Contract) []byte {
 	hasRemote, hasActivity := false, false
 	for _, contract := range contracts {
@@ -776,6 +831,13 @@ func renderBridge(pkgName string, contracts []Contract) []byte {
 		builder.WriteString("var _ " + actPkg + ".Caller[" + input + ", " + output + "] = " + contract.CallName + "\n")
 		if !contract.Remote {
 			builder.WriteString("var _ " + actPkg + ".Handler[" + input + ", " + output + "] = " + contract.MarkerName + "\n")
+		}
+		if contract.BindName != "" {
+			builder.WriteString("\n// " + contract.BindName + " 绑定参数，返回调度 activity " + contract.Type + " 的函数。\n")
+			builder.WriteString("func " + contract.BindName + "(ctx " + wfPkg + ".Context, in " + input +
+				", opts ..." + wfPkg + ".ActivityOptions) func() (" + output + ", error) {\n")
+			builder.WriteString("\treturn func() (" + output + ", error) { return " + contract.CallName + "(ctx, in, opts...) }\n")
+			builder.WriteString("}\n")
 		}
 	}
 	builder.WriteString(renderRegisterActivities(contracts, actPkg))

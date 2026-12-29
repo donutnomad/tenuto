@@ -17,6 +17,11 @@ func CallStep(ctx workflow.Context, in StepInput, opts ...workflow.ActivityOptio
 var _ activity.Caller[StepInput, StepOutput] = CallStep
 var _ activity.Handler[StepInput, StepOutput] = Step
 
+// FuncStep 绑定参数，返回调度 activity cluster.step 的函数。
+func FuncStep(ctx workflow.Context, in StepInput, opts ...workflow.ActivityOptions) func() (StepOutput, error) {
+	return func() (StepOutput, error) { return CallStep(ctx, in, opts...) }
+}
+
 // ExecuteClusterStepsChild 启动子 Workflow cluster-steps 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "cluster-steps", in, opts...).Get(ctx, &out)。
 func ExecuteClusterStepsChild(ctx workflow.Context, in Input, opts ...workflow.ChildWorkflowOptions) (Output, error) {

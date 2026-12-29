@@ -18,7 +18,7 @@ Tenuto 有三层互相独立的版本机制：
 
 ## 定义版本与 latest
 
-生成器为每份 `workflow.json` 计算内容 hash。同一个 `(Namespace, Workflow Type, 内容 hash)` 只保存一份，重复登记幂等。每个 Workflow Type 有一个 latest 指针：
+生成器为每个 Workflow 的产物计算内容 hash，内容包括 Workflow 函数和它调用的同包函数、[其他包的函数](/develop/go-subset#其他包的函数)：改一个共用函数，所有调用它的 Workflow 都得到新版本。同一包里的多个 Workflow 各自计算。同一个 `(Namespace, Workflow Type, 内容 hash)` 只保存一份，重复登记幂等。每个 Workflow Type 有一个 latest 指针：
 
 - Worker 启动自动登记：新内容首次出现时 latest 指向它；同 hash 重复启动保持 latest。
 - `tenuto-workflow-gen generate -url ... -publish`：注册并激活 latest，用于显式发布和回滚。

@@ -58,6 +58,8 @@ if err != nil {
 | `failed` | 返回结构化错误，保留子 Workflow 返回的 Type、details 和 cause |
 | `cancelled` | 返回取消错误，`workflow.IsCanceledError(err)` 为 true |
 
+子 Workflow（结果类型是 `*Output`）返回 `nil, nil` 时，父 Workflow 经 `ExecuteXxxChild` 与 `ExecuteChildWorkflow(...).Get(ctx, &out)` 都得到指向零值对象的非 nil 指针；要表达“没有结果”，在 `Output` 里设一个字段。`client` 的 `Get` 读进 `*T` 得到 nil。
+
 桥与 `ExecuteChildWorkflow(...).Get` 返回同一个错误。子 Workflow 返回的应用错误可以在父 Workflow 里按类型分支：
 
 ```go

@@ -215,6 +215,16 @@ func TestChildBridgeAcrossModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(filepath.Join(custodian, "transfer", "workflow.go"), string(fixture))
+	// 子 Workflow 所在的包还有另一条 @Workflow。
+	writeFile(filepath.Join(custodian, "transfer", "refund.go"), `package transfer
+
+import workflow "github.com/donutnomad/tenuto/sdk/workflow"
+
+// @Workflow(type="custodian.refund")
+func Refund(ctx workflow.Context, in In) (Out, error) {
+	return Out{Status: "refunded"}, nil
+}
+`)
 	writeFile(filepath.Join(app, "payout", "workflow.go"), `package payout
 
 import (

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/token"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/donutnomad/tenuto/program"
+	"github.com/donutnomad/tenuto/sdk/registration"
 )
 
 // registerWorkflowArtifacts 加载启动时配置的生成产物。
@@ -36,13 +39,23 @@ func (a *application) registerWorkflowArtifacts(ctx context.Context) error {
 			return err
 		}
 		if len(paths) == 0 {
-			return fmt.Errorf("workflow artifacts: no workflow.json under %s", dir)
+			return fmt.Errorf("workflow artifacts: no workflow.json[.gz] under %s", dir)
 		}
-		for _, path := range paths {
-			workflow, err := loadWorkflowArtifact(path)
-			if err != nil {
+		// 先读完整个目录再登记。发布时同一目录里同一个 Workflow Type 有两份产物，其中一份是旧文件，会把 latest 指回旧内容。
+		workflows := make([]*program.WorkflowConfig, len(paths))
+		files := map[[2]string]string{}
+		for i, path := range paths {
+			if workflows[i], err = loadWorkflowArtifact(path); err != nil {
 				return err
 			}
+			key := [2]string{filepath.Dir(path), workflows[i].Type}
+			if other, exists := files[key]; exists && a.cfg.Artifacts.Publish {
+				return fmt.Errorf("workflow artifacts: %s and %s both define workflow type %q; delete the outdated file", other, path, workflows[i].Type)
+			}
+			files[key] = path
+		}
+		for i, path := range paths {
+			workflow := workflows[i]
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -79,14 +92,26 @@ func (a *application) registerWorkflowArtifacts(ctx context.Context) error {
 	return nil
 }
 
+// isWorkflowFile 判断文件名是否为生成器的产物文件名：workflow.json 或 workflow.<Go 标识符>.json，
+// 以及它们的 .gz 压缩形式。
+func isWorkflowFile(name string) bool {
+	name = strings.TrimSuffix(name, ".gz")
+	if name == "workflow.json" {
+		return true
+	}
+	rest, prefixed := strings.CutPrefix(name, "workflow.")
+	funcName, suffixed := strings.CutSuffix(rest, ".json")
+	return prefixed && suffixed && token.IsIdentifier(funcName)
+}
+
 func findWorkflowArtifacts(dir string) ([]string, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("workflow artifacts: %w", err)
 	}
 	if !info.IsDir() {
-		if filepath.Base(dir) != "workflow.json" {
-			return nil, fmt.Errorf("workflow artifacts: %s is not a directory or workflow.json", dir)
+		if !isWorkflowFile(filepath.Base(dir)) {
+			return nil, fmt.Errorf("workflow artifacts: %s is not a directory, workflow.json[.gz] or workflow.<FuncName>.json[.gz]", dir)
 		}
 		return []string{dir}, nil
 	}
@@ -98,7 +123,7 @@ func findWorkflowArtifacts(dir string) ([]string, error) {
 		if entry.IsDir() {
 			return nil
 		}
-		if entry.Name() == "workflow.json" {
+		if isWorkflowFile(entry.Name()) {
 			paths = append(paths, path)
 		}
 		return nil
@@ -113,6 +138,10 @@ func loadWorkflowArtifact(path string) (*program.WorkflowConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("workflow artifact %s: %w", path, err)
+	}
+	data, err = registration.DecodeArtifact(path, data)
+	if err != nil {
+		return nil, fmt.Errorf("workflow artifact %s: decompress: %w", path, err)
 	}
 	var workflow program.WorkflowConfig
 	if err := json.Unmarshal(data, &workflow); err != nil {

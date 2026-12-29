@@ -17,6 +17,11 @@ func CallAudit(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOpti
 var _ activity.Caller[BookInput, BookOutput] = CallAudit
 var _ activity.Handler[BookInput, BookOutput] = Audit
 
+// FuncAudit 绑定参数，返回调度 activity r5.audit 的函数。
+func FuncAudit(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) func() (BookOutput, error) {
+	return func() (BookOutput, error) { return CallAudit(ctx, in, opts...) }
+}
+
 // CallBook 调度 activity r5.book（queue cluster）。
 func CallBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) (BookOutput, error) {
 	var out BookOutput
@@ -26,6 +31,11 @@ func CallBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptio
 
 var _ activity.Caller[BookInput, BookOutput] = CallBook
 var _ activity.Handler[BookInput, BookOutput] = Book
+
+// FuncBook 绑定参数，返回调度 activity r5.book 的函数。
+func FuncBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptions) func() (BookOutput, error) {
+	return func() (BookOutput, error) { return CallBook(ctx, in, opts...) }
+}
 
 // ExecuteR5AcctChild 启动子 Workflow r5-acct 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "r5-acct", in, opts...).Get(ctx, &out)。

@@ -12,13 +12,13 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - **Run**：一次 Workflow 执行，有 Run ID、状态（`running` / `completed` / `failed` / `cancelled` / `terminated` / `continued_as_new`）和独立的 Event History。同一 Namespace + Workflow ID 同时只有一个活跃 Run。
 - **Event History 与重放**：Workflow 代码每产生一个副作用就写一条事件（Activity、Timer、Signal、Marker…）。Worker 重启、缓存逐出、版本切换后从头重放代码，重放产生的命令逐条与 History 对照（命令种类、ActivityID、ActivityType）。同一份 Program + History 必须得到同一串命令，这就是确定性。
 - **Workflow Task 与 Activity Task**：Workflow Task 推进编排（解释器执行 Workflow 函数直到全部协程阻塞，提交命令）；Activity Task 执行原生 Go 的副作用函数。Workflow 函数的 Go 代码本身不在运行期被调用，`sdk/workflow` 的函数全是定义期标记。
-- **Program 版本**：每份生成的 `workflow.json` 有内容 hash；每个 Workflow Type 有一个 latest 指针。新 Run 用 latest；运行中的 Run 按自己的 `policy`（`auto_upgrade` 缺省 / `pinned`）决定是否在下一个 Workflow Task 边界换到 latest。
+- **Program 版本**：每个 Workflow 生成的产物 JSON 有内容 hash；每个 Workflow Type 有一个 latest 指针。新 Run 用 latest；运行中的 Run 按自己的 `policy`（`auto_upgrade` 缺省 / `pinned`）决定是否在下一个 Workflow Task 边界换到 latest。
 - **Worker BuildID**：Activity Worker 的代码版本，Server 按它分开保存每个 build 的契约，新旧 build 并存靠不同 BuildID。Activity 任务只按队列投递、不带 build，队列上任一 build 都能领取；开始执行前按领取者这个 build 的契约对照 Run 当前 Program 的声明，不兼容时拒绝（`worker_contract_mismatch`），任务约 1s 后重新投递。单个 Activity 调用不能指定 build。
 - **契约**：每个 `@Activity` 生成三维契约 `type`、`input` 指纹、`output` 指纹。Workflow 侧随 Program 声明，Worker 侧随注册表上报，Worker 还上报入参出参的 wire 结构。Server 在 Worker 领取 Activity 时按领取者的上报逐维度对照：指纹相同即兼容，不同时按数据流向比较结构（input：Workflow 写、Worker 读；output：Worker 写、Workflow 读；读方可多字段，写方字段读方都要有、类型相同或无损放宽），不兼容的领取被拒绝、任务约 1s 后重新投递；调度不对照契约，Run 不因契约不兼容暂停。Activity 的含义或结构要变时用新 `type`，旧 `type` 保留到没有 Run 再调用它。
 
 ## 编写流程
 
-1. **写带注解的 Go**。一个包目录一条 `@Workflow`；Activity 可在同包或独立包。
+1. **写带注解的 Go**。一个包目录可以有一条或多条 `@Workflow`；Activity 可在同包或独立包。
 
    ```go
    // 来源：docs/examples/startup-workflow/workflow.go
@@ -123,7 +123,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - IO、环境变量、数据库、HTTP 放进 Activity。Workflow 里可以调用一组列明的确定性标准库函数（`strings` 的 `ToUpper`/`Split`/`TrimSpace` 等、`strconv.Itoa`/`Atoi`/`ParseInt` 等、`fmt.Sprintf`/`Sprint`/`Errorf`、`math.Max`/`Round`/`Sqrt` 等），结果与 Go 相同；清单之外的标准库函数（`sort.*`、`time.Parse`、`math.Pow`、`strconv.Quote`）与其他包的函数生成期报 `file:line`。清单与 `fmt` 格式串规则见 `references/go-subset.md`。
 - Workflow 可以调用同包普通函数与值接收者方法（含其他文件里的、递归、带 `workflow.Context` 调度 Activity 的）：函数体一起翻译进产物，改它就改变内容版本。泛型、可变参数、指针接收者、包级变量、函数当值在生成期报错。
 - 决定 Activity 调度顺序、协程启动顺序、Selector case 顺序的数据用 slice。Workflow 里的 `range m` 按 key 升序遍历（确定、可重放），但升序通常不是业务顺序。
-- 翻译后的 WLang 与 Go 源码行为一致（结构体是值、slice 共享底层数组且 `make` 的容量与 Go 相同、nil slice 输出 `null` 且可以 `append`、`for` 条件每轮求值、`any` 与 nil 的比较（装着 nil 指针的 `any` 不等于 nil）、指向 struct 的指针按地址比较、map 缺失 key 得到零值且可以 `m[k] += v`、载荷里 `type Status string`、`type Tags []string` 这类具名字段的比较与 `range` / `append`、入口参数可以赋值、浮点除以 0 得 `±Inf`）；做不到一致的写法在生成期报错（如定长数组 `[N]T`，改用 slice）。生成期不报错的差异（GD-1～GD-8：`any` 里 `int` 与 `int64` 及具名类型与底层类型不区分、类型化 slice / map 经 `any` 容器后断言不回自己的类型、其他指针按内容比较、解引用 `*int` 这类指针报 `[E_TYPE]`、`*int` 放进 `any` 后按指向的值处理）见 `references/go-subset.md`。`==` 比较两个 error 按身份，判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`；本包函数可以用指针形参写回调用方变量（`fill(&order)`），`&xs[i]`、`p := &x` 生成期报错。
+- 翻译后的 WLang 与 Go 源码行为一致（结构体是值、slice 共享底层数组且 `make` 的容量与 Go 相同、nil slice 输出 `null` 且可以 `append`、`for` 条件每轮求值、`any` 与 nil 的比较（装着 nil 指针的 `any` 不等于 nil）、指向 struct 的指针按地址比较、map 缺失 key 得到零值且可以 `m[k] += v`、载荷里 `type Status string`、`type Tags []string` 这类具名字段的比较与 `range` / `append`、入口参数可以赋值、浮点除以 0 得 `±Inf`）；做不到一致的写法在生成期报错（如定长数组 `[N]T`，改用 slice）。生成期不报错的差异（GD-1～GD-8：`any` 里 `int` 与 `int64` 及具名类型与底层类型不区分、类型化 slice / map 经 `any` 容器后断言不回自己的类型、其他指针按内容比较、解引用 `*int` 这类指针报 `[E_TYPE]`、`*int` 放进 `any` 后按指向的值处理）见 `references/go-subset.md`。`==` 比较两个 error 按身份，判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`；被调用的函数可以用指针形参写回调用方变量（`fill(&order)`），结构体指针结果可以 `return &out, nil`、`return &Output{...}, nil`、`return nil, err`，`&xs[i]`、`p := &x` 生成期报错。
 - 生成器 `-lang=v1|v2`（缺省 v1，冻结）：v2 的值语义与 Go 一致，上一条列的 GD-1～GD-8 差异与生成器改写在 v2 下不存在，生成期拒绝只剩产品规则与能力表项（如定长数组）；v2 Program 要求 Worker 声明 `wflang-semantics:v2`；运行中的 Run 只在同一语义级别内升级（`SetRunPolicy` 也不能跨级别），迁到 v2 靠新启动或 continue-as-new。见 `references/go-subset.md`「语义级别」与 `references/versioning.md`。
 - Workflow 接触的数据类型（子 Workflow / Activity / continue-as-new 实参、Signal、Update、Query 载荷，任意嵌套深度，含递归类型与契约包类型）都登记进类型表；channel、函数、嵌入字段等无法编码的类型在生成期按 `file:line` 与类型路径报错，见 `references/go-subset.md` 的「数据类型」。
 - `workflow.Await` 的条件闭包与 Query Handler 只读 Workflow 内存变量：它们在重放时反复求值，Query 产生的命令被丢弃。
@@ -144,6 +144,10 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | `errors.New` 等 `errors` 包函数 | `fmt.Errorf`、`workflow.NewApplicationError`；判断用 `workflow.IsApplicationError` |
 | 清单外的标准库函数与类型（`sort.Strings`、`strings.Builder`）、其他包的函数 | Activity |
 | 同包函数当值 `f := helper` | 闭包 `func(x int) int { return helper(x) }` |
+| 其他包的变量 `lib.Limit` | 常量或参数 |
+| 其他包的函数当值 `f := lib.Double` | 闭包；把 Activity 步骤当值传递用桥 `FuncX` |
+| 其他包的方法 `money.Twice()` | 普通函数 |
+| 直接调用另一个 `@Workflow` 函数 | `ExecuteXxxChild` |
 | `for {}`、`for cond {}`、`goto`、`fn(xs...)`、`float64(v)` / `string(v)` 等转换 | 三段式计数 `for` 或 `range`；`int` / `int64` / `time.Duration` 转换；其余放进 Activity |
 
 `time` 包可用的部分：常量（`time.Second`、`time.RFC3339` 等）、`time.Duration` 整数运算、`time.Time` 值的 `Add` / `Sub` / `Before` / `After` / `Equal` / `Unix` / `UnixMilli` / `Format` / `String`；其他 `time.Time` 方法与 `time.Duration` 的方法生成期报错。
@@ -153,11 +157,15 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - Activity 签名固定为 `func(context.Context, In) (Out, error)`，`In` / `Out` 是 struct 或 `map[string]any`：线上是 JSON object，单个值包进 struct 字段。
 - Workflow 里只通过桥 `CallX` 或 `workflow.ExecuteActivity` 调度 Activity，桥只能是 `out, err := CallX(...)`、`out, err = CallX(...)`、`return CallX(...)`、`if _, err := CallX(...); err != nil` 的完整右值：直接调用 `@Activity` 实现函数、嵌在表达式里、丢弃全部返回值都被拒绝。
 - 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。包里已有同名声明时不生成桥（生成器打 `warning:`）；输出类型在另一个包时父 Workflow 的文件要导入那个包。
+- 多个业务包共用一套流程时，流程写成普通包里的函数（不加 `@Workflow`），各业务包的 `@Workflow` 调用它，步骤用函数参数传入。可调用的范围是同一 Go 模块里的普通函数；改共用函数会改变所有调用它的 Workflow 的内容版本。示例：`docs/examples/shared-flow/`。
+- 把 Activity 步骤传给流程函数用生成的 `FuncX(ctx, in, opts...)`，返回 `func() (Out, error)`：实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
+- 一个包多条 `@Workflow` 时，产物是各自的 `workflow.<函数名>.json`，Worker 用 `Workflows: pkg.WorkflowDefinitions()` 登记（一条时是 `WorkflowDefinition()`）。
+- `tenuto-workflow-gen generate -gzip` 把产物压缩成 `.json.gz`，内容版本不变。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
-- `zz_*_gen.go`、`workflow.json` 由生成器维护，改源码后重新生成：手改会让内容 hash、契约指纹与代码不一致。
-- 一个包目录一条 `@Workflow`；`@Workflow` / `@Activity` 写在包级函数的 `//` 行注释里：方法、块注释、未知 key 都被拒绝。
+- `zz_*_gen.go`、`workflow*.json`（含 `.gz`）由生成器维护，改源码后重新生成：手改会让内容 hash、契约指纹与代码不一致。
+- `@Workflow` / `@Activity` 写在包级函数的 `//` 行注释里：方法、块注释、未知 key 都被拒绝。
 - 每个 Activity 调用设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`：attempt 开始后 Worker 立即确认队列租约，attempt 的存活只由这两个超时与 `HeartbeatTimeout` 判定，Worker 消失后靠 StartToClose（或 heartbeat）超时重试。缺少时生成器报出调用点；选项来自变量时由 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败。
 - Activity 至少执行一次（at-least-once），不保证只执行一次：已开始的 attempt 不会因队列重投再执行，但超时重试、Worker 在上报结果前崩溃、Worker 停止时交还 attempt 都会让同一业务操作再执行。每个 Activity 都必须幂等。
 - Activity 要可取消就必须 Heartbeat：取消只经 `activity.RecordHeartbeat` 的响应送达，不 Heartbeat 的 Activity 只在返回或超时时结束。Worker 对心跳节流（最小间隔为 `HeartbeatTimeout` 的 80%，未设置时 30s，上限 60s；间隔内只发最新 details，失败/取消/交还结束时补发），可以频繁调用。Heartbeat 不写 History，只更新 Activity 状态（`activity-states` 的 `lastHeartbeat`）；超时的 Attempt 的最后一次详情在 `ActivityTimedOut.lastHeartbeatDetails`，被 Workflow Reset 打断的在新 Run 的 `ActivityFailed.lastHeartbeatDetails`（Console 的 Attempt 详情显示为 Last Heartbeat）。收到 Workflow 的取消后返回 `ctx.Err()` 或取消错误即确认取消（`ActivityCancelled`）。
@@ -260,6 +268,8 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | Workflow Task 以 `workflow_panic` 失败、Run Blocked，原因 `[E_BUDGET] ... MaxStringBytes exceeded` / `MaxArrayLength exceeded` / `MaxObjectKeys exceeded` / `MaxSteps exceeded` | Workflow 代码超出执行预算：单个字符串 16 MiB、数组 10 万元素、map 10 万键、每个 Workflow Task 100 万条语句 | 把构造大数据的计算放进 Activity，单个 Workflow Task 里的长循环拆到多个 Workflow Task（循环内等待 Activity、Timer 或 Signal）；修复发布后 Run 从失败处继续；预算表见 `references/go-subset.md` |
 | 生成器：`fmt.Sprintf verb %d does not accept string operand` / `format must be a constant string` / `%q is not supported` | `fmt` 格式串与操作数不符合规则 | 按 `references/go-subset.md` 的 fmt 规则改写 |
 | 生成器：`workflow 里不能用 ...；用 ...` | 用了被拒绝的原生语法或包 | 按报错给出的替代写法改 |
+| 生成器：`其他包的变量 X 在 Workflow 里读不到` / `其他包的函数 X 不能作为值使用` / `不能调用其他包 P 的方法 M` / `包未导出的类型` | 调用其他包时超出支持范围 | 按报错改成常量或参数、闭包、普通函数、导出类型 |
+| Run 一直停在 `running`，反复 `[E_SYMBOL] symbol "lib.Limit" not found` | 产物引用了 Workflow 程序里不存在的其他包变量或函数值 | 用当前版本的生成器重新生成，按报出的 `file:line` 改代码 |
 | 生成器：`本包函数 X 不能作为值使用` / `generic function X is not supported` / `methods with pointer receivers are not supported` / `package-level variable X is not supported` | 同包函数的写法超出支持范围 | 写闭包、去掉泛型与可变参数、改成值接收者并返回新值、改成常量或参数 |
 | 生成器：`unsupported ...: conversion from float64 to int is not supported` / `field access on a computed value is not supported` / `fallthrough is not supported` / `range over string is not supported` 等 | 翻译器无法保持与 Go 相同行为的写法 | 按 `references/go-subset.md` 的「生成期拒绝的语法」改写，诊断带 `file:line:col` |
 | 生成器：`Y.Z (Z): embedded field Z is outside json/plain-v1` / `... (chan int): channels cannot cross workflow boundaries` | Workflow 接触的类型里有嵌入字段、channel、函数等无法编码的类型 | 改成具名字段 `Z Z`，其余见 `references/go-subset.md` 的「数据类型」 |
@@ -291,5 +301,6 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | `docs/examples/versioned-workflow/` | `GetVersion` 分支（v1 → v2）、跨包 Activity、`@RemoteActivity` 契约、用旧 History 重放新 Program 的测试、`curl` 注册与启动流程 |
 | `docs/examples/multiprocess/` | Server + 两个 Activity 进程经 HTTP 协作，remote 契约包共享，v1 → v2 → v3 发布与不兼容升级的观察（`run-demo.sh` 需要本机 MySQL） |
 | `docs/examples/messaging/` | Update Handler、Query Handler 与 `sdk/client` 调用端的最小片段 |
+| `docs/examples/shared-flow/` | 审批流程写成普通包，多个业务包的 Workflow 共用：一个包多条 `@Workflow`、`FuncX` 传步骤、Update、Signal、超时、业务失败回退；内存后端的端到端测试 |
 | `docs/examples/shared-entity/` | 共享资源实体：两个 waiter 经 `workflow.UpdateWithStartWorkflow` 等同一个实体，releaser 经 `workflow.SignalExternalWorkflow` 让实体给出结果；实体结束前 `Await` 到没有进行中的 Handler，waiter 遇到 `ErrorTypeAcceptedUpdateCompletedWorkflow` 时重试；内存后端的端到端测试 |
 | `docs/examples/upgrade-demo/` | 升级演练；内容以该目录自带的说明为准 |

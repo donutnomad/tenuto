@@ -27,7 +27,7 @@ go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@lates
 
 ## 2. 用注解声明 Workflow 与 Activity
 
-一个包目录放一个 Workflow，以及它调用的 Activity（Activity 也可以放在独立的包里，见[注解与代码生成](/develop/code-generation)）。
+一个包目录放 Workflow（一个或多个）以及它调用的 Activity（Activity 也可以放在独立的包里，见[注解与代码生成](/develop/code-generation)）。
 
 ```go
 // orders/workflow.go

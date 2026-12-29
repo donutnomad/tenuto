@@ -17,6 +17,11 @@ func CallFinalize(ctx workflow.Context, in FinalizeInput, opts ...workflow.Activ
 var _ activity.Caller[FinalizeInput, FinalizeOutput] = CallFinalize
 var _ activity.Handler[FinalizeInput, FinalizeOutput] = Finalize
 
+// FuncFinalize 绑定参数，返回调度 activity orders.finalize 的函数。
+func FuncFinalize(ctx workflow.Context, in FinalizeInput, opts ...workflow.ActivityOptions) func() (FinalizeOutput, error) {
+	return func() (FinalizeOutput, error) { return CallFinalize(ctx, in, opts...) }
+}
+
 // ExecuteOrderFlowChild 启动子 Workflow order-flow 并等待它的结果。
 // 父 Workflow 的生成器把调用改写成 workflow.ExecuteChildWorkflow(ctx, "order-flow", in, opts...).Get(ctx, &out)。
 func ExecuteOrderFlowChild(ctx workflow.Context, in OrderInput, opts ...workflow.ChildWorkflowOptions) (OrderOutput, error) {

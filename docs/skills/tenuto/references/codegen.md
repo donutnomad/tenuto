@@ -24,13 +24,13 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 | `type` | 是 | Workflow Type；启动 Run、Child、Continue-As-New、Schedule 都用它 |
 | `name` | 否 | 展示名，缺省等于 `type` |
 | `policy` | 否 | `auto_upgrade`（缺省）或 `pinned`；其他值（包括 `auto`）报错 |
-| `version` | 否 | 作者声明的发布标签，写入 `workflow.json` 并参与内容 hash |
+| `version` | 否 | 作者声明的发布标签，写入产物 JSON 并参与内容 hash |
 
 Workflow 函数规则：
 
-- 包级普通函数，第一个参数 `workflow.Context`；输入是一个 struct DTO（或其指针）、`map[string]any` 或省略，形参名任意（不必叫 `input`）；标量、切片、`any` 入参生成时报 `Workflow W 的输入类型 ... 不是 JSON object`；返回 `(Out, error)`、`error` 或只返回数据。
-- 输出类型是 struct 或 `map[string]any`；Run 的 Output 存成 JSON object。
-- 一个包目录只有一条 `@Workflow`；多个 Workflow 放在多个包。
+- 包级普通函数，第一个参数 `workflow.Context`；输入是一个 struct DTO（或其指针）、`map[string]any` 或省略，形参名任意（不必叫 `input`）；标量、切片、`any` 入参生成时报 `Workflow W 的输入类型 ... 不是 JSON object`；返回 `(Out, error)`、`(*Out, error)`、`error` 或只返回数据。
+- 输出类型是 struct、struct 指针或 `map[string]any`；Run 的 Output 存成 JSON object。
+- 一个包目录可以有多条 `@Workflow`，见下文「一个包多个 Workflow」。
 - 签名为 `func(workflow.Context, In) (Out, error)` 时生成子 Workflow 桥 `ExecuteXxxChild`（见下文「子 Workflow 桥」）。
 - `sdk/workflow` 可以用命名别名导入（`wf "github.com/donutnomad/tenuto/sdk/workflow"`），生成器把别名改写成 Worker 绑定的包名 `workflow`；用别名时同一文件里不能再有名为 `workflow` 的标识符（生成期报 `file:line`）。点导入与空白导入被拒绝。
 
@@ -39,14 +39,14 @@ Workflow 函数规则：
 | key | 必填 | 含义 |
 | --- | --- | --- |
 | `type` | 是 | Activity Type：路由、注册、重放对照共用的身份 |
-| `queue` | 否 | Activity Task Queue；写了时 `workflow.json` 声明它，生成的 `RegisterActivities` 连同它一起登记；省略时由 Server 按 Worker 的登记选路（Worker 的 `ActivityTaskQueues`，不写时是 `default`） |
+| `queue` | 否 | Activity Task Queue；写了时产物声明它，生成的 `RegisterActivities` 连同它一起登记；省略时由 Server 按 Worker 的登记选路（Worker 的 `ActivityTaskQueues`，不写时是 `default`） |
 
 两种形态，key 相同（`type`、`queue`）：
 
 | 形态 | 写法 | 生成内容 |
 | --- | --- | --- |
-| 本地实现 | `@Activity` 标在包级函数上 | 桥 `CallX`、`activity.Caller` 与 `activity.Handler` 签名断言、进入 `RegisterActivities` |
-| 远程契约 | `@RemoteActivity` 标在 `type X func(context.Context, In) (Out, error)` 上 | 桥 `CallX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`）；实现由拥有它的 Worker 用 `activity.RegisterActivityOnQueue` 登记 |
+| 本地实现 | `@Activity` 标在包级函数上 | 桥 `CallX` 与 `FuncX`、`activity.Caller` 与 `activity.Handler` 签名断言、进入 `RegisterActivities` |
+| 远程契约 | `@RemoteActivity` 标在 `type X func(context.Context, In) (Out, error)` 上 | 桥 `CallX`、`FuncX` 与标记函数 `<类型名>Activity`（如 `SettleRemoteActivity`）；实现由拥有它的 Worker 用 `activity.RegisterActivityOnQueue` 登记 |
 
 约束：
 
@@ -91,14 +91,15 @@ go tool tenuto-workflow-gen generate \
 | --- | --- |
 | `<pkgdir>...` | 包目录，位于某个 Go 模块内，至少含一条 `@Workflow` 或 `@Activity` |
 | `-lang` | `v1`（缺省，冻结）或 `v2`（值语义与 Go 一致；Program 要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2 |
-| `-watch` | 监听入口文件、同包 DTO、被引用的契约包与被调用的子 Workflow 包；每次成功生成后更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
-| `-url` | 生成成功后提交 `workflow.json` 到该 Server（只发 `namespace` 与 `workflow`）；省略时不联网 |
+| `-gzip` | 产物写成 gzip 压缩的紧凑 JSON（`.json.gz`） |
+| `-watch` | 监听入口文件、同包 DTO、被引用的契约包、共用函数包与被调用的子 Workflow 包；每次生成后（包括失败）更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
+| `-url` | 生成成功后把每份产物提交到该 Server（只发 `namespace` 与 `workflow`）；省略时不联网 |
 | `-namespace` | 提交使用的 Namespace，缺省 `default` |
 | `-publish` | 配合 `-url`：注册并激活 latest；省略时只登记 |
 
 Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时用环境变量 `TENUTO_AUTH_TOKEN` 传 token。
 
-生成完打印 `output: <dir> (content version <version>)`，`<version>` 与服务端登记后报告的版本相同。
+生成完打印 `output: <dir> (content version <version>)`，`<version>` 与服务端登记后报告的版本相同；多条 `@Workflow` 时每份产物一行。
 
 在 Tenuto 仓库内：
 
@@ -115,11 +116,20 @@ make build-example    # 先生成再构建示例二进制
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild` 与签名断言 |
-| `zz_<pkg>_artifacts_gen.go` | embed `workflow.json`，导出 `WorkflowDefinition() registration.Definition` |
-| `workflow.json` | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
+| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild` 与签名断言 |
+| `zz_<pkg>_artifacts_gen.go` | embed 产物，导出 `WorkflowDefinition() registration.Definition`；多条时 `WorkflowDefinitions() []registration.Definition` |
+| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
 只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`；只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
+
+### 一个包多个 Workflow
+
+- 一条：`workflow.json`、`WorkflowDefinition()`。多条：包目录里每条一个 `workflow.<函数名>.json`，Worker 写 `Workflows: riskscreens.WorkflowDefinitions()`，与其他定义合并用 `append`。
+- 每个 Workflow 的内容版本只取决于它用到的代码；任何一条生成失败时整个包保留上次产物。
+- 拒绝：`type` 重复、函数名只差大小写、`@Workflow` 之间直接调用（用 `ExecuteXxxChild`）。
+- 一条与多条、`.json` 与 `.json.gz` 之间切换时，生成器删除上次 `zz_<pkg>_artifacts_gen.go` 记录的过期文件。
+- `-gzip`：产物压缩后 embed，Worker 加载时解压，内容版本不变。
+- Server 目录登记（`WORKFLOW_ARTIFACTS`）识别两种文件名及 `.gz`；v1.2.8 的 Server 目录登记只认 `workflow.json`。Worker 启动登记不需要升级 Server。
 
 生成的桥（来源：`docs/examples/startup-workflow/zz_startupflow_contract_gen.go`）：
 
@@ -143,7 +153,7 @@ func RegisterActivities(registry *activity.Registry) error {
 
 ## 桥调用规则
 
-生成器在翻译前把 Workflow 函数体里的桥调用重写成 `workflow.ExecuteActivity(...).Get(...)`。支持的形态：
+生成器在翻译前把 Workflow 函数及其调用的函数里的桥调用重写成 `workflow.ExecuteActivity(...).Get(...)`。支持的形态：
 
 ```go
 out, err := inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})
@@ -156,6 +166,17 @@ paid, err := CallCharge(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 3
 - 输入可以是 struct 字面量、struct 变量、Workflow 入口形参或 `map[string]any`。
 - 同包写 `CallX(ctx, in, opts)`，跨包写 `pkg.CallX(ctx, in, opts)`，Workflow 文件 import 契约包。`opts` 是 `workflow.ActivityOptions`，至少设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`，否则生成器报错。
 - `out` 可以是 `_`，`err` 必须接收。
+
+## 绑定参数的桥 FuncX
+
+```go
+func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error)
+```
+
+- 实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。用来把步骤传给流程函数。
+- 写在 Workflow 函数及其调用的函数里的任意表达式位置，超时要求与 `CallX` 相同。
+- 生成期报错：`FuncX` 本身当值使用、`opts...` 展开、写在 `CallX` / `ExecuteXxxChild` 实参里。
+- 包里已声明同名标识符时不生成（打 `warning:`）。
 
 ## 子 Workflow 桥
 
@@ -181,7 +202,7 @@ var _ func(workflow.Context, TransferInput) (TransferOutput, error) = Transfer
 
 ## 契约与 wire 指纹
 
-`workflow.json` 的 `activities` 里 `input` / `output` 是 `wire:<hash>`，由 JSON 字段名、字段类型、`omitempty`、嵌套结构计算，与 Go 包名和类型名无关。Worker 侧 `activity.ContractOf[In, Out](type)` 用同一算法。两侧 DTO 可以各自定义，wire 结构相同则指纹相同。增加一个字段（即使 `omitempty`）指纹就变。
+产物的 `activities` 里 `input` / `output` 是 `wire:<hash>`，由 JSON 字段名、字段类型、`omitempty`、嵌套结构计算，与 Go 包名和类型名无关。Worker 侧 `activity.ContractOf[In, Out](type)` 用同一算法。两侧 DTO 可以各自定义，wire 结构相同则指纹相同。增加一个字段（即使 `omitempty`）指纹就变。
 
 wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指针、slice、定长数组、字符串 key 的 map、struct、空接口，以及由它们组成的具名类型与递归类型。
 
@@ -197,7 +218,10 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `@Workflow 未知 key "..."` / `@Activity 未知 key "..."` / `key "..." 重复` | 只用上表的 key |
 | `@Workflow 缺少 type` / `@Activity 缺少 type` | 补必填项 |
 | `@Workflow policy="..." 未知，支持 auto_upgrade、pinned` | 改成两者之一 |
-| `@Workflow 注解只能有一个，实际 N 个` | 一个包目录一个 Workflow，拆包 |
+| `@Workflow type="..." 重复声明` | 每条 `@Workflow` 用不同的 `type` |
+| `@Workflow 函数名 A 与 ... 生成同一个产物文件` | 改函数名 |
+| `X 是 @Workflow，不能直接调用` / `不能直接调用 @Workflow 函数` | 用 `ExecuteXxxChild` |
+| `其他包的变量` / `其他包的函数 ... 不能作为值使用` / `不能调用其他包` / `包未导出的类型` | 见 `go-subset.md` 的「其他包的函数」 |
 | `@Workflow 函数不能是方法` / `@Activity 实现必须是普通函数，不能是方法` | 改成包级函数 |
 | `@RemoteActivity 只能标注命名函数类型` / `命名函数类型 X 是远端契约，用 @RemoteActivity 标注`  | 实现函数用 `@Activity`，命名函数类型用 `@RemoteActivity` |
 | `activity 契约必须有两个参数 (ctx, in)` / `第一个参数必须是 context.Context` / `必须返回 (out, error)` | 改成固定签名 |

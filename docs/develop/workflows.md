@@ -63,11 +63,11 @@ func SayHello(_ context.Context, in SayHelloInput) (SayHelloOutput, error) {
 | --- | --- |
 | 第一个参数 | `workflow.Context` |
 | 输入 | 一个结构体 DTO（或它的指针），或 `map[string]any`，或省略；形参名任意，Worker 按形参名绑定。Run 的 Input 是 JSON object，标量、切片与 `any` 入参在生成时报错（`文件:行:列: Workflow W 的输入类型 string 不是 JSON object`） |
-| 返回 | `(Out, error)`、`error`，或只返回数据 |
-| 输出类型 | 结构体或 `map[string]any`。Run 的 Output 统一存成 JSON object，标量返回值不进入 Output |
+| 返回 | `(Out, error)`、`(*Out, error)`、`error`，或只返回数据 |
+| 输出类型 | 结构体、结构体指针或 `map[string]any`。Run 的 Output 统一存成 JSON object，标量返回值不进入 Output |
 | 函数形态 | 包级普通函数；方法上的 `@Workflow` 被生成器拒绝 |
 
-一个包目录只能有一条 `@Workflow` 注解。多个 Workflow 放在多个包里。
+一个包目录可以有多条 `@Workflow` 注解：每个 Workflow 有自己的产物与内容版本，Worker 用 `WorkflowDefinitions()` 一次登记全部，见[一个包多个 Workflow](/develop/code-generation#一个包多个-workflow)。多个包共用的流程写成普通函数，见[其他包的函数](/develop/go-subset#其他包的函数)。
 
 ## @Workflow 注解
 
@@ -78,7 +78,7 @@ func SayHello(_ context.Context, in SayHelloInput) (SayHelloOutput, error) {
 | `type` | 是 | Workflow Type，启动 Run 时用它指明运行哪个定义 |
 | `name` | 否 | 展示名，缺省等于 `type` |
 | `policy` | 否 | Run 版本策略：`auto_upgrade`（缺省）、`pinned`；其他取值在生成期报错 |
-| `version` | 否 | 作者声明的发布标签，写入 `workflow.json` 并参与内容 hash |
+| `version` | 否 | 作者声明的发布标签，写入产物 JSON 并参与内容 hash |
 
 未知 key、缺少 `type`、未知 `policy`、`/* */` 块注释里的注解都会报 `file:line` 错误。`policy` 的运行语义见 [Workflow 版本管理](/develop/versioning)。
 

@@ -13,7 +13,8 @@ import (
 	"github.com/donutnomad/wlang/capability"
 )
 
-// lowerTyped 在 lowerWorkflowSource 之后、翻译之前，按 Go 类型信息改写 WLang 运算结果与 Go 不同的写法：
+// lowerTyped 在 lowerWorkflowSource 之后、翻译之前，按 Go 类型信息改写源码。两个语义级别都改写直接作为 return
+// 结果的 &x 与 &T{...}（见 rewriteReturnedAddress）；其余改写针对 WLang 运算结果与 Go 不同的写法：
 //
 //   - 一侧静态类型是 any、另一侧不是 nil 的 == / !=：改成 workflow.Equal(a, b)，按 Go 的接口比较规则比较
 //     动态类型与值；
@@ -25,16 +26,17 @@ import (
 //   - any 与 nil 的 == / !=：改成 workflow.Equal(x, nil)，按动态类型判断（装着 nil 指针的 any 不等于 nil）；
 //   - 类型是 slice 或 map 的 nil（赋值、return、实参、复合字面量的元素与字段）：改成该类型的零值，之后能 append、range。
 //
-// 这些改写是 v1 的值语义补偿，v1 输出冻结（内容版本不变）。v2 的解释器自己实现接口比较、nil、指针身份与
-// 数值转换，v2 下只保留产品规则的检查（Channel 的 Receive 目标、Future 的 Get 目标）。
+// 上面列出的是 v1 的值语义补偿，v1 输出冻结（内容版本不变）。v2 的解释器自己实现接口比较、nil、指针身份与
+// 数值转换，v2 下另外只保留产品规则的检查（Channel 的 Receive 目标、Future 的 Get 目标）。
 //
 // 改写是 Go 到 Go 的等价变换，写在原来的行上，后续诊断的行号不变。一次类型检查算出全部改写；
 // 嵌套的改写（外层改写的操作数里还有改写）在拼外层文本时先应用内层。
 func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) error {
-	fset, files, info, pkgPath, typeErrors, err := loadPackage(sources.files, workflowFile, dir)
+	pkg, err := loadPackage(sources.files, workflowFile, dir)
 	if err != nil {
 		return err
 	}
+	fset, files, info, pkgPath, typeErrors := pkg.fset, pkg.files, pkg.info, pkg.path, pkg.typeErrors
 	rewriters := map[string]*typedRewriter{}
 	for _, fn := range sources.funcs {
 		rewriter := rewriters[fn.file]
@@ -65,7 +67,7 @@ func lowerTyped(sources workflowSources, workflowFile, dir string, level capabil
 			continue
 		}
 		if rewriter.needsWorkflowImport && workflowImportAlias(rewriter.file) == "" {
-			edit, err := workflowImportEdit(fset, rewriter.file, rewriter.src, name)
+			edit, err := importEdit(fset, rewriter.file, name, "workflow "+strconv.Quote(workflowSDKPath))
 			if err != nil {
 				return err
 			}
@@ -139,6 +141,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 		}
 		if ident, ok := current.(*ast.Ident); ok {
 			r.rewriteOpaqueConst(ident)
+		}
+		if ret, ok := current.(*ast.ReturnStmt); ok {
+			r.rewriteReturnedAddress(ret, r.enclosingResults(stack))
 		}
 		if r.level == capability.V2 {
 			return true
@@ -236,6 +241,100 @@ func (r *typedRewriter) rewriteSwitch(s *ast.SwitchStmt, parent ast.Node) {
 	}
 	r.replace(s.Switch, s.Body.Lbrace, header)
 	r.needsWorkflowImport = true
+}
+
+// rewriteReturnedAddress 改写直接作为 return 结果的取址：go2wlang 只在调用实参里接受取址，指针经一次函数调用传出。
+//
+//   - `&x`、`&x.F`（x 是局部变量或参数）改成 `func(p *T) *T { return p }(&x)`；
+//   - `&T{...}` 改成 `func() *T { v := T{...}; return func(p *T) *T { return p }(&v) }()`：整个结果是一次调用，
+//     字面量里的函数调用与其他结果按 Go 的顺序从左到右求值。
+//
+// 其他取址形态（`&xs[i]` 等）保持原样，由 go2wlang 报诊断。指向非结构体的指针（运行期按指向的值处理）、非空接口
+// 结果与具名结果变量（解释器里指针与 return 赋给它的值脱钩）在这里拒绝。
+func (r *typedRewriter) rewriteReturnedAddress(s *ast.ReturnStmt, results *gotypes.Tuple) {
+	if results == nil || results.Len() != len(s.Results) {
+		return
+	}
+	for i, result := range s.Results {
+		address, ok := unparen(result).(*ast.UnaryExpr)
+		if !ok || address.Op != token.AND {
+			continue
+		}
+		operand := unparen(address.X)
+		_, literal := operand.(*ast.CompositeLit)
+		if !literal && !isOutOperand(operand) {
+			continue
+		}
+		source := r.text(address.Pos(), address.End())
+		if !literal {
+			root := r.pathRoot(operand)
+			if root == nil {
+				r.fail(address, "return %s 只支持局部变量、参数和它们的字段；先把值赋给局部变量", source)
+				return
+			}
+			if r.isNamedResult(root) {
+				r.fail(address, "不能 return %s：%s 是具名结果变量；改用局部变量保存值，再 return 它的地址", source, root.Name())
+				return
+			}
+		}
+		elem := r.typeOf(operand)
+		if _, isStruct := elem.Underlying().(*gotypes.Struct); !isStruct {
+			r.fail(address, "workflow 里只能返回指向结构体的指针，%s 指向 %s；改为返回值本身，或把它放进结构体字段后返回结构体指针", source, elem)
+			return
+		}
+		if want := results.At(i).Type(); gotypes.IsInterface(want) && !isEmptyInterface(want) {
+			r.fail(address, "结果类型是 %s 时不能 return %s；结果类型写成指向结构体的指针，或返回结构体值", want, source)
+			return
+		}
+		name, ok := r.typeText(elem)
+		if !ok {
+			r.fail(address, "这里的取址需要写出类型 %s，但本文件没有导入它所在的包；先导入该包", elem)
+			return
+		}
+		pointer := func(value string) string {
+			param := r.freeName("zzPtr")
+			return fmt.Sprintf("func(%s *%s) *%s { return %s }(&%s)", param, name, name, param, value)
+		}
+		var text string
+		if literal {
+			value := r.freeName("zzValue")
+			text = fmt.Sprintf("func() *%s { %s := %s; return %s }()", name, value, r.text(operand.Pos(), operand.End()), pointer(value))
+		} else {
+			text = pointer(r.text(operand.Pos(), operand.End()))
+		}
+		r.replace(result.Pos(), result.End(), text)
+	}
+}
+
+// pathRoot 返回变量或字段路径 expr 起点的变量；起点不是函数内声明的变量（含参数）时返回 nil。
+func (r *typedRewriter) pathRoot(expr ast.Expr) *gotypes.Var {
+	switch x := unparen(expr).(type) {
+	case *ast.Ident:
+		if variable, ok := r.info.Uses[x].(*gotypes.Var); ok && variable.Pkg() != nil && variable.Parent() != variable.Pkg().Scope() {
+			return variable
+		}
+	case *ast.SelectorExpr:
+		if selection := r.info.Selections[x]; selection != nil && selection.Kind() == gotypes.FieldVal {
+			return r.pathRoot(x.X)
+		}
+	}
+	return nil
+}
+
+// isNamedResult 报告 variable 是否是当前函数或其中某个函数字面量的具名结果。
+func (r *typedRewriter) isNamedResult(variable *gotypes.Var) bool {
+	found := false
+	ast.Inspect(r.decl, func(node ast.Node) bool {
+		if signature, ok := node.(*ast.FuncType); ok && signature.Results != nil {
+			for _, field := range signature.Results.List {
+				for _, name := range field.Names {
+					found = found || r.info.Defs[name] == variable
+				}
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // checkProtocolUse 限定 Workflow 代码对 protocol 包的使用：运行时只绑定了 workflow.Info（protocol.WorkflowInfo 的别名）的
@@ -654,7 +753,10 @@ func (r *typedRewriter) rewriteOpaqueConst(ident *ast.Ident) {
 			return
 		}
 	}
-	if text, ok := r.constLiteralText(obj); ok {
+	samePackage := func(named *gotypes.TypeName) (string, bool) {
+		return "", named.Pkg() != nil && named.Pkg().Path() == r.pkgPath
+	}
+	if text, ok := constLiteralText(obj, samePackage); ok {
 		r.replace(ident.Pos(), ident.End(), text)
 		return
 	}
@@ -759,9 +861,9 @@ func (r *typedRewriter) constSDKSelector(obj *gotypes.Const) string {
 	return ""
 }
 
-// constLiteralText 把常量写成字面量：类型是基础类型时写值本身（带类型时写成 T(值)），本包的具名类型写成
-// Name(值)。其他包的具名类型与复数常量返回 false。
-func (r *typedRewriter) constLiteralText(obj *gotypes.Const) (string, bool) {
+// constLiteralText 把常量写成字面量：类型是基础类型时写值本身（带类型时写成 T(值)），具名类型写成
+// qualifier+Name(值)。qualifier 对写不出的具名类型返回 false；复数常量返回 false。
+func constLiteralText(obj *gotypes.Const, qualifier func(*gotypes.TypeName) (string, bool)) (string, bool) {
 	value := obj.Val()
 	var literal string
 	switch value.Kind() {
@@ -772,13 +874,14 @@ func (r *typedRewriter) constLiteralText(obj *gotypes.Const) (string, bool) {
 	case constant.Float:
 		f, _ := constant.Float64Val(value)
 		literal = strconv.FormatFloat(f, 'g', -1, 64)
-		if !strings.ContainsAny(literal, ".eEn") {
-			literal += ".0"
-		}
 	case constant.Bool:
 		literal = strconv.FormatBool(constant.BoolVal(value))
 	default:
 		return "", false
+	}
+	// 整数值的浮点常量保留小数点：无类型常量按写法取默认类型。
+	if basic, ok := obj.Type().Underlying().(*gotypes.Basic); ok && basic.Info()&gotypes.IsFloat != 0 && !strings.ContainsAny(literal, ".eEn") {
+		literal += ".0"
 	}
 	switch typ := obj.Type().(type) {
 	case *gotypes.Basic:
@@ -787,8 +890,8 @@ func (r *typedRewriter) constLiteralText(obj *gotypes.Const) (string, bool) {
 		}
 		return typ.Name() + "(" + literal + ")", true
 	case *gotypes.Named:
-		if typ.Obj().Pkg() != nil && typ.Obj().Pkg().Path() == r.pkgPath {
-			return typ.Obj().Name() + "(" + literal + ")", true
+		if prefix, ok := qualifier(typ.Obj()); ok {
+			return prefix + typ.Obj().Name() + "(" + literal + ")", true
 		}
 	}
 	return "", false

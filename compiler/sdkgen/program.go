@@ -1,16 +1,21 @@
 package sdkgen
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	gotypes "go/types"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/donutnomad/tenuto/compiler/artifact"
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/wlang/go2wlang"
 	"golang.org/x/tools/go/packages"
@@ -26,19 +31,22 @@ type Plan struct {
 	ImportPath string
 	// PackageName 是工作流源码包的包名，用于渲染 zz_<pkg>_artifacts_gen.go。
 	PackageName string
-	Spec        workflowSpec
+	// Specs 是包里的全部 @Workflow，按函数名排序；纯契约包为空。
+	Specs []workflowSpec
 	// Contracts 是「import path → 该包契约」，含工作流包与被引用的本地契约包。
 	Contracts map[string][]Contract
 	// Bridges 是各契约包的 `zz_<pkg>_contract_gen.go`。
 	Bridges []GeneratedFile
 	// WatchFiles 是本次读取的源码（绝对路径）。
 	WatchFiles []string
-	// Source 是工作流源码原文。
-	Source []byte
+	// shared 是 Workflow 调用到的本模块其他包（按语法扫描，可能多于实际）。
+	shared []string
 	// Warnings 是不影响生成、但需要告诉使用者的情况（例如同名声明让子 Workflow 桥没有生成），CLI 打到 stderr。
 	Warnings []string
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
 	Lang string
+	// Gzip 为 true 时产物文件名带 .gz，打包文件 embed 压缩产物；由调用方在 Scan 之后设置。
+	Gzip bool
 }
 
 // PackageResult 是一次 `tenuto-workflow-gen generate <pkgdir>` 的完整产物。
@@ -47,19 +55,24 @@ type PackageResult struct {
 	Dir string
 	// PackageName 是工作流源码包的包名。
 	PackageName string
-	// WorkflowType 来自 @Workflow(type=...)。
-	WorkflowType string
-	// Policy 与 Version 来自 @Workflow(policy=...,version=...)，同时写进 WorkflowConfig。
-	Policy  string
-	Version string
-	// Workflow 是登记用的配置，Program 内联其中。
+	// Workflows 是每条 @Workflow 的产物，按函数名排序。
+	Workflows []WorkflowArtifact
+	// Workflow 是包里只有一条 @Workflow 时它的配置；多条时为 nil。
 	Workflow *programpkg.WorkflowConfig
 	// Bridges 是本次生成使用的桥文件（与 Plan.Bridges 相同，便于调用方复查）。
 	Bridges []GeneratedFile
 	// WatchFiles 是本次生成读过的源码。
 	WatchFiles []string
-	// Embedded 是随二进制发布的 zz_<pkg>_artifacts_gen.go（embed workflow.json）。
+	// Embedded 是随二进制发布的 zz_<pkg>_artifacts_gen.go（embed 各产物 JSON）。
 	Embedded GeneratedFile
+}
+
+// WorkflowArtifact 是一条 @Workflow 的产物。
+type WorkflowArtifact struct {
+	// File 是包目录里的文件名：workflow.json，多条时是 workflow.<函数名>.json；Plan.Gzip 时再加 .gz。
+	File string
+	// Workflow 是登记用的配置，Program 内联其中。
+	Workflow *programpkg.WorkflowConfig
 }
 
 // GeneratedFile 是一个待写出的生成文件。
@@ -69,7 +82,7 @@ type GeneratedFile struct {
 }
 
 // Scan 收集目录里的 @Workflow/@Activity 注解并渲染桥文件，不做翻译。
-// 纯契约包的 Plan.Spec.File 为空，只生成桥文件。
+// 纯契约包的 Plan.Specs 为空，只生成桥文件。
 func Scan(dir string) (Plan, error) {
 	absolute, err := filepath.Abs(dir)
 	if err != nil {
@@ -87,43 +100,54 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	spec, specSources, err := scanWorkflowSpec(absolute)
+	specs, specSources, err := scanWorkflowSpecs(absolute)
 	if err != nil {
 		return Plan{}, err
 	}
-	var warnings []string
-	if spec.File != "" {
-		child, ok, warning, err := childContract(spec, absolute, importPath)
-		if err != nil {
-			return Plan{}, err
-		}
-		if ok {
-			ownContracts = append(ownContracts, child)
-		}
-		if warning != "" {
-			warnings = append(warnings, warning)
+	children, warnings, err := childContracts(specs, absolute, importPath)
+	if err != nil {
+		return Plan{}, err
+	}
+	for _, contract := range ownContracts {
+		if contract.BindWarning != "" {
+			warnings = append(warnings, contract.BindWarning)
 		}
 	}
+	ownContracts = append(ownContracts, children...)
 	contracts := map[string][]Contract{importPath: ownContracts}
 	watchFiles := append(append([]string{}, specSources...), ownSources...)
-	if spec.File == "" {
+	if len(specs) == 0 {
 		if len(ownContracts) == 0 {
 			return Plan{}, fmt.Errorf("%s: 既没有 @Workflow 也没有 @Activity 注解", dir)
 		}
 		return Plan{Dir: absolute, ImportPath: importPath, Contracts: contracts,
-			Bridges: bridgeFiles(ownContracts), WatchFiles: sortedUnique(watchFiles)}, nil
+			Bridges: bridgeFiles(ownContracts), WatchFiles: sortedUnique(watchFiles), Warnings: warnings}, nil
 	}
-	source, err := os.ReadFile(spec.File)
+	packageName, err := packageClauseName(specs[0].Source)
 	if err != nil {
 		return Plan{}, err
 	}
-	packageName, err := packageClauseName(source)
+	reached, err := scanShared(specs, module, importPath)
 	if err != nil {
 		return Plan{}, err
 	}
-	childCalls := childBridgeImports(source, absolute)
+	watchFiles = append(watchFiles, reached.sources...)
+	// 契约包在所有含可达函数的文件的 import 里找。
+	childCalls := reached.ownChild
+	var imports []string
+	for _, filename := range reached.files {
+		content, err := os.ReadFile(filename)
+		if err != nil {
+			return Plan{}, err
+		}
+		maps.Copy(childCalls, childBridgeImports(content, filepath.Dir(filename)))
+		imports = append(imports, importPathsOf(content)...)
+	}
 	var external []string
-	for _, importedPath := range importPathsOf(source) {
+	for _, importedPath := range sortedUnique(imports) {
+		if importedPath == importPath {
+			continue
+		}
 		importedDir, inModule := module.dirForImport(importedPath)
 		if !inModule {
 			if childCalls[importedPath] {
@@ -168,33 +192,129 @@ func Scan(dir string) (Plan, error) {
 		Dir:         absolute,
 		ImportPath:  importPath,
 		PackageName: packageName,
-		Spec:        spec,
+		Specs:       specs,
 		Contracts:   contracts,
 		Bridges:     bridgeFiles(allContractsInOrder(contracts)),
 		WatchFiles:  sortedUnique(watchFiles),
-		Source:      source,
+		shared:      reached.packages,
 		Warnings:    warnings,
 	}, nil
 }
 
 // Generate 在 Plan 之上重写编排源码并翻译成 WLang，把注解里的 policy/version/queue
-// 写进 WorkflowConfig。调用前 Plan.Bridges 必须已经落盘。
+// 写进 WorkflowConfig。调用前 Plan.Bridges 必须已经落盘。任何一条 @Workflow 失败时整体返回错误。
 func Generate(plan Plan) (PackageResult, error) {
+	if len(plan.Specs) == 0 {
+		return PackageResult{}, fmt.Errorf("%s: 没有 @Workflow", plan.Dir)
+	}
 	impls := map[string]bool{}
 	for name := range indexActivityImplementations(plan.Contracts[plan.ImportPath]) {
 		impls[name] = true
 	}
-	sources, err := collectWorkflowSources(plan.Source, plan.Spec.File, plan.Dir, plan.Spec.FuncName, impls)
+	// starts 是本包 @Workflow 函数名 → 启动它的写法，直接调用时写进报错。
+	starts := map[string]string{}
+	for _, spec := range plan.Specs {
+		starts[spec.FuncName] = "workflow.ExecuteChildWorkflow"
+	}
+	for _, contract := range plan.Contracts[plan.ImportPath] {
+		if contract.Child {
+			starts[contract.FuncName] = contract.CallName
+		}
+	}
+	// 各条 Workflow 从同一份源码出发，类型检查只做一次；调用了其他包函数的 Workflow 各自搬动、各自检查，
+	// 一条 Workflow 的产物不随同包的其他 Workflow 变化。
+	files := map[string][]byte{}
+	for _, spec := range plan.Specs {
+		files[spec.File] = spec.Source
+	}
+	own, err := loadPackage(files, plan.Specs[0].File, plan.Dir)
 	if err != nil {
 		return PackageResult{}, err
 	}
+	var shared *sharedPackages
+	if len(plan.shared) > 0 || packageNamesDiffer(own, plan.Specs) {
+		if shared, err = loadSharedPackages(plan); err != nil {
+			return PackageResult{}, err
+		}
+	}
+	result := PackageResult{
+		Dir:         plan.Dir,
+		PackageName: plan.PackageName,
+		WatchFiles:  plan.WatchFiles,
+		Bridges:     plan.Bridges,
+	}
+	suffix := ""
+	if plan.Gzip {
+		suffix = ".gz"
+	}
+	var funcNames []string
+	for _, spec := range plan.Specs {
+		workflow, err := generateSpec(plan, spec, own, shared, impls, starts)
+		if err != nil {
+			return PackageResult{}, err
+		}
+		file := artifact.WorkflowFile
+		if len(plan.Specs) > 1 {
+			file = artifact.FuncWorkflowFile(spec.FuncName)
+			funcNames = append(funcNames, spec.FuncName)
+		} else {
+			result.Workflow = workflow
+		}
+		result.Workflows = append(result.Workflows, WorkflowArtifact{File: file + suffix, Workflow: workflow})
+	}
+	result.Embedded = embeddedArtifactsFile(plan.Dir, plan.PackageName, suffix, funcNames...)
+	return result, nil
+}
+
+// packageNamesDiffer 判断包里手写文件的 import 名是否与某条 Workflow 的翻译不一致。这里按整个包粗查，是否改写由
+// sharedPackages.move 按参与翻译的文件决定。
+func packageNamesDiffer(own loadedPackage, specs []workflowSpec) bool {
+	files := slices.DeleteFunc(slices.Clone(own.files), func(file *ast.File) bool {
+		return ast.IsGenerated(file) || strings.HasPrefix(filepath.Base(own.fset.Position(file.Pos()).Filename), "zz_")
+	})
+	return slices.ContainsFunc(specs, func(spec workflowSpec) bool {
+		entry := fileNamed(own.fset, own.files, spec.File)
+		return entry != nil && namesDiffer(own.types, own.info, own.modulePath, entry, files)
+	})
+}
+
+// generateSpec 找出一条 @Workflow 要翻译的源码并翻译。own 是 Workflow 包的类型检查结果；shared 在需要搬动其他包函数
+// 或统一别名时加载，否则为 nil。
+func generateSpec(plan Plan, spec workflowSpec, own loadedPackage, shared *sharedPackages, impls map[string]bool, starts map[string]string) (*programpkg.WorkflowConfig, error) {
+	moved, pkg := &movedSources{files: map[string][]byte{spec.File: spec.Source}}, own
+	if shared != nil {
+		result, err := shared.move(spec, impls)
+		if err != nil {
+			return nil, err
+		}
+		if result != nil {
+			moved = result
+			if pkg, err = moved.load(spec.File, plan.Dir); err != nil {
+				return nil, moved.restore(err)
+			}
+		}
+	}
+	sources, err := collectWorkflowSources(pkg, moved.files, spec.File, spec.FuncName, impls, starts)
+	if err != nil {
+		return nil, moved.restore(err)
+	}
+	sources.aliases, sources.localName = moved.aliases, moved.localName
+	workflow, err := generateWorkflow(plan, spec, sources)
+	if err != nil {
+		return nil, moved.restore(err)
+	}
+	return workflow, nil
+}
+
+// generateWorkflow 重写并翻译一条 @Workflow。
+func generateWorkflow(plan Plan, spec workflowSpec, sources workflowSources) (*programpkg.WorkflowConfig, error) {
 	// 桥调用的重写对 workflow 函数与它调用的同包函数逐个进行；被调用的契约按出现顺序去重。
 	var rewritten rewriteResult
 	usedAt := map[string]bool{}
 	for _, fn := range sources.funcs {
 		result, err := rewriteWorkflowCalls(sources.files[fn.file], fn.file, fn.key, plan.ImportPath, plan.Contracts)
 		if err != nil {
-			return PackageResult{}, err
+			return nil, err
 		}
 		sources.files[fn.file] = result.Source
 		for _, contract := range result.Used {
@@ -206,36 +326,26 @@ func Generate(plan Plan) (PackageResult, error) {
 	}
 	probeTypes, ids, err := probeContractDescriptors(rewritten.Used, plan.Lang)
 	if err != nil {
-		return PackageResult{}, err
+		return nil, err
 	}
 	generated, err := generateWithExtraTypes(sources, Options{
-		WorkflowType: plan.Spec.Annotation.Type,
-		Name:         plan.Spec.Annotation.Name,
-		FuncName:     plan.Spec.FuncName,
-		Filename:     plan.Spec.File,
+		WorkflowType: spec.Annotation.Type,
+		Name:         spec.Annotation.Name,
+		FuncName:     spec.FuncName,
+		Filename:     spec.File,
 		Dir:          plan.Dir,
 		Lang:         plan.Lang,
 	}, probeTypes)
 	if err != nil {
-		return PackageResult{}, err
+		return nil, err
 	}
 	fingerprints := make(map[string]struct{ input, output string }, len(rewritten.Used))
 	for _, contract := range rewritten.Used {
 		input, output, err := ids.wireFingerprints(contract, generated.Workflow.Program.Types)
 		if err != nil {
-			return PackageResult{}, err
+			return nil, err
 		}
 		fingerprints[contract.Pos] = struct{ input, output string }{input, output}
-	}
-	result := PackageResult{
-		Dir:          plan.Dir,
-		PackageName:  plan.PackageName,
-		WorkflowType: plan.Spec.Annotation.Type,
-		Policy:       plan.Spec.Annotation.Policy,
-		Version:      plan.Spec.Annotation.Version,
-		Workflow:     generated.Workflow,
-		WatchFiles:   plan.WatchFiles,
-		Bridges:      plan.Bridges,
 	}
 	// Activities 以翻译产物里真实出现的符号为准：注解契约按注解写 Type/Queue，
 	// 未注解的直调（ExecuteActivity + pkg.Symbol）保留原有的 Type=Symbol 约定。
@@ -247,11 +357,18 @@ func Generate(plan Plan) (PackageResult, error) {
 		ref.Symbol = symbol
 		refs[symbol] = ref
 	}
+	bound := map[string]Contract{}
 	for _, contract := range rewritten.Used {
-		symbol, err := matchProgramSymbol(programSymbols, contract)
+		symbol, err := matchProgramSymbol(programSymbols, contract, cmp.Or(contract.Qualifier, sources.localName, contract.PkgName))
 		if err != nil {
-			return PackageResult{}, err
+			return nil, err
 		}
+		// 一个符号只能指向一个 Activity，否则调用会派给另一个。
+		if other, taken := bound[symbol]; taken {
+			return nil, fmt.Errorf("%s: activity %s 与 %s 的 activity %s 在程序里是同一个符号 %s；改其中一个函数名或包名",
+				contract.Pos, contract.Type, other.Pos, other.Type, symbol)
+		}
+		bound[symbol] = contract
 		fingerprint := fingerprints[contract.Pos]
 		refs[symbol] = programpkg.ActivityRef{
 			Symbol:    symbol,
@@ -261,11 +378,10 @@ func Generate(plan Plan) (PackageResult, error) {
 			Output:    fingerprint.output,
 		}
 	}
-	result.Workflow.Activities = refs
-	result.Workflow.Policy = plan.Spec.Annotation.Policy
-	result.Workflow.Version = plan.Spec.Annotation.Version
-	result.Embedded = embeddedArtifactsFile(plan.Dir, plan.PackageName)
-	return result, nil
+	generated.Workflow.Activities = refs
+	generated.Workflow.Policy = spec.Annotation.Policy
+	generated.Workflow.Version = spec.Annotation.Version
+	return generated.Workflow, nil
 }
 
 // programMarkers 是 WLang 程序里 ExecuteActivity 的 marker 写法：真正的函数符号，
@@ -308,26 +424,14 @@ func collectSymbols(node any, out programMarkers) {
 	}
 }
 
-// matchProgramSymbol 找出契约 marker 在产物里的真实符号。
-//
-// 同包 marker 在产物里带本包前缀（orders.Charge），跨包带 import 别名
-// （inventory.Reserve）；以产物为准，避免在生成器里复制翻译器的命名规则。
-func matchProgramSymbol(markers programMarkers, contract Contract) (string, error) {
-	var matched []string
-	for symbol := range markers.symbols {
-		if markerMatches(symbol, contract.MarkerName) {
-			matched = append(matched, symbol)
-		}
-	}
-	switch len(matched) {
-	case 1:
-		return matched[0], nil
-	case 0:
+// matchProgramSymbol 找出契约 marker 在产物里的符号：跨包是调用处的 import 别名加 marker 名（inventory.Reserve），
+// 同包是本包在程序里的名字加 marker 名（orders.Charge）。两个契约包可以有同名的 marker。
+func matchProgramSymbol(markers programMarkers, contract Contract, qualifier string) (string, error) {
+	symbol := qualifier + "." + contract.MarkerName
+	if !markers.symbols[symbol] {
 		return "", markerMissingError(markers, contract)
-	default:
-		return "", fmt.Errorf("%s: activity %s 的 marker %s 匹配到多个符号 %v，请检查标记名冲突",
-			contract.Pos, contract.Type, contract.MarkerName, sortedStrings(matched))
 	}
+	return symbol, nil
 }
 
 // markerMatches 判断产物符号是否就是该 marker（完全同名，或以 .MarkerName 结尾）。
@@ -396,18 +500,20 @@ func (d descriptorIDs) wireFingerprints(contract Contract, types map[string]prog
 	return input, output, nil
 }
 
-// workflowSpec 是一个目录里唯一的 @Workflow 声明。
+// workflowSpec 是一条 @Workflow 声明。
 type workflowSpec struct {
 	Annotation workflowAnnotation
 	FuncName   string
 	File       string
+	// Source 是 File 的内容。
+	Source []byte
 }
 
-// scanWorkflowSpec 在目录里找唯一的 @Workflow 注解及其函数。
-func scanWorkflowSpec(dir string) (workflowSpec, []string, error) {
+// scanWorkflowSpecs 读出目录里全部 @Workflow 注解及其函数，按函数名排序。
+func scanWorkflowSpecs(dir string) ([]workflowSpec, []string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return workflowSpec{}, nil, err
+		return nil, nil, err
 	}
 	fset := token.NewFileSet()
 	var specs []workflowSpec
@@ -420,20 +526,20 @@ func scanWorkflowSpec(dir string) (workflowSpec, []string, error) {
 		filename := filepath.Join(dir, name)
 		src, err := os.ReadFile(filename)
 		if err != nil {
-			return workflowSpec{}, nil, err
+			return nil, nil, err
 		}
 		if IsGeneratedSource(src) {
 			continue
 		}
 		file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
 		if err != nil {
-			return workflowSpec{}, nil, err
+			return nil, nil, err
 		}
 		sources = append(sources, filename)
 		for _, declaration := range file.Decls {
 			annotations, err := declarationAnnotations(fset, declarationDocs(declaration)...)
 			if err != nil {
-				return workflowSpec{}, nil, err
+				return nil, nil, err
 			}
 			for _, entry := range annotations {
 				if entry.Kind != "Workflow" {
@@ -441,28 +547,37 @@ func scanWorkflowSpec(dir string) (workflowSpec, []string, error) {
 				}
 				fn, ok := declaration.(*ast.FuncDecl)
 				if !ok {
-					return workflowSpec{}, nil, fmt.Errorf("%s: @Workflow 注解只能写在函数上", entry.pos())
+					return nil, nil, fmt.Errorf("%s: @Workflow 注解只能写在函数上", entry.pos())
 				}
 				if fn.Recv != nil {
-					return workflowSpec{}, nil, fmt.Errorf("%s: @Workflow 函数不能是方法", entry.pos())
+					return nil, nil, fmt.Errorf("%s: @Workflow 函数不能是方法", entry.pos())
 				}
 				annotation, err := toWorkflowAnnotation(entry)
 				if err != nil {
-					return workflowSpec{}, nil, err
+					return nil, nil, err
 				}
-				specs = append(specs, workflowSpec{Annotation: annotation, FuncName: fn.Name.Name, File: filename})
+				specs = append(specs, workflowSpec{Annotation: annotation, FuncName: fn.Name.Name, File: filename, Source: src})
 			}
 		}
 	}
-	switch len(specs) {
-	case 0:
-		return workflowSpec{}, sources, nil
-	case 1:
-		return specs[0], sources, nil
-	default:
-		return workflowSpec{}, nil, fmt.Errorf("%s: @Workflow 注解只能有一个，实际 %d 个（%s 与 %s）",
-			dir, len(specs), specs[0].Annotation.Pos, specs[1].Annotation.Pos)
+	types := map[string]string{}
+	for _, spec := range specs {
+		if previous, exists := types[spec.Annotation.Type]; exists {
+			return nil, nil, fmt.Errorf("%s: @Workflow type=%q 重复声明（另一处在 %s）", spec.Annotation.Pos, spec.Annotation.Type, previous)
+		}
+		types[spec.Annotation.Type] = spec.Annotation.Pos
 	}
+	slices.SortFunc(specs, func(a, b workflowSpec) int { return strings.Compare(a.FuncName, b.FuncName) })
+	// 产物文件名取自函数名；不区分大小写的文件系统上只差大小写的两个名字是同一个文件。
+	for i := 1; i < len(specs); i++ {
+		for _, previous := range specs[:i] {
+			if strings.EqualFold(previous.FuncName, specs[i].FuncName) {
+				return nil, nil, fmt.Errorf("%s: @Workflow 函数名 %s 与 %s 的 %s 生成同一个产物文件，改其中一个函数名",
+					specs[i].Annotation.Pos, specs[i].FuncName, previous.Annotation.Pos, previous.FuncName)
+			}
+		}
+	}
+	return specs, sources, nil
 }
 
 // declarationDocs 取声明上可能挂注解的注释组。
@@ -500,7 +615,7 @@ func childBridgeImports(src []byte, dir string) map[string]bool {
 		}
 		root, ok := selector.X.(*ast.Ident)
 		name := selector.Sel.Name
-		if ok && root.Obj == nil && strings.HasPrefix(name, "Execute") && strings.HasSuffix(name, "Child") && len(name) > len("ExecuteChild") {
+		if ok && root.Obj == nil && isChildBridgeName(name) {
 			roots[root.Name] = true
 		}
 		return true
@@ -517,18 +632,20 @@ func childBridgeImports(src []byte, dir string) map[string]bool {
 	return out
 }
 
-// scanChildContract 读取 dir 里的 @Workflow，返回它的子 Workflow 桥契约（没有 @Workflow 或签名不生成桥时为空）
+// isChildBridgeName 判断名字是不是子 Workflow 桥 ExecuteXxxChild 的形式。
+func isChildBridgeName(name string) bool {
+	return strings.HasPrefix(name, "Execute") && strings.HasSuffix(name, "Child") && len(name) > len("ExecuteChild")
+}
+
+// scanChildContract 读取 dir 里的 @Workflow，返回它们的子 Workflow 桥契约（没有 @Workflow 或签名不生成桥时为空）
 // 与读过的源文件。
 func scanChildContract(dir, importPath string) ([]Contract, []string, error) {
-	spec, sources, err := scanWorkflowSpec(dir)
-	if err != nil || spec.File == "" {
+	specs, sources, err := scanWorkflowSpecs(dir)
+	if err != nil {
 		return nil, sources, err
 	}
-	child, ok, _, err := childContract(spec, dir, importPath)
-	if err != nil || !ok {
-		return nil, sources, err
-	}
-	return []Contract{child}, sources, nil
+	children, _, err := childContracts(specs, dir, importPath)
+	return children, sources, err
 }
 
 // externalPackageDirs 用 go 命令（packages.Load，只要包名与文件）解析模块外 import path 的源码目录，dir 是
@@ -573,7 +690,16 @@ func probeContractDescriptors(contracts []Contract, lang string) (map[string]pro
 	ids := descriptorIDs{}
 	types := map[string]programpkg.WLangTypeDescriptor{}
 	for _, contract := range contracts {
-		probe := "package " + contract.PkgName + "\n\n" +
+		imports := ""
+		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+			for _, root := range typeRoots(expr) {
+				line := "import " + root + " " + strconv.Quote(contract.Imports[root]) + "\n"
+				if contract.Imports[root] != "" && !strings.Contains(imports, line) {
+					imports += line
+				}
+			}
+		}
+		probe := "package " + contract.PkgName + "\n\n" + imports +
 			"func zzActivityContractProbe(_ any, in " + contract.Input + ") (" + contract.Output + ", error) {\n" +
 			"\tvar zero " + contract.Output + "\n" +
 			"\treturn zero, nil\n" +
@@ -586,6 +712,12 @@ func probeContractDescriptors(contracts []Contract, lang string) (map[string]pro
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: 解析 activity 契约类型失败: %w", contract.Pos, err)
+		}
+		// wlang 把任何包里名为 Context 的类型都当作 context，不为它生成描述符。
+		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+			if selector, ok := expr.(*ast.SelectorExpr); ok && selector.Sel.Name == "Context" {
+				return nil, nil, fmt.Errorf("%s: activity %s 的输入输出不能用名为 Context 的类型 %s：Workflow 程序把它当作 context；改一个类型名", contract.Pos, contract.Type, gotypes.ExprString(expr))
+			}
 		}
 		if translated.Entry.Input == "" {
 			return nil, nil, fmt.Errorf("%s: activity %s 的输入类型 %q 没有描述符（不支持的类型）", contract.Pos, contract.Type, contract.Input)

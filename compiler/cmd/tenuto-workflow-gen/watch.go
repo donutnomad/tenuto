@@ -135,8 +135,8 @@ func watchDirsWithInterval(ctx context.Context, dirs func() []string, regenerate
 }
 
 // watchAllDirs 监听多个已生成包的依赖源码：任一目录变化时重新生成全部目录。
-// 首轮生成由调用方完成，因此多目录 + -watch 不会只处理第一个目录。监听目录随每次成功的
-// 生成结果更新：后来才 import 的本地包、首轮失败后修好的包的依赖都会被监听。
+// 首轮生成由调用方完成，因此多目录 + -watch 不会只处理第一个目录。监听目录随每次扫描到的
+// 源码更新：后来才 import 的本地包、生成失败时报错所在的共用函数包都会被监听。
 func watchAllDirs(ctx context.Context, dirs []string, results []sdkgen.PackageResult, options generateOptions, stderr io.Writer, interval time.Duration) error {
 	latest := map[string]sdkgen.PackageResult{}
 	for _, result := range results {
@@ -160,9 +160,10 @@ func watchAllDirs(ctx context.Context, dirs []string, results []sdkgen.PackageRe
 			result, err := generatePackage(ctx, dir, options)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", dir, err))
-				continue
 			}
-			latest[result.Dir] = result
+			if result.Dir != "" {
+				latest[result.Dir] = result
+			}
 		}
 		return errors.Join(errs...)
 	}, stderr, interval)

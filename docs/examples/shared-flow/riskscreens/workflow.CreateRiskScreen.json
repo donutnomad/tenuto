@@ -1,0 +1,1434 @@
+{
+  "type": "shared-flow.create-risk-screen",
+  "name": "Create Risk Screen",
+  "policy": "auto_upgrade",
+  "program": {
+    "schema": "wlang/program/v2",
+    "lang": "wflang/v1",
+    "program": [
+      {
+        "let": {
+          "__wlang_func_tenutoShared_docs_examples_shared_flow_approvalflow_Options": {
+            "fn": {
+              "do": [
+                {
+                  "return": {
+                    "struct": [
+                      "workflow.ActivityOptions",
+                      {
+                        "StartToCloseTimeout": {
+                          "literal": {
+                            "type": "int64",
+                            "value": "60000000000"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [],
+              "returns": [
+                "workflow.ActivityOptions"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "__wlang_func_tenutoShared_docs_examples_shared_flow_approvalflow_Run": {
+            "fn": {
+              "do": [
+                {
+                  "let": {
+                    "submitted": {
+                      "zero": "approvalflow.PrepareOutput"
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "ready": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "false"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "err": {
+                      "SetUpdateHandler": [
+                        {
+                          "pkg": "workflow"
+                        },
+                        {
+                          "var": "ctx"
+                        },
+                        {
+                          "literal": {
+                            "type": "string",
+                            "value": "submitted"
+                          }
+                        },
+                        {
+                          "fn": {
+                            "do": [
+                              {
+                                "let": {
+                                  "err": {
+                                    "Await": [
+                                      {
+                                        "pkg": "workflow"
+                                      },
+                                      {
+                                        "var": "ctx"
+                                      },
+                                      {
+                                        "fn": {
+                                          "do": [
+                                            {
+                                              "return": {
+                                                "var": "ready"
+                                              }
+                                            }
+                                          ],
+                                          "params": [],
+                                          "returns": [
+                                            "boolean"
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              },
+                              {
+                                "if": {
+                                  "cond": {
+                                    "!=": [
+                                      {
+                                        "var": "err"
+                                      },
+                                      {
+                                        "literal": {
+                                          "type": "null",
+                                          "value": null
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  "then": [
+                                    {
+                                      "return": {
+                                        "tuple": [
+                                          {
+                                            "struct": [
+                                              "approvalflow.PrepareOutput",
+                                              {}
+                                            ]
+                                          },
+                                          {
+                                            "var": "err"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "return": {
+                                  "tuple": [
+                                    {
+                                      "var": "submitted"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "null",
+                                        "value": null
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ],
+                            "params": [
+                              [
+                                "ctx",
+                                "workflow.Context"
+                              ]
+                            ],
+                            "returns": [
+                              "approvalflow.PrepareOutput",
+                              "error"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "!=": [
+                        {
+                          "var": "err"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "tuple": [
+                            {
+                              "struct": [
+                                "approvalflow.Output",
+                                {}
+                              ]
+                            },
+                            {
+                              "var": "err"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": [
+                    [
+                      "prepared",
+                      "err"
+                    ],
+                    {
+                      "call": {
+                        "args": [],
+                        "fn": {
+                          "var": "prepare"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "!=": [
+                        {
+                          "var": "err"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "tuple": [
+                            {
+                              "struct": [
+                                "approvalflow.Output",
+                                {}
+                              ]
+                            },
+                            {
+                              "var": "err"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "set": {
+                    "submitted": {
+                      "var": "prepared"
+                    }
+                  }
+                },
+                {
+                  "set": {
+                    "ready": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "true"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "decision": {
+                      "zero": "approvalflow.Decision"
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "signalErr": {
+                      "literal": {
+                        "type": "null",
+                        "value": null
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "decided": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "false"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "expired": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "false"
+                      }
+                    }
+                  }
+                },
+                {
+                  "expr": {
+                    "Go": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "fn": {
+                          "do": [
+                            {
+                              "set": {
+                                "signalErr": {
+                                  "Get": [
+                                    {
+                                      "WaitSignal": [
+                                        {
+                                          "pkg": "workflow"
+                                        },
+                                        {
+                                          "var": "ctx"
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "string",
+                                            "value": "decide"
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "var": "ctx"
+                                    },
+                                    {
+                                      "out": "decision"
+                                    }
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "set": {
+                                "decided": {
+                                  "literal": {
+                                    "type": "boolean",
+                                    "value": "true"
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "params": [
+                            [
+                              "ctx",
+                              "workflow.Context"
+                            ]
+                          ],
+                          "returns": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": {
+                    "timeout": {
+                      "literal": {
+                        "type": "int64",
+                        "value": "86400000000000"
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "\u003e": [
+                        {
+                          "var": "order.TimeoutSeconds"
+                        },
+                        {
+                          "literal": {
+                            "type": "int64",
+                            "value": "0"
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "timeout": {
+                            "*": [
+                              {
+                                "var": "order.TimeoutSeconds"
+                              },
+                              {
+                                "literal": {
+                                  "type": "int64",
+                                  "value": "1000000000"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "expr": {
+                    "Go": [
+                      {
+                        "pkg": "workflow"
+                      },
+                      {
+                        "var": "ctx"
+                      },
+                      {
+                        "fn": {
+                          "do": [
+                            {
+                              "if": {
+                                "cond": {
+                                  "==": [
+                                    {
+                                      "Sleep": [
+                                        {
+                                          "pkg": "workflow"
+                                        },
+                                        {
+                                          "var": "ctx"
+                                        },
+                                        {
+                                          "var": "timeout"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "null",
+                                        "value": null
+                                      }
+                                    }
+                                  ]
+                                },
+                                "then": [
+                                  {
+                                    "set": {
+                                      "expired": {
+                                        "literal": {
+                                          "type": "boolean",
+                                          "value": "true"
+                                        }
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "params": [
+                            [
+                              "ctx",
+                              "workflow.Context"
+                            ]
+                          ],
+                          "returns": []
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "true"
+                      }
+                    },
+                    "then": [
+                      {
+                        "let": {
+                          "err": {
+                            "Await": [
+                              {
+                                "pkg": "workflow"
+                              },
+                              {
+                                "var": "ctx"
+                              },
+                              {
+                                "fn": {
+                                  "do": [
+                                    {
+                                      "return": {
+                                        "or": [
+                                          {
+                                            "var": "decided"
+                                          },
+                                          {
+                                            "var": "expired"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ],
+                                  "params": [],
+                                  "returns": [
+                                    "boolean"
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "!=": [
+                              {
+                                "var": "err"
+                              },
+                              {
+                                "literal": {
+                                  "type": "null",
+                                  "value": null
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "tuple": [
+                                  {
+                                    "struct": [
+                                      "approvalflow.Output",
+                                      {}
+                                    ]
+                                  },
+                                  {
+                                    "var": "err"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "!=": [
+                        {
+                          "var": "signalErr"
+                        },
+                        {
+                          "literal": {
+                            "type": "null",
+                            "value": null
+                          }
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "return": {
+                          "tuple": [
+                            {
+                              "struct": [
+                                "approvalflow.Output",
+                                {}
+                              ]
+                            },
+                            {
+                              "var": "signalErr"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "let": {
+                    "status": {
+                      "literal": {
+                        "type": "string",
+                        "value": "expired"
+                      }
+                    }
+                  }
+                },
+                {
+                  "let": {
+                    "reason": {
+                      "literal": {
+                        "type": "string",
+                        "value": ""
+                      }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "var": "decided"
+                    },
+                    "then": [
+                      {
+                        "set": {
+                          "status": {
+                            "literal": {
+                              "type": "string",
+                              "value": "rejected"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "var": "decision.Approve"
+                          },
+                          "then": [
+                            {
+                              "let": [
+                                [
+                                  "approved",
+                                  "err"
+                                ],
+                                {
+                                  "call": {
+                                    "args": [],
+                                    "fn": {
+                                      "var": "approve"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "if": {
+                                "cond": {
+                                  "!=": [
+                                    {
+                                      "var": "err"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "null",
+                                        "value": null
+                                      }
+                                    }
+                                  ]
+                                },
+                                "then": [
+                                  {
+                                    "return": {
+                                      "tuple": [
+                                        {
+                                          "struct": [
+                                            "approvalflow.Output",
+                                            {}
+                                          ]
+                                        },
+                                        {
+                                          "var": "err"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "if": {
+                                "cond": {
+                                  "==": [
+                                    {
+                                      "var": "approved.Failure"
+                                    },
+                                    {
+                                      "literal": {
+                                        "type": "string",
+                                        "value": ""
+                                      }
+                                    }
+                                  ]
+                                },
+                                "then": [
+                                  {
+                                    "return": {
+                                      "tuple": [
+                                        {
+                                          "struct": [
+                                            "approvalflow.Output",
+                                            {
+                                              "Status": {
+                                                "literal": {
+                                                  "type": "string",
+                                                  "value": "approved"
+                                                }
+                                              },
+                                              "Ticket": {
+                                                "var": "prepared.Ticket"
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "literal": {
+                                            "type": "null",
+                                            "value": null
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "set": {
+                                "status": {
+                                  "literal": {
+                                    "type": "string",
+                                    "value": "failed"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "set": {
+                                "reason": {
+                                  "var": "approved.Failure"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "cond": {
+                      "literal": {
+                        "type": "boolean",
+                        "value": "true"
+                      }
+                    },
+                    "then": [
+                      {
+                        "let": [
+                          [
+                            "_",
+                            "err"
+                          ],
+                          {
+                            "call": {
+                              "args": [],
+                              "fn": {
+                                "var": "reject"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "if": {
+                          "cond": {
+                            "!=": [
+                              {
+                                "var": "err"
+                              },
+                              {
+                                "literal": {
+                                  "type": "null",
+                                  "value": null
+                                }
+                              }
+                            ]
+                          },
+                          "then": [
+                            {
+                              "return": {
+                                "tuple": [
+                                  {
+                                    "struct": [
+                                      "approvalflow.Output",
+                                      {}
+                                    ]
+                                  },
+                                  {
+                                    "var": "err"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "return": {
+                    "tuple": [
+                      {
+                        "struct": [
+                          "approvalflow.Output",
+                          {
+                            "Reason": {
+                              "var": "reason"
+                            },
+                            "Status": {
+                              "var": "status"
+                            },
+                            "Ticket": {
+                              "var": "prepared.Ticket"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "literal": {
+                          "type": "null",
+                          "value": null
+                        }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "params": [
+                [
+                  "ctx",
+                  "workflow.Context"
+                ],
+                [
+                  "order",
+                  "approvalflow.Order"
+                ],
+                [
+                  "prepare",
+                  "func\u003c()-\u003eapprovalflow.PrepareOutput,error\u003e"
+                ],
+                [
+                  "approve",
+                  "func\u003c()-\u003eapprovalflow.StepOutput,error\u003e"
+                ],
+                [
+                  "reject",
+                  "func\u003c()-\u003eapprovalflow.StepOutput,error\u003e"
+                ]
+              ],
+              "returns": [
+                "approvalflow.Output",
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "let": {
+          "options": {
+            "call": {
+              "args": [],
+              "fn": {
+                "var": "__wlang_func_tenutoShared_docs_examples_shared_flow_approvalflow_Options"
+              }
+            }
+          }
+        }
+      },
+      {
+        "return": {
+          "call": {
+            "args": [
+              {
+                "var": "ctx"
+              },
+              {
+                "var": "in.Order"
+              },
+              {
+                "call": {
+                  "args": [],
+                  "fn": {
+                    "fn": {
+                      "do": [
+                        {
+                          "let": {
+                            "__wlang_tmp_1": {
+                              "var": "ctx"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_2": {
+                              "var": "in"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_3": {
+                              "var": "options"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeCtx1": {
+                              "var": "__wlang_tmp_1"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeIn1": {
+                              "var": "__wlang_tmp_2"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeOpts1": {
+                              "var": "__wlang_tmp_3"
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "fn": {
+                              "do": [
+                                {
+                                  "let": {
+                                    "bridgeOut1": {
+                                      "zero": "approvalflow.PrepareOutput"
+                                    }
+                                  }
+                                },
+                                {
+                                  "let": {
+                                    "bridgeErr1": {
+                                      "Get": [
+                                        {
+                                          "ExecuteActivity": [
+                                            {
+                                              "pkg": "workflow"
+                                            },
+                                            {
+                                              "var": "bridgeCtx1"
+                                            },
+                                            {
+                                              "symbol": "riskscreens.PrepareCreate"
+                                            },
+                                            {
+                                              "var": "bridgeIn1"
+                                            },
+                                            {
+                                              "var": "bridgeOpts1"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "var": "bridgeCtx1"
+                                        },
+                                        {
+                                          "out": "bridgeOut1"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "return": {
+                                    "tuple": [
+                                      {
+                                        "var": "bridgeOut1"
+                                      },
+                                      {
+                                        "var": "bridgeErr1"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "params": [],
+                              "returns": [
+                                "approvalflow.PrepareOutput",
+                                "error"
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "func\u003c()-\u003eapprovalflow.PrepareOutput,error\u003e"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "call": {
+                  "args": [],
+                  "fn": {
+                    "fn": {
+                      "do": [
+                        {
+                          "let": {
+                            "__wlang_tmp_4": {
+                              "var": "ctx"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_5": {
+                              "var": "in"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_6": {
+                              "var": "options"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeCtx2": {
+                              "var": "__wlang_tmp_4"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeIn2": {
+                              "var": "__wlang_tmp_5"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeOpts2": {
+                              "var": "__wlang_tmp_6"
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "fn": {
+                              "do": [
+                                {
+                                  "let": {
+                                    "bridgeOut2": {
+                                      "zero": "approvalflow.StepOutput"
+                                    }
+                                  }
+                                },
+                                {
+                                  "let": {
+                                    "bridgeErr2": {
+                                      "Get": [
+                                        {
+                                          "ExecuteActivity": [
+                                            {
+                                              "pkg": "workflow"
+                                            },
+                                            {
+                                              "var": "bridgeCtx2"
+                                            },
+                                            {
+                                              "symbol": "riskscreens.ApproveCreate"
+                                            },
+                                            {
+                                              "var": "bridgeIn2"
+                                            },
+                                            {
+                                              "var": "bridgeOpts2"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "var": "bridgeCtx2"
+                                        },
+                                        {
+                                          "out": "bridgeOut2"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "return": {
+                                    "tuple": [
+                                      {
+                                        "var": "bridgeOut2"
+                                      },
+                                      {
+                                        "var": "bridgeErr2"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "params": [],
+                              "returns": [
+                                "approvalflow.StepOutput",
+                                "error"
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "func\u003c()-\u003eapprovalflow.StepOutput,error\u003e"
+                      ]
+                    }
+                  }
+                }
+              },
+              {
+                "call": {
+                  "args": [],
+                  "fn": {
+                    "fn": {
+                      "do": [
+                        {
+                          "let": {
+                            "__wlang_tmp_7": {
+                              "var": "ctx"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_8": {
+                              "var": "in"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "__wlang_tmp_9": {
+                              "var": "options"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeCtx3": {
+                              "var": "__wlang_tmp_7"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeIn3": {
+                              "var": "__wlang_tmp_8"
+                            }
+                          }
+                        },
+                        {
+                          "let": {
+                            "bridgeOpts3": {
+                              "var": "__wlang_tmp_9"
+                            }
+                          }
+                        },
+                        {
+                          "return": {
+                            "fn": {
+                              "do": [
+                                {
+                                  "let": {
+                                    "bridgeOut3": {
+                                      "zero": "approvalflow.StepOutput"
+                                    }
+                                  }
+                                },
+                                {
+                                  "let": {
+                                    "bridgeErr3": {
+                                      "Get": [
+                                        {
+                                          "ExecuteActivity": [
+                                            {
+                                              "pkg": "workflow"
+                                            },
+                                            {
+                                              "var": "bridgeCtx3"
+                                            },
+                                            {
+                                              "symbol": "riskscreens.RejectCreate"
+                                            },
+                                            {
+                                              "var": "bridgeIn3"
+                                            },
+                                            {
+                                              "var": "bridgeOpts3"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "var": "bridgeCtx3"
+                                        },
+                                        {
+                                          "out": "bridgeOut3"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                },
+                                {
+                                  "return": {
+                                    "tuple": [
+                                      {
+                                        "var": "bridgeOut3"
+                                      },
+                                      {
+                                        "var": "bridgeErr3"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ],
+                              "params": [],
+                              "returns": [
+                                "approvalflow.StepOutput",
+                                "error"
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "params": [],
+                      "returns": [
+                        "func\u003c()-\u003eapprovalflow.StepOutput,error\u003e"
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
+            "fn": {
+              "var": "__wlang_func_tenutoShared_docs_examples_shared_flow_approvalflow_Run"
+            }
+          }
+        }
+      }
+    ],
+    "imports": {
+      "approvalflow": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow",
+      "workflow": "github.com/donutnomad/tenuto/sdk/workflow"
+    },
+    "types": {
+      "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Decision": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Decision",
+        "language_name": "*approvalflow.Decision",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Decision",
+        "fingerprint": "f8d4d5561069532a2b136f7632c332c57aff0565e73abd95b4b5f5879414e6a5"
+      },
+      "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.PrepareOutput": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.PrepareOutput",
+        "language_name": "*approvalflow.PrepareOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.PrepareOutput",
+        "fingerprint": "ffc50ce9a6905b19197cb09eb1874bd2f990fb047f4207f569928f2bf6b0c2c7"
+      },
+      "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.StepOutput": {
+        "id": "*github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.StepOutput",
+        "language_name": "*approvalflow.StepOutput",
+        "kind": "pointer",
+        "elem": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.StepOutput",
+        "fingerprint": "efb8307617fba43b6a46b0935ba5045fcef380ba634913befee2473c5a244aa0"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Decision": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Decision",
+        "language_name": "approvalflow.Decision",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Approve",
+            "json_name": "approve",
+            "type_id": "boolean"
+          }
+        ],
+        "fingerprint": "924f677d27c1ce0a79f70e4ee95327998376ef3d24f2d30998f85592f4c85a13"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Order": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Order",
+        "language_name": "approvalflow.Order",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "ID",
+            "json_name": "id",
+            "type_id": "string"
+          },
+          {
+            "go_name": "TimeoutSeconds",
+            "json_name": "timeout_seconds",
+            "type_id": "int64"
+          }
+        ],
+        "fingerprint": "69e1ea58c538dbee834d61c8b2a98c884074433cd4054758926cb50bce2ed538"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Output": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Output",
+        "language_name": "approvalflow.Output",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Status",
+            "json_name": "status",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Ticket",
+            "json_name": "ticket",
+            "type_id": "string"
+          },
+          {
+            "go_name": "Reason",
+            "json_name": "reason",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "9b98c9bd013bc55ba2c0e6545600b980874159d8c64e0a1c5d163135846aac3d"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.PrepareOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.PrepareOutput",
+        "language_name": "approvalflow.PrepareOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Ticket",
+            "json_name": "ticket",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "cd5a48a918ff0b2250a0c2238d806652ed21b9867460de458fd835aefb422f3f"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.StepOutput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.StepOutput",
+        "language_name": "approvalflow.StepOutput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Failure",
+            "json_name": "failure",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "8c3b255abe49279e39a8d6bc3099bbed643bf04e8a635cba3002c963e697a06b"
+      },
+      "github.com/donutnomad/tenuto/docs/examples/shared-flow/riskscreens.CreateInput": {
+        "id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/riskscreens.CreateInput",
+        "language_name": "riskscreens.CreateInput",
+        "kind": "record",
+        "fields": [
+          {
+            "go_name": "Order",
+            "json_name": "order",
+            "type_id": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Order"
+          },
+          {
+            "go_name": "Name",
+            "json_name": "name",
+            "type_id": "string"
+          }
+        ],
+        "fingerprint": "1d0f906008a3e60fca6cc674106c3397117b708a1859c0ed17818bdd9d06fe4a"
+      }
+    },
+    "entry": {
+      "input_var": "in",
+      "input": "github.com/donutnomad/tenuto/docs/examples/shared-flow/riskscreens.CreateInput",
+      "output": "github.com/donutnomad/tenuto/docs/examples/shared-flow/approvalflow.Output"
+    },
+    "handler_abi_schema": "workflow/update-handler-abi/v1"
+  },
+  "activities": {
+    "riskscreens.ApproveCreate": {
+      "symbol": "riskscreens.ApproveCreate",
+      "type": "shared-flow.risk-screen.approve-create",
+      "input": "wire:3793cc3f05322592cf8af2da60632066",
+      "output": "wire:22fa5027fe247ca7c28d511160681125"
+    },
+    "riskscreens.PrepareCreate": {
+      "symbol": "riskscreens.PrepareCreate",
+      "type": "shared-flow.risk-screen.prepare-create",
+      "input": "wire:3793cc3f05322592cf8af2da60632066",
+      "output": "wire:41b26f954998536bf41f5edadd4b4e6c"
+    },
+    "riskscreens.RejectCreate": {
+      "symbol": "riskscreens.RejectCreate",
+      "type": "shared-flow.risk-screen.reject-create",
+      "input": "wire:3793cc3f05322592cf8af2da60632066",
+      "output": "wire:22fa5027fe247ca7c28d511160681125"
+    }
+  }
+}

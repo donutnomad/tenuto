@@ -153,7 +153,7 @@ func (c WorkflowWorkerConfig) withDefaults() WorkflowWorkerConfig {
 
 // ArtifactConfig 是生成产物启动加载配置。
 type ArtifactConfig struct {
-	// Dirs 是产物目录；递归查找 workflow.json。空 = 关闭。
+	// Dirs 是产物目录；递归查找 workflow.json 与 workflow.<函数名>.json（含 .gz）。空 = 关闭。
 	Dirs []string
 	// Namespace 是产物登记到的 namespace。
 	Namespace string

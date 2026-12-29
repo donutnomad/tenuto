@@ -17,6 +17,11 @@ func CallCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 var _ activity.Caller[ChargeInput, ChargeOutput] = CallCharge
 var _ activity.Handler[ChargeInput, ChargeOutput] = Charge
 
+// FuncCharge 绑定参数，返回调度 activity lifecycle.charge 的函数。
+func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
+	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
+}
+
 // CallChargeV2 调度 activity lifecycle.charge-v2（queue lifecycle）。
 func CallChargeV2(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) (ChargeOutput, error) {
 	var out ChargeOutput
@@ -26,6 +31,11 @@ func CallChargeV2(ctx workflow.Context, in ChargeInput, opts ...workflow.Activit
 
 var _ activity.Caller[ChargeInput, ChargeOutput] = CallChargeV2
 var _ activity.Handler[ChargeInput, ChargeOutput] = ChargeV2
+
+// FuncChargeV2 绑定参数，返回调度 activity lifecycle.charge-v2 的函数。
+func FuncChargeV2(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityOptions) func() (ChargeOutput, error) {
+	return func() (ChargeOutput, error) { return CallChargeV2(ctx, in, opts...) }
+}
 
 // CallNotify 调度 activity lifecycle.notify（queue lifecycle）。
 func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) (NotifyOutput, error) {
@@ -37,6 +47,11 @@ func CallNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityO
 var _ activity.Caller[NotifyInput, NotifyOutput] = CallNotify
 var _ activity.Handler[NotifyInput, NotifyOutput] = Notify
 
+// FuncNotify 绑定参数，返回调度 activity lifecycle.notify 的函数。
+func FuncNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityOptions) func() (NotifyOutput, error) {
+	return func() (NotifyOutput, error) { return CallNotify(ctx, in, opts...) }
+}
+
 // CallReserve 调度 activity lifecycle.reserve（queue lifecycle）。
 func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) (ReserveOutput, error) {
 	var out ReserveOutput
@@ -46,6 +61,11 @@ func CallReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 
 var _ activity.Caller[ReserveInput, ReserveOutput] = CallReserve
 var _ activity.Handler[ReserveInput, ReserveOutput] = Reserve
+
+// FuncReserve 绑定参数，返回调度 activity lifecycle.reserve 的函数。
+func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.ActivityOptions) func() (ReserveOutput, error) {
+	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
+}
 
 // RegisterActivities 把本包全部本地 @Activity 实现登记到 registry。
 // 每个实现的契约（type、输入输出指纹）与注解里的 queue 一起登记，Worker 登记时随 registry 上报；

@@ -33,13 +33,15 @@ if err != nil {
 }
 ```
 
-- `workflowType` 是子 Workflow 的 Workflow Type（它的 `@Workflow(type=...)`），需要已在同一 Namespace 登记：子 Workflow 的 `WorkflowDefinition()` 放进某个 Worker 的 `worker.Options.Workflows`。
+- `workflowType` 是子 Workflow 的 Workflow Type（它的 `@Workflow(type=...)`），需要已在同一 Namespace 登记：子 Workflow 的 `WorkflowDefinition()`（一个包多条时是 `WorkflowDefinitions()`）放进某个 Worker 的 `worker.Options.Workflows`。
 - `input` 是 struct 或 `map[string]any`，编码成 JSON object。
 - 调用时立即产生启动命令；`Get` 的目标是结构体指针或 `*map[string]any`，内容是子 Run 的 Output。
 - 子 Run 的 Workflow ID 是 `<父 Run ID>/<Child ID>`，例如 `01a1…/#c1`（`server/biz/domain/execution/child_start.go`）。同一个父 Run 可以启动多个同类型的子 Workflow，它们与该类型的顶层 Run 互不冲突。
 - 按 Workflow ID 对子 Run 做 Signal、Query、取消时用 `<父 Run ID>/<Child ID>`，或直接用子 Run ID。
 
 ### 结果与失败
+
+子 Workflow（结果类型是 `*Output`）返回 `nil, nil` 时，父 Workflow 经 `ExecuteXxxChild` 与 `ExecuteChildWorkflow(...).Get(ctx, &out)` 都得到指向零值对象的非 nil 指针；要表达“没有结果”，在 `Output` 里设一个字段。`return nil, err` 时父 Workflow 照常拿到错误。`client` 的 `Get` 读进 `*T` 得到 nil。
 
 | 子 Run 终态 | 父 Run 的 `Get` |
 | --- | --- |
@@ -127,7 +129,7 @@ if err := inventory.Get(ctx, &inventoryResult); err != nil {
 - 多个父流程共用的持久化编排。
 - 隔离 Event History 的增长。
 
-只是复用一段步骤、不需要独立 Run 时，把步骤写成同包普通函数由 Workflow 调用（函数体随 Workflow 一起翻译），或做成 Activity。
+只是复用一段步骤、不需要独立 Run 时，把步骤写成普通函数由 Workflow 调用（同包或同一 Go 模块的其他包，函数体随 Workflow 一起翻译），或做成 Activity。
 
 ## Continue-As-New
 
