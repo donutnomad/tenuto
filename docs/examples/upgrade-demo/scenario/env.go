@@ -160,12 +160,15 @@ func (e *Env) printWorkers() {
 
 // ---------- Run ----------
 
-// waitForRun 轮询 cond；超时的时候把 runID 的状态与 History 写进输出，方便定位。
+// waitForRun 轮询 cond；超时的时候把开始等待的时刻、runID 的状态与带时间戳的 History 写进输出：
+// 对照事件时间能分清是某个任务停住了，还是整条链路都慢。
 func (e *Env) waitForRun(runID, what string, cond func() bool) {
-	deadline := time.Now().Add(e.Timeout)
+	began := time.Now()
+	deadline := began.Add(e.Timeout)
 	for !cond() {
 		if time.Now().After(deadline) {
 			if runID != "" {
+				e.printf("  ---- 开始等待 %s，超时 %s\n", began.Format("15:04:05.000"), time.Now().Format("15:04:05.000"))
 				e.dump(runID)
 			}
 			e.failf("timed out after %s waiting for %s", e.Timeout, what)
@@ -178,7 +181,7 @@ func (e *Env) dump(runID string) {
 	run := e.run(runID)
 	e.printf("  ---- run %s (%s) status=%s policy=%s config_error=%q upgrade_error=%q\n", run.WorkflowID, runID, run.Status, run.Policy, run.ConfigError, run.UpgradeError)
 	for _, event := range e.events(runID) {
-		line := fmt.Sprintf("  %3d %s", event.ID, event.EventType())
+		line := fmt.Sprintf("  %3d %s %s", event.ID, event.Timestamp.Format("15:04:05.000"), event.EventType())
 		switch {
 		case event.ActivityScheduled != nil:
 			line += " " + event.ActivityScheduled.ActivityType + " queue=" + event.ActivityScheduled.TaskQueue
