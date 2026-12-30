@@ -69,6 +69,45 @@ NEXT_PUBLIC_API_PORT=7400 pnpm --dir console dev -- -p 7401
 
 两个变量在构建时写入页面，修改后重新构建。静态导出只在构建时需要它们；服务端模式的 `TENUTO_CONSOLE_BASE_PATH` 在启动时也要设置。
 
+### 自己编译 replay WASM
+
+Workflow 用到 Server 项目[声明的类型](/develop/go-subset#调用自己类型的方法)时，Trace 页需要一个认识这些类型的 `replay.wasm`。重放逻辑在公开包 `sdk/replaywasm`，在 Server 项目里加一个只有一行 `main` 的命令：
+
+```go
+package main
+
+import (
+	"example.com/server/workflowtypes"
+	"github.com/donutnomad/tenuto/sdk/replaywasm"
+)
+
+func main() { replaywasm.Main(workflowtypes.Types()...) }
+```
+
+用标准工具链编译，`wasm_exec.js` 从编译它的 Go 安装里复制：
+
+```bash
+GOOS=js GOARCH=wasm go build -trimpath -o replay/replay.wasm ./replaywasm
+cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" replay/
+```
+
+把这个目录和下面的 `replay.json` 放到 Console 站点的根下（有路径前缀时是前缀之下），替换文件后刷新页面即生效，Console 不用重新构建：
+
+```json
+{"directory": "replay/"}
+```
+
+| 部署方式 | `replay.json` 与 `replay/` 放在 |
+| --- | --- |
+| 静态导出 | `console/out/`（或挂载到同一路径） |
+| `next start` | `console/public/`。`next start` 只在启动时列一次 `public/`，新增文件后重启进程；不用重新构建 |
+
+- `replay.wasm` 与 `wasm_exec.js` 来自同一次构建；`go.mod` 里的 Tenuto 版本与部署的 Console 相同，升级 Console 时一起重新编译。
+- `directory` 相对 `replay.json` 的地址解析，只能与 Console 同源。
+- `replay.json` 应答 4xx 或内容类型不是 JSON 时用 Console 自带的 WASM。内容不对、应答 5xx 或目录里的文件加载失败时，Trace 页显示错误。
+- Trace 右上角的 `wasm: <版本>` 是编译时 `go.mod` 里的 Tenuto 版本；`replace` 到本地目录时显示 `dev`。
+- WASM 会下载到浏览器，声明包与它引入的包里不能放密钥。
+
 ### 服务端模式
 
 `next start` 启动时再读一次 `next.config.ts`，构建与启动的 `TENUTO_CONSOLE_BASE_PATH` 设为同一个值；启动时漏设，带前缀的地址全部返回 404。
@@ -100,6 +139,7 @@ TENUTO_CONSOLE_OUTPUT=export TENUTO_CONSOLE_BASE_PATH=/tenuto pnpm --dir console
 | `/<ns>/runs/start` | `_/runs/start` |
 | `/<ns>/runs/__next.*` | `_/runs/__next.*`（Runs 列表页的数据，`__next.` 开头的段不是 runID） |
 
+- 请求路径本身是存在的文件时直接返回（如 `replay.json`、`replay/replay.wasm`），其余才按表映射。
 - 映射后的路径先按原名找文件，找不到再加 `.html`。
 - 站内跳转还请求同名的 `.txt`（如 `/demo/runs/<runID>.txt`、`/demo/runs/<runID>/__next._tree.txt`），映射规则相同；取不到 `.txt` 时浏览器退回整页加载。
 - `.wasm` 的 `Content-Type` 是 `application/wasm`。
@@ -128,6 +168,11 @@ server {
   }
 
   location /tenuto/ {
+    try_files $uri @tenuto_pages;
+    add_header Cache-Control "no-cache";
+  }
+
+  location @tenuto_pages {
     rewrite ^/tenuto/[^/]+/runs/start((?:\.txt|/.*)?)$ /tenuto/_/runs/start$1 break;
     rewrite ^/tenuto/[^/]+/runs/(?!__next\.)[^/]+?((?:\.txt|/.*)?)$ /tenuto/_/runs/_$1 break;
     rewrite ^/tenuto/[^/]+/(.+)$ /tenuto/_/$1 break;
@@ -159,10 +204,12 @@ import (
 // consoleHandler 提供 console/out 的静态文件，挂载时去掉路径前缀。
 func consoleHandler(dist fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := exportedFile(strings.Trim(r.URL.Path, "/"))
-		for _, candidate := range []string{name, name + ".html"} {
+		path := strings.Trim(r.URL.Path, "/")
+		name := exportedFile(path)
+		// 先按原路径找：replay/replay.wasm 这类实际存在的文件不是 namespace 页面。
+		for _, candidate := range []string{path, name, name + ".html"} {
 			if info, err := fs.Stat(dist, candidate); err == nil && !info.IsDir() {
-				if strings.HasPrefix(name, "_next/static/") {
+				if strings.HasPrefix(candidate, "_next/static/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else {
 					w.Header().Set("Cache-Control", "no-cache")

@@ -1,4 +1,4 @@
-package main
+package replaywasm
 
 // replay_trace.go implements the Trace Debugger's full-replay pass: it runs the
 // program once over the entire event log and records every OnStep as a
@@ -7,12 +7,10 @@ package main
 // being silently truncated.
 
 import (
-	"context"
 	"strconv"
 	"sync"
 
 	"github.com/donutnomad/tenuto/internal/executor"
-	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/wlang/runtime"
 )
@@ -131,7 +129,8 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 	tr := newTraceRun()
 
 	var mu sync.Mutex
-	var steps []traceStep
+	// 一步都没执行就失败时也要写成 []：Console 把它当数组用，null 会让整个 Trace 页崩溃。
+	steps := []traceStep{}
 	seq := 0
 	laneOrder := map[string]int{} // laneID -> display order (first-seen)
 	nextLaneOrder := 0
@@ -248,8 +247,7 @@ func (h *replayHandle) buildTrace() (traceResult, error) {
 		})
 	}
 
-	debugResult, runErr := interpreter.ReplayWLangForDebug(
-		context.Background(),
+	debugResult, runErr := replay(
 		h.programJSON,
 		h.engineEvents,
 		onStep,

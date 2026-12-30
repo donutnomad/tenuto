@@ -87,6 +87,7 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 | 远程调用没有期限，对端失联时占住资源 | 7961e443、3aa5789d、12b43b13 | 每次尝试单独设期限，期限短于整个窗口 | 人工 |
 | 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe | 等条件成立，等待上限 30 秒以上；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`；等待上限人工核对 |
 | 测试先取空闲端口、放开后再让被测程序监听，端口被并行的测试占用 | 2026-12-30 的 CI（096c3e83） | 把打开的监听器直接交给被测程序，或监听 `:0` 后读取实际地址 | `freeport` |
+| Go 的 nil slice 写成 JSON 的 `null`，Console 按数组读而整页崩溃 | 2026-12-30 的 Trace 页（重放一步未执行就失败） | 返回给 Console 的 slice 用 `[]T{}` 起步；失败的返回值也在页面上打开看一次 | `TestMissingDeclaredTypeNamesTheFix`；新的返回值人工核对 |
 | 文档写了代码里没有的 API | 704dcf45、eff988c2 | 改名或删除时搜索 `docs/` | `文档里的 SDK 标识符存在` |
 | 修复没有测试，新功能没有文档与 skill | 9b0862d3 | 在同一次提交里补齐 | `提交`（`fix-test`、`feat-docs`） |
 | 提交说明用了中文 | 2026-12-14 之前的多数提交 | 用英文，类型前缀取 `fix`、`feat`、`docs`、`test` 等 | `提交`（`english`） |

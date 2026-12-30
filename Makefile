@@ -121,7 +121,7 @@ dev: stop start-dev-backend
 # Build the Console WASM replay module.
 # console 的 dev 与 build 脚本每次先执行它，WASM 与页面总是来自同一份源码。
 wasm:
-	cd console/wasm && $(GO_ENV) GOOS=js GOARCH=wasm go build -trimpath -ldflags "-X main.wasmVersion=$(WASM_VERSION)" -o dist/replay.wasm .
+	cd console/wasm && $(GO_ENV) GOOS=js GOARCH=wasm go build -trimpath -ldflags "-X github.com/donutnomad/tenuto/sdk/replaywasm.wasmVersion=$(WASM_VERSION)" -o dist/replay.wasm .
 	cp -f "$$($(GO_ENV) go env GOROOT)/lib/wasm/wasm_exec.js" console/wasm/dist/wasm_exec.js
 
 # Stop the background server and demo worker started by dev-backend (tracked by PID files).

@@ -1,4 +1,4 @@
-package main
+package replaywasm
 
 // replay_snapshot.go implements snapshotValue: a marshal-safe, deep-copied
 // rendering of a runtime value for the trace debugger. Unlike valueToAny it

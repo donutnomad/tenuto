@@ -1,4 +1,4 @@
-package main
+package replaywasm
 
 // replay_trace_run.go holds the per-lane bookkeeping buildTrace uses for
 // pending frontiers and routine errors.

@@ -18,6 +18,7 @@ var userFacingSDKPackages = []string{
 	"sdk/apperror",
 	"sdk/client",
 	"sdk/registration",
+	"sdk/replaywasm",
 	"sdk/worker",
 	"sdk/workflow",
 	"sdk/workflowtype",

@@ -75,6 +75,8 @@ func lint(commits string) (failed bool, err error) {
 		{"tenuto 规则（类型）", run("", nil, "go", "vet", "-vettool="+self, "./...")},
 		{"go vet examples/shop", run("examples/shop", nil, "go", "vet", "./...")},
 		{"go vet console/wasm", run("console/wasm", []string{"GOOS=js", "GOARCH=wasm"}, "go", "vet", ".")},
+		// Main 的浏览器实现只在 js/wasm 下编译，上面两项 vet 不到它的测试。
+		{"go vet sdk/replaywasm (js/wasm)", run("", []string{"GOOS=js", "GOARCH=wasm"}, "go", "vet", "./sdk/replaywasm")},
 		{"文档页面与链接", run("docs", nil, "node", "scripts/check-docs.mjs")},
 	}
 	for _, module := range []string{".", "console/wasm", "examples/shop"} {

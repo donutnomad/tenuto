@@ -116,7 +116,7 @@ func checkCollation(r repo) ([]string, error) {
 	return found, nil
 }
 
-// checkWasmTestImports：console/wasm 是独立模块，go mod tidy 把它依赖的包的测试也算进去。这些测试引入 Server，
+// checkWasmTestImports：console/wasm 与用户编译 replay.wasm 的模块，go mod tidy 把依赖的包（含 sdk/replaywasm）的测试也算进去。这些测试引入 Server，
 // console/wasm 的 go.sum 就要多出数据库等上百行，tidy-check 失败而看不出原因。
 func checkWasmTestImports(r repo) ([]string, error) {
 	out, err := command(filepath.Join(r.root, "console/wasm"), []string{"GOOS=js", "GOARCH=wasm"}, "go", "list", "-deps", "-test", "-json=ImportPath,TestImports,XTestImports", ".")
@@ -142,13 +142,13 @@ func checkWasmTestImports(r repo) ([]string, error) {
 	return slices.Compact(found), nil
 }
 
-var sdkIdentifier = regexp.MustCompile(`(^|[^\w./-])(client|workflow|activity|worker|registration|apperror)\.([A-Z]\w*)(\*?)`)
+var sdkIdentifier = regexp.MustCompile(`(^|[^\w./-])(client|workflow|activity|worker|registration|apperror|replaywasm|workflowtype)\.([A-Z]\w*)(\*?)`)
 
 // checkDocIdentifiers：文档与 skill 写的 client.X、workflow.X 等在对应的 SDK 包里存在（类型、函数、方法、常量或字段）。
 // 名字后面紧跟 * 时按前缀匹配。
 func checkDocIdentifiers(r repo) ([]string, error) {
 	exported := map[string]map[string]bool{}
-	for _, name := range []string{"client", "workflow", "activity", "worker", "registration", "apperror"} {
+	for _, name := range []string{"client", "workflow", "activity", "worker", "registration", "apperror", "replaywasm", "workflowtype"} {
 		names, err := exportedNames(filepath.Join(r.root, "sdk", name))
 		if err != nil {
 			return nil, err

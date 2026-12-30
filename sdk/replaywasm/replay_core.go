@@ -1,19 +1,13 @@
-package main
-
-// replay_core.go holds the platform-neutral replay logic (no build tag) so it
-// can be unit-tested with a normal `go test`. main.go keeps only the
-// syscall/js bridge behind `//go:build js && wasm`.
+package replaywasm
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/donutnomad/tenuto/internal/executor"
-	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/wlang/ast"
 	"github.com/donutnomad/wlang/compiler"
@@ -252,7 +246,7 @@ func activityStatesFromDebug(items []executor.DebugActivity) []activityState {
 // statement individually and counting actual pseudocode output lines.
 func (h *replayHandle) buildLineMapping() {
 	var envelope map[string]any
-	if err := json.Unmarshal(h.programJSON, &envelope); err != nil {
+	if err := decodeExact(h.programJSON, &envelope); err != nil {
 		return
 	}
 	progRaw, ok := envelope["program"].([]any)
@@ -412,7 +406,7 @@ func resolveJSONPointer(root any, parts []string) (any, bool) {
 
 // replayEnv is the display state read directly from a prefix of events: the
 // workflow's terminal outcome plus the timers and signals shown next to the
-// replayed program. Execution itself goes through interpreter.ReplayWLangForDebug.
+// replayed program. Execution itself goes through replay.
 type replayEnv struct {
 	workflowCompleted bool
 	workflowOutput    map[string]any
@@ -485,8 +479,7 @@ func (h *replayHandle) stepTo(eventIndex int) map[string]any {
 	}
 	var pendingIfStmt *pendingIf
 
-	debugResult, runErr := interpreter.ReplayWLangForDebug(
-		context.Background(),
+	debugResult, runErr := replay(
 		h.programJSON,
 		h.engineEvents[:commitEnd(h.engineEvents, limit)],
 		func(info runtime.StepInfo) error {

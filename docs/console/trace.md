@@ -70,7 +70,7 @@ Trace 使用浏览器 WASM 对 Workflow Program 和 Event History 进行安全�
 
 Trace 的 Workflow host 使用 History 满足 Activity、Timer、Signal、Update 和 Child 结果。重放期间不会触发真实业务 Activity。
 
-replay WASM 与 Console 页面是同一次构建的产物：`pnpm --dir console build` 与 `dev` 每次先执行 `make wasm`，文件名带内容哈希，页面只加载本次构建的 WASM。Trace 右上角显示 `wasm: <版本>`，取自构建时的 `git describe --tags --always --dirty`，可用 make 变量 `WASM_VERSION` 覆盖。加载报错的处理见[故障排查](/troubleshooting/#trace-无法加载)。
+缺省的 replay WASM 与 Console 页面是同一次构建的产物（换成自己编译的见[自己编译 replay WASM](/console/#自己编译-replay-wasm)）：`pnpm --dir console build` 与 `dev` 每次先执行 `make wasm`，文件名带内容哈希，页面只加载本次构建的 WASM。Trace 右上角显示 `wasm: <版本>`，取自构建时的 `git describe --tags --always --dirty`，可用 make 变量 `WASM_VERSION` 覆盖。加载报错的处理见[故障排查](/troubleshooting/#trace-无法加载)。
 
 Workflow 主流程还没有结束时，Trace 右上角显示 `running`。停在阻塞调用上的每条执行线（主流程、`workflow.Go` 协程、Update handler）标记为执行前沿，并写明在等什么：Activity、定时器、信号、子 Workflow、外部 Workflow 操作、Channel 收发、Selector、`Await` 或 `WaitGroup`；有 ID 或名字时一并显示。主流程返回、`ContinueAsNew` 或 Run 已被终止后显示 `completed`，仍停着的执行线同样标出。
 

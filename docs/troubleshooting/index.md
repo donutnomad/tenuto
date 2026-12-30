@@ -76,6 +76,9 @@ curl -sS -X POST http://tenuto-server:7400/runtime/workflow/capabilities \
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
 | `Failed to load replay.wasm (HTTP 404). Reload the page; if it still fails, deploy all files of one Console build together.`（`Failed to load wasm_exec.js. ...` 同理） | 页面与 WASM 来自不同构建：只部署了一部分文件，或浏览器里是部署之前打开的旧页面 | 刷新页面；仍失败时整体部署同一次构建的全部文件 |
+| `Invalid <地址>/replay.json: ...` | `replay.json` 不是 `{"directory": "<目录>"}`，或目录与 Console 不同源 | 按[自己编译 replay WASM](/console/#自己编译-replay-wasm)改正 |
+| `this replay.wasm lacks declared types of the Workflow; build one with replaywasm.Main(Types()...) of the declaration package: ... <类型与签名>` | Workflow 调用了[声明类型](/develop/go-subset#调用自己类型的方法)的方法，当前的 `replay.wasm` 没有登记错误里列出的签名 | 按同一页用声明包编译 `replay.wasm`；已经在用自己编译的，更新声明包后重新编译 |
+| `Failed to load the replay build in <目录>: ...` | `replay.json` 指向的目录缺少 `replay.wasm` 或 `wasm_exec.js`、两者来自不同构建、`main` 没有调用 `replaywasm.Main`，或 `.wasm` 的 `Content-Type` 不是 `application/wasm` | 按同一页重新编译并放置两个文件；`next start` 新增文件后重启 |
 | `"[object Object]" is not valid JSON` | 旧版 Console 的 `pnpm build` 沿用磁盘上的旧 `replay.wasm` | 用当前源码执行 `pnpm --dir console build` 并整体部署 |
 
 继续检查：

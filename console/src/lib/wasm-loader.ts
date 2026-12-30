@@ -94,31 +94,84 @@ let wasmReady: Promise<void> | null = null
 // 部署的页面与 WASM 来自不同的构建时，文件名里的哈希不同，加载得到 404。
 const MISMATCHED_BUILD = "Reload the page; if it still fails, deploy all files of one Console build together."
 
+// customReplayDirectory 读取 replay.json，返回自己编译的 replay.wasm 与 wasm_exec.js 所在的目录；没有时返回 null。
+// 静态托管对不存在的文件不一定回 404：有的回 index.html，S3 这类对象存储没有列举权限时回 403。所以 4xx 与不是 JSON
+// 的 2xx 都算没有。其他情况报错：退回自带的 WASM 会让用到声明类型的 Run 报出与真正原因无关的错误。
+export async function customReplayDirectory(configURL: string, request: typeof fetch = fetch): Promise<URL | null> {
+  const response = await request(configURL, { cache: "no-cache" })
+  if (response.status >= 400 && response.status < 500) return null
+  if (!response.ok) throw new Error(`Failed to load ${configURL} (HTTP ${response.status})`)
+  if (!/[/+]json\s*(;|$)/i.test(response.headers.get("content-type") ?? "")) return null
+
+  const invalid = (reason: string) => new Error(`Invalid ${configURL}: ${reason}`)
+  let config: unknown
+  try {
+    config = parseJSON(await response.text())
+  } catch {
+    throw invalid("not valid JSON")
+  }
+  const directory = (config as { directory?: unknown } | null)?.directory
+  if (typeof directory !== "string" || directory === "") {
+    throw invalid('expected {"directory": "<directory of replay.wasm and wasm_exec.js>"}')
+  }
+  const base = new URL(configURL)
+  const resolved = new URL(directory.endsWith("/") ? directory : `${directory}/`, base)
+  // 目录里的脚本以 Console 的身份执行，能调用它代理的全部 API。
+  if (resolved.origin !== base.origin) throw invalid(`${resolved.origin} is not the origin of the Console`)
+  return resolved
+}
+
 // wasm/dist 由 `make wasm` 生成。打包器把两个文件按内容哈希输出到 _next/static/media，地址自动带路径前缀，
 // 页面只会加载同一次构建的 WASM。
 export function loadWasm(): Promise<void> {
-  if (wasmReady) return wasmReady
+  wasmReady ??= load()
+  return wasmReady
+}
 
-  wasmReady = new Promise<void>((resolve, reject) => {
+async function load(): Promise<void> {
+  const basePath = process.env.TENUTO_CONSOLE_BASE_PATH || ""
+  const directory = await customReplayDirectory(new URL(`${basePath}/replay.json`, window.location.origin).href)
+  if (!directory) {
+    await addScript(new URL("../../wasm/dist/wasm_exec.js", import.meta.url).href, MISMATCHED_BUILD)
+    const response = await fetch(new URL("../../wasm/dist/replay.wasm", import.meta.url))
+    if (!response.ok) throw new Error(`Failed to load replay.wasm (HTTP ${response.status}). ${MISMATCHED_BUILD}`)
+    await run(response)
+    return
+  }
+
+  try {
+    const script = new URL("wasm_exec.js", directory).href
+    // <script> 不能指定缓存方式，先用 no-cache 请求一次刷新缓存，替换文件后刷新页面即生效。
+    const exec = await fetch(script, { cache: "no-cache" })
+    if (!exec.ok) throw new Error(`wasm_exec.js: HTTP ${exec.status}`)
+    await addScript(script, "")
+    const response = await fetch(new URL("replay.wasm", directory), { cache: "no-cache" })
+    if (!response.ok) throw new Error(`replay.wasm: HTTP ${response.status}`)
+    await run(response)
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    throw new Error(`Failed to load the replay build in ${directory.href}: ${reason}`)
+  }
+}
+
+function addScript(src: string, hint: string): Promise<void> {
+  return new Promise((resolve, reject) => {
     const script = document.createElement("script")
-    script.src = new URL("../../wasm/dist/wasm_exec.js", import.meta.url).href
-    script.onload = async () => {
-      try {
-        const go = new (window as any).Go()
-        const response = await fetch(new URL("../../wasm/dist/replay.wasm", import.meta.url))
-        if (!response.ok) throw new Error(`Failed to load replay.wasm (HTTP ${response.status}). ${MISMATCHED_BUILD}`)
-        const result = await WebAssembly.instantiateStreaming(response, go.importObject)
-        go.run(result.instance)
-        resolve()
-      } catch (err) {
-        reject(err)
-      }
-    }
-    script.onerror = () => reject(new Error(`Failed to load wasm_exec.js. ${MISMATCHED_BUILD}`))
+    script.src = src
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error(`Failed to load wasm_exec.js. ${hint}`.trim()))
     document.head.appendChild(script)
   })
+}
 
-  return wasmReady
+async function run(response: Response): Promise<void> {
+  const go = new (window as any).Go()
+  const result = await WebAssembly.instantiateStreaming(response, go.importObject)
+  go.run(result.instance)
+  // go.run 返回时 Go 的 main 已经阻塞；没有注册函数说明这个构建没有调用 replaywasm.Main。
+  if (typeof (window as unknown as Record<string, unknown>).traceReplay !== "function") {
+    throw new Error("replay.wasm did not register the replay functions; its main must call replaywasm.Main")
+  }
 }
 
 // WASM 的应答是 JSON 文本，和 Server 应答一样解析，超过 2^53 的整数保持原值。
