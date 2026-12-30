@@ -28,7 +28,7 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 
 Workflow 函数规则：
 
-- 包级普通函数，第一个参数 `workflow.Context`；输入是一个 struct DTO（或其指针）、`map[string]any` 或省略，形参名任意（不必叫 `input`）；标量、切片、`any` 入参生成时报 `Workflow W 的输入类型 ... 不是 JSON object`；返回 `(Out, error)`、`(*Out, error)`、`error` 或只返回数据。
+- 包级普通函数，第一个参数 `workflow.Context`；输入是一个 struct DTO（或其指针）、`map[string]any`、自带 JSON 编码的类型、具名接口或省略，形参名任意（不必叫 `input`）；标量、切片、`any` 入参生成时报 `Workflow W 的输入类型 ... 不是 JSON object`；返回 `(Out, error)`、`(*Out, error)`、`error` 或只返回数据。
 - 输出类型是 struct、struct 指针或 `map[string]any`；Run 的 Output 存成 JSON object。
 - 一个包目录可以有多条 `@Workflow`，见下文「一个包多个 Workflow」。
 - 签名为 `func(workflow.Context, In) (Out, error)` 时生成子 Workflow 桥 `ExecuteXxxChild`（见下文「子 Workflow 桥」）。
@@ -91,7 +91,7 @@ if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil { return Outpu
 - 参数名是 History 里的字段名：有 Run 在跑时改名等于改 `json` tag（`contract mismatch`），见 `versioning.md`。单结构体参数再加参数也会改变 JSON：换新的 `type`，旧登记保留到旧 Run 结束。
 - 把输入结构体拆成参数时，字段的 JSON 名要与参数名相同才兼容（没有 tag 的 `Cmd` 与 `cmd` 不同）。`(Done, error)` 的 `Done` 是空结构体时，改成只返回 `error` 兼容。
 - `ExecuteActivity(ctx, "type", ...)` 直接调度多参数 Activity 时，输入写 `<X>Args{...}`；只返回 `error` 的用 `Get(ctx, nil)`。
-- 生成期报错：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同、包里已声明 `<X>Args`；参数类型是 `[]byte`、`error` 等有方法的接口、`uint`、非 `string` 键的 map、channel、函数，或自带 JSON / 文本编码的类型（`time.Time`、`decimal.Decimal`）。
+- 生成期报错：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同、包里已声明 `<X>Args`；参数类型是 `[]byte`、`error`、匿名的有方法的接口、`uint`、非 `string` 键的 map、channel、函数或 `time.Time`。自带 JSON / 文本编码的类型与具名接口可以作参数（单个也包进 `<X>Args`）。作结果的规则见 `go-subset.md`「不透明值与内置数值类型」。
 - `@RemoteActivity` 相同（参数要写名字）；实现方登记接收同样 JSON 字段的结构体，没有输出时返回 `struct{}`。
 
 ### 桥名
@@ -250,7 +250,7 @@ func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workfl
 
 wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指针、slice、定长数组、字符串 key 的 map、struct、空接口，以及由它们组成的具名类型与递归类型。
 
-返回错误的类型：`uint`、`[]byte`、匿名嵌入字段、实现 `json.Marshaler` / `encoding.TextMarshaler` 的类型（包括 `time.Time`）、`omitempty` 之外的 json tag 选项、非字符串 key 的 map、非空接口。时间用 RFC 3339 字符串或 Unix 整数字段传递。
+自带 JSON / 文本编码的类型与具名的有方法的接口记为 `json` 标量。返回错误的类型：`uint`、`[]byte`、匿名嵌入字段、`time.Time`、自带编码的 `error` 类型、`omitempty` 之外的 json tag 选项、非字符串 key 的 map。时间用 RFC 3339 字符串或 Unix 整数字段传递。
 
 ## 生成器错误
 

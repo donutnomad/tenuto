@@ -33,17 +33,19 @@ func layerRules() map[string][]string {
 	domain := concat(innermost, []string{"server/biz/domain"})
 	sdkDefinitions := []string{"sdk/workflow", "sdk/apperror", "sdk/activity", "sdk/registration"}
 	return map[string][]string{
-		"protocol":                {"protocol", "internal/jsonvalue"},
-		"protocol/runtimeapi":     {"protocol"},
-		"program":                 {"protocol", "internal/jsonvalue", "internal/runtimectx", "program"},
-		"internal/jsonvalue":      {},
-		"internal/runtimectx":     {"protocol"},
-		"internal/executor":       concat(innermost, sdkDefinitions, []string{"internal/executor"}),
+		"protocol":            {"protocol", "internal/jsonvalue"},
+		"protocol/runtimeapi": {"protocol"},
+		"program":             {"protocol", "internal/jsonvalue", "internal/runtimectx", "program"},
+		"internal/jsonvalue":  {},
+		"internal/runtimectx": {"protocol"},
+		// 生成器与解释器读同一张内置数值类型表；它只依赖 wlang。
+		"internal/boundtypes":     {},
+		"internal/executor":       concat(innermost, sdkDefinitions, []string{"internal/executor", "internal/boundtypes"}),
 		"internal/worker":         concat(innermost, sdkDefinitions, []string{"internal/executor", "internal/worker"}),
 		"sdk":                     concat(innermost, []string{"sdk"}),
 		"sdk/workflow":            {"protocol", "sdk/apperror"},
 		"sdk/apperror":            {"protocol", "internal/jsonvalue"},
-		"sdk/activity":            concat(innermost, []string{"sdk/workflow", "sdk/activity"}),
+		"sdk/activity":            concat(innermost, []string{"sdk/workflow", "sdk/apperror", "sdk/activity"}),
 		"sdk/registration":        {},
 		"sdk/internal":            concat(innermost, []string{"sdk/internal"}),
 		"sdk/client":              concat(innermost, sdkDefinitions, []string{"sdk/client", "sdk/internal/runtimeclient"}),
@@ -56,7 +58,7 @@ func layerRules() map[string][]string {
 		"server/http":             concat(innermost, []string{"server/biz", "server/http", "sdk/apperror"}),
 		"server/http/runtimehttp": concat(innermost, []string{"server/biz", "server/http/runtimehttp", "sdk/apperror"}),
 		// sdkgen 读取并生成 SDK 代码，compiler 因此依赖 sdk 的定义包。
-		"compiler": concat(innermost, sdkDefinitions, []string{"compiler"}),
+		"compiler": concat(innermost, sdkDefinitions, []string{"compiler", "internal/boundtypes"}),
 	}
 }
 

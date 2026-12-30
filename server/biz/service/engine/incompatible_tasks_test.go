@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -91,5 +92,43 @@ func TestStopRequeuesHeldWorkflowTasks(t *testing.T) {
 	defer cancel()
 	if _, err := queue.Dequeue(ctx); err != nil {
 		t.Fatalf("held task not requeued by Stop: %v", err)
+	}
+}
+
+// 用到 json 值的 v3 Program 只发给有对应能力的 Worker；同一队列里的 v2 Program 照常执行。
+func TestV3ProgramWaitsForCapableWorker(t *testing.T) {
+	t.Parallel()
+	server := assembleServer(memory.NewExecutionManager(), memory.NewTaskQueue(10), newTestTaskQueue())
+	t.Cleanup(server.Stop)
+	for typ, schema := range map[string]string{"v2": programpkg.WLangProgramSchemaV2, "v3": programpkg.WLangProgramSchemaV3} {
+		config := &programpkg.WorkflowConfig{Type: typ, Program: validV2Program(), Activities: map[string]programpkg.ActivityRef{}}
+		config.Program.Schema = schema
+		if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, config); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, typ := range []string{"v3", "v2"} {
+		if _, err := server.StartWorkflow(context.Background(), "", typ, typ, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := slices.DeleteFunc(programpkg.CurrentWLangCapabilities(), func(capability string) bool {
+		return capability == programpkg.WLangProgramV3Capability
+	})
+	poll := func(capabilities []string, timeout time.Duration) (protocol.TaskLease, error) {
+		ctx, cancel := context.WithTimeout(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
+			Identity: "w", BuildID: "w", WorkflowCapabilities: capabilities,
+		}), timeout)
+		defer cancel()
+		return server.PollWorkflowTask(ctx)
+	}
+	if lease, err := poll(old, 30*time.Second); err != nil || lease.Task.WorkflowType != "v2" {
+		t.Fatalf("old worker poll = %q, %v; want the v2 task", lease.Task.WorkflowType, err)
+	}
+	if lease, err := poll(old, 500*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("old worker poll = %q, %v; want deadline exceeded", lease.Task.WorkflowType, err)
+	}
+	if lease, err := poll(programpkg.CurrentWLangCapabilities(), 30*time.Second); err != nil || lease.Task.WorkflowType != "v3" {
+		t.Fatalf("current worker poll = %q, %v; want the v3 task", lease.Task.WorkflowType, err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,7 +135,8 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		sources.files[fn.file] = lowered
 	}
 	workflowFile := filepath.Clean(opts.Filename)
-	if err := lowerTyped(sources, workflowFile, opts.Dir, level); err != nil {
+	errorValues, checked, err := lowerTyped(sources, workflowFile, opts.Dir, level)
+	if err != nil {
 		return Result{}, err
 	}
 	src := sources.files[workflowFile]
@@ -155,6 +157,8 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		PackageAliases:   sources.aliases,
 		LocalPackageName: sources.localName,
 		Lang:             opts.Lang,
+		OpaqueTypes:      true,
+		BoundTypes:       boundTypes(),
 	})
 	if err != nil {
 		return Result{}, err
@@ -173,6 +177,10 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	if fn == nil {
 		return Result{}, fmt.Errorf("function %s not found", opts.FuncName)
 	}
+	var signature *gotypes.Signature
+	if entry, ok := checked.Scope().Lookup(opts.FuncName).(*gotypes.Func); ok {
+		signature = entry.Signature()
+	}
 	// 没有导入 sdk/workflow 的源码按默认包名扫描。
 	wfAlias := cmp.Or(workflowImportAlias(file), "workflow")
 
@@ -189,7 +197,10 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	if err := checkWorkflowContext(fset, fn, wfAlias); err != nil {
 		return Result{}, err
 	}
-	if err := checkWorkflowInput(fset, fn, translated); err != nil {
+	if err := checkWorkflowInput(fset, fn, translated, signature); err != nil {
+		return Result{}, err
+	}
+	if err := checkWorkflowOutput(fset, fn, translated, signature); err != nil {
 		return Result{}, err
 	}
 
@@ -233,6 +244,16 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		}
 		addWorkflowInfoDescriptors(artifact.Types)
 	}
+	for _, descriptor := range artifact.Types {
+		if descriptor.Underlying == wlangtypes.TJSON {
+			artifact.Schema = programpkg.WLangProgramSchemaV3
+		}
+	}
+	for _, value := range errorValues {
+		if _, registered := artifact.Types[value.typeID]; !registered {
+			return Result{}, fmt.Errorf("%s: error 类型 %s，%s", value.pos, value.name, errorValueHint)
+		}
+	}
 	if err := artifact.ValidateArtifact(); err != nil {
 		return Result{}, err
 	}
@@ -265,12 +286,15 @@ func checkWorkflowContext(fset *token.FileSet, fn *ast.FuncDecl, wfAlias string)
 // checkWorkflowInput 要求 Workflow 的入参是 JSON object：struct（或其指针）、map[string]any，
 // 或其他包的 struct / map 命名类型。Run 的 Input 在线上是 JSON object，标量、切片与 any 入参
 // 在运行时绑不上，生成时报出位置。
-func checkWorkflowInput(fset *token.FileSet, fn *ast.FuncDecl, translated *go2wlang.Result) error {
+func checkWorkflowInput(fset *token.FileSet, fn *ast.FuncDecl, translated *go2wlang.Result, signature *gotypes.Signature) error {
 	entry := translated.Entry
 	if entry.InputVar == "" || fn.Type.Params == nil || len(fn.Type.Params.List) < 2 {
 		return nil
 	}
 	expr := fn.Type.Params.List[1].Type
+	if signature != nil && signature.Params().Len() > 1 && opaqueObject(signature.Params().At(1).Type()) {
+		return nil
+	}
 	if entry.Input == "" {
 		if isStringAnyMap(expr) {
 			return nil
@@ -291,6 +315,31 @@ func checkWorkflowInput(fset *token.FileSet, fn *ast.FuncDecl, translated *go2wl
 	}
 	return fmt.Errorf("%s: Workflow %s 的输入类型 %s 不是 JSON object；Workflow 的输入必须是 struct（或其指针）或 map[string]any，单个值请包进 struct 的字段",
 		fset.Position(expr.Pos()), fn.Name.Name, types.ExprString(expr))
+}
+
+// checkWorkflowOutput 拒绝把永远写不出 JSON object 的值整个作为 Workflow 的结果。
+func checkWorkflowOutput(fset *token.FileSet, fn *ast.FuncDecl, translated *go2wlang.Result, signature *gotypes.Signature) error {
+	if translated.Entry.Output == "" || signature == nil || !neverObject(signature.Results().At(0).Type()) {
+		return nil
+	}
+	// 只核对翻译器按 json 值处理的类型；time.Time 走它自己的规则。
+	id := translated.Entry.Output
+	for range len(translated.Types) {
+		descriptor := translated.Types[id]
+		switch {
+		case descriptor.Kind == wlangtypes.TypeKindPointer:
+			id = descriptor.Elem
+		case descriptor.Underlying == wlangtypes.TJSON:
+			expr := fn.Type.Results.List[0].Type
+			return fmt.Errorf("%s: Workflow %s 的结果类型 %s 自带 JSON 或文本编码，写出来的不一定是 JSON object；把它包进 struct 的字段",
+				fset.Position(expr.Pos()), fn.Name.Name, types.ExprString(expr))
+		case descriptor.Kind == wlangtypes.TypeKindAlias:
+			id = descriptor.Underlying
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // translationEnvelope 是 go2wlang 产物里生成器关心的部分。

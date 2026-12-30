@@ -60,7 +60,7 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 | 应用错误的 detail | 带失败的 `ActivityFailed` / `ActivityTimedOut` / `ChildWorkflowFailed` | `ApplicationErrorDetail` 的 `v` |
 
 - 兼容：旧类型的每个字段在新类型里同名存在且类型兼容（递归到嵌套 struct、切片元素、map 值）；新增字段允许。
-- 不兼容：删字段、改 JSON 名、改类型；数值只接受无损放宽（`int32` → `int64`、32 位以内整数 → `float64`、`float32` → `float64`），`int64` ↔ `float64` 不兼容；`*T` → `T` 不兼容，`T` → `*T` 兼容。一侧是 `any` / `map[string]any` 不判定。
+- 不兼容：删字段、改 JSON 名、改类型；数值只接受无损放宽（`int32` → `int64`、32 位以内整数 → `float64`、`float32` → `float64`），`int64` ↔ `float64` 不兼容；`*T` → `T` 不兼容，`T` → `*T` 兼容。一侧是 `any` / `map[string]any`、自带编码的类型或有方法的接口（`json`）不判定。
 - 不兼容时不换版，内容保持当前版本，`ConfigError`：`auto upgrade to <version> refused: payloads recorded in history cannot be read by the candidate program: <位置>: <旧类型> -> <新类型>: <字段路径>: <原因>; ...`。处理：`SetRunPolicy(..., pinned)` 在当前内容上跑完；或发布能读回的版本后 `SetRunPolicy(..., auto_upgrade)`。
 - 当前内容或 History 读不到时本次不换版、不暂停；对照结果按版本对缓存。
 - 解码目标的识别：future 追溯到直接调用、变量、future 切片元素、同包函数的 future 参数、Selector `AddFuture` / `AddSignalFuture` / `AddChildFuture` / `AddExternalFuture` 回调的参数（`UpdateWithStartWorkflow` 的结果按 Update 名检查）；名字折叠常量（字面量、Go 常量、只赋同一常量的变量、常量 `+` 拼接、常量实参的 `fmt.Sprintf`、各调用处同值的函数参数）；类型取 `var v T`、`v := T{...}`、同包函数返回值（含多返回值）、变量复制、字段访问、入口参数。变量按作用域查找（每个闭包一层）。`AddReceive` 的 Channel 值与 Query 参数不进 History，不检查。

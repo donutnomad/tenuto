@@ -252,7 +252,7 @@ if review.Approved {
 - `return` 里指向非结构体的指针（`int` 变量的 `&n`、`&[]int{1}`）、结果类型是非空接口时返回地址、返回命名结果变量的地址（先存进另一个局部变量再 `return &local, nil`）、包级变量的地址。
 - 匿名参数的函数字面量、可变参数函数字面量 `func(xs ...int)`。
 - Channel 的 `Receive` 目标是接口类型（`var v any; ch.Receive(ctx, &v)`）：Channel 传递的值不带 Go 类型，目标写成发送方的具体类型。
-- Activity、Signal、子 Workflow Future 的 `Get` 目标是基础类型（含具名基础类型）、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`var tags []string`、`map[string]int`、`*int`）：这些结果按对象解码，目标写成结构体或 `map[string]any`，单个值包进结构体字段。
+- Activity、Signal、子 Workflow Future 的 `Get` 目标是基础类型（含具名基础类型）、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`var tags []string`、`map[string]int`、`*int`）：这些结果按对象解码，目标写成结构体或 `map[string]any`，单个值包进结构体字段。自带 JSON 编码的类型与具名接口可以直接作目标。
 - 改变数值表示的类型转换：`float64(n)`（`n` 为整数）、`int(f)`（`f` 为浮点）、`string(n)`（`n` 为整数或 rune）、`[]byte(s)`、`int32(v)`。
 - string 的下标 `s[i]` 与切片 `s[a:b]`、完整切片表达式 `xs[a:b:c]`。
 - 移位与位运算 `<<`、`>>`、`&`、`|`、`^`、`&^`（常量运算除外）。
@@ -289,16 +289,77 @@ type Node struct {
 | --- | --- |
 | channel | `ChildInput.Items[].Meta (chan int): channels cannot cross workflow boundaries` |
 | 函数 | `functions cannot cross workflow boundaries` |
-| 有方法的接口 | `interfaces with methods cannot cross workflow boundaries` |
+| 匿名的有方法的接口 | `interfaces with methods cannot cross workflow boundaries` |
 | 匿名 struct 类型 | `anonymous struct types are not supported; declare a named type` |
 | 嵌入字段（`type In struct { Common; Amount int }`） | `embedded field Common is outside json/plain-v1`，改写成具名字段 |
 | 未导出字段 | `unexported field x is outside json/plain-v1` |
 | 泛型类型实例化（`Pair[int]`） | `generic type instantiations are not supported; declare a non-generic type` |
 | 非字符串底层的 map 键 | `json/plain-v1 map keys must be string` |
-| 实现 `MarshalJSON` / `UnmarshalJSON` 的类型 | `custom JSON codec on ... requires a dedicated payload encoding` |
-| 实现 `MarshalText` / `UnmarshalText` 的类型（字符串枚举、`netip.Addr`） | `custom text codec on ... requires a dedicated payload encoding`，字段声明成 `string`，在 Activity 里转换 |
 | `json.Number` | `json.Number is a JSON number held as a string`，声明成 `int64`、`float64` 或 `string` |
 | `complex64`、`uintptr` 等 | `type ... is outside json/plain-v1` |
+
+## 不透明值与内置数值类型
+
+实现了 `MarshalJSON`、`UnmarshalJSON`、`MarshalText` 或 `UnmarshalText` 的具名类型（`*big.Int`、decimal、自定义 ID 与枚举、`json.RawMessage` 式的类型）以及具名的有方法的接口（方法参数不带 `Context`）在 Workflow 里是**不透明值**：它以 JSON 原文经过 Workflow，全部数字原样保留，由 Activity 与 Client 一侧按 Go 类型解码。`time.Time`、`error`、SDK 的接口与 `any` 按各自的规则处理。嵌入字段提升来的编码方法同样算数：`type Date struct{ time.Time }` 是不透明类型。
+
+```go
+type Order struct {
+    Amount *big.Int        `json:"amount"`
+    Price  decimal.Decimal `json:"price"`
+    Method PaymentMethod   `json:"method"` // 有方法的接口
+}
+```
+
+可以做的事：赋值；放进结构体字段、slice、map 值与 `any`；作为实参传给函数；传给 Activity、子 Workflow、Continue-As-New、Signal、Update、Query；经 `SideEffect`、`MutableSideEffect`、Channel 与应用错误 details 传递；与 `nil` 比较。
+
+生成期按 `file:line` 拒绝，改在 Activity 里做：
+
+- 读字段、调用方法（下表的内置数值类型除外）、类型断言回它自己；
+- 复合字面量、常量、类型转换、两个值之间的比较；
+- 作 map 键；
+- 在 Workflow 里建出 `error` 类型的值（见下文）。
+
+### 整个作为输入与结果
+
+Workflow 与 Activity 的输入、结果在线上是 JSON 对象。自带 `MarshalJSON` / `UnmarshalJSON` 的类型与具名接口可以整个作为 `@Activity` 与 `RegisterActivity` 的结果、Workflow 的输入与结果、子 Workflow 的结果与 Continue-As-New 的输入；接口由接收方用 `JSONUnmarshalers` 解码。写出的值要是 JSON 对象，`null` 与 nil 指针结果相同。写出其他值时：
+
+| 位置 | 表现 |
+| --- | --- |
+| Activity 结果 | Activity 以不可重试的 `ActivityOutputNotObject` 失败 |
+| Workflow 结果 | Run 失败，错误写明类型 |
+| 子 Workflow、Continue-As-New、Activity 的输入 | Workflow Task 失败，错误写明目标 |
+| Client 启动输入 | Client 返回错误，不发送 |
+
+`*big.Int`、`decimal.Decimal`、`time.Time` 与只有 `MarshalText` 的类型写不出 JSON 对象，作结果时生成期报错（`RegisterActivity` 在登记时报错），包进结构体字段使用。
+
+### error 类型的值
+
+`error` 在 Workflow 里不是数据。结构体 `error` 类型的字面量、变量（`var e MyErr`、`var p *MyErr`）与非空 `make` 生成期按 `file:line` 报错：在 Activity 里返回它，Workflow 里用 `workflow.NewApplicationError`。这个类型同时出现在某个结构体字段里时，它登记在类型表里，这些写法照常可用。自带编码的 `error` 类型的字面量一律报错。
+
+没有赋值的值按下面的规则编码：
+
+| 位置 | 结果 |
+| --- | --- |
+| `decimal.Decimal`、`big.Int` | 声明的零值 `"0"`、`0` |
+| nil 指针 | `null` |
+| slice 或 map 里的 nil 接口 | `null` |
+| 其他类型的结构体字段 | 省略该字段 |
+| 其他类型的 slice、map 元素 | 运行时报错，错误写明位置（`never set`） |
+
+### decimal 与 big.Int 的运算
+
+`github.com/shopspring/decimal.Decimal` 与 `math/big.Int` 有一组可以在 Workflow 里直接调用的运算：
+
+| 类型 | 方法 | 函数与变量 |
+| --- | --- | --- |
+| `decimal.Decimal` | `Add` `Sub` `Mul` `Neg` `Cmp` `Compare` `Equal` `GreaterThan` `GreaterThanOrEqual` `LessThan` `LessThanOrEqual` `Sign` `IsZero` `IsPositive` `IsNegative` `String` | `NewFromInt` `NewFromString` `RequireFromString` `Zero` |
+| `big.Int` | `Add` `Sub` `Mul` `Neg` `Cmp` `Sign` `String` | `NewInt` |
+
+`big.Int` 的 `Add`、`Sub`、`Mul`、`Neg` 会改接收者，接收者写成 `new(big.Int)`：`sum = new(big.Int).Add(sum, x)`。清单之外的方法与函数（`Div`、`NewFromFloat`）生成期报错，放进 Activity。
+
+单个数值最多 10,000 位有效数字，指数在 ±10,000 以内。超出上限、nil 操作数与无法解析的文本让 Workflow Task 以 `workflow_panic` 失败：Run 保持 `running`，修正代码后继续。
+
+用到不透明值的 Workflow 生成 `wlang/program/v3` Program，要求 Worker 声明能力 `wlang-program-schema:wlang/program/v3`；其余 Workflow 仍是 v2。发布顺序见[升级](/operations/upgrades)。
 
 ## 并发用 SDK 原语
 
@@ -338,7 +399,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 - `var xs []T`、`var m map[K]V` 是 nil，作为输出编码为 JSON `null`；`[]T{}` 编码为 `[]`。`xs = nil`、`return nil`、实参或字段写 `nil` 同样得到 nil，之后可以 `append`、`range`。写 nil map 让 Workflow Task 失败（Go 里是 panic）。
 - 值是 slice 或 map 的 map（`map[string][]T`、`map[string][]any`、`map[string]map[string]int`）可以用，key 是字符串。
 - `map[string]any` 可以作为输入输出和 `Get` 的目标，按字段分支直接写 `d["approved"] == true`、`switch d["action"] { ... }`，结果与 Go 相同（见「比较」）。
-- Side Effect 和 Marker 的值经过 JSON 持久化，超过 2^53 的整数用字符串表示。
+- Side Effect 和 Marker 的值经过 JSON 持久化，超过 2^53 的整数用 `*big.Int` 等不透明类型或字符串表示。
 
 ## 比较
 
@@ -357,7 +418,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 - `[]byte`、`[]uint8` 与元素底层是 `uint8` 的具名 slice 和 `encoding/json` 一致：编码成 base64 字符串（nil 为 `null`，空 slice 为 `""`），解码接受 base64 字符串与数字数组。
 - 载荷解进结构体时，`any` 字段、`map[string]any` 字段、`[]any` 字段里的 JSON 数字与 Go 的 `encoding/json` 一样是 `float64`：`{"V": 1}` 里 `in.V == 1` 是 `false`，`in.V == 1.0` 是 `true`，`in.V.(float64)` 成立，再编码成 JSON 仍是 `1`。
 - 载荷本身是 `map[string]any`（Workflow 输入、Signal、Update 参数、Query 输入，以及 `Get` 进 `map[string]any` 的 Activity 结果与子 Workflow 结果；后三者要求同名载荷的各处 `Get` 都进 `map[string]any`，见下文）时，其中各层的数字与 Go 的 `encoding/json` 一样是 `float64`：`{"amount": 3}` 里 `d["amount"].(float64)` 成立，`d["amount"] == 3` 是 `false`，`d["amount"] == 3.0` 是 `true`，再编码成 JSON 仍是 `3`。
-- 存储与 HTTP 两侧保留整数的精确值；交给 Workflow 代码时按 `float64` 表示，超过 2^53 的整数（如 `9007199254740993`）在 `map[string]any` 与 `any` 里丢失精度，Go 解码进 `map[string]any` 时同样如此。需要精确的大整数时声明结构体字段 `int64`，或用字符串传递。
+- 存储与 HTTP 两侧保留整数的精确值；交给 Workflow 代码时按 `float64` 表示，超过 2^53 的整数（如 `9007199254740993`）在 `map[string]any` 与 `any` 里丢失精度，Go 解码进 `map[string]any` 时同样如此。需要精确的大整数时声明结构体字段 `int64`、`*big.Int`（见「不透明值与内置数值类型」）或用字符串传递。
 - nil slice 与空 slice 可以区分：`var xs []T`、载荷里省略或为 `null` 的字段是 nil；`[]T{}`、`make([]T, 0)`、载荷里的 `[]` 不是 nil。map 同理。只关心有没有元素时写 `len(xs) == 0`。
 - 载荷里为 `null` 的 slice、map 字段（Go 的 `encoding/json` 把 nil slice、nil map 编码成 `null`）与 Go 一样是 nil：`len` 为 0、`range` 不执行、读 map 得到元素零值。Workflow 输入、Update 参数按声明类型解码；Activity 结果与子 Workflow 结果按 Program 里 `Get` 的目标类型解码。Worker 在 `Get` 时不知道 out 的类型（解进结构体的转换在 WLang 内部完成），只能在结果进入解释器时按 Program 里全部 `Get` 的目标类型决定，所以同一个 Signal 名、Activity type 或子 Workflow Type 的载荷在几处 `Get` 进不同的类型（例如一处结构体、一处 `map[string]any`），或有一处目标类型无法静态确定时，载荷原样交给解释器：解进结构体时 `int64` 字段（例如雪花 ID）保持精确，键的匹配规则不变；与 Go 不同的是，`null` 集合字段在 `len`、`range` 之前先判断 `out.Tags != nil`，结构体 `any` 字段与 `map[string]any` 里的整数是 `int64`（`d["n"].(float64)` 不成立）。
 

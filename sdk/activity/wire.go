@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 )
@@ -64,16 +65,23 @@ func wireTypeOfGo(rt reflect.Type, stack []reflect.Type) (protocol.WireType, err
 		if rt.NumMethod() == 0 {
 			return scalarWireType("any"), nil
 		}
-		return protocol.WireType{}, fmt.Errorf("interface type %s: only empty interface is wire-compatible", rt)
+		if opaqueInterface(rt) {
+			return scalarWireType("json"), nil
+		}
+		return protocol.WireType{}, fmt.Errorf("interface type %s: only the empty interface and named interfaces that neither embed error nor take a context are wire-compatible", rt)
 	}
 	if rt.Kind() == reflect.Uint {
 		return protocol.WireType{}, fmt.Errorf("type %s: platform-dependent uint is not supported; use uint8/16/32/64", rt)
 	}
+	if implementsCustomJSON(rt) {
+		// 判定与 Workflow 侧（go2wlang 的不透明类型）一致：具名类型，不是 time.Time 与 error。
+		if rt.Name() == "" || rt == reflect.TypeFor[time.Time]() || implementsError(rt) {
+			return protocol.WireType{}, fmt.Errorf("type %s: custom JSON/text codec is not a supported wire type", rt)
+		}
+		return scalarWireType("json"), nil
+	}
 	if rt.Kind() == reflect.Slice && rt.Elem().Kind() == reflect.Uint8 {
 		return protocol.WireType{}, fmt.Errorf("type %s: []byte encodes as base64 string and is not a supported wire type", rt)
-	}
-	if implementsCustomJSON(rt) {
-		return protocol.WireType{}, fmt.Errorf("type %s: custom JSON/text codec is not a supported wire type", rt)
 	}
 	switch rt.Kind() {
 	case reflect.String:
@@ -101,7 +109,7 @@ func wireTypeOfGo(rt reflect.Type, stack []reflect.Type) (protocol.WireType, err
 		}
 		return protocol.WireType{Kind: protocol.WireKindArray, Elem: &elem, Length: int64(rt.Len())}, nil
 	case reflect.Map:
-		if rt.Key().Kind() != reflect.String {
+		if rt.Key().Kind() != reflect.String || implementsCustomJSON(rt.Key()) {
 			return protocol.WireType{}, fmt.Errorf("map type %s: only string keys are supported", rt)
 		}
 		key, err := wireTypeOfGo(rt.Key(), stack)
@@ -142,6 +150,27 @@ func wireTypeOfGo(rt reflect.Type, stack []reflect.Type) (protocol.WireType, err
 	}
 }
 
+// opaqueInterface 报告带方法的接口能否原样穿过 Workflow：有名字、不含 error，方法不接收 context（SDK 接口是这种形态）。
+func opaqueInterface(rt reflect.Type) bool {
+	if rt.Name() == "" || implementsError(rt) {
+		return false
+	}
+	for i := range rt.NumMethod() {
+		method := rt.Method(i).Type
+		for j := range method.NumIn() {
+			if method.In(j).Name() == "Context" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func implementsError(rt reflect.Type) bool {
+	errorType := reflect.TypeFor[error]()
+	return rt.Implements(errorType) || rt.Kind() != reflect.Interface && reflect.PointerTo(rt).Implements(errorType)
+}
+
 func scalarWireType(name string) protocol.WireType {
 	return protocol.WireType{Kind: protocol.WireKindScalar, Name: name}
 }
@@ -168,11 +197,12 @@ func jsonFieldName(field reflect.StructField) (name string, omitEmpty bool, skip
 	return name, omitEmpty, false, nil
 }
 
+// implementsCustomJSON 报告 rt 或 *rt 有没有 JSON 或文本编码方法。只有解码方法的类型也算：翻译器把它当作
+// 不透明值，Worker 这一侧按结构计算的指纹会与 Workflow 声明的对不上。
 func implementsCustomJSON(rt reflect.Type) bool {
-	jsonMarshaler := reflect.TypeOf((*json.Marshaler)(nil)).Elem()
-	textMarshaler := reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
-	for _, candidate := range []reflect.Type{rt, reflect.PointerTo(rt)} {
-		if candidate.Implements(jsonMarshaler) || candidate.Implements(textMarshaler) {
+	for _, codec := range []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[json.Unmarshaler](),
+		reflect.TypeFor[encoding.TextMarshaler](), reflect.TypeFor[encoding.TextUnmarshaler]()} {
+		if rt.Implements(codec) || reflect.PointerTo(rt).Implements(codec) {
 			return true
 		}
 	}

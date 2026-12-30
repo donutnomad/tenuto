@@ -31,19 +31,20 @@ import (
 //
 // 改写是 Go 到 Go 的等价变换，写在原来的行上，后续诊断的行号不变。一次类型检查算出全部改写；
 // 嵌套的改写（外层改写的操作数里还有改写）在拼外层文本时先应用内层。
-func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) error {
+func lowerTyped(sources workflowSources, workflowFile, dir string, level capability.Level) ([]errorValue, *gotypes.Package, error) {
 	pkg, err := sources.loader.loadPackage(sources.files, workflowFile, dir)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	fset, files, info, pkgPath, typeErrors := pkg.fset, pkg.files, pkg.info, pkg.path, pkg.typeErrors
 	rewriters := map[string]*typedRewriter{}
+	var errorValues []errorValue
 	for _, fn := range sources.funcs {
 		rewriter := rewriters[fn.file]
 		if rewriter == nil {
 			file := fileNamed(fset, files, fn.file)
 			if file == nil {
-				return fmt.Errorf("%s: 类型检查没有包含这个文件", fn.file)
+				return nil, nil, fmt.Errorf("%s: 类型检查没有包含这个文件", fn.file)
 			}
 			rewriter = &typedRewriter{level: level, fset: fset, info: info, file: file, src: sources.files[fn.file], filename: fn.file, pkgPath: pkgPath, imports: importTable(file), singleFile: dir == ""}
 			rewriters[fn.file] = rewriter
@@ -53,13 +54,14 @@ func lowerTyped(sources workflowSources, workflowFile, dir string, level capabil
 			continue
 		}
 		if err := undefinedInWorkflow(decl, typeErrors); err != nil {
-			return err
+			return nil, nil, err
 		}
 		rewriter.names = collectNames(decl)
 		rewriter.decl = decl
 		rewriter.rewrite(decl.Body)
+		errorValues = append(errorValues, findErrorValues(fset, info, decl)...)
 		if rewriter.err != nil {
-			return rewriter.err
+			return nil, nil, rewriter.err
 		}
 	}
 	for name, rewriter := range rewriters {
@@ -69,13 +71,13 @@ func lowerTyped(sources workflowSources, workflowFile, dir string, level capabil
 		if rewriter.needsWorkflowImport && workflowImportAlias(rewriter.file) == "" {
 			edit, err := importEdit(fset, rewriter.file, name, "workflow "+strconv.Quote(workflowSDKPath))
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			rewriter.edits = append(rewriter.edits, edit)
 		}
 		sources.files[name] = applyEdits(rewriter.src, rewriter.edits)
 	}
-	return nil
+	return errorValues, pkg.types, nil
 }
 
 func fileNamed(fset *token.FileSet, files []*ast.File, name string) *ast.File {
@@ -129,6 +131,9 @@ func (r *typedRewriter) rewrite(body *ast.BlockStmt) {
 			}
 			if sel, ok := node.(*ast.SelectorExpr); ok {
 				r.checkProtocolUse(sel)
+			}
+			if expr, ok := node.(ast.Expr); ok {
+				r.checkCodecError(expr)
 			}
 			stack = append(stack, node)
 			return true
@@ -392,7 +397,8 @@ func (r *typedRewriter) checkFutureGetTarget(call *ast.CallExpr) {
 		return
 	}
 	targetType := r.info.TypeOf(target.X)
-	if targetType == nil {
+	// 自带 JSON 编码的类型与有方法的接口原样接收，写出的是不是 object 由发送方在运行时核对。
+	if targetType == nil || opaqueObject(targetType) {
 		return
 	}
 	unsupported := false
@@ -664,6 +670,72 @@ func (r *typedRewriter) typeText(t gotypes.Type) (string, bool) {
 		return alias
 	})
 	return text, !missing
+}
+
+// errorValueHint 是两种 error 值拒绝共用的说明。
+const errorValueHint = "Workflow 里建不出它的值；在 Activity 里返回它，Workflow 里用 workflow.NewApplicationError"
+
+// checkCodecError 拒绝 Workflow 里自带编码的 error 类型：error 在 Workflow 里不是数据，它的值建不出来，
+// 运行时才报类型没有登记。
+func (r *typedRewriter) checkCodecError(expr ast.Expr) {
+	literal, ok := expr.(*ast.CompositeLit)
+	if !ok {
+		return
+	}
+	named, ok := gotypes.Unalias(r.info.TypeOf(literal)).(*gotypes.Named)
+	errorType := gotypes.Universe.Lookup("error").Type().Underlying().(*gotypes.Interface)
+	if ok && hasCodec(named) && gotypes.Implements(gotypes.NewPointer(named), errorType) {
+		r.fail(literal, "error 类型 %s 自带 JSON 或文本编码，"+errorValueHint, named.Obj().Name())
+	}
+}
+
+// errorValue 是 Workflow 里一处要在运行期建出结构体 error 值的写法。error 在 Workflow 里不是数据，这个类型只有
+// 因为别处（结构体字段）登记进了类型表才建得出来，翻译之后才能判断。
+type errorValue struct {
+	typeID, name string
+	pos          token.Position
+}
+
+// findErrorValues 找出 decl 里的结构体 error 复合字面量、不带初值的变量与非空 make。
+func findErrorValues(fset *token.FileSet, info *gotypes.Info, decl *ast.FuncDecl) []errorValue {
+	var found []errorValue
+	errorType := gotypes.Universe.Lookup("error").Type().Underlying().(*gotypes.Interface)
+	add := func(node ast.Node, typ gotypes.Type) {
+		prefix := ""
+		if pointer, ok := gotypes.Unalias(typ).(*gotypes.Pointer); ok {
+			prefix, typ = "*", pointer.Elem()
+		}
+		named, ok := gotypes.Unalias(typ).(*gotypes.Named)
+		if !ok || !isStruct(named) || !gotypes.Implements(gotypes.NewPointer(named), errorType) || hasCodec(named) || named.Obj().Pkg() == nil {
+			return
+		}
+		found = append(found, errorValue{typeID: prefix + named.Obj().Pkg().Path() + "." + named.Obj().Name(), name: named.Obj().Name(), pos: fset.Position(node.Pos())})
+	}
+	ast.Inspect(decl.Body, func(node ast.Node) bool {
+		switch x := node.(type) {
+		case *ast.CompositeLit:
+			add(x, info.TypeOf(x))
+		case *ast.ValueSpec:
+			if len(x.Values) > 0 || x.Type == nil {
+				break
+			}
+			typ := info.TypeOf(x.Type)
+			if m, ok := typ.Underlying().(*gotypes.Map); ok {
+				typ = m.Elem()
+			}
+			add(x, typ)
+		case *ast.CallExpr:
+			if ident, ok := x.Fun.(*ast.Ident); !ok || ident.Name != "make" || len(x.Args) < 2 {
+				break
+			}
+			slice, ok := info.TypeOf(x).Underlying().(*gotypes.Slice)
+			if length := info.Types[x.Args[1]].Value; ok && (length == nil || length.String() != "0") {
+				add(x, slice.Elem())
+			}
+		}
+		return true
+	})
+	return found
 }
 
 func (r *typedRewriter) fail(node ast.Node, format string, args ...any) {

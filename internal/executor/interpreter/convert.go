@@ -49,7 +49,7 @@ func RecordToMap(level capability.Level, reg *wlregistry.Registry, v any) (map[s
 	if level != capability.V1 {
 		v = types.UnboxCarrier(v)
 	}
-	if reg == nil || !containsRecord(v) {
+	if reg == nil || !needsRegistry(v) {
 		return anyToMap(v), nil
 	}
 	raw, err := reg.EncodeJSONValueAt(level, types.NewValue(types.TAny, v))
@@ -67,23 +67,51 @@ func RecordToMap(level capability.Level, reg *wlregistry.Registry, v any) (map[s
 	if object, ok := out.(map[string]any); ok {
 		return object, nil
 	}
+	// 整个值是自带编码的类型时，null 与 nil 指针结果相同；其他非 object 的写法不能换一个形状发出去。
+	if _, opaque := v.(json.RawMessage); opaque {
+		if out == nil {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("the value on the wire must be a JSON object, got %.100s", raw)
+	}
 	return map[string]any{"value": out}, nil
 }
 
 // containsRecord 判断值里是否有 record。
 func containsRecord(v any) bool {
-	switch current := v.(type) {
-	case *types.Record:
+	return containsValue(v, func(value any) bool {
+		_, ok := value.(*types.Record)
+		return ok
+	})
+}
+
+// needsRegistry 判断值要不要按类型表编码：有 record，或有 json 原文。后者经 json.Marshal 会把没赋值的元素
+// 静默写成 null，整个值是 json 时经 anyToMap 还会把超长数字变成 float64。
+func needsRegistry(v any) bool {
+	return containsValue(v, func(value any) bool {
+		switch value.(type) {
+		case *types.Record, json.RawMessage:
+			return true
+		}
+		return false
+	})
+}
+
+// containsValue 判断 v 或它的 slice 元素、map 值里有没有 match 选中的值。
+func containsValue(v any, match func(any) bool) bool {
+	if match(v) {
 		return true
+	}
+	switch current := v.(type) {
 	case []any:
 		for _, item := range current {
-			if containsRecord(item) {
+			if containsValue(item, match) {
 				return true
 			}
 		}
 	case map[string]any:
 		for _, item := range current {
-			if containsRecord(item) {
+			if containsValue(item, match) {
 				return true
 			}
 		}

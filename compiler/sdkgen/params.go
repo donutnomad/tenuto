@@ -61,11 +61,7 @@ func resolveInput(contract *Contract, types *typeLookup) error {
 	}
 	if len(contract.Args) == 1 {
 		param := contract.Args[0]
-		shape := shapeObject
-		// 本包直接声明的结构体不用再读源码。
-		if ident, ok := param.Expr.(*ast.Ident); !ok || !contract.Structs[ident.Name] {
-			shape = types.shape(typeRef{contract.PkgDir, contract.Imports, param.Expr}, false, 0)
-		}
+		shape := types.shape(typeRef{contract.PkgDir, contract.Imports, param.Expr}, false, 0)
 		switch shape {
 		case shapePointer:
 			return pointerParamError(subject, param)
@@ -126,7 +122,7 @@ const (
 type typeLookup struct {
 	module   moduleInfo
 	packages map[string]map[string]typeDecl // 目录 → 类型名 → 声明
-	codecs   map[string]map[string]bool     // 目录 → 自带 JSON 或文本编码的类型名
+	codecs   map[string]map[string][]string // 目录 → 类型名 → 它声明的 JSON 与文本编码方法
 	external map[string]string              // 模块外的 import path → 目录
 }
 
@@ -188,6 +184,10 @@ func (l *typeLookup) shape(ref typeRef, named bool, depth int) paramShape {
 		if decl.spec.TypeParams != nil {
 			return shapeUnknown
 		}
+		// 自带编码的类型写出来的不一定是 JSON object，单个参数也包进 Args。
+		if l.codecSet(ref) != 0 && !l.isTimeTime(l.unalias(ref, 0)) {
+			return shapeValue
+		}
 		return l.shape(decl.definition(dir), named || !decl.spec.Assign.IsValid(), depth+1)
 	}
 	switch x := ref.expr.(type) {
@@ -229,8 +229,15 @@ func (l *typeLookup) unsupported(ref typeRef, defined bool, depth int) string {
 		return ""
 	}
 	if decl, dir, ok := l.declaration(ref); ok {
-		if !defined && l.codecs[dir][decl.spec.Name.Name] {
-			return "它自带 JSON 或文本编码；改成 string、int64 等类型，在 Activity 里转换"
+		// 自带编码的类型与有方法的接口在 Workflow 里是原样传递的 json 值。error 与接收 context 的接口由翻译器拒绝。
+		if l.codecSet(ref) != 0 {
+			if l.isTimeTime(l.unalias(ref, 0)) {
+				return "它自带 JSON 或文本编码；改成 string、int64 等类型，在 Activity 里转换"
+			}
+			return ""
+		}
+		if iface, isInterface := decl.spec.Type.(*ast.InterfaceType); isInterface && len(iface.Methods.List) > 0 {
+			return ""
 		}
 		return l.unsupported(decl.definition(dir), defined || !decl.spec.Assign.IsValid(), depth+1)
 	}
@@ -252,7 +259,7 @@ func (l *typeLookup) unsupported(ref typeRef, defined bool, depth int) string {
 		return l.unsupported(part(x.Value), false, depth)
 	case *ast.InterfaceType:
 		if len(x.Methods.List) > 0 {
-			return "有方法的接口不能从 JSON 还原；改成具体类型"
+			return "匿名的有方法的接口不能从 JSON 还原；给接口起名字，或改成具体类型"
 		}
 	case *ast.FuncType, *ast.ChanType:
 		return "函数与 channel 不能放进 JSON 载荷"
@@ -267,6 +274,16 @@ func (l *typeLookup) unsupported(ref typeRef, defined bool, depth int) string {
 		}
 	}
 	return ""
+}
+
+// isTimeTime 报告 ref 写的是不是标准库的 time.Time。
+func (l *typeLookup) isTimeTime(ref typeRef) bool {
+	selector, ok := ref.expr.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Time" {
+		return false
+	}
+	root, ok := selector.X.(*ast.Ident)
+	return ok && ref.imports[root.Name] == "time"
 }
 
 // basicName 沿具名类型找到 ref 的预声明类型名；底层不是预声明类型时返回空串。
@@ -285,7 +302,7 @@ func (l *typeLookup) types(dir string) map[string]typeDecl {
 		return decls
 	}
 	decls := map[string]typeDecl{}
-	codecs := map[string]bool{}
+	codecs := map[string][]string{}
 	l.packages[dir], l.codecs[dir] = decls, codecs
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -303,11 +320,8 @@ func (l *typeLookup) types(dir string) map[string]typeDecl {
 		}
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil {
-				switch fn.Name.Name {
-				case "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText":
-					if receiver, ok := derefExpr(fn.Recv.List[0].Type).(*ast.Ident); ok {
-						codecs[receiver.Name] = true
-					}
+				if receiver, ok := derefExpr(fn.Recv.List[0].Type).(*ast.Ident); ok && codecOf(fn.Name.Name) != 0 {
+					codecs[receiver.Name] = append(codecs[receiver.Name], fn.Name.Name)
 				}
 			}
 			if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.TYPE {

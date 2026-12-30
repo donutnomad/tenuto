@@ -936,6 +936,9 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 			Filename: "zz_activity_contract_probe_gen.go",
 			Dir:      contract.PkgDir,
 			Lang:     lang,
+			// 与 Workflow 的翻译一致，否则契约的 wire 结构与 Program 里的描述符对不上。
+			OpaqueTypes: true,
+			BoundTypes:  boundTypes(),
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: 解析 activity 契约类型失败: %w", contract.Pos, err)

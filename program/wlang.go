@@ -10,11 +10,15 @@ import (
 )
 
 const (
-	WLangProgramSchemaV2              = "wlang/program/v2"
+	WLangProgramSchemaV2 = "wlang/program/v2"
+	// WLangProgramSchemaV3 用于类型描述符里有 json（保留原文的不透明值）的 Program。旧版本读不了它的类型表，
+	// 所以换 schema 让旧 Server 与旧 Worker 明确拒绝；其余 Program 仍是 v2。
+	WLangProgramSchemaV3              = "wlang/program/v3"
 	WLangLanguageV1                   = "wflang/v1"
 	WLangLanguageV2                   = "wflang/v2"
 	WLangHandlerABISchemaV1           = "workflow/update-handler-abi/v1"
 	WLangProgramV2Capability          = "wlang-program-schema:wlang/program/v2"
+	WLangProgramV3Capability          = "wlang-program-schema:wlang/program/v3"
 	WLangTypeDescriptorV1Capability   = "wlang-type-descriptor-v1"
 	WLangUpdateHandlerABIV1Capability = "wlang-update-handler-abi-v1"
 	// WLangSemanticsV2Capability 声明 Worker 的解释器实现 wflang/v2 的值语义。只有 v2 Program 要求它；
@@ -68,10 +72,11 @@ func NewWLangProgram(stmts []any) WLangProgram {
 }
 
 func (p WLangProgram) RequiredCapabilities() []string {
-	if p.Schema != WLangProgramSchemaV2 {
-		return []string{"wlang-program-schema:" + p.Schema}
+	schema := "wlang-program-schema:" + p.Schema
+	if p.Schema != WLangProgramSchemaV2 && p.Schema != WLangProgramSchemaV3 {
+		return []string{schema}
 	}
-	required := []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
+	required := []string{schema, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability}
 	if p.Lang == WLangLanguageV2 {
 		required = append(required, WLangSemanticsV2Capability)
 	}
@@ -80,7 +85,7 @@ func (p WLangProgram) RequiredCapabilities() []string {
 
 // CurrentWLangCapabilities 是当前构建的 Worker 支持的 wlang 能力：含 wflang/v2 的语义级别。
 func CurrentWLangCapabilities() []string {
-	return []string{WLangProgramV2Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability, WLangSemanticsV2Capability}
+	return []string{WLangProgramV2Capability, WLangProgramV3Capability, WLangTypeDescriptorV1Capability, WLangUpdateHandlerABIV1Capability, WLangSemanticsV2Capability}
 }
 
 type UnsupportedWLangCapabilityError struct {
@@ -114,7 +119,7 @@ func (p WLangProgram) ValidateArtifact() error {
 	if len(p.Program) == 0 {
 		return protocol.InvalidRequestf("wlang program is empty")
 	}
-	if p.Schema != WLangProgramSchemaV2 {
+	if p.Schema != WLangProgramSchemaV2 && p.Schema != WLangProgramSchemaV3 {
 		return protocol.InvalidRequestf("unsupported wlang program schema %q", p.Schema)
 	}
 	if p.Lang != WLangLanguageV1 && p.Lang != WLangLanguageV2 {
@@ -130,8 +135,12 @@ func (p WLangProgram) ValidateArtifact() error {
 		}
 		descriptors[id] = descriptor
 	}
-	if err := wlangregistry.New().BindDescriptorsAt(capability.LevelOf(p.Lang), descriptors); err != nil {
+	registry := wlangregistry.New()
+	if err := registry.BindDescriptorsAt(capability.LevelOf(p.Lang), descriptors); err != nil {
 		return protocol.InvalidRequestf("validate wlang type descriptors: %w", err)
+	}
+	if registry.UsesJSON() && p.Schema != WLangProgramSchemaV3 {
+		return protocol.InvalidRequestf("wlang type descriptors use json, which requires program schema %s", WLangProgramSchemaV3)
 	}
 	return p.validateEntry()
 }

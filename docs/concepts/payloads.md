@@ -37,7 +37,7 @@ type CreateOrderResult struct {
 - 结构体字段使用稳定 JSON 名称。
 - 新字段使用零值兼容的可选语义。
 - 枚举值采用稳定字符串。
-- Side Effect Marker 中的精度敏感值编码为字符串。
+- Side Effect Marker 中的精度敏感值用 `*big.Int`、decimal 等自带 JSON 编码的类型或字符串。
 - map 使用字符串键，业务协议优先使用命名结构体。
 
 ## 编码规则
@@ -69,13 +69,13 @@ if err := handle.Get(ctx, &result); err != nil {
 | Activity 输入结构体里的 `any`、Activity 代码里 `Payload.Decode` 的 `any` | `float64` |
 | `activity.Register` 的 map 输入、`GetLastHeartbeatDetails`、History 事件与 Schedule 描述里的 map | 同 Client 的 `any` |
 
-Workflow 代码里的值按 Workflow 声明的类型解码，`any` 与 `map[string]any` 里的数字是 `float64`。要让超长数字原样经过 Workflow，用字符串传递。
+Workflow 代码里的值按 Workflow 声明的类型解码，`any` 与 `map[string]any` 里的数字是 `float64`。要让超长数字原样经过 Workflow，把字段声明成 `*big.Int`、decimal 等自带 JSON 编码的类型，见[不透明值与内置数值类型](/develop/go-subset#不透明值与内置数值类型)。
 
 ## 接口类型
 
 解码进非空接口需要在 `client.Options.JSONUnmarshalers`（`*json.Unmarshalers`，`encoding/json/v2`）登记解码函数。Client 读结果与错误 details 时使用它，从这个 Client 创建的 Worker 解码 Activity 输入时使用同一组函数。没有登记时，非 `null` 的值解码报错，错误写明接口类型；`null` 得到 nil。登记的函数也会收到 `null`。
 
-强类型 Activity（`RegisterActivity`）的契约只接受空接口字段，带方法的接口字段用于 Workflow 结果、Update 结果与错误 details。
+具名接口字段可以出现在强类型 Activity（`RegisterActivity`）的入参与结果、Signal、Update、Query 与子 Workflow 载荷里。Workflow 原样传递它的 JSON，读它的内容放在 Activity 里。
 
 每个实现在 `MarshalJSON` 里写出类型字段，解码函数按它选择实现：
 

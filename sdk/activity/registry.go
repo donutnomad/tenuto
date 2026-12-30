@@ -2,14 +2,18 @@ package activity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"reflect"
 	"sort"
+	"time"
 
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/internal/runtimectx"
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/sdk/apperror"
 )
 
 // Contract 是一个 Activity 实现的 wire 契约：类型名、输入与输出的结构指纹。
@@ -163,17 +167,57 @@ func RegisterActivityOnQueue[I, O any](reg *Registry, queue, activityType string
 		if err != nil {
 			return nil, err
 		}
-		return structToMap(out)
+		return outputObject(activityType, &out)
 	})
 }
 
-// requireObject 要求 T 编码成 JSON object：struct 或 map[string]any。
+// outputObject 编码 Activity 结果。自带编码的类型写出的不是 JSON object 时，重试得到同样的结果，所以不重试。
+func outputObject[O any](activityType string, out *O) (map[string]any, error) {
+	value := any(*out)
+	// 指针接收者的 MarshalJSON 只有经指针才调得到。
+	if _, byValue := value.(json.Marshaler); !byValue {
+		if _, byPointer := any(out).(json.Marshaler); byPointer {
+			value = out
+		}
+	}
+	data, err := jsonvalue.MarshalUser(value)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > 0 && data[0] != '{' && string(data) != "null" {
+		return nil, apperror.NewNonRetryable(fmt.Sprintf("activity %q: output type %s encodes as %.100s; the value on the wire must be a JSON object",
+			activityType, reflect.TypeFor[O](), data), "ActivityOutputNotObject", nil)
+	}
+	return jsonvalue.DecodeMap(data)
+}
+
+// requireObject 要求 T 能编码成 JSON object：struct、map[string]any、自带 JSON 编码的类型（及其指针）或有方法的接口。
+// 后两种写出什么到运行时才知道；time.Time、big.Int、decimal.Decimal 与只有文本编码的类型永远写不出 object。
 func requireObject[T any](activityType, side string) error {
-	rt := reflect.TypeOf((*T)(nil)).Elem()
-	if rt.Kind() == reflect.Struct || rt == reflect.TypeOf(map[string]any(nil)) {
+	rt := reflect.TypeFor[T]()
+	if rt == reflect.TypeFor[map[string]any]() {
+		return nil
+	}
+	base := rt
+	if base.Kind() == reflect.Pointer && hasJSONCodec(base.Elem()) {
+		base = base.Elem()
+	}
+	never := base == reflect.TypeFor[time.Time]() || base == reflect.TypeFor[big.Int]() ||
+		base.PkgPath() == "github.com/shopspring/decimal" && base.Name() == "Decimal" ||
+		implementsCustomJSON(base) && !hasJSONCodec(base)
+	if !never && (hasJSONCodec(base) || base.Kind() == reflect.Struct || base.Kind() == reflect.Interface && opaqueInterface(base)) {
 		return nil
 	}
 	return fmt.Errorf("activity %q: %s type %s is not a JSON object; use a struct or map[string]any (wrap a single value in a struct field)", activityType, side, rt)
+}
+
+func hasJSONCodec(rt reflect.Type) bool {
+	for _, candidate := range []reflect.Type{rt, reflect.PointerTo(rt)} {
+		if candidate.Implements(reflect.TypeFor[json.Marshaler]()) || candidate.Implements(reflect.TypeFor[json.Unmarshaler]()) {
+			return true
+		}
+	}
+	return false
 }
 
 // ErrPending 由异步完成的 Activity 返回：本次执行不上报结果，

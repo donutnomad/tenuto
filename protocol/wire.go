@@ -100,7 +100,7 @@ func (i WireIncompatibility) String() string {
 //   - 标量：名字相同；或无损放宽（有符号整数变宽、无符号整数变宽或转成更宽的有符号整数、32 位以内整数转 float64、
 //     16 位以内整数转 float32、float32 转 float64）。其余改动不兼容，包括 int64 与 float64 互转。
 //   - new 是 any 时接受一切；old 是 any 时旧载荷的结构未知，不判为不兼容。old 是值类型为 any 的 map、new 是 record
-//     时同理。
+//     时同理。json（自带编码的类型与有方法的接口）写出和读入什么由类型自己的编码决定，任一侧是它时也不判定。
 //   - 指针：T 改成 *T 兼容；*T 改成 T 不兼容（null 与零值无法区分）。
 //   - 切片、数组、map 递归比较元素（map 还比较键）；数组改成切片兼容，切片改成数组或数组长度改变不兼容。
 //   - 递归回指只与同一深度的递归回指兼容。
@@ -114,7 +114,7 @@ func compareWire(old, new WireType, path string, issues *[]WireIncompatibility) 
 	report := func(reason string) {
 		*issues = append(*issues, WireIncompatibility{Path: path, Reason: reason})
 	}
-	if isWireAny(new) || isWireAny(old) {
+	if isWireUntyped(new) || isWireUntyped(old) {
 		return
 	}
 	if new.Kind == WireKindPointer && new.Elem != nil {
@@ -156,8 +156,8 @@ func compareWire(old, new WireType, path string, issues *[]WireIncompatibility) 
 		for _, field := range sortedWireFields(old.Fields) {
 			compareWire(field.Type, *new.Elem, joinWirePath(path, field.JSON), issues)
 		}
-	case old.Kind == WireKindMap && new.Kind == WireKindRecord && old.Elem != nil && isWireAny(*old.Elem):
-		// 值为 any 的 map：旧载荷有哪些键未知，不判定。
+	case old.Kind == WireKindMap && new.Kind == WireKindRecord && old.Elem != nil && isWireUntyped(*old.Elem):
+		// 值为 any 或 json 的 map：旧载荷有哪些键未知，不判定。
 	case old.Kind == WireKindMap && new.Kind == WireKindMap && old.Key != nil && new.Key != nil && old.Elem != nil && new.Elem != nil:
 		compareWire(*old.Key, *new.Key, path+"[key]", issues)
 		compareWire(*old.Elem, *new.Elem, path+"[*]", issues)
@@ -178,8 +178,8 @@ func compareWire(old, new WireType, path string, issues *[]WireIncompatibility) 
 	}
 }
 
-func isWireAny(schema WireType) bool {
-	return schema.Kind == WireKindScalar && schema.Name == "any"
+func isWireUntyped(schema WireType) bool {
+	return schema.Kind == WireKindScalar && (schema.Name == "any" || schema.Name == "json")
 }
 
 func isWireString(schema WireType) bool {

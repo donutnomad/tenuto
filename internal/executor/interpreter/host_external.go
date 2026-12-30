@@ -184,7 +184,7 @@ func encodeHostPayload(level capability.Level, reg *wlregistry.Registry, v any) 
 	if level != capability.V1 {
 		v = types.UnboxCarrier(v)
 	}
-	if reg != nil && containsRecord(v) {
+	if reg != nil && needsRegistry(v) {
 		raw, err := reg.EncodeJSONValueAt(level, types.NewValue(types.TAny, v))
 		if err != nil {
 			return protocol.Payload{}, err

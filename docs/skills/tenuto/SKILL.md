@@ -126,6 +126,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - 翻译后的 WLang 与 Go 源码行为一致（结构体是值、slice 共享底层数组且 `make` 的容量与 Go 相同、nil slice 输出 `null` 且可以 `append`、`for` 条件每轮求值、`any` 与 nil 的比较（装着 nil 指针的 `any` 不等于 nil）、指向 struct 的指针按地址比较、map 缺失 key 得到零值且可以 `m[k] += v`、载荷里 `type Status string`、`type Tags []string` 这类具名字段的比较与 `range` / `append`、入口参数可以赋值、浮点除以 0 得 `±Inf`）；做不到一致的写法在生成期报错（如定长数组 `[N]T`，改用 slice）。生成期不报错的差异（GD-1～GD-8：`any` 里 `int` 与 `int64` 及具名类型与底层类型不区分、类型化 slice / map 经 `any` 容器后断言不回自己的类型、其他指针按内容比较、解引用 `*int` 这类指针报 `[E_TYPE]`、`*int` 放进 `any` 后按指向的值处理）见 `references/go-subset.md`。`==` 比较两个 error 按身份，判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`；被调用的函数可以用指针形参写回调用方变量（`fill(&order)`），结构体指针结果可以 `return &out, nil`、`return &Output{...}, nil`、`return nil, err`，`&xs[i]`、`p := &x` 生成期报错。
 - 生成器 `-lang=v1|v2`（缺省 v1，冻结）：v2 的值语义与 Go 一致，上一条列的 GD-1～GD-8 差异与生成器改写在 v2 下不存在，生成期拒绝只剩产品规则与能力表项（如定长数组）；v2 Program 要求 Worker 声明 `wflang-semantics:v2`；运行中的 Run 只在同一语义级别内升级（`SetRunPolicy` 也不能跨级别），迁到 v2 靠新启动或 continue-as-new。见 `references/go-subset.md`「语义级别」与 `references/versioning.md`。
 - Workflow 接触的数据类型（子 Workflow / Activity / continue-as-new 实参、Signal、Update、Query 载荷，任意嵌套深度，含递归类型与契约包类型）都登记进类型表；channel、函数、嵌入字段等无法编码的类型在生成期按 `file:line` 与类型路径报错，见 `references/go-subset.md` 的「数据类型」。
+- 带自定义 JSON / 文本编码的类型与有方法的接口在 Workflow 里是不透明值：原样传递，读内容放进 Activity；`decimal.Decimal` 与 `big.Int` 有一组可直接调用的运算。见 `references/go-subset.md`「不透明值与内置数值类型」。
 - `workflow.Await` 的条件闭包与 Query Handler 只读 Workflow 内存变量：它们在重放时反复求值，Query 产生的命令被丢弃。
 - 对已有运行中 Run 的 Workflow，新增、删除、重排 Activity / Timer / Child / `SideEffect` / `RandomUUID` / `RandomInt` / 协程 / Selector case 需要 `GetVersion` 保护或 `pinned`：这些改动改变命令序列。重放按 Workflow Task 逐批比对，把命令挪到另一个 Workflow Task（并行改成先后执行或反过来）同样需要保护。
 
@@ -282,7 +283,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 生成器：`子 Workflow X 的类型 dto.Out 来自 <path>，workflow 文件必须 import 该包`（Activity 桥是 `activity X ...`） | 调用子 Workflow 桥或 Activity 桥的文件没有导入输出类型所在的包 | 在父 Workflow 的文件里导入那个包 |
 | 生成器：`常量 X 的类型 ... 来自其他包，单文件生成算不出它的值` | 只给源码的生成里，常量的类型是其他包的具名类型 | 直接写 SDK 常量（`workflow.ParentClosePolicyAbandon`）或写成字面量 |
 | 生成器：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | Activity 调用没有关闭超时，`ctx` 上也没有 | 传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`，或用 `workflow.WithActivityOptions` 设置到 `ctx` 上（Update Handler 内另设） |
-| 生成器：`@Activity type="..." 的输出类型 ... 不是 JSON object` | Activity 的输出不是 struct 或 `map[string]any` | 包进 struct 字段，没有输出时只返回 `error` |
+| 生成器：`@Activity type="..." 的输出类型 ... 不是 JSON object` | Activity 的输出写不出 JSON object（标量、slice、`big.Int`、decimal、只有 text 编码的类型） | 包进 struct 字段，没有输出时只返回 `error` |
 | 生成器：`参数名是 JSON 字段名，给每个参数命名` / `参数 X 是指针类型` / `参数 X 是可变参数` | 多参数 Activity 的参数写法超出支持范围 | 按报错给参数命名、改成值类型或切片 |
 | 生成器：`Workflow W 的输入类型 ... 不是 JSON object` | Workflow 入参是标量、切片或 `any` | 包进 struct 字段，或用 `map[string]any` |
 | 生成器：`@Workflow policy="auto" 未知，支持 auto_upgrade、pinned`、`未知 key`、`缺少 type`、`注解必须写成 // 行注释`、`@Workflow 注解只能有一个` | 注解写法错误 | 按 `references/codegen.md` 的 key 表修正 |

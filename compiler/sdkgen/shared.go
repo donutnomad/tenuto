@@ -986,6 +986,10 @@ func (m *mover) rewriteIdent(target string, pkg *packages.Package, decl *ast.Fun
 			}
 			return
 		}
+		if isBoundVar(obj) {
+			qualify()
+			return
+		}
 		m.fail(ident, func(pos token.Position) error { return foreignVariableError(pos, pkg.Name+"."+ident.Name) })
 	}
 }

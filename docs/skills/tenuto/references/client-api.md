@@ -18,8 +18,8 @@ defer c.Close()
 ## 数字与接口类型
 
 - 用户的值用 `encoding/json/v2` 加 v1 兼容选项编解码，输出与 `encoding/json` 相同；按值存放的 `big.Int` 编码成数字。
-- 具体类型（`*big.Int`、`json.Number`、decimal）读到原文的全部数字，超过 64 位的整数与长小数不丢。`any` / map 里读不到 `json.Number`：Client 与 `activity.Register` 是 `int64` / `uint64` / `float64`，Activity 输入结构体里的 `any` 是 `float64`，超过 64 位的整数是 `float64`。经 Workflow 代码的 `any` 是 `float64`，超长数字用字符串传。
-- 非空接口在 `Options.JSONUnmarshalers` 用 `json.UnmarshalFromFunc` 登记；实现类型在 `MarshalJSON` 里写类型字段，函数按它选择实现，`null` 也会传给它。没登记时非 `null` 的值解码报错。Worker 用创建它的 Client 的登记。强类型 Activity 的契约只接受空接口字段。完整示例见 `docs/concepts/payloads.md`。
+- 具体类型（`*big.Int`、`json.Number`、decimal）读到原文的全部数字，超过 64 位的整数与长小数不丢。`any` / map 里读不到 `json.Number`：Client 与 `activity.Register` 是 `int64` / `uint64` / `float64`，Activity 输入结构体里的 `any` 是 `float64`，超过 64 位的整数是 `float64`。经 Workflow 代码的 `any` 是 `float64`；超长数字声明成 `*big.Int`、decimal 等类型原样经过 Workflow（见 `go-subset.md`「不透明值与内置数值类型」）。
+- 非空接口在 `Options.JSONUnmarshalers` 用 `json.UnmarshalFromFunc` 登记；实现类型在 `MarshalJSON` 里写类型字段，函数按它选择实现，`null` 也会传给它。没登记时非 `null` 的值解码报错。Worker 用创建它的 Client 的登记。具名接口字段可用于强类型 Activity 的契约，Workflow 原样传递它。完整示例见 `docs/concepts/payloads.md`。
 - 超过 64 位的数字只有本版本能读：全部 Server 与 Worker 升级之后再发送，发送后不能回滚。
 
 ## 把 ctx 里的值带进 Activity

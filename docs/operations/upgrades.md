@@ -453,6 +453,9 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 超过 64 位的整数与位数超出 `float64` 的小数原样保存（见[数字精度](/concepts/payloads#数字精度)）。旧版本拒绝超过 64 位的整数，并把这类小数改写成 `float64`。全部 Server 与 Worker 升级完成之后再发送这样的值；发送之后不能回滚到旧版本。
 - 按值存放的 `big.Int` 从编码成 `{}` 改为编码成数字，升级发送方即生效。
 - 新字段 `client.Options.JSONUnmarshalers` 登记接口类型的解码函数，不登记时行为不变。
+- 自带 JSON 或文本编码的类型与有方法的接口可以经过 Workflow（见[不透明值与内置数值类型](/develop/go-subset#不透明值与内置数值类型)）。按顺序升级：全部 Server，然后全部 Worker，最后发布用到这些类型的 Workflow。它们生成 `wlang/program/v3`：旧 Server 拒绝登记，旧 Worker 领不到这样的任务（任务留在队列里等新 Worker，其他 Workflow 照常执行），旧版本的 Trace 回放与 `tenuto-cluster` 检查拒绝这样的 Program。发布之后不能回滚到旧 Server：它读不了超过 64 位的数字与 v3 Program。其余 Workflow 的产物逐字节不变。
+- 只实现了 `UnmarshalJSON` / `UnmarshalText`（没有对应编码方法）的具名类型，wire 指纹从按结构计算改为 `json` 标量。新 Server 对照契约时，任一侧是 `json` 的位置不判定，已登记的 Workflow 与升级后的 Worker 照常配合；全部 Server 升级之后再升级用到这种类型的 Worker，旧 Server 会以 `contract mismatch` 拒绝它领取。
+- Workflow 里结构体 `error` 类型的字面量与变量在生成期报错；这些写法之前生成成功、运行时以 `type ... not registered` 失败。
 
 ## Capability 握手
 

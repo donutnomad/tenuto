@@ -209,9 +209,11 @@ func rejectForeignUse(pkg loadedPackage, sel *ast.SelectorExpr, called bool) err
 		return nil
 	}
 	name := object.Pkg().Name() + "." + object.Name()
-	switch object.(type) {
+	switch object := object.(type) {
 	case *gotypes.Var:
-		return foreignVariableError(pos, name)
+		if !isBoundVar(object) {
+			return foreignVariableError(pos, name)
+		}
 	case *gotypes.Func:
 		if !called {
 			return foreignFuncValueError(pos, name)

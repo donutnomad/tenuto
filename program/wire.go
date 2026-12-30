@@ -96,7 +96,7 @@ func builtinWireScalar(typeID string) (protocol.WireType, bool) {
 	case "int":
 		// wflang/v2 保留 int 类型；Go 侧的契约（activity.ContractOf）把 int 记成 int64。
 		return protocol.WireType{Kind: "scalar", Name: "int64"}, true
-	case "string", "boolean", "any", "error", "bigInt", "bigDecimal",
+	case "string", "boolean", "any", "json", "error", "bigInt", "bigDecimal",
 		"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
 		"float32", "float64":
 		return protocol.WireType{Kind: "scalar", Name: typeID}, true

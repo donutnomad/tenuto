@@ -44,6 +44,23 @@ func TestCompareWireTypes(t *testing.T) {
 			new:  wireRecord(wireField("amount", wireScalar("int64")), wireField("order_id", wireScalar("string"))),
 		},
 		{
+			// 只实现 UnmarshalJSON 的 Worker 类型以前按结构上报，现在是 json：已部署的 Workflow 声明的是普通结构体。
+			name: "Happy Path: a type with its own codec replaces a plain one on the reading side",
+			old:  wireRecord(wireField("order", order), wireField("amount", wireScalar("string"))),
+			new:  wireRecord(wireField("order", wireScalar("json")), wireField("amount", wirePtr(wireScalar("json")))),
+		},
+		{
+			name: "Happy Path: a type with its own codec on the writing side",
+			old:  wireRecord(wireField("order", wireScalar("json")), wireField("items", wireSlice(wireScalar("json")))),
+			new:  wireRecord(wireField("order", order), wireField("items", wireSlice(wireScalar("string")))),
+		},
+		{
+			name: "Error Case: a removed field with its own codec",
+			old:  wireRecord(wireField("order", wireScalar("json"))),
+			new:  wireRecord(wireField("order_id", wireScalar("json"))),
+			want: []WireIncompatibility{{Path: "order", Reason: "field is missing in the new type (removed or renamed)"}},
+		},
+		{
 			name: "Error Case: a removed field",
 			old:  order,
 			new:  wireRecord(wireField("amount", wireScalar("int64"))),

@@ -70,7 +70,15 @@ func (e *WorkflowExecutor) stopAtUncommittedCall() {
 func (api *runtimeWorkflowAPI) markerValue(v any) any {
 	record, ok := v.(*types.Record)
 	if !ok {
-		return v
+		if !needsRegistry(v) {
+			return v
+		}
+		raw, err := api.registry.EncodeJSONValueAt(api.level, types.NewValue(types.TAny, v))
+		if err != nil {
+			api.executor.evalErr = err
+			runtime.Goexit()
+		}
+		return json.RawMessage(raw)
 	}
 	encoded, err := RecordToMap(api.level, api.registry, record)
 	if err != nil {

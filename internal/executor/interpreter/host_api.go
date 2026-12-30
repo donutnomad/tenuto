@@ -23,6 +23,7 @@ import (
 	"github.com/donutnomad/wlang/types"
 	"github.com/donutnomad/wlang/wflang"
 
+	"github.com/donutnomad/tenuto/internal/boundtypes"
 	"github.com/donutnomad/tenuto/internal/executor"
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/sdk/workflow"
@@ -132,6 +133,12 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 	if err := reg.BindDescriptorsAt(level, program.Types); err != nil {
 		return err
 	}
+	// 只有 v3 Program 能调用内置数值类型，其余 Program 不为绑定付出代价。
+	if wf.Program.Schema == programpkg.WLangProgramSchemaV3 {
+		if err := boundtypes.Bind(reg); err != nil {
+			return err
+		}
+	}
 	api := &runtimeWorkflowAPI{executor: e, registry: reg, level: level}
 	if err := reg.BindGoPackageAuto("workflow", api); err != nil {
 		return err
@@ -231,7 +238,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		}
 		out, err := RecordToMap(level, reg, vals[0].Go())
 		if err != nil {
-			return err
+			return fmt.Errorf("workflow result of type %s: %w", wf.Program.Entry.Output, err)
 		}
 		e.workflowReturnOutput = out
 		return nil
@@ -242,7 +249,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		if ret != nil {
 			e.setWorkflowReturnError(api.registryEncoder(), ret)
 		}
-	case map[string]any, *types.Record:
+	case map[string]any, *types.Record, json.RawMessage:
 		out, err := RecordToMap(level, reg, ret)
 		if err != nil {
 			return err
@@ -645,7 +652,7 @@ func (api *runtimeWorkflowAPI) ExecuteChildWorkflow(ctx workflowContext, workflo
 			Type:         history.CmdStartChildWorkflow,
 			WorkflowType: workflowType,
 			ChildID:      childID,
-			Input:        mustRecordToMap(api.level, api.registry, input),
+			Input:        mustPayload(api, "child workflow "+workflowType+" input", input),
 		}
 		for _, arg := range args {
 			if opts, ok := arg.(workflow.ChildWorkflowOptions); ok && opts.ParentClosePolicy != "" {
@@ -659,8 +666,17 @@ func (api *runtimeWorkflowAPI) ExecuteChildWorkflow(ctx workflowContext, workflo
 		executor:     e,
 		childID:      childID,
 		workflowType: workflowType,
-		input:        mustRecordToMap(api.level, api.registry, input),
+		input:        mustPayload(api, "child workflow "+workflowType+" input", input),
 	})
+}
+
+// mustPayload 与 mustRecordToMap 相同，panic 信息带上是哪个载荷。
+func mustPayload(api *runtimeWorkflowAPI, what string, v any) map[string]any {
+	out, err := RecordToMap(api.level, api.registry, v)
+	if err != nil {
+		panic(fmt.Errorf("encode %s: %w", what, err))
+	}
+	return out
 }
 
 // registerChildCancel 在 ctx 的作用域上登记子 Workflow 的取消（对标 Temporal ExecuteChildWorkflow 的
@@ -689,7 +705,7 @@ func (api *runtimeWorkflowAPI) ContinueAsNew(ctx workflowContext, workflowType s
 	api.executor.emitCommand(history.Command{
 		Type:         history.CmdContinueAsNew,
 		WorkflowType: workflowType,
-		Input:        mustRecordToMap(api.level, api.registry, input),
+		Input:        mustPayload(api, "continue-as-new input of "+workflowType, input),
 	})
 	runtime.Goexit()
 	return nil

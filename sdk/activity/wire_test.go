@@ -1,6 +1,11 @@
 package activity
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -127,6 +132,17 @@ type unsupportedSamples struct {
 	Map    map[string]string `json:"map"`
 }
 
+type codecError struct{}
+
+func (codecError) Error() string                { return "x" }
+func (codecError) MarshalJSON() ([]byte, error) { return []byte("1"), nil }
+
+type contextual interface{ Run(context.Context) }
+
+type textKey string
+
+func (k textKey) MarshalText() ([]byte, error) { return []byte(k), nil }
+
 // TestWireTypeOfGoMatchesGeneratorSubset 锁定 Go 侧与 generator descriptor 侧
 // 同一个 json/plain-v1 子集：无法安全描述的类型必须显式报错，而不是产出
 // 永不匹配或假兼容的指纹。
@@ -152,8 +168,19 @@ func TestWireTypeOfGoMatchesGeneratorSubset(t *testing.T) {
 	}](); err == nil {
 		t.Fatal("platform uint must be rejected")
 	}
-	if _, err := WireFingerprintOf[customCodec](); err == nil {
-		t.Fatal("custom JSON codec must be rejected")
+	// 自带编码的类型与有方法的接口是原样传递的 json 值；error 不是。
+	if wire, err := wireTypeOfGo(reflect.TypeFor[customCodec](), nil); err != nil || wire.Name != "json" {
+		t.Fatalf("custom codec wire = %+v, %v", wire, err)
+	}
+	for _, rt := range []reflect.Type{reflect.TypeFor[json.RawMessage](), reflect.TypeFor[big.Int](), reflect.TypeFor[fmt.Stringer]()} {
+		if wire, err := wireTypeOfGo(rt, nil); err != nil || wire.Name != "json" {
+			t.Fatalf("%s wire = %+v, %v", rt, wire, err)
+		}
+	}
+	for _, rt := range []reflect.Type{reflect.TypeFor[codecError](), reflect.TypeFor[error](), reflect.TypeFor[contextual](), reflect.TypeFor[map[textKey]int]()} {
+		if wire, err := wireTypeOfGo(rt, nil); err == nil {
+			t.Fatalf("%s accepted as %+v", rt, wire)
+		}
 	}
 	if _, err := WireFingerprintOf[struct {
 		Value any               `json:"value"`

@@ -2,6 +2,8 @@ package program
 
 import (
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	wlangtypes "github.com/donutnomad/wlang/types"
@@ -165,5 +167,26 @@ func TestWLangSemanticsCapabilityOnlyForV2(t *testing.T) {
 	v2.Lang = "wflang/v3"
 	if err := v2.ValidateArtifact(); err == nil {
 		t.Fatal("未知语言级别被接受")
+	}
+}
+
+// json 描述符只能出现在 v3 Program 里：旧 Server 与旧 Worker 按 schema 拒绝它。
+func TestValidateArtifactRequiresV3ForJSONTypes(t *testing.T) {
+	t.Parallel()
+	artifact := WLangProgram{
+		Schema: WLangProgramSchemaV2, Lang: WLangLanguageV1,
+		Program:          []any{map[string]any{"return": nil}},
+		Types:            map[string]wlangtypes.TypeDescriptor{"m.Raw": descriptorWithFingerprint(wlangtypes.TypeDescriptor{ID: "m.Raw", LanguageName: "m.Raw", Kind: wlangtypes.TypeKindAlias, Underlying: wlangtypes.TJSON})},
+		HandlerABISchema: WLangHandlerABISchemaV1,
+	}
+	if err := artifact.ValidateArtifact(); err == nil || !strings.Contains(err.Error(), "wlang/program/v3") {
+		t.Fatalf("v2 with json types = %v", err)
+	}
+	artifact.Schema = WLangProgramSchemaV3
+	if err := artifact.ValidateArtifact(); err != nil {
+		t.Fatal(err)
+	}
+	if required := artifact.RequiredCapabilities(); !slices.Contains(required, WLangProgramV3Capability) {
+		t.Fatalf("required = %v", required)
 	}
 }

@@ -270,7 +270,7 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 			contracts = append(contracts, contract)
 		}
 	}
-	lookup := &typeLookup{module: module, packages: map[string]map[string]typeDecl{}, codecs: map[string]map[string]bool{}, external: map[string]string{}}
+	lookup := &typeLookup{module: module, packages: map[string]map[string]typeDecl{}, codecs: map[string]map[string][]string{}, external: map[string]string{}}
 	for i := range contracts {
 		if err := resolveInput(&contracts[i], lookup); err != nil {
 			return nil, nil, err
@@ -279,8 +279,14 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 		if contract.errorOnly() {
 			continue
 		}
-		if err := requireObjectType(contract, "输出", contract.Output, contract.OutputExpr); err != nil {
-			return nil, nil, err
+		switch lookup.wholeValue(typeRef{contract.PkgDir, contract.Imports, contract.OutputExpr}) {
+		case wholeNever:
+			return nil, nil, fmt.Errorf("%s: %s type=%q 的输出类型 %s 自带 JSON 或文本编码，写出来的不一定是 JSON object；把它包进 struct 的字段",
+				contract.Pos, contract.annotationName(), contract.Type, contract.Output)
+		case wholePlain:
+			if err := requireObjectType(contract, "输出", contract.Output, contract.OutputExpr); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	sort.Slice(contracts, func(i, j int) bool { return contracts[i].CallName < contracts[j].CallName })

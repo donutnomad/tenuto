@@ -166,7 +166,7 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - 带标签、带初始化语句、tag 是 `any` 的 `switch`。
 - 匿名参数的函数字面量。
 - Channel `Receive` 到接口类型目标（`var v any`）：目标写成发送方的具体类型。
-- Activity、Signal、子 Workflow 的 `Get` 目标是基础类型、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`[]string`、`map[string]int`、`*int`）：目标写成结构体或 `map[string]any`。
+- Activity、Signal、子 Workflow 的 `Get` 目标是基础类型、slice、元素是基础类型的 map 或指向非 struct 的指针（`var n int`、`[]string`、`map[string]int`、`*int`）：目标写成结构体或 `map[string]any`（自带 JSON 编码的类型与具名接口可以直接作目标）。
 - string 下标 `s[i]`、切片 `s[a:b]`；完整切片表达式 `xs[a:b:c]`。
 - 移位与位运算 `<<` `>>` `&` `|` `^` `&^`（常量运算除外）。
 - 计算值上的字段访问与赋值 `xs[i].F`、`f().F`、`xs[i].F = v`：先赋给局部变量。
@@ -180,7 +180,20 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - Workflow 代码接触到的每个数据类型都登记进类型表，嵌套深度不限，包括只出现在子 Workflow / Activity / continue-as-new 实参或 Query 结果字面量里的 struct。
 - 当前包与契约包、DTO 包的 struct、具名基础类型、具名 slice/map 可用；具名基础类型（`type Status string`、`type Prio int`）与具名 slice / map（`type Tags []string`、`type Stock map[string]int`）按底层类型表示，载荷解进结构体后与常量的比较、`switch`、有序比较、算术，以及 `range`、`append`、map 读写、零值与方法都与 Go 相同；递归与互相递归类型经指针、slice 或 map 递归即可；`any` 字段可以持有 struct 值。
 - 定长数组（`[N]T`、`[...]T{}`、底层是数组的具名类型、数组字段）生成期报错（`file:line`）：Go 数组是值、WLang 只有共享的 slice；改用 `[]T`。
-- 生成期报错（带 `file:line` 与路径，如 `ChildInput.Items[].Meta (chan int): channels cannot cross workflow boundaries`）：channel、函数、有方法的接口、匿名 struct、嵌入字段（改成具名字段）、未导出字段、泛型类型实例化、非字符串 map 键、自带编码的类型（实现 `MarshalJSON`、`MarshalText` 等方法的类型与 `json.Number`；改成 `string`、`int64` 或 `float64`，在 Activity 里转换）、`complex` / `uintptr`。
+- 生成期报错（带 `file:line` 与路径，如 `ChildInput.Items[].Meta (chan int): channels cannot cross workflow boundaries`）：channel、函数、匿名的有方法的接口、匿名 struct、嵌入字段（改成具名字段）、未导出字段、泛型类型实例化、非字符串 map 键、`json.Number`（改成 `int64`、`float64` 或 `string`）、`complex` / `uintptr`。
+
+## 不透明值与内置数值类型
+
+带 `MarshalJSON` / `UnmarshalJSON` / `MarshalText` / `UnmarshalText` 的具名类型与具名的有方法的接口（方法参数不带 `Context`；`time.Time`、`error`、SDK 接口除外）以 JSON 原文经过 Workflow，数字全部保留。
+
+- 可以：赋值、存进字段 / slice / map 值 / `any`、传给函数、Activity、子 Workflow、Continue-As-New、Signal、Update、Query、`SideEffect`、`MutableSideEffect`、Channel、错误 details，与 `nil` 比较。
+- 生成期拒绝（改在 Activity 里做）：读字段、调方法、类型断言回自己、复合字面量、常量、转换、两值比较、map 键、在 Workflow 里建 `error` 值。
+- 整个作输入 / 结果（Activity 结果、Workflow 输入与结果、子 Workflow 结果、Continue-As-New 输入）：自带 `MarshalJSON` / `UnmarshalJSON` 的类型与具名接口可以，写出的值须是 JSON 对象（`null` 同 nil 指针）。否则 Activity 结果 → 不可重试的 `ActivityOutputNotObject`；Workflow 结果 → Run 失败；子 Workflow / CAN / Activity 输入 → Workflow Task 失败；Client 启动输入 → 直接返回错误。`big.Int`、decimal、`time.Time`、只有 text 编码的类型生成期拒绝，包进 struct 字段。
+- 结构体 `error` 类型的字面量、`var e E` / `var p *E`、非空 `make` 生成期报错（改用 `workflow.NewApplicationError`）；该类型同时是某个 struct 字段的类型时可用。
+- 未赋值：`decimal.Decimal` → `"0"`，`big.Int` → `0`，nil 指针 → `null`，slice / map 里的 nil 接口 → `null`，其他结构体字段省略，其他 slice / map 元素运行时报 `never set`。
+- 可直接调用的运算：`decimal.Decimal` 的 `Add` `Sub` `Mul` `Neg` `Cmp` `Compare` `Equal` `GreaterThan(OrEqual)` `LessThan(OrEqual)` `Sign` `IsZero` `IsPositive` `IsNegative` `String`，`decimal.NewFromInt` / `NewFromString` / `RequireFromString` / `Zero`；`big.Int` 的 `Add` `Sub` `Mul` `Neg`（接收者写 `new(big.Int)`）`Cmp` `Sign` `String`，`big.NewInt`。其余（`Div`、`NewFromFloat`）生成期报错。
+- 上限 10,000 位有效数字、指数 ±10,000。超限、nil 操作数、坏文本 → Workflow Task 以 `workflow_panic` 失败，Run 保持 `running`，改代码后继续。
+- 用到它们的 Program 是 `wlang/program/v3`（能力 `wlang-program-schema:wlang/program/v3`）：先升级全部 Server，再升级 Worker，再发布；之后不能回滚到旧 Server。
 
 ## SDK 调用的形态约束
 
@@ -225,7 +238,7 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - 载荷解进结构体时键按 `encoding/json` 的规则匹配字段（忽略大小写）。
 - `[]byte` / `[]uint8` 载荷字段编码成 base64 字符串，解码接受 base64 与数字数组（与 `encoding/json` 相同）。
 - `error` 用 `==`、`switch` 比较时按身份，内容相同的两个 error 不相等；判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`。
-- Side Effect 与 Marker 的值经过 JSON 持久化，超过 2^53 的整数用字符串表示。
+- Side Effect 与 Marker 的值经过 JSON 持久化，超过 2^53 的整数用 `*big.Int` 等不透明类型或字符串表示。
 
 ## 执行预算
 

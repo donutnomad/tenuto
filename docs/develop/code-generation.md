@@ -108,7 +108,7 @@ if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil {
 - 把输入结构体拆成多个参数时，字段的 JSON 名要与参数名相同才兼容；没有 `json` tag 的字段 `Cmd` 与参数 `cmd` 不同。
 - 只返回 `error` 时输出是 `{}`，与返回空结构体 `(Done, error)` 的旧写法兼容。
 - 下列写法报 `file:line`：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同的参数、包里已经声明了 `<X>Args`。
-- 参数类型不能是 `[]byte`、`error` 与其他有方法的接口、`uint`、键不是 `string` 的 map、channel、函数，也不能是自带 JSON 或文本编码的类型（`time.Time`、`decimal.Decimal`）：生成时报 `file:line` 并写出该改成什么。
+- 参数类型不能是 `[]byte`、`error`、匿名的有方法的接口、`uint`、键不是 `string` 的 map、channel、函数与 `time.Time`：生成时报 `file:line` 并写出该改成什么。自带 JSON 或文本编码的类型（`*big.Int`、`decimal.Decimal`）与具名的有方法的接口可以作参数；单个这样的参数也包进 `<X>Args`。作结果的规则见[整个作为输入与结果](/develop/go-subset#整个作为输入与结果)。
 
 ### 桥名的派生
 
@@ -423,6 +423,6 @@ if err := w.WaitReady(ctx); err != nil {
 
 产物的 `activities` 里的 `input` / `output` 是 wire 指纹（`wire:<hash>`），由 JSON 字段名、类型和可选性计算，与 Go 包名和类型名无关。Worker 侧 `activity.ContractOf[In, Out](type)` 使用同一算法，Worker 启动时随路由上报自己的契约，同时带上入参出参的 wire 结构；声明侧的结构由 Server 按指纹在 Program 的类型表里找到。Server 在 Worker 领取 Activity 时对照两侧契约：指纹相同即兼容，不同时按数据流向比较结构（入参新增字段兼容，删字段、改名、改类型不兼容），不兼容时拒绝这次领取（Server 日志 `activity claim refused`，原因 `activity "..." contract mismatch on worker "..." ...`），任务约 1s 后重新投递，Run 不暂停，见 [Workflow 版本管理](/develop/versioning)。Worker 注册、定义登记与调度阶段不做这项对照。
 
-wire 指纹支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指针、slice、定长数组、字符串 key 的 map、结构体、空接口，以及由它们组成的具名类型与递归类型（递归位置记为指向外层类型的回指，与类型名无关）。以下类型返回错误：`uint`、`[]byte`、匿名嵌入字段、自定义 `json.Marshaler` / `encoding.TextMarshaler`、`omitempty` 之外的 json tag 选项、非字符串 key 的 map。
+wire 指纹支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指针、slice、定长数组、字符串 key 的 map、结构体、空接口，以及由它们组成的具名类型与递归类型（递归位置记为指向外层类型的回指，与类型名无关）。自带 JSON 或文本编码的类型与具名的有方法的接口记为 `json` 标量。以下类型返回错误：`uint`、`[]byte`、匿名嵌入字段、`time.Time`、自带编码的 `error` 类型、`omitempty` 之外的 json tag 选项、非字符串 key 的 map（包括自带编码的键类型）。
 
 完整示例见仓库 `docs/examples/startup-workflow`、`docs/examples/child-workflow`（子 Workflow 桥）、`docs/examples/saga-workflow`、`docs/examples/shared-flow`（多个业务包共用一个流程函数）、`docs/examples/versioned-workflow`、`docs/examples/multiprocess`。

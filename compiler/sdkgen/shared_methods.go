@@ -79,7 +79,7 @@ func takesWorkflowContext(fn scanFunc) bool {
 }
 
 // movableMethod 判断 selector 选中的方法能否改成函数：接收者是非泛型的具名类型，方法直接声明在它上面；指针接收者只
-// 限结构体，指向其他类型的指针在 Workflow 里不能读写。
+// 限结构体，指向其他类型的指针在 Workflow 里不能读写。自带编码的类型在 Program 里是读不进去的原文，方法搬进来也读不到字段。
 func movableMethod(info *gotypes.Info, selector *ast.SelectorExpr) bool {
 	selection := info.Selections[selector]
 	if selection == nil || selection.Kind() != gotypes.MethodVal || len(selection.Index()) != 1 {
@@ -87,8 +87,11 @@ func movableMethod(info *gotypes.Info, selector *ast.SelectorExpr) bool {
 	}
 	recv := selection.Obj().(*gotypes.Func).Signature().Recv().Type()
 	named, ok := gotypes.Unalias(derefType(recv)).(*gotypes.Named)
-	return ok && !gotypes.IsInterface(named) && named.TypeArgs().Len() == 0 && (!isPointer(recv) || isStruct(named))
+	return ok && !gotypes.IsInterface(named) && named.TypeArgs().Len() == 0 && (!isPointer(recv) || isStruct(named)) && !hasCodec(named)
 }
+
+// hasCodec 报告具名类型自己实现了 JSON 或文本编码（含嵌入提升的）。
+func hasCodec(named *gotypes.Named) bool { return codecKinds(named) != 0 }
 
 // movesMethod 判断 selector 选中的方法 fn 要不要搬动，own 是 Workflow 包。
 func movesMethod(info *gotypes.Info, selector *ast.SelectorExpr, fn *gotypes.Func, own string) bool {
@@ -140,8 +143,10 @@ func methodRefusal(selection *gotypes.Selection, called bool) string {
 	recv := selection.Obj().(*gotypes.Func).Signature().Recv().Type()
 	named, _ := gotypes.Unalias(derefType(recv)).(*gotypes.Named)
 	switch {
+	case named != nil && !gotypes.IsInterface(named) && hasCodec(named):
+		return "它的类型自带 JSON 或文本编码，Workflow 读不到它的内容；在 Activity 里调用"
 	case gotypes.IsInterface(recv):
-		return "经接口调用时不知道执行哪个实现；改用具体类型的方法"
+		return "经接口调用时不知道执行哪个实现；改用具体类型的方法，或在 Activity 里调用"
 	case selection.Kind() == gotypes.MethodExpr:
 		return "不支持方法表达式；写成 x." + selection.Obj().Name() + "(...)"
 	case len(selection.Index()) > 1:

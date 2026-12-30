@@ -415,8 +415,6 @@ func TestMultiParamRejections(t *testing.T) {
 		{"interface", "func Run(_ context.Context, all []interface{ Cause() string }) error { return nil }", "有方法的接口不能从 JSON 还原"},
 		{"channel", "func Run(_ context.Context, ch chan int) error { return nil }", "函数与 channel 不能放进 JSON 载荷"},
 		{"time", "func Run(_ context.Context, id string, at []time.Time) error { return nil }", "参数 at 的类型 []time.Time 不支持：它自带 JSON 或文本编码"},
-		{"text codec", "func Run(_ context.Context, code kinds.Code) error { return nil }", "参数 code 的类型 kinds.Code 不支持：它自带 JSON 或文本编码"},
-		{"alias of text codec", "func Run(_ context.Context, codes map[string]kinds.AliasCode) error { return nil }", "它自带 JSON 或文本编码"},
 		{"no context", "func Run() error { return nil }", "第一个参数必须是 context.Context，实际没有参数"},
 		{"no error", "func Run(_ context.Context) Local { return Local{} }", "最后一个返回值必须是 error"},
 		{"no result", "func Run(_ context.Context) {}", "必须返回 error 或 (out, error)，实际 0 个返回值"},
