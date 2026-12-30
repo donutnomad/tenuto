@@ -186,6 +186,9 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	if err := scanUpdateHandler(fset, fn, wfAlias); err != nil {
 		return Result{}, err
 	}
+	if err := checkWorkflowContext(fset, fn, wfAlias); err != nil {
+		return Result{}, err
+	}
 	if err := checkWorkflowInput(fset, fn, translated); err != nil {
 		return Result{}, err
 	}
@@ -241,6 +244,22 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		Activities: programActivities(envelope.Program),
 	}
 	return Result{Workflow: workflow, ProgramJSON: programJSON}, nil
+}
+
+// checkWorkflowContext 要求 Workflow 函数的 Context 形参叫 ctx：Program 不记录它的名字，Worker 固定以 ctx 绑定，别的名字在
+// 第一次使用时才报找不到变量。
+func checkWorkflowContext(fset *token.FileSet, fn *ast.FuncDecl, wfAlias string) error {
+	for _, param := range fn.Type.Params.List {
+		if types.ExprString(param.Type) != wfAlias+".Context" {
+			continue
+		}
+		for _, name := range param.Names {
+			if name.Name != "ctx" && name.Name != "_" {
+				return fmt.Errorf("%s: Workflow %s 的 workflow.Context 形参叫 %s；把它改名为 ctx", fset.Position(name.Pos()), fn.Name.Name, name.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // checkWorkflowInput 要求 Workflow 的入参是 JSON object：struct（或其指针）、map[string]any，

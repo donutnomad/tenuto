@@ -161,6 +161,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - 把 Activity 步骤传给流程函数用生成的 `FuncX(ctx, in, opts...)`，返回 `func() (Out, error)`：实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
 - 一个包的生成文件固定是 `wl_gen.go` 与 `wl.gz`（包里全部 `@Workflow`，gzip 压缩的 JSON 数组，`gzip -dc` 查看）。多条 `@Workflow` 时 Worker 用 `Workflows: pkg.WorkflowDefinitions()` 登记，一条时是 `WorkflowDefinition()`。
 - 启动方与 Schedule 的 Workflow Type 用生成的变量取：`pkg.XxxWorkflow.Type()`（Xxx 与 `ExecuteXxxChild` 相同，`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`）。它只用在普通 Go 代码里，Workflow 代码里引用会在生成时报错。包里已有同名声明时不生成（生成器打 `warning:`）。
+- 有 Update Handler 的 Workflow 在返回与 Continue-As-New 之前（包括以错误返回）等 Handler 结束：`workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) })`。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
@@ -206,11 +207,11 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | --- | --- | --- |
 | 声明 Workflow / Activity、运行生成、读懂产物与桥（`CallX`、`ExecuteXxxChild`） | `@Workflow`、`@Activity`、`tenuto-workflow-gen generate` | `references/codegen.md` |
 | 确认某段 Go 能否写进 Workflow | — | `references/go-subset.md` |
-| 调度 Activity、队列如何决定、超时、重试、心跳、取消、Worker 停止、异步完成、幂等 | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions`、`workflow.TimeoutTypeOf`、`activity.GetInfo`、`activity.RecordHeartbeat`、`activity.GetWorkerStopChannel`、`activity.ErrWorkerStopping`、`activity.ErrPending` | `references/activities.md` |
+| 调度 Activity、队列如何决定、超时、重试、心跳、取消、Worker 停止、异步完成、幂等 | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions`、`workflow.WithActivityOptions`、`workflow.TimeoutTypeOf`、`activity.GetInfo`、`activity.RecordHeartbeat`、`activity.GetWorkerStopChannel`、`activity.ErrWorkerStopping`、`activity.ErrPending` | `references/activities.md` |
 | 把租户、操作人等值从调用方 `ctx` 带进每个 Activity 的 `ctx` | `client.Options.ContextPropagators`、`client.ContextPropagator` | `references/client-api.md#把-ctx-里的值带进-activity` |
 | 类型化错误与分支 | `apperror.New*`、`workflow.NewApplicationError*`、`workflow.IsApplicationError` | `references/errors.md` |
 | 并行、等待最先完成的一个 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewSelector`、`Await` | `references/concurrency.md` |
-| 接收外部事件、暴露状态、带结果的命令 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | `references/messaging.md` |
+| 接收外部事件、暴露状态、带结果的命令，结束之前等 Update 处理完 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler`、`AllHandlersFinished` | `references/messaging.md` |
 | MQ 消费者把消息转成 Signal，重投的消息只记一次 | `client.SignalWorkflowWithOptions` / `SignalWithStartWorkflowWithOptions` 的 `RequestID`（同一个 Run 内去重） | `references/messaging.md#signal` |
 | 从 Workflow 向另一个 Workflow 发 Signal、执行 Update-With-Start 并持久等结果（共享资源实体） | `workflow.SignalExternalWorkflow`、`workflow.UpdateWithStartWorkflow`、`Selector.AddExternalFuture` | `references/messaging.md#从-workflow-调用另一个-workflow` |
 | 等待、当前时间、随机值、一次性求值 | `workflow.Sleep`、`Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | `references/time-and-randomness.md` |
@@ -278,7 +279,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 生成器 stderr：`warning: ... 包里已经声明了 ExecuteXxxChild ...，不生成子 Workflow 桥` | 包里自己的函数与子 Workflow 桥同名 | 继续用自己的函数，或把它改名后用生成的桥 |
 | 生成器：`子 Workflow X 的类型 dto.Out 来自 <path>，workflow 文件必须 import 该包`（Activity 桥是 `activity X ...`） | 调用子 Workflow 桥或 Activity 桥的文件没有导入输出类型所在的包 | 在父 Workflow 的文件里导入那个包 |
 | 生成器：`常量 X 的类型 ... 来自其他包，单文件生成算不出它的值` | 只给源码的生成里，常量的类型是其他包的具名类型 | 直接写 SDK 常量（`workflow.ParentClosePolicyAbandon`）或写成字面量 |
-| 生成器：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | Activity 调用没有关闭超时 | 传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}` |
+| 生成器：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | Activity 调用没有关闭超时，`ctx` 上也没有 | 传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`，或用 `workflow.WithActivityOptions` 设置到 `ctx` 上（Update Handler 内另设） |
 | 生成器：`@Activity type="..." 的输出类型 ... 不是 JSON object` | Activity 的输出不是 struct 或 `map[string]any` | 包进 struct 字段，没有输出时只返回 `error` |
 | 生成器：`参数名是 JSON 字段名，给每个参数命名` / `参数 X 是指针类型` / `参数 X 是可变参数` | 多参数 Activity 的参数写法超出支持范围 | 按报错给参数命名、改成值类型或切片 |
 | 生成器：`Workflow W 的输入类型 ... 不是 JSON object` | Workflow 入参是标量、切片或 `any` | 包进 struct 字段，或用 `map[string]any` |

@@ -291,6 +291,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | `workflow.Go`、`WaitGroup.Go` | 参数是内联闭包 `func(ctx workflow.Context) { ... }`，传包级函数名在运行期被拒绝 |
 | `workflow.SideEffect`、`MutableSideEffect` | 闭包参数是内联闭包或保存闭包的局部变量 |
 | `workflow.SetUpdateHandler` | Handler 是内联函数，第一个参数是 `workflow.Context`，业务参数个数固定（不支持 `...T`），返回 `error` 或 `(Result, error)` |
+| `workflow.AllHandlersFinished` | 用在主流程里；写在 Update Handler 的闭包里报错，因为它在那里恒为 `false` |
 | `workflow.SetQueryHandler` | Query 名非空；Handler 是内联的 `func(ctx workflow.Context, input map[string]any) map[string]any` |
 | `Selector.AddFuture` 系列 | 第二个参数是对应原语返回的 Future 变量或其内联调用；Future 的种类由 Go 类型检查保证与方法匹配 |
 | `workflow.IsApplicationError` | 作为完整 `if` 条件（可带 `!`）或先赋值给变量；`else if`、`if init;`、`&&` / `||` 组合、`for` / `switch` 条件位置报错 |

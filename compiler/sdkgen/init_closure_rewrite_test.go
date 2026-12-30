@@ -55,7 +55,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 ` + body + `
 }
 `
-			result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+			result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 			if err != nil {
 				t.Fatalf("rewrite: %v", err)
 			}

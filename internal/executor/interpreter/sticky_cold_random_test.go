@@ -19,9 +19,10 @@ import (
 func TestRandomProgramsStickyMatchesColdReplay(t *testing.T) {
 	t.Parallel()
 	const seeds = 12
-	var commandCount [3]int // Update 完成、撤销请求、Workflow 完成
+	var commandCount [4]int // Update 完成、撤销请求、Workflow 完成、结束之前等过 handler 的 Workflow 完成
 	for seed := range seeds {
-		body := (&programGen{r: rand.New(rand.NewSource(int64(seed)))}).program()
+		gen := &programGen{r: rand.New(rand.NewSource(int64(seed)))}
+		body := gen.program()
 		ok := t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Cleanup(func() {
 				if t.Failed() {
@@ -95,6 +96,20 @@ func TestRandomProgramsStickyMatchesColdReplay(t *testing.T) {
 				t.Fatalf("query rejected: %s", message)
 			}
 			if last := s.events[len(s.events)-1]; last.WorkflowCompleted != nil {
+				if gen.drains && !gen.returnsEarly {
+					commandCount[3]++
+					unfinished := map[string]bool{}
+					for _, e := range s.events {
+						if e.WorkflowUpdateAccepted != nil {
+							unfinished[e.WorkflowUpdateAccepted.UpdateID] = true
+						} else if e.WorkflowUpdateCompleted != nil {
+							delete(unfinished, e.WorkflowUpdateCompleted.UpdateID)
+						}
+					}
+					if len(unfinished) > 0 {
+						t.Fatalf("workflow completed before its update handlers: %v", unfinished)
+					}
+				}
 				if want := fmt.Sprint(last.WorkflowCompleted.Output["log"]); !strings.HasPrefix(fmt.Sprint(result["log"]), want) {
 					t.Fatalf("query log = %v, output log = %v", result["log"], want)
 				}
@@ -114,12 +129,14 @@ type programGen struct {
 	r     *rand.Rand
 	n     int
 	depth int
+	// drains 表示程序末尾等 AllHandlersFinished；returnsEarly 表示前面有一个不等就返回的分支。
+	drains, returnsEarly bool
 }
 
 func (g *programGen) stmt() string {
 	g.n++
 	var code string
-	switch g.r.Intn(16) {
+	switch g.r.Intn(18) {
 	case 0:
 		code = `var o map[string]any
 			if err := workflow.ExecuteActivity(ctx, "A", input, opts).Get(ctx, &o); err != nil { log += "e#;" } else { log += "a#;" }`
@@ -202,6 +219,12 @@ func (g *programGen) stmt() string {
 			cancel()
 			var o map[string]any
 			if err := workflow.ExecuteActivity(ctx, "A", input, same).Get(ctx, &o); err != nil { log += "de#;" } else { log += "d#;" }`
+	case 15:
+		code = `ctx = workflow.WithActivityOptions(ctx, opts)
+			var o map[string]any
+			if err := workflow.ExecuteActivity(ctx, "A", input).Get(ctx, &o); err != nil { log += "oe#;" } else { log += "o#;" }`
+	case 16:
+		code = `if workflow.AllHandlersFinished(ctx) { log += "h#;" } else { log += "hr#;" }`
 	default:
 		code = `var o map[string]any
 			if err := workflow.ExecuteChildWorkflow(ctx, "child", input).Get(ctx, &o); err != nil { log += "ce#;" } else { log += "c#;" }`
@@ -257,11 +280,17 @@ func (g *programGen) program() string {
 	// 一部分程序在 handler 没有运行过时不阻塞就返回：首个 Task 之前到达的 Update 决定 Run 是结束还是继续。
 	if g.r.Intn(3) == 0 {
 		before.Reset()
+		g.returnsEarly = true
 		handler = "count++\n" + handler
 		after.WriteString("if count == 0 {\n" + g.marker() + "return map[string]any{\"log\": log}, nil\n}\n" + g.marker())
 	}
 	for range 3 + g.r.Intn(4) {
 		after.WriteString(g.stmt())
+	}
+	// 一部分程序在返回之前等 handler 全部返回；取消之后也要等，所以用不随 Run 取消的 ctx。
+	if g.r.Intn(2) == 0 {
+		g.drains = true
+		after.WriteString("dctx, _ := workflow.NewDisconnectedContext(ctx)\n_ = workflow.Await(dctx, func() bool { return workflow.AllHandlersFinished(ctx) })\n")
 	}
 	return `
 func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {

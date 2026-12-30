@@ -107,8 +107,9 @@ type RetryPolicy struct {
 
 - 超时与间隔是 `time.Duration`（`500 * time.Millisecond`、`30 * time.Second`、`5 * time.Minute`）；零值表示不设置。
 - `ActivityID` 对标 Temporal：写进 `ActivityScheduled`，Activity 里是 `activity.GetInfo(ctx).ActivityID`，`reset-activity` 与异步完成按它寻址。可以运行期计算（`fmt.Sprintf("charge-%d", i)`），值必须确定，重放时变了是 `non_deterministic_error`。给某个调用指定 ID 不改变其他调用的缺省 ID。与同一 Run 里仍未关闭的 Activity 重复时 Workflow Task 以 `schedule_activity_duplicate_id` 失败、按退避重试；前一个关闭后同一 ID 可以再用。不能为空，最长 191 个字符。缺省 ID 超过 191 字符时（Update Handler 里 UpdateID 很长），协程路径部分换成它的哈希。
-- 选项只作用于这一次调用：另一处不带选项的调用走 Activity 的缺省路由（`@Activity` 的 `queue`，没有注解时为 `default`）。
-- `StartToCloseTimeout` 与 `ScheduleToCloseTimeout` 至少设置一个。生成器拒绝两者都缺少的调用点（`... 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout`）；选项来自变量时 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败、按退避重试。
+- 多次调用共用的选项设置在 `ctx` 上：`ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})`，之后 `CallX(ctx, in)` 不用再传。逐字段取值：调用点 > 最近一次 `WithActivityOptions` > 外层；`RetryPolicy` 整体取值；内层没写的字段保留外层的（Temporal 除 `TaskQueue` 外整体替换）。`WithCancel`、`NewDisconnectedContext`、`workflow.Go` 的闭包与辅助函数的 `ctx` 都继承；Update Handler 的 `ctx` 与子 Workflow 不继承。`ActivityID` 写在调用点。
+- 调用点的选项只作用于这一次调用：另一处不带选项的调用走 Activity 的缺省路由（`@Activity` 的 `queue`，没有注解时为 `default`）。
+- `StartToCloseTimeout` 与 `ScheduleToCloseTimeout` 至少设置一个，在调用点或 `ctx` 上。生成器拒绝两处都没有的调用（`... 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout`）；选项来自变量、`ctx` 来自辅助函数的参数时 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败、按退避重试。
 - Server 记录 Attempt started 后 Worker 同时确认队列租约、运行函数（确认不通不影响执行）：已开始的 Attempt 不会因队列重投再执行（重投的副本被丢弃），Worker 消失后由 StartToClose 或 Heartbeat 超时重试；Worker 优雅停止时交还的 Attempt 立即以同一序号重新派发。
 - **Activity 默认重试。** 缺省策略与 Temporal 相同，由 Server 补齐：零值 `RetryPolicy` 不限次数重试，部分设置的策略其余字段取缺省值；`ActivityScheduled` 事件记录补齐后的生效策略。只执行一次写 `RetryPolicy{MaxAttempts: 1}`。没有 `ScheduleToCloseTimeout` 也没有 `MaxAttempts` 的 Call 一直重试到成功或遇到不可重试的错误。
 - 退避：`interval(n) = min(InitialInterval × BackoffCoefficient^(n-1), MaxInterval)`。

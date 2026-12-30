@@ -108,7 +108,8 @@ func checkGenerated(r repo) (string, error) {
 	}
 	var stale []string
 	for _, name := range slices.Sorted(maps.Keys(after)) {
-		if before[name] != after[name] {
+		// 同时运行的测试在 testdata/tmp-* 里建临时的包，用完删除。
+		if before[name] != after[name] && !strings.Contains(name, "/testdata/tmp-") {
 			stale = append(stale, name+": 已重新生成，把它一起提交")
 		}
 	}

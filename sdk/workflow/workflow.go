@@ -9,7 +9,8 @@ import (
 )
 
 // Context 是 Workflow 函数里的协程作用域句柄：主函数、workflow.Go 的每条 lane、每个 handler
-// 各有一个，由运行时传入；WithCancel 与 NewDisconnectedContext 从它派生可取消的子作用域。
+// 各有一个，由运行时传入；WithCancel 与 NewDisconnectedContext 从它派生可取消的子作用域，WithActivityOptions 给它带上
+// Activity 选项。
 // 作者只把它原样传给 workflow 包的函数，或读取 Done 与 Err。
 //
 // 取消：Run 收到取消请求时根 Context 被取消，Workflow 代码继续运行。在已取消的
@@ -35,6 +36,14 @@ func WithCancel(parent Context) (ctx Context, cancel CancelFunc) {
 // 用于取消之后的清理与补偿，例如在 Workflow 被取消后调度一个清理 Activity。
 func NewDisconnectedContext(parent Context) (ctx Context, cancel CancelFunc) {
 	panic("workflow.NewDisconnectedContext is a definition marker")
+}
+
+// WithActivityOptions 返回带有 options 的 Context，在它及其派生的 Context 上发起的 Activity 都使用这些选项。
+// 选项逐字段取值：调用点的 ActivityOptions 优先，其次是最近一次 WithActivityOptions，再往外层取；零值字段视为没有设置。
+//
+// Update Handler 的 Context 由运行时传入，不带主流程设置的选项：Handler 里发起 Activity 时在 Handler 内设置。
+func WithActivityOptions(ctx Context, options ActivityOptions) Context {
+	panic("workflow.WithActivityOptions is a definition marker")
 }
 
 // ErrCanceled 是 Context.Err 在 Context 被取消后返回的错误。
@@ -243,6 +252,16 @@ func (SignalFuture) Get(ctx Context, out any) error {
 // completed with an ErrorTypeUnknownUpdate ("UnknownUpdate") failure.
 func SetUpdateHandler(ctx Context, updateName string, handler any) error {
 	panic("workflow.SetUpdateHandler is a definition marker")
+}
+
+// AllHandlersFinished 报告已经到达的 Update 的 Handler 是否都已返回，等待执行的 Handler 算作没有返回。Run 结束时仍在运行的
+// Handler 被放弃，它的调用端得到 AcceptedUpdateCompletedWorkflow，所以在返回或 ContinueAsNew 之前等它：
+//
+//	err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) })
+//
+// 在 Update Handler 里它恒为 false，因为调用它的 Handler 自己还没有返回。
+func AllHandlersFinished(ctx Context) bool {
+	panic("workflow.AllHandlersFinished is a definition marker")
 }
 
 // NewApplicationError 构造可重试的应用错误：type 与 details 随 Activity 失败、Update outcome

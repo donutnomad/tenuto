@@ -37,12 +37,12 @@ type rewriteResult struct {
 //
 // 其他形态（嵌在任意表达式、多返回值重组、丢弃返回值）报 file:line 明确错误。
 // 绑定参数的桥 FuncX 可以出现在任意表达式位置，先由 rewriteBoundCalls 展开成内部 `return pkg.CallX(...)` 的闭包。
-func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath string, byImportPath map[string][]Contract) (rewriteResult, error) {
-	src, err := rewriteBoundCalls(src, filename, funcName, ownImportPath, byImportPath)
+func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath string, byImportPath map[string][]Contract, options contextOptions) (rewriteResult, error) {
+	src, err := rewriteBoundCalls(src, filename, funcName, ownImportPath, byImportPath, options)
 	if err != nil {
 		return rewriteResult{}, err
 	}
-	rewriter, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath)
+	rewriter, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath, options)
 	if err != nil {
 		return rewriteResult{}, err
 	}
@@ -63,6 +63,10 @@ func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath s
 		// 记为已使用的契约，Generate 据此写出与 CallX 桥相同的 activity ref。
 		if rewriter.isWorkflowMarkerCall(call, "ExecuteActivity") && len(call.Args) >= 2 {
 			rewriter.rewriteDirectExecute(call)
+			return true
+		}
+		if rewriter.isWorkflowMarkerCall(call, "SetUpdateHandler") {
+			rewriter.rejectWaitForSelf(call)
 			return true
 		}
 		if contract, _, ok := rewriter.matchBridge(call); ok {
@@ -92,7 +96,7 @@ func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath s
 }
 
 // newRewriter 解析 src，找到函数 funcName，按文件的导入索引可见的契约。
-func newRewriter(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract) (*rewriter, *ast.FuncDecl, error) {
+func newRewriter(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract, options contextOptions) (*rewriter, *ast.FuncDecl, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
 	if err != nil {
@@ -108,6 +112,8 @@ func newRewriter(src []byte, filename, funcName, ownImportPath string, byImportP
 		file:      file,
 		filename:  filename,
 		info:      fileObjects(fset, file),
+		fn:        fn,
+		options:   options,
 		used:      map[string]Contract{},
 		rewritten: map[*ast.CallExpr]bool{},
 	}
@@ -186,8 +192,8 @@ func applySourceEdits(src []byte, edits []sourceEdit) ([]byte, error) {
 //	}()
 //
 // 实参与 Go 里一样在调用 FuncX 时求值并复制一次。改写不写出输入类型，实参留在原来的行上。
-func rewriteBoundCalls(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract) ([]byte, error) {
-	w, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath)
+func rewriteBoundCalls(src []byte, filename, funcName, ownImportPath string, byImportPath map[string][]Contract, options contextOptions) ([]byte, error) {
+	w, fn, err := newRewriter(src, filename, funcName, ownImportPath, byImportPath, options)
 	if err != nil {
 		return nil, err
 	}
@@ -406,6 +412,8 @@ type rewriter struct {
 	names map[string]bool
 	// info 是文件里标识符的声明与引用；决定重写后该用 := 还是 =，以及实参是否引用外层同名变量。
 	info      *gotypes.Info
+	fn        *ast.FuncDecl
+	options   contextOptions
 	rewritten map[*ast.CallExpr]bool
 	edits     []sourceEdit
 	err       error
@@ -734,7 +742,6 @@ func (w *rewriter) executeBridge(call *ast.CallExpr, contract Contract, qualifie
 		w.err = fmt.Errorf("%s: %s 至少需要 (ctx, in) 两个参数", w.position(call.Pos()), w.callText(call))
 		return ""
 	}
-	ctxExpr := w.source(call.Args[0])
 	var rest strings.Builder
 	for i, arg := range call.Args[1:] {
 		rest.WriteString(", ")
@@ -743,8 +750,19 @@ func (w *rewriter) executeBridge(call *ast.CallExpr, contract Contract, qualifie
 			rest.WriteString("...")
 		}
 	}
-	return fmt.Sprintf("%s.ExecuteChildWorkflow(%s, %s%s).Get(%s, %s)",
-		w.wfAlias, ctxExpr, strconv.Quote(contract.Type), rest.String(), ctxExpr, outArg)
+	return w.withContext(call.Args[0], func(ctx string) string {
+		return fmt.Sprintf("%s.ExecuteChildWorkflow(%s, %s%s).Get(%s, %s)",
+			w.wfAlias, ctx, strconv.Quote(contract.Type), rest.String(), ctx, outArg)
+	})
+}
+
+// withContext 渲染一次用到两遍 ctx 的调用。ctx 不是变量时先求值成闭包的参数：Go 只求值一次，并且先于其他实参。
+func (w *rewriter) withContext(ctx ast.Expr, render func(ctx string) string) string {
+	if _, ok := ast.Unparen(ctx).(*ast.Ident); ok {
+		return render(w.source(ctx))
+	}
+	name := w.freeName("bridgeCtx")
+	return fmt.Sprintf("func(%s %s.Context) error { return %s }(%s)", name, w.wfAlias, render(name), w.take(ctx))
 }
 
 // executeActivity 生成 `workflow.ExecuteActivity(ctx, marker, in, opts...).Get(ctx, out)`。
@@ -753,7 +771,6 @@ func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualif
 		return ""
 	}
 	args := call.Args
-	ctxExpr := w.source(args[0])
 	count := contract.paramCount()
 	var inExpr string
 	argsName := contract.ArgsName
@@ -777,8 +794,10 @@ func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualif
 			opts.WriteString("...")
 		}
 	}
-	return fmt.Sprintf("%s.ExecuteActivity(%s, %s, %s%s).Get(%s, %s)",
-		w.wfAlias, ctxExpr, contract.activityExpr(qualifier), inExpr, opts.String(), ctxExpr, outArg)
+	return w.withContext(args[0], func(ctx string) string {
+		return fmt.Sprintf("%s.ExecuteActivity(%s, %s, %s%s).Get(%s, %s)",
+			w.wfAlias, ctx, contract.activityExpr(qualifier), inExpr, opts.String(), ctx, outArg)
+	})
 }
 
 // argsLiteral 渲染 `XArgs{Field: arg, ...}`。直接写的 nil 是字段零值，字段整个省略：参数类型的包没有导入时
@@ -962,10 +981,33 @@ func (w *rewriter) rewriteDirectExecute(call *ast.CallExpr) {
 	}
 }
 
-// checkActivityTimeouts 要求 Activity 调用点设置 StartToCloseTimeout 或 ScheduleToCloseTimeout：
-// attempt 开始后它的存活只由超时判定。opts 是调用点的 ActivityOptions 实参；其中有变量或展开时
-// 选项的值在生成期不可知，由 Server 在调度时校验。返回 false 时 w.err 已写入。
+// contextOptions 说明一个函数的 ctx 形参在这条 Workflow 里可能带有什么 Activity 选项。
+type contextOptions int
+
+const (
+	// noContextOptions：这条 Workflow 没有用到 WithActivityOptions，任何 ctx 都不带选项。
+	noContextOptions contextOptions = iota
+	// entryContext：Workflow 函数，它的 ctx 由运行时传入，不带选项。
+	entryContext
+	// helperContext：辅助函数，它的 ctx 由调用方传入，带不带选项在这个函数里看不出。
+	helperContext
+)
+
+// checkActivityTimeouts 要求 Activity 调用设置 StartToCloseTimeout 或 ScheduleToCloseTimeout：attempt 开始后它的存活只由
+// 超时判定。超时来自调用点的 ActivityOptions 实参 opts，或者 ctx（call 的第一个实参）上的 WithActivityOptions；看不出有没有
+// 设置时放行，由 Server 在调度时校验。返回 false 时 w.err 已写入。
 func (w *rewriter) checkActivityTimeouts(call *ast.CallExpr, opts []ast.Expr) bool {
+	if setsTimeout(opts) || w.options != noContextOptions && w.contextSetsTimeout(call.Args[0], map[gotypes.Object]bool{}) {
+		return true
+	}
+	pkg := w.workflowPackageName()
+	w.err = fmt.Errorf("%s: %s 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout；传入 %s.ActivityOptions{StartToCloseTimeout: 30 * time.Second}，或先用 %s.WithActivityOptions 设置在这个 ctx 上（Update Handler 的 ctx 不带主流程设置的选项）",
+		w.position(call.Pos()), w.callText(call), pkg, pkg)
+	return false
+}
+
+// setsTimeout 报告 opts 里的 ActivityOptions 是否设置了关闭超时；其中有变量或展开时选项的值在生成期不可知，返回 true。
+func setsTimeout(opts []ast.Expr) bool {
 	for _, opt := range opts {
 		literal, ok := opt.(*ast.CompositeLit)
 		if !ok || !isActivityOptionsType(literal.Type) {
@@ -986,9 +1028,150 @@ func (w *rewriter) checkActivityTimeouts(call *ast.CallExpr, opts []ast.Expr) bo
 			return true
 		}
 	}
-	w.err = fmt.Errorf("%s: %s 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout；传入 %s.ActivityOptions{StartToCloseTimeout: 30 * time.Second}",
-		w.position(call.Pos()), w.callText(call), w.workflowPackageName())
 	return false
+}
+
+// contextSetsTimeout 报告 ctx 表达式上是否可能有 WithActivityOptions 设置的关闭超时，看不出时返回 true。变量沿本函数里给它
+// 赋过的值追溯，不区分赋值的先后；seen 是追溯中的变量。
+func (w *rewriter) contextSetsTimeout(ctx ast.Expr, seen map[gotypes.Object]bool) bool {
+	switch x := ast.Unparen(ctx).(type) {
+	case *ast.CallExpr:
+		if w.isWorkflowMarkerCall(x, "WithActivityOptions") && len(x.Args) == 2 {
+			return setsTimeout(x.Args[1:]) || w.contextSetsTimeout(x.Args[0], seen)
+		}
+		if (w.isWorkflowMarkerCall(x, "WithCancel") || w.isWorkflowMarkerCall(x, "NewDisconnectedContext")) && len(x.Args) == 1 {
+			return w.contextSetsTimeout(x.Args[0], seen)
+		}
+	case *ast.Ident:
+		variable := w.info.ObjectOf(x)
+		if variable == nil {
+			return true
+		}
+		if seen[variable] {
+			return false
+		}
+		seen[variable] = true
+		return w.variableSetsTimeout(variable, seen)
+	}
+	return true
+}
+
+func (w *rewriter) variableSetsTimeout(variable gotypes.Object, seen map[gotypes.Object]bool) bool {
+	sets, traced := false, false
+	callers := map[*ast.FuncLit]bool{} // 看得出收到哪个 ctx 的闭包
+	assigned := func(names, values []ast.Expr) {
+		for i, name := range names {
+			if ident, ok := name.(*ast.Ident); ok && w.info.ObjectOf(ident) == variable {
+				traced = true
+				// 多返回值调用只有一个右值；`var c workflow.Context` 没有右值。
+				sets = sets || len(values) > 0 && w.contextSetsTimeout(values[min(i, len(values)-1)], seen)
+			}
+		}
+	}
+	ast.Inspect(w.fn, func(node ast.Node) bool {
+		switch x := node.(type) {
+		case *ast.AssignStmt:
+			assigned(x.Lhs, x.Rhs)
+		case *ast.ValueSpec:
+			names := make([]ast.Expr, len(x.Names))
+			for i, name := range x.Names {
+				names[i] = name
+			}
+			assigned(names, x.Values)
+		case *ast.FuncDecl:
+			if w.hasParam(x.Type, variable) {
+				traced, sets = true, sets || w.options == helperContext
+			}
+		case *ast.CallExpr:
+			lane := w.startsLane(x)
+			if !lane && !w.isWorkflowMarkerCall(x, "SetUpdateHandler") {
+				break
+			}
+			for _, arg := range x.Args {
+				if literal, ok := arg.(*ast.FuncLit); ok && w.hasParam(literal.Type, variable) {
+					callers[literal], traced = true, true
+					// Go 把自己的 ctx 传给闭包；Update Handler 的 ctx 不带选项。
+					sets = sets || lane && w.contextSetsTimeout(x.Args[0], seen)
+				}
+			}
+		case *ast.FuncLit:
+			// 其他闭包收到什么 ctx 由调用它的地方决定。
+			sets = sets || !callers[x] && w.hasParam(x.Type, variable)
+		}
+		return true
+	})
+	return sets || !traced
+}
+
+// startsLane 报告 call 是否为 workflow.Go，或 workflow.NewWaitGroup 得到的变量的 Go；其他值上名叫 Go 的方法不是。
+func (w *rewriter) startsLane(call *ast.CallExpr) bool {
+	if w.isWorkflowMarkerCall(call, "Go") {
+		return true
+	}
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Go" {
+		return false
+	}
+	group, ok := selector.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	found := false
+	ast.Inspect(w.fn, func(node ast.Node) bool {
+		assign, ok := node.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != len(assign.Rhs) {
+			return !found
+		}
+		for i, value := range assign.Rhs {
+			name, isName := assign.Lhs[i].(*ast.Ident)
+			created, isCall := value.(*ast.CallExpr)
+			found = found || isName && isCall && w.isWorkflowMarkerCall(created, "NewWaitGroup") && w.info.ObjectOf(name) == w.info.ObjectOf(group)
+		}
+		return !found
+	})
+	return found
+}
+
+func (w *rewriter) hasParam(fn *ast.FuncType, variable gotypes.Object) bool {
+	for _, field := range fn.Params.List {
+		for _, name := range field.Names {
+			if w.info.Defs[name] == variable {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// rejectWaitForSelf 拒绝 Update Handler 调用 AllHandlersFinished：这个 Handler 自己还没有返回，结果恒为 false，等它变成 true
+// 的 Handler 永远不会完成。只看 Handler 自己的语句与 Await 的条件：其他闭包可能由 Go 启动，在 Handler 返回之后继续运行。
+func (w *rewriter) rejectWaitForSelf(call *ast.CallExpr) {
+	for _, arg := range call.Args {
+		literal, ok := arg.(*ast.FuncLit)
+		if !ok {
+			continue
+		}
+		conditions := map[ast.Node]bool{}
+		ast.Inspect(literal.Body, func(node ast.Node) bool {
+			if _, ok := node.(*ast.FuncLit); ok {
+				return conditions[node]
+			}
+			inner, ok := node.(*ast.CallExpr)
+			if !ok || w.err != nil {
+				return w.err == nil
+			}
+			if w.isWorkflowMarkerCall(inner, "Await") {
+				for _, arg := range inner.Args {
+					conditions[arg] = true
+				}
+			}
+			if w.isWorkflowMarkerCall(inner, "AllHandlersFinished") {
+				w.err = fmt.Errorf("%s: Update Handler 里的 %s 恒为 false，因为这个 Handler 自己还没有返回；在主流程返回之前调用它",
+					w.position(inner.Pos()), w.callText(inner))
+			}
+			return w.err == nil
+		})
+	}
 }
 
 func isActivityOptionsType(expr ast.Expr) bool {

@@ -61,7 +61,7 @@ func SayHello(_ context.Context, in SayHelloInput) (SayHelloOutput, error) {
 
 | 位置 | 规则 |
 | --- | --- |
-| 第一个参数 | `workflow.Context` |
+| 第一个参数 | `workflow.Context`，形参名是 `ctx`；用别的名字时生成器报错 |
 | 输入 | 一个结构体 DTO（或它的指针），或 `map[string]any`，或省略；形参名任意，Worker 按形参名绑定。Run 的 Input 是 JSON object，标量、切片与 `any` 入参在生成时报错（`文件:行:列: Workflow W 的输入类型 string 不是 JSON object`） |
 | 返回 | `(Out, error)`、`(*Out, error)`、`error`，或只返回数据 |
 | 输出类型 | 结构体、结构体指针或 `map[string]any`。Run 的 Output 统一存成 JSON object，标量返回值不进入 Output |
@@ -170,11 +170,11 @@ err = run.Get(ctx, &out) // 等 Run 结束并解码结果
 
 | 能力 | API | 文档 |
 | --- | --- | --- |
-| Activity | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions` | [编写 Activity](/develop/activities) |
+| Activity | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions`、`workflow.WithActivityOptions` | [编写 Activity](/develop/activities) |
 | 并发 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewBufferedChannel`、`NewSelector` | [并发](/develop/concurrency) |
 | 等待 | `workflow.Await`、`workflow.Sleep` | 本页、[Timer](/develop/timers) |
 | 时间与随机 | `workflow.Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | [Side Effect 与确定性值](/develop/side-effects) |
-| 消息 | `WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | [消息交互总览](/develop/signals-queries-updates) |
+| 消息 | `WaitSignal`、`SetQueryHandler`、`SetUpdateHandler`、`AllHandlersFinished` | [消息交互总览](/develop/signals-queries-updates) |
 | 组合 | `ExecuteChildWorkflow`、`ContinueAsNew` | [Child Workflow](/develop/child-workflows)、[Continue-As-New](/develop/continue-as-new) |
 | 版本 | `GetVersion` | [版本管理](/develop/versioning) |
 | 错误 | `NewApplicationError`、`NewApplicationErrorWithCause`、`NewNonRetryableApplicationError`、`IsApplicationError`、`ApplicationErrorDetail`、`ApplicationErrorDetailCount` | [ApplicationError](/develop/application-error) |

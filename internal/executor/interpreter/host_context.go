@@ -18,6 +18,8 @@ import (
 type workflowContext struct {
 	lanePath string
 	scope    *cancelScope
+	// activityOptions 是 WithActivityOptions 逐层叠加的结果，调用点的选项再叠加在它上面。
+	activityOptions callActivityOptions
 }
 
 // withLanePath 返回换成 lanePath 的副本，作用域不变。
@@ -142,6 +144,12 @@ func (api *runtimeWorkflowAPI) derivedContext(ctx workflowContext, parent *cance
 	scope := api.executor.newCancelScope(parent)
 	ctx.scope = scope
 	return types.NewValue("workflow.Context", ctx), types.NewValue("workflow.CancelFunc", func() { scope.cancel() })
+}
+
+// WithActivityOptions 是 workflow.WithActivityOptions 的 host 方法：作用域与 lane 不变，options 叠加在 ctx 已有的选项上。
+func (api *runtimeWorkflowAPI) WithActivityOptions(ctx workflowContext, options workflow.ActivityOptions) types.Value {
+	ctx.activityOptions = activityCallOptions(ctx.activityOptions, []any{options})
+	return types.NewValue("workflow.Context", ctx)
 }
 
 // NewCanceledError 是 workflow.NewCanceledError 的 host 方法：details 按 registry 编码。

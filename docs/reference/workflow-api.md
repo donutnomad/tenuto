@@ -14,7 +14,7 @@ status: Stable
 
 | API | 返回 | 说明 |
 | --- | --- | --- |
-| `ExecuteActivity(ctx, activity, input, opts...)` | `ActivityFuture` | 调度 Activity；`opts` 是 `ActivityOptions`，只作用于这一次调用；`ActivityOptions.ActivityID` 是这次调用在 Run 内的 ID，见 [ActivityID](/sdk/activity-options#activityid) |
+| `ExecuteActivity(ctx, activity, input, opts...)` | `ActivityFuture` | 调度 Activity；`opts` 是 `ActivityOptions`，只作用于这一次调用，叠加在 `WithActivityOptions` 设置的选项上；`ActivityOptions.ActivityID` 是这次调用在 Run 内的 ID，见 [ActivityID](/sdk/activity-options#activityid) |
 | `ActivityFuture.Get(ctx, out)` | `error` | 等待 Activity 结果 |
 | `Sleep(ctx, duration)` | `error` | Durable Timer |
 | `Await(ctx, condition)` | `error` | 等待纯内存条件；条件不满足而 ctx 已取消时返回取消错误 |
@@ -36,6 +36,7 @@ status: Stable
 | `ctx.Err()` | 未取消时 `nil`，取消后 `ErrCanceled` |
 | `WithCancel(ctx) (Context, CancelFunc)` | 可取消的子作用域；父作用域取消时一起取消 |
 | `NewDisconnectedContext(ctx) (Context, CancelFunc)` | 不随父作用域取消的新作用域，用于取消之后的清理 |
+| `WithActivityOptions(ctx, options) Context` | 带有 Activity 选项的 Context，在它及其派生的 Context 上发起的 Activity 都使用这些选项；调用点的 `ActivityOptions` 逐字段优先。见[给多次调用设置同样的选项](/sdk/activity-options#给多次调用设置同样的选项) |
 | `ErrCanceled` | `ctx.Err()` 的取消错误 |
 | `NewCanceledError(details...) error` | 构造带 details 的取消错误；Workflow 返回它时 Run 以 Cancelled 结束 |
 | `IsCanceledError(err) bool` | err 或 cause 链上是否有取消错误 |
@@ -49,6 +50,7 @@ status: Stable
 | --- | --- |
 | `WaitSignal(ctx, name)` | 返回 Signal Future |
 | `SetUpdateHandler(ctx, name, handler)` | 注册 Update Handler；没有同名 Handler 的 Update 以 `UnknownUpdate`（`ErrorTypeUnknownUpdate`）完成 |
+| `AllHandlersFinished(ctx) bool` | 已到达的 Update 的 Handler 是否都已返回；返回或 Continue-As-New 之前用 `Await` 等它。见[结束之前等待 Handler](/develop/updates#结束之前等待-handler) |
 | `SetQueryHandler(ctx, name, handler) error` | 注册只读 Query Handler；名称为空或 Handler 形状不对时返回错误；Handler 调用阻塞原语或 `Go` 时该次 Query 被拒 |
 | `NewApplicationError(message, type, details...)` | 创建稳定业务失败 |
 | `IsApplicationError(err, type) bool` | 判断应用错误的 Type |

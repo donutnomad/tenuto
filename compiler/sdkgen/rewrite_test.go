@@ -100,7 +100,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 ` + body + `
 }
 `
-	result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+	result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 	if err != nil {
 		t.Fatalf("重写失败: %v", err)
 	}
@@ -123,7 +123,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 ` + body + `
 }
 `
-	_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+	_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 	if err == nil {
 		t.Fatal("期望重写报错，实际通过")
 	}
@@ -266,7 +266,7 @@ func W(ctx Context, in ReserveInput) (ReserveOutput, error) {
 	return inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
 }
 `
-		result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+		result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 		if err != nil {
 			t.Fatalf("重写失败: %v", err)
 		}
@@ -350,7 +350,7 @@ func W(ctx workflow.Context) error {
 	return err
 }
 `
-	_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+	_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 	if err != nil {
 		t.Fatalf("未知包调用应原样保留而不是报错: %v", err)
 	}
@@ -563,7 +563,7 @@ func W(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
 ` + test.body + `
 }
 `
-			_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+			_, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("err = %v, want 包含 %q", err, test.want)
 			}
@@ -603,7 +603,7 @@ func W(ctx workflow.Context, in map[string]any) error {
 	return nil
 }
 `
-	result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts)
+	result, err := rewriteWorkflowCalls([]byte(source), "workflow.go", "W", ownPath, contracts, noContextOptions)
 	if err != nil {
 		t.Fatalf("重写失败: %v", err)
 	}

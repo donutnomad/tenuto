@@ -281,7 +281,9 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `Workflow W 的输入类型 X 不是 JSON object；Workflow 的输入必须是 struct（或其指针）或 map[string]any` | 包进 struct 字段 |
 | `@Activity type="..." 重复声明` / `生成的桥名 ... 与 ... 冲突` | 改 `type` |
 | `X 直接调用了 @Activity 实现 ...；activity 只能通过生成的桥 CallX 调度` | 改成 `CallX(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})` |
-| `CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | 给调用传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`（或设置 `ScheduleToCloseTimeout`） |
+| `CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | 给调用传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`（或设置 `ScheduleToCloseTimeout`），或在开头用 `workflow.WithActivityOptions` 设置到 `ctx` 上；Update Handler 的 `ctx` 要在 Handler 内另设 |
+| `Update Handler 里的 workflow.AllHandlersFinished(ctx) 恒为 false` | 移到主流程返回之前 |
+| `Workflow W 的 workflow.Context 形参叫 c；把它改名为 ctx` | 形参改名为 `ctx` |
 | `X 只能用作 out, err := ...、out, err = ... 或 return ... 的完整右值` | 先赋给变量，再在表达式里用变量 |
 | `X 的返回值被丢弃` / `X 的输出与错误都被丢弃；必须接收 err` / `X 的错误被丢弃；必须接收 err` | 至少接收 `err` |
 | `X 只返回 error，必须赋值给一个变量 (err)` | 写 `err := CallX(...)` |

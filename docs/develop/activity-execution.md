@@ -49,12 +49,12 @@ paid, err := CallChargePayment(ctx, in, workflow.ActivityOptions{
 | `RetryPolicy` | `workflow.RetryPolicy` | 本次调用的重试策略；零值使用缺省策略 |
 | `WaitForCancellation` | `bool` | ctx 被取消后 Future 何时返回：`false`（缺省）取消请求发出即返回取消错误，`true` 等 Activity 结束（`ActivityCancelled`、完成或失败），见下文「取消」 |
 
-超时字段是 `time.Duration`，零值表示不设置该超时。选项只作用于这一次调用：同一个 Activity 的另一处调用不继承这里的 `TaskQueue`、超时和重试策略。选项里没有 Build ID：Activity 由领取任务的 Worker 执行，版本由 Run 的 `policy` 与 Program 管理（见 [版本管理](/develop/versioning#activity-worker-与-build-id)）。
+超时字段是 `time.Duration`，零值表示不设置该超时。调用点的选项只作用于这一次调用：同一个 Activity 的另一处调用不继承这里的 `TaskQueue`、超时和重试策略。多次调用共用的选项用 `workflow.WithActivityOptions` 设置在 `ctx` 上，见[给多次调用设置同样的选项](/sdk/activity-options#给多次调用设置同样的选项)。选项里没有 Build ID：Activity 由领取任务的 Worker 执行，版本由 Run 的 `policy` 与 Program 管理（见 [版本管理](/develop/versioning#activity-worker-与-build-id)）。
 
-每个调用必须设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`，两者至少一个：
+每个调用必须有 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`，两者至少一个，写在调用点或 `ctx` 上：
 
-- 生成器检查调用点的 `workflow.ActivityOptions` 字面量，两者都缺少时报错，错误带 `file:line`：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout；传入 workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`。
-- 选项来自变量时生成期不可知，由 Server 在调度时检查：缺少时这次 Workflow Task 以 cause `bad_schedule_activity_attributes` 失败、按退避重试，Run 显示 Blocked，修复代码重新发布后继续。
+- 生成器检查调用点的 `workflow.ActivityOptions` 字面量，并沿 `ctx` 查找 `WithActivityOptions`，两处都没有时报错，错误带 `file:line`：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout；传入 workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`。
+- 选项来自变量、`ctx` 来自辅助函数的参数时生成期不可知，由 Server 在调度时检查：缺少时这次 Workflow Task 以 cause `bad_schedule_activity_attributes` 失败、按退避重试，Run 显示 Blocked，修复代码重新发布后继续。
 
 ## 投递与执行次数
 

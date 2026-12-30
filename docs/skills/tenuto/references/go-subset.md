@@ -179,6 +179,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 | `workflow.Go`、`WaitGroup.Go` | 参数是内联闭包 `func(ctx workflow.Context) { ... }` |
 | `workflow.SideEffect`、`MutableSideEffect` | 闭包参数是内联闭包或保存闭包的局部变量 |
 | `workflow.SetUpdateHandler` | 内联函数，首参 `workflow.Context`，业务参数个数固定，返回 `error` 或 `(Result, error)` |
+| `workflow.AllHandlersFinished` | 只用在主流程；写在 Update Handler 的闭包里报错 |
 | `workflow.SetQueryHandler` | 名称非空；内联的 `func(ctx workflow.Context, input map[string]any) map[string]any` |
 | `Selector.AddFuture` / `AddSignalFuture` / `AddChildFuture` / `AddExternalFuture` | 第二个参数是对应原语返回的 Future 变量或其内联调用 |
 | `workflow.IsApplicationError` | 完整 `if` 条件（可带 `!`）或先赋值给变量 |

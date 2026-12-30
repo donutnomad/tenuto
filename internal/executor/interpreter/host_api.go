@@ -159,7 +159,8 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		api.registerActivityRoute(activityRef)
 	}
 	scope := wlruntime.NewScope()
-	scope.LetReadOnly("ctx", types.NewValue("workflow.Context", workflowContext{scope: e.rootScope}))
+	// Go 的形参可以赋值：`ctx = workflow.WithActivityOptions(ctx, ...)`、`ctx, cancel := workflow.WithCancel(ctx)`。
+	scope.LetWritable("ctx", types.NewValue("workflow.Context", workflowContext{scope: e.rootScope}))
 	// 不经类型解码的入参与 Go 解码进 map[string]any 相同：数字是 float64。
 	untypedInput := types.NewValue("map<string,any>", executor.GoJSONNumbers(e.input))
 	scope.LetReadOnly("input", untypedInput)
@@ -378,11 +379,11 @@ func (e *WorkflowExecutor) activityClosed(call *activityCall) bool {
 
 func (api *runtimeWorkflowAPI) executeActivity(ctx workflowContext, activityType string, input any, args ...any) ActivityFuture {
 	e := api.executor
-	opts := activityCallOptions(callActivityOptions{taskQueue: api.activityQueue[activityType]}, args)
+	opts := activityCallOptions(ctx.activityOptions, args)
 	// lane 计数器每次调用都前进：给某个调用指定 ActivityID 不改变其他调用的缺省 ID。
 	call := &activityCall{id: cmp.Or(opts.activityID, api.laneKey(ctx, "a"))}
 	defer api.registerActivityCancel(ctx, call, opts.waitForCancellation)
-	taskQueue := opts.taskQueue
+	taskQueue := cmp.Or(opts.taskQueue, api.activityQueue[activityType])
 	future := ActivityFuture{
 		executor:     e,
 		call:         call,
@@ -702,7 +703,7 @@ type callActivityOptions struct {
 	waitForCancellation                                 bool
 }
 
-// activityCallOptions 把调用点的 workflow.ActivityOptions 叠加到符号的缺省路由上。
+// activityCallOptions 把 args 里的 workflow.ActivityOptions 逐字段叠加到 base（ctx 携带的选项）上。
 // 重试策略原样带给 Server：未设置的字段由 Server 按缺省策略补齐。
 func activityCallOptions(base callActivityOptions, args []any) callActivityOptions {
 	for _, arg := range args {

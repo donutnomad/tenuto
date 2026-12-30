@@ -198,9 +198,10 @@ if err != nil {
 - 参数与 `Result` 用 struct、标量、切片或 map，嵌套深度不限。
 - Handler 属于 Workflow 代码，遵守全部确定性规则；可以用 `Await`、桥、Activity Future、Timer、Channel、Selector、`workflow.Go`。
 - Handler 在 `update:<UpdateID>` 协程里执行。调度同 Temporal Go SDK 的 `SDKPriorityUpdateHandling`：同一个 Workflow Task 里到达的 Update，Handler 先于主流程与 `workflow.Go` 协程运行（到第一个阻塞点）；多个 Update 按 Accepted 事件顺序执行；Signal 没有 Handler 协程，同批 Signal 由等待它的协程之后取走。冷重放、sticky 与 Query 顺序相同。
-- 所以“Handler 里 `inflight++`、主流程 `Await(inflight == 0)` 后 Continue-As-New / 返回”成立：同批到达的 Update 在主流程检查条件前已计入。
+- 主流程返回或 Continue-As-New 时执行中的 Handler 被放弃，调用端得到 `AcceptedUpdateCompletedWorkflow`。结束之前（包括以错误结束）先等：`workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) })`，不要自己计数。已登记、还没开始运行的 Handler 也算未返回；它与返回之间还有阻塞步骤时，返回之前再等一次。在 Update Handler 里它恒为 `false`，生成器报错。
+- Handler 的 `ctx` 不带主流程 `WithActivityOptions` 设置的选项，Handler 里发起 Activity 时在 Handler 内设置。
 - Update 到达时 Handler 未注册：排队，主流程在同一个 Workflow Task 里注册后先运行到自己的第一个阻塞点，排队的 Handler 随后运行；这个 Workflow Task 结束仍未注册则以 `UnknownUpdate` 失败。
-- Run 启动时就已到达的 Update（`UpdateWithStart`）：主流程在第一个 Workflow Task 里不阻塞就会返回或 Continue-As-New 时，Handler 先运行到第一个阻塞点，主流程再继续（v1.2.8 起，History 记一条 `UpdatesFirst` Marker），`Await(inflight == 0)` 后返回的写法对它成立。`Await` 与返回之间还有阻塞步骤时，返回之前再等一次。
+- Run 启动时就已到达的 Update（`UpdateWithStart`）：主流程在第一个 Workflow Task 里不阻塞就会返回或 Continue-As-New 时，Handler 先运行到第一个阻塞点，主流程再继续（v1.2.8 起，History 记一条 `UpdatesFirst` Marker）。用 `AllHandlersFinished` 等待的主流程已经阻塞，没有这条 Marker。
 - `SetUpdateHandler` 是处理 Update 的唯一方式。
 
 等待主流程推进后再返回（Update-With-Start 的典型用法）：

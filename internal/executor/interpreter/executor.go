@@ -104,11 +104,13 @@ type WorkflowExecutor struct {
 	queuedUpdates []history.WorkflowUpdateRecord
 	// startingUpdates 是已由 SetUpdateHandler 起协程、还没有开始运行的排队 update 数；mainOutranUpdates 表示 main 结束时
 	// 它不为 0。updatesFirst 与 ranBatch 见 decideUpdateOrder。
-	startingUpdates   int
-	mainOutranUpdates bool
-	updatesFirst      bool
-	ranBatch          bool
-	evalErr           error
+	startingUpdates int
+	// unfinishedHandlers 是已经起协程、还没有返回的 update handler 数，见 AllHandlersFinished。
+	unfinishedHandlers int
+	mainOutranUpdates  bool
+	updatesFirst       bool
+	ranBatch           bool
+	evalErr            error
 	// workflowReturnErr 是 main body 返回非 nil error 时的错误消息。
 	workflowReturnErr string
 	// workflowReturnFailed 标记 body 返回了非 nil error。失败判定用它，

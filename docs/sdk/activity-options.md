@@ -33,6 +33,27 @@ future := workflow.ExecuteActivity(
 )
 ```
 
+## 给多次调用设置同样的选项
+
+`workflow.WithActivityOptions(ctx, options)` 返回带有这些选项的 Context，在它上面发起的 Activity 都使用它们，调用点不用再传：
+
+```go
+ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+    StartToCloseTimeout: 30 * time.Second,
+    RetryPolicy:         workflow.RetryPolicy{MaxAttempts: 5},
+})
+decision, err := CallLoadDecision(ctx, in)              // 30 秒，最多 5 次
+report, err := CallBuildReport(ctx, in, workflow.ActivityOptions{
+    StartToCloseTimeout: 10 * time.Minute,              // 只改超时，仍然最多 5 次
+})
+```
+
+- **逐字段取值**：调用点的选项优先，其次是最近一次 `WithActivityOptions`，再往外层取。零值字段视为没有设置，由下一层提供；`RetryPolicy` 作为一个整体取值；`WaitForCancellation` 在任一层为 `true` 就是 `true`。Temporal 的第二次 `WithActivityOptions` 替换第一次除 `TaskQueue` 之外的全部选项，Tenuto 保留第一次设置过、第二次没有写的字段。
+- 从它派生的 Context 都带着这些选项：`WithCancel`、`NewDisconnectedContext`、`workflow.Go` 传给闭包的 `ctx`、传给辅助函数的 `ctx`。原来的 `ctx` 不变，所以只想影响一部分调用时赋给新变量。
+- **Update Handler 的 `ctx` 不带主流程设置的选项**，在 Handler 里发起 Activity 时在 Handler 内再设置一次。
+- 选项只属于这个 Workflow，子 Workflow 自己设置。
+- `ActivityID` 写在调用点：放在 Context 上时每次调用得到同一个 ID，同时进行的两次调用会重复。
+
 ## ActivityID
 
 `ActivityID` 是这次调用在 Run 内的业务 ID，对应 Temporal 的 `ActivityOptions.ActivityID`。它写进 `ActivityScheduled` 事件，Activity 里由 `activity.GetInfo(ctx).ActivityID` 读到，同一个 Activity 的各次重试相同；Console、`__stack_trace`、`activity-states` 显示它，Reset Activity 与异步完成按它寻址。

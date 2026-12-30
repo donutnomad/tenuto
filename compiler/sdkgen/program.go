@@ -306,13 +306,40 @@ func generateSpec(plan Plan, spec workflowSpec, loader *packageLoader, own loade
 	return workflow, nil
 }
 
+// usesContextOptions 报告函数 fn 里是否用到 WithActivityOptions；src 是它所在的文件，解析不了时由随后的重写报错。
+func usesContextOptions(src []byte, fn helperFunc) bool {
+	file, err := parser.ParseFile(token.NewFileSet(), fn.file, src, 0)
+	if err != nil {
+		return false
+	}
+	uses := false
+	if decl := findFuncDecl(file, fn.key); decl != nil {
+		ast.Inspect(decl, func(node ast.Node) bool {
+			ident, ok := node.(*ast.Ident)
+			uses = uses || ok && ident.Name == "WithActivityOptions"
+			return !uses
+		})
+	}
+	return uses
+}
+
 // generateWorkflow 重写并翻译一条 @Workflow。
 func generateWorkflow(plan Plan, spec workflowSpec, sources workflowSources) (*programpkg.WorkflowConfig, error) {
 	// 桥调用的重写对 workflow 函数与它调用的同包函数逐个进行；被调用的契约按出现顺序去重。
 	var rewritten rewriteResult
 	usedAt := map[string]bool{}
-	for _, fn := range sources.funcs {
-		result, err := rewriteWorkflowCalls(sources.files[fn.file], fn.file, fn.key, plan.ImportPath, plan.Contracts)
+	setsOptions := slices.ContainsFunc(sources.funcs, func(fn helperFunc) bool {
+		return usesContextOptions(sources.files[fn.file], fn)
+	})
+	for i, fn := range sources.funcs {
+		options := noContextOptions
+		if setsOptions {
+			options = helperContext
+			if i == 0 {
+				options = entryContext
+			}
+		}
+		result, err := rewriteWorkflowCalls(sources.files[fn.file], fn.file, fn.key, plan.ImportPath, plan.Contracts, options)
 		if err != nil {
 			return nil, err
 		}

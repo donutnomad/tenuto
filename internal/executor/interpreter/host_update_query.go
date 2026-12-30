@@ -82,63 +82,72 @@ func (e *WorkflowExecutor) updateHandler(name string) (registeredUpdateHandler, 
 // 的批模型等价物）。确定性键：lanePath = "update:"+UpdateID
 // （UpdateID 历史锚定、全局唯一；不占用户 lane 的 spawnSeq 游标）——handler 内
 // ExecuteActivity 的 laneKey 落 update:<id>#aN 专属桶，不再混用 main root 桶。
+//
+// 每次调用对应一个随即交给 Scheduler 的协程：unfinishedHandlers 从这里算起，handler 返回时减去。
 func (e *WorkflowExecutor) updateHandlerCoroutine(rec history.WorkflowUpdateRecord) func(yield func()) {
+	e.unfinishedHandlers++
 	return func(yield func()) {
-		defer func() {
-			if r := recover(); r != nil {
-				e.recordCoroutinePanic(r)
-			}
-		}()
-		// 本批收敛后 name 仍没有 handler → 以 UnknownUpdate 失败完成这次 update。
-		// replay 批同样走到这里并产出同一条命令，与历史 WorkflowUpdateCompleted 配对。
-		handler, registered := e.updateHandler(rec.Name)
-		e.progressed()
-		if !registered {
-			e.emitUpdateHandlerFailure(rec, &protocol.Failure{
-				Message: fmt.Sprintf("no update handler registered for %q", rec.Name),
-				Type:    protocol.UpdateFailureTypeUnknownUpdate,
-			})
-			return
-		}
-		ctxVal := types.NewValue("workflow.Context", workflowContext{lanePath: "update:" + rec.UpdateID, scope: e.rootScope})
-		businessArgs, err := executor.DecodeUpdateHandlerArgumentsAt(handler.Level, handler.Registry, handler.ABI.BusinessParamTypes, rec.Args)
-		if err != nil {
-			e.emitUpdateHandlerFailure(rec, &protocol.Failure{Message: err.Error(), Type: "DataConversionError"})
-			return
-		}
-		invokeArgs := make([]types.Value, 1, len(businessArgs)+1)
-		invokeArgs[0] = ctxVal
-		invokeArgs = append(invokeArgs, businessArgs...)
-		wlExec, release := e.enterRoutineWLExec()
-		defer release()
-		out, err := wlExec.InvokeClosure(handler.Closure, invokeArgs)
-		if err != nil {
-			// 错误路由：非确定性与 panic（越界、nil 解引用、显式 panic，经 wlang safeCall 上浮，LangError.Cause
-			// 保留错误链）不降级为 update 失败：升级为 executor 级错误 → Execute 返回错误 → Worker 以
-			// non_deterministic_error / workflow_panic 让 Workflow Task 失败，与主流程一致（Temporal Go SDK 的
-			// update handler panic 同样按 WorkflowPanicPolicy 处理，缺省 BlockWorkflow）。本 update 不产完成命令，
-			// 修复代码后重放时重新执行 handler。handler 显式返回的 error 走 completeUpdateHandlerResult，仍是 update 失败。
-			if executor.WorkflowTaskBlockedCause(err) != "" {
-				e.evalErr = err
-				return
-			}
-			e.emitUpdateHandlerFailure(rec, &protocol.Failure{Message: err.Error(), Type: "HandlerExecutionError"})
-			return
-		}
-		outcome, failure := completeUpdateHandlerResult(handler, out)
-		if failure != nil {
-			e.emitUpdateHandlerFailure(rec, failure)
-			return
-		}
-		// 完成命令经 emitCommand 分流（replay 批 → replayCommands 与历史 WorkflowUpdateCompleted
-		// 按 UpdateID 配对；live 批 → 上报）。幂等跳过已删除——replay
-		// 批重放 handler 全程（照 Temporal），server AppendIdempotent 按 UpdateID 去重仍是纵深防线。
-		// 成功与失败都只走 Outcome（成功=Success payload，失败=Failure）；没有字符串通道。
-		e.emitCommand(history.Command{
-			Type: history.CmdCompleteWorkflowUpdate, Name: rec.Name, UpdateID: rec.UpdateID,
-			UpdateOutcome: outcome,
-		})
+		e.runUpdateHandler(rec)
+		// 不用 defer：回收停着的协程时经 runtime.Goexit 展开，Query 在那之后求值，仍要看到没有返回的 handler。
+		e.unfinishedHandlers--
 	}
+}
+
+func (e *WorkflowExecutor) runUpdateHandler(rec history.WorkflowUpdateRecord) {
+	defer func() {
+		if r := recover(); r != nil {
+			e.recordCoroutinePanic(r)
+		}
+	}()
+	// 本批收敛后 name 仍没有 handler → 以 UnknownUpdate 失败完成这次 update。
+	// replay 批同样走到这里并产出同一条命令，与历史 WorkflowUpdateCompleted 配对。
+	handler, registered := e.updateHandler(rec.Name)
+	e.progressed()
+	if !registered {
+		e.emitUpdateHandlerFailure(rec, &protocol.Failure{
+			Message: fmt.Sprintf("no update handler registered for %q", rec.Name),
+			Type:    protocol.UpdateFailureTypeUnknownUpdate,
+		})
+		return
+	}
+	ctxVal := types.NewValue("workflow.Context", workflowContext{lanePath: "update:" + rec.UpdateID, scope: e.rootScope})
+	businessArgs, err := executor.DecodeUpdateHandlerArgumentsAt(handler.Level, handler.Registry, handler.ABI.BusinessParamTypes, rec.Args)
+	if err != nil {
+		e.emitUpdateHandlerFailure(rec, &protocol.Failure{Message: err.Error(), Type: "DataConversionError"})
+		return
+	}
+	invokeArgs := make([]types.Value, 1, len(businessArgs)+1)
+	invokeArgs[0] = ctxVal
+	invokeArgs = append(invokeArgs, businessArgs...)
+	wlExec, release := e.enterRoutineWLExec()
+	defer release()
+	out, err := wlExec.InvokeClosure(handler.Closure, invokeArgs)
+	if err != nil {
+		// 错误路由：非确定性与 panic（越界、nil 解引用、显式 panic，经 wlang safeCall 上浮，LangError.Cause
+		// 保留错误链）不降级为 update 失败：升级为 executor 级错误 → Execute 返回错误 → Worker 以
+		// non_deterministic_error / workflow_panic 让 Workflow Task 失败，与主流程一致（Temporal Go SDK 的
+		// update handler panic 同样按 WorkflowPanicPolicy 处理，缺省 BlockWorkflow）。本 update 不产完成命令，
+		// 修复代码后重放时重新执行 handler。handler 显式返回的 error 走 completeUpdateHandlerResult，仍是 update 失败。
+		if executor.WorkflowTaskBlockedCause(err) != "" {
+			e.evalErr = err
+			return
+		}
+		e.emitUpdateHandlerFailure(rec, &protocol.Failure{Message: err.Error(), Type: "HandlerExecutionError"})
+		return
+	}
+	outcome, failure := completeUpdateHandlerResult(handler, out)
+	if failure != nil {
+		e.emitUpdateHandlerFailure(rec, failure)
+		return
+	}
+	// 完成命令经 emitCommand 分流（replay 批 → replayCommands 与历史 WorkflowUpdateCompleted
+	// 按 UpdateID 配对；live 批 → 上报）。幂等跳过已删除——replay
+	// 批重放 handler 全程（照 Temporal），server AppendIdempotent 按 UpdateID 去重仍是纵深防线。
+	// 成功与失败都只走 Outcome（成功=Success payload，失败=Failure）；没有字符串通道。
+	e.emitCommand(history.Command{
+		Type: history.CmdCompleteWorkflowUpdate, Name: rec.Name, UpdateID: rec.UpdateID,
+		UpdateOutcome: outcome,
+	})
 }
 
 // emitUpdateHandlerFailure 用统一的 Outcome.Failure 表达失败（指针非 nil 即失败），
@@ -184,6 +193,11 @@ func (api *runtimeWorkflowAPI) SetUpdateHandler(ctx workflowContext, name string
 		api.executor.progressed()
 	}
 	return nil
+}
+
+// AllHandlersFinished 是 workflow.AllHandlersFinished 的 host 方法。
+func (api *runtimeWorkflowAPI) AllHandlersFinished(workflowContext) bool {
+	return api.executor.unfinishedHandlers == 0
 }
 
 // SetQueryHandler 登记一个 query handler 闭包。仅登记到 queryHandlers，

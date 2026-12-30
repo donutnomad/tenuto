@@ -444,6 +444,10 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 混跑：v1.2.8 副本忽略请求里的 `header`，由它启动、接续或重试的 Run 不带这些值；v1.2.8 的 Worker 忽略 Task 里的 `header`。所以全部 Server 与 Activity Worker 升级之后再登记。
 - 升级之前启动的 Run 没有这些值，`Extract` 收到空的 `header`。`Extract` 对缺少的键返回错误时，这些 Run 的 Activity 会一直失败：先让它们结束，再启用这项检查。
 - 回滚：可以回滚到 v1.2.8，它启动时对迁移 0010 只记警告。回滚之后，已经带着这些值的 Run 也受影响：v1.2.8 派发的 Activity（含重试）不带它们，v1.2.8 产生的接续、重试、reset 与子 Run 永久丢失它们，再次升级也不会恢复。回滚之前先让依赖这些值的 Run 结束，或让 `Extract` 在缺少必需的键时返回错误，避免 Activity 以空租户执行。
+- 新函数 `workflow.AllHandlersFinished` 与 `workflow.WithActivityOptions` 由 Workflow Worker 执行：全部 Workflow Worker 升级之后，再发布用到它们的 Workflow。v1.2.8 的 Worker 领到这样的 Workflow Task 时失败、按退避重试，由升级后的 Worker 领走后继续。已有的 Workflow 不受影响。
+- 修复：Workflow 函数里给 `ctx` 赋值（`ctx, cancel := workflow.WithCancel(ctx)`）在运行时以 `cannot assign to read-only variable "ctx"` 失败。现在可以赋值，需要升级 Workflow Worker。
+- 修复：桥调用的 `ctx` 实参是表达式时（`act.CallCharge(next(), in)`），表达式执行两次，副作用也发生两次。现在与 Go 相同，只求值一次；用新的生成器重新生成后生效，Workflow 的内容版本随之改变，命令顺序不变。
+- 生成器拒绝 `workflow.Context` 形参不叫 `ctx` 的 Workflow：它在运行时第一次使用这个变量时就失败。
 - 修复：派发 Activity 时读取 Run 失败一次（例如数据库连接断开），任务照样投出，`activity.GetInfo(ctx)` 的 `WorkflowID`、`WorkflowType` 为空。现在由到期扫描重投。
 - 修复：内存后端（`WORKFLOW_BACKEND=memory`）重投 Worker 退回的 Activity 时丢失输入。
 

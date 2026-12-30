@@ -30,7 +30,7 @@ HTTP：`POST /runtime/workflow/cancel`，body `{"namespace","workflow_id","run_i
 | --- | --- |
 | `workflow.Context` | 接口：`Done() Channel`、`Err() error` |
 | `workflow.WithCancel(ctx) (Context, CancelFunc)` | 可取消的子作用域；父取消时一起取消 |
-| `workflow.NewDisconnectedContext(ctx) (Context, CancelFunc)` | 不随父取消的作用域，用于取消后的清理 |
+| `workflow.NewDisconnectedContext(ctx) (Context, CancelFunc)` | 不随父取消的作用域，用于取消后的清理；保留 `ctx` 上 `WithActivityOptions` 设置的选项 |
 | `workflow.ErrCanceled`、`workflow.NewCanceledError(details...)`、`workflow.IsCanceledError(err)` | 取消错误；`IsCanceledError` 也看 cause 链 |
 | `ActivityOptions.WaitForCancellation`、`ChildWorkflowOptions.WaitForCancellation` | `false`（缺省）取消请求发出即返回取消错误；`true` 等操作真正结束 |
 
