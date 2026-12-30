@@ -156,11 +156,12 @@ func (w *rewriter) applyEdits() ([]byte, error) {
 		}
 		edits = append(edits, importEdit)
 	}
-	return applySourceEdits(w.src, edits), nil
+	return applySourceEdits(w.src, edits)
 }
 
-// applySourceEdits 从后往前应用互不重叠的改写；同一位置先替换、后插入，插入的文字留在替换结果之前。
-func applySourceEdits(src []byte, edits []sourceEdit) []byte {
+// applySourceEdits 从后往前应用改写；同一位置先替换、后插入，插入的文字留在替换结果之前。重叠的改写会拼出错误的源码，
+// 报错而不应用：同一段源码被改写了两次，是生成器的缺陷。
+func applySourceEdits(src []byte, edits []sourceEdit) ([]byte, error) {
 	sort.SliceStable(edits, func(i, j int) bool {
 		if edits[i].start != edits[j].start {
 			return edits[i].start > edits[j].start
@@ -168,10 +169,13 @@ func applySourceEdits(src []byte, edits []sourceEdit) []byte {
 		return edits[i].end > edits[j].end
 	})
 	out := append([]byte(nil), src...)
-	for _, edit := range edits {
+	for i, edit := range edits {
+		if i > 0 && edit.end > edits[i-1].start {
+			return nil, fmt.Errorf("生成器内部错误：两处改写重叠：%q 与 %q", src[edit.start:edit.end], src[edits[i-1].start:edits[i-1].end])
+		}
 		out = append(out[:edit.start], append([]byte(edit.text), out[edit.end:]...)...)
 	}
-	return out
+	return out, nil
 }
 
 // rewriteBoundCalls 把函数体里的 `pkg.FuncX(ctx, in, opts)` 改写成立即调用的函数字面量
@@ -1069,7 +1073,11 @@ func (w *rewriter) take(node ast.Node) string {
 		}
 	}
 	w.edits = outer
-	return string(applySourceEdits(w.src[start:end], inner))
+	text, err := applySourceEdits(w.src[start:end], inner)
+	if err != nil && w.err == nil {
+		w.err = fmt.Errorf("%s: %w", w.position(node.Pos()), err)
+	}
+	return string(text)
 }
 
 func (w *rewriter) replace(node ast.Node, text string) {

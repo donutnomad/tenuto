@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/infra/memory"
 )
@@ -81,5 +82,42 @@ func TestReplayedTransactionDoesNotKeepFirstAttemptResult(t *testing.T) {
 	}
 	if !timerArmed(srv, ref) {
 		t.Fatal("the replayed terminate kept the rolled-back attempt's result and ran close side effects it did not commit")
+	}
+}
+
+// 与上面相同，关闭的原因是 History 超限：重放读到 Run 已被另一个事务终止，这次调用没有写入 WorkflowFailed。
+func TestReplayedHistoryLimitCloseDoesNotKeepFirstAttemptResult(t *testing.T) {
+	t.Parallel()
+	inner := memory.NewExecutionManager()
+	mgr := &replayOnceManager{ExecutionManager: inner}
+	srv := assembleServer(mgr, newTestTaskQueue(), newTestTaskQueue())
+	t.Cleanup(srv.Stop)
+	const runID = "run-replay-history-limit"
+	seedRunningWorkflowWithActivity(t, srv, mgr, runID)
+	ref := timerRef{Kind: timerWorkflowExecution, RunID: runID}
+	srv.timers.Arm(ref, time.Now().Add(time.Hour))
+
+	mgr.replay = true
+	mgr.between = func() {
+		if err := inner.RunInTx(func(tx execution.ExecutionTx) error {
+			current, err := tx.GetRunForUpdate(runID)
+			if err != nil {
+				return err
+			}
+			treeID, branchID, err := runBranchInfoFromRun(current)
+			if err != nil {
+				return err
+			}
+			_, err = execution.Terminate(tx, current, treeID, branchID, "terminated by another transaction")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := srv.failRunAtHistoryLimit(context.Background(), &history.HistoryLimitExceededError{RunID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	if !timerArmed(srv, ref) {
+		t.Fatal("the replayed close kept the rolled-back attempt's result and ran close side effects it did not commit")
 	}
 }

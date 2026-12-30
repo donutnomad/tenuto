@@ -51,6 +51,7 @@ func (s *Server) failRunAtHistoryLimit(ctx context.Context, limitErr *history.Hi
 	var run *execution.Run
 	inserted := false
 	if err := s.telemetry.runInTx(context.WithoutCancel(ctx), "fail_history_limit", s.mgr, func(tx execution.ExecutionTx) error {
+		inserted = false
 		var err error
 		if run, err = tx.GetRunForUpdate(limitErr.RunID); err != nil {
 			return err
