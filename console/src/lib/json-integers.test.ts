@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { api, encodeBody } from "./api"
 import { parseJSON, stringifyJSON } from "./json"
 import { getWlangProgram } from "./wlang-program"
+import { mergeHistoryPages, runHistoryEvents } from "./history-pagination"
 import { loadQueryHistory, saveQueryHistory, validateQueryInput, queryOutcome } from "./query-panel"
 import { activityInvocationSummary, buildActivityInvocationIndex, selectActivityInvocations } from "./activity-invocations"
 import { decodePayloads, eventSearchText } from "@/components/dashboard/event-history-table-logic"
@@ -89,5 +90,38 @@ describe("integers beyond 2^53 in Server responses", () => {
     respond(`{"items":[{"catchup_window":31536000000000000},{"catchup_window":31536000000000001}],"total":2}`)
     const { items } = await api.listSchedules({})
     expect(items.map((schedule) => formatCatchupWindow(schedule.catchup_window))).toEqual(["365d", "31536000.000000001s"])
+  })
+})
+
+// 回放 WASM 必须看到 Server 看到的值：JS number 写回后文本改变的数都保留原文。
+describe("numbers a JavaScript number cannot write back", () => {
+  const amounts = `"long":0.12345678901234567890123,"cents":1.10,"huge":1e400,"zero":-0,"exp":1E3,"list":[2.50,7,1.5]`
+  const events = `[{"id":1,"activityCompleted":{"result":{${amounts}}}}]`
+
+  it("reaches the replay WASM as written, from the full history and from pages", async () => {
+    respond(events)
+    expect(stringifyJSON(await api.getHistory("default", "r"))).toBe(events)
+
+    respond(`{"events":${events},"next_page_token":""}`)
+    const page = await api.getHistoryPage("default", "r")
+    expect(stringifyJSON(runHistoryEvents(null, mergeHistoryPages([page])))).toBe(events)
+  })
+
+  it("stays as written in the program", async () => {
+    const program = `{"program":[{"literal":{"type":"float64","value":1.10}}]}`
+    respond(`{"program":${program}}`)
+    expect(getWlangProgram(await api.getConfig("default", "r") as WorkflowConfig)).toBe(program)
+  })
+
+  it("is still a number for the page, and a changed value is written as it is now", () => {
+    const parsed = parseJSON(`{"cents":1.10,"list":[2.50]}`) as { cents: number; list: number[] }
+    expect(parsed).toEqual({ cents: 1.1, list: [2.5] })
+    parsed.cents = 3
+    expect(stringifyJSON(parsed)).toBe(`{"cents":3,"list":[2.50]}`)
+  })
+
+  it("leaves strings alone and still rejects invalid JSON", () => {
+    expect(parseJSON(`{"version":"1.10"}`)).toEqual({ version: "1.10" })
+    expect(() => parseJSON(`{1.10:2}`)).toThrow(SyntaxError)
   })
 })

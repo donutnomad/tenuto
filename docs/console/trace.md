@@ -49,7 +49,7 @@ Trace 使用浏览器 WASM 对 Workflow Program 和 Event History 进行安全�
 - 空 map、空 slice、nil 和基础类型保持叶子节点。
 - 闭包帧展示当前闭包内部变量。
 - 经指针引用到自身的结构体在再次出现处显示占位。
-- 超过 2^53 的整数按原值显示。`map[string]any` 与 `any` 里的数字在 Workflow 中是 `float64`，面板显示 Workflow 实际拿到的值。
+- 超过 2^53 的整数按原值显示；回放收到的事件与 Program 保留 Server 应答里每个数的原文（`1.10`、`1e400`、超过双精度的小数）。`map[string]any` 与 `any` 里的数字在 Workflow 中是 `float64`，面板显示 Workflow 实际拿到的值。
 - 字符串、数字、nil、变量名和类型使用不同语义颜色。
 
 ## Activity Calls 与 Attempts

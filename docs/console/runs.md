@@ -64,4 +64,4 @@ Run Detail 中的 Workflow ID 链接打开按该 Workflow ID 筛选的 Runs 页�
 
 ## 大整数
 
-超过 2^53 的整数（雪花 ID、`int64` 订单号、链上金额）在详情页、Event Histories 及其搜索、复制、导出文件、Query 结果、Replay 与 Trace 中与 Server 应答的原文逐字相同。
+超过 2^53 的整数（雪花 ID、`int64` 订单号、链上金额）与 JavaScript `number` 写不回原文的数（`1.10`、`1e400`、超过双精度的小数）在详情页、Event Histories 及其搜索、复制、导出文件、Query 结果、Replay 与 Trace 中与 Server 应答的原文逐字相同。
