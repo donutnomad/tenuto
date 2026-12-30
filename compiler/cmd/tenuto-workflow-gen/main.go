@@ -148,6 +148,7 @@ func generatePackage(ctx context.Context, dir string, options generateOptions) (
 		return scanned, nil
 	}
 	result, err := sdkgen.Generate(plan)
+	scanned.WatchFiles = result.WatchFiles
 	if err != nil {
 		return scanned, err
 	}

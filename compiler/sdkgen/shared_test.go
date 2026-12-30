@@ -457,10 +457,6 @@ func Double(n int) int { return n * 2 }
 
 type Money struct{ N int }
 
-func (m Money) Twice() int { return m.N * 2 }
-
-func (m Money) once() int { return m.N }
-
 type secret struct{ n int }
 
 type Box struct{ n int }
@@ -480,20 +476,17 @@ var _ = time.Second
 		want        []string
 	}{
 		{"variable in entry", "return lib.Limit, nil", "", []string{"flows/workflow.go:11", "其他包的变量 lib.Limit", "常量"}},
-		{"variable in shared", "", "return Limit, nil", []string{"lib.go:33", "其他包的变量 lib.Limit"}},
-		{"unexported variable", "", "return hidden, nil", []string{"lib.go:33", "其他包的变量 lib.hidden"}},
+		{"variable in shared", "", "return Limit, nil", []string{"lib.go:29", "其他包的变量 lib.Limit"}},
+		{"unexported variable", "", "return hidden, nil", []string{"lib.go:29", "其他包的变量 lib.hidden"}},
 		{"func value in entry", "f := lib.Double; return f(1), nil", "", []string{"flows/workflow.go:11", "lib.Double 不能作为值使用", "闭包"}},
-		{"func value in shared", "", "f := Double; return f(1), nil", []string{"lib.go:33", "lib.Double 不能作为值使用"}},
-		{"method in entry", "m := lib.Money{N: 1}; return m.Twice(), nil", "", []string{"flows/workflow.go:11", "方法 Twice", "普通函数"}},
-		{"method in shared", "", "m := Money{N: 1}; return m.Twice(), nil", []string{"lib.go:33", "方法 Twice"}},
-		{"unexported method", "", "m := Money{N: 1}; return m.once(), nil", []string{"lib.go:33", "方法 once"}},
-		{"unexported type", "", "s := secret{}; _ = s; return 0, nil", []string{"lib.go:33", "未导出的类型 secret"}},
-		{"unexported field", "", "b := Box{n: 1}; _ = b; return 0, nil", []string{"lib.go:33", "未导出的字段 n"}},
+		{"func value in shared", "", "f := Double; return f(1), nil", []string{"lib.go:29", "lib.Double 不能作为值使用"}},
+		{"unexported type", "", "s := secret{}; _ = s; return 0, nil", []string{"lib.go:29", "未导出的类型 secret"}},
+		{"unexported field", "", "b := Box{n: 1}; _ = b; return 0, nil", []string{"lib.go:29", "未导出的字段 n"}},
 		{"workflow call", "out, err := child.Echo(ctx, in); _ = out; return 0, err", "", []string{"flows/workflow.go:11", "child.Echo", "ExecuteXxxChild"}},
 		{"generic", "return lib.Id(1), nil", "", []string{"lib.go:", "generic function lib.Id"}},
 		{"variadic", "return lib.Sum(1, 2), nil", "", []string{"lib.go:", "variadic function lib.Sum"}},
-		{"time.Now", "", "_ = time.Now(); return 0, nil", []string{"lib.go:33", "time.Now", "workflow.Now"}},
-		{"name in diagnostic", "", "var a [2]int; return a[0], nil", []string{"lib.go:33", "定长数组"}},
+		{"time.Now", "", "_ = time.Now(); return 0, nil", []string{"lib.go:29", "time.Now", "workflow.Now"}},
+		{"name in diagnostic", "", "var a [2]int; return a[0], nil", []string{"lib.go:29", "定长数组"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

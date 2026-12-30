@@ -69,19 +69,31 @@ for round := 1; round <= maxRounds; round++ {
 
 ## 同包函数
 
-Workflow 函数可以调用同包普通函数和值接收者方法（任意文件），被调用的函数再调用的也一起翻译进程序。
+Workflow 函数可以调用同包普通函数和方法（值接收者与结构体的指针接收者，任意文件），被调用的函数再调用的也一起翻译进程序。
 
 - 支持：多返回值、命名返回值、`defer`、递归与互相调用（调用深度上限 128）、`workflow.Context` 参数（在函数里调度 Activity、timer、子 Workflow，调用桥 `CallX`）、标准库清单、包级常量。
 - 结构体参数是副本（值语义），slice / map 共享。参数（含 Workflow 入口参数）可以赋值。函数只看见自己的参数、局部变量、常量和可调用的函数。
-- 生成期拒绝（`file:line`）：泛型函数、可变参数函数、指针接收者方法、提升方法、经本包接口调用的方法、读写包级变量、把同包函数或方法当值（`f := helper`，改写成闭包；`workflow.ExecuteActivity` 的 Activity 参数除外）。
+- 生成期拒绝（`file:line`）：泛型函数、可变参数函数、提升方法、经本包接口调用的方法、读写包级变量、把同包函数或方法当值（`f := helper`，改写成闭包；`workflow.ExecuteActivity` 的 Activity 参数除外）。
 - 同包函数的函数体在产物里：只改它也改变 Workflow 内容版本。
 - 生成器对这些函数做与 Workflow 函数相同的检查和改写；直接调用 `@Activity` 实现会报错。直接调用 `@Workflow` 函数也会报错，用 `ExecuteXxxChild`。
 
 ## 其他包的函数
 
-同一 Go 模块里其他包的普通函数可以调用（可继续调用别的函数），函数体进入调用它的每个 Workflow 的产物：改它，这些 Workflow 的内容版本都改变。用法是把共用流程写成普通包的函数，步骤用函数参数传入（桥 `FuncX` 或闭包）。
+同一 Go 模块里其他包的普通函数和方法可以调用（可继续调用别的函数与方法，包括所在包未导出的），函数体进入调用它的每个 Workflow 的产物：改它，这些 Workflow 的内容版本都改变。用法是把共用流程写成普通包的函数，步骤用函数参数传入（桥 `FuncX` 或闭包）；跟着类型走的状态转换写成方法。
 
-拒绝（报原文件 `file:line`）：其他包的方法、变量、当值使用的函数（`workflow.ExecuteActivity` 的 Activity 参数除外）；共用函数里的未导出类型与字段；其他模块的函数（含带自己 `go.mod` 的子目录）；直接调用 `@Activity` 实现或 `@Workflow` 函数；泛型、可变参数函数。
+方法（本包与其他包相同）：
+
+- 指针接收者 `func (r *Record) Released(tx string) { r.State, r.TxHash = "released", tx }`：调用 `rec.Released(tx)` 直接改动 `rec`。接收者是结构体；字段 `rec.Money.Add(1)`、指针变量、闭包、循环、`defer` 里都能调用；带 `workflow.Context` 时可以在方法里等待，其他协程看到同一个 `rec`。
+- 值接收者拿到副本，改动通过返回值带出：`rec = rec.WithNote("x")`。结构体与具名基础类型都支持，指针上调用时自动解引用。
+- 方法体里 `*r = Record{...}` 写成逐个字段赋值；`r.Tags = append(r.Tags, x)` 先 `append` 到局部变量再赋给字段。
+- slice 元素上的指针接收者方法 `list[i].Mark()` 在生成期报错：`item := list[i]`、`item.Mark()`、`list[i] = item`。非结构体类型的指针接收者改成值接收者并返回新值。
+
+拒绝（报原文件 `file:line`）：
+
+- 其他包的方法里：经接口类型调用、嵌入字段提升（嵌入改成有名字的字段，再经字段调用）、泛型类型的方法、方法值与方法表达式（直接调用或写闭包）、多返回值调用直接作实参（先接到变量）。
+- 其他包的变量、当值使用的函数（`workflow.ExecuteActivity` 的 Activity 参数除外）。
+- 共用函数与方法里的未导出类型与字段；其他模块的函数与方法（含带自己 `go.mod` 的子目录）。
+- 直接调用 `@Activity` 实现或 `@Workflow` 函数；泛型、可变参数函数与方法。
 
 ## 生成期拒绝的包与调用
 
@@ -104,7 +116,7 @@ Workflow 函数可以调用同包普通函数和值接收者方法（任意文�
 | `chan`、`ch <- v`、`<-ch` | `workflow.NewChannel(ctx)` / `NewBufferedChannel(ctx, n)`、`Send`、`Receive` |
 | `errors` 包 | `fmt.Errorf`、`workflow.NewApplicationError`；判断用 `workflow.IsApplicationError`、`workflow.IsCanceledError` |
 | 清单外的标准库函数与类型、其他模块的函数 | Activity |
-| 其他包的方法、变量、当值使用的函数 | 普通函数、常量或参数、闭包 |
+| 其他包的变量、当值使用的函数与方法、经接口或嵌入字段调用的方法 | 常量或参数、闭包、具体类型的方法 |
 | 同包函数或方法当值 | 闭包 |
 | `int8(v)`、`int32(v)`、`uint*(v)`、`float32(v)`、`float64(v)`、`string(v)`、`byte(v)`、`rune(v)`、`int(f)`（`f` 为浮点）、`[]byte(s)` | 只有不改变数值表示的转换：`int`、`int64` 互转，`time.Duration(n)`（`n` 为整数），具名基础类型与底层类型互转（`string(status)`、`float64(amount)`）；其余放进 Activity |
 

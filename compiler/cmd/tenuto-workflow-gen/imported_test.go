@@ -129,3 +129,85 @@ func Create(ctx workflow.Context, in map[string]any) (map[string]any, error) {
 		})
 	}
 }
+
+// 其他包的值接收者方法里调用桥，而它的文件是唯一导入那个契约包的地方：没有任何 wl_gen.go 时一次生成成功。
+func TestGenerateImportedMethodOnFirstRun(t *testing.T) {
+	t.Parallel()
+	dir := multiPackage(t)
+	base := "github.com/donutnomad/tenuto/compiler/sdkgen/testdata/" + filepath.Base(dir)
+	for path, content := range map[string]string{
+		"create.go": `package multi
+
+import (
+	"BASE/lib"
+	"BASE/stock"
+	workflow "github.com/donutnomad/tenuto/sdk/workflow"
+)
+
+// @Workflow(type="multi.create")
+func Create(ctx workflow.Context, in stock.Item) (stock.Item, error) {
+	step := lib.New()
+	return step.Run(ctx, in)
+}
+`,
+		"lib/lib.go": `package lib
+
+import "BASE/model"
+
+func New() model.Step { return model.Step{} }
+`,
+		"model/model.go": `package model
+
+import (
+	"time"
+
+	"BASE/stock"
+	workflow "github.com/donutnomad/tenuto/sdk/workflow"
+)
+
+type Step struct{ N int }
+
+func (s Step) Run(ctx workflow.Context, in stock.Item) (stock.Item, error) {
+	return stock.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
+}
+`,
+		"stock/stock.go": `package stock
+
+import "context"
+
+type Item struct{ ID string }
+
+// @Activity(type="stock.reserve")
+func Reserve(_ context.Context, in Item) (Item, error) { return in, nil }
+`,
+	} {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, strings.ReplaceAll(content, "BASE", base))
+	}
+	if out, err := generate(t, generateOptions{}, dir); err != nil {
+		t.Fatalf("generate: %v\n%s", err, out)
+	}
+	read := func() string {
+		t.Helper()
+		var all []byte
+		for _, name := range []string{"wl.gz", "wl_gen.go", "stock/wl_gen.go"} {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			all = append(all, data...)
+		}
+		return string(all)
+	}
+	first := read()
+	goCommand(t, dir, "vet", ".")
+	if out, err := generate(t, generateOptions{}, dir); err != nil {
+		t.Fatalf("generate again: %v\n%s", err, out)
+	}
+	if read() != first {
+		t.Fatal("第二次生成改变了产物")
+	}
+}

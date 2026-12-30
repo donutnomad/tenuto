@@ -27,14 +27,14 @@ type helperFunc struct {
 }
 
 // workflowHelpers 对 workflow 所在包做类型检查，按调用关系从 funcName 出发找出可达的
-// 同包函数与值接收者方法，顺序与发现顺序一致。生成文件里的函数（桥 CallX、remote marker）
+// 同包函数与方法，顺序与发现顺序一致。生成文件里的函数（桥 CallX、remote marker）
 // 与 @Activity 实现（activityImpls，见 activityImplementations）不是 helper：前者由重写替换；直接调用实现函数由重写
 // 报错，用到实现方法在这里报错。
 //
 // 同时拒绝把同包函数当成值使用：程序里只有被调用的 helper，函数值在运行期没有对应符号。
 // 唯一的例外是 workflow.ExecuteActivity 的 Activity 参数，它是 Activity 的 marker。
 //
-// 其他包的变量、函数值与本模块其他包的方法同样拒绝：程序里没有它们。
+// 其他包的变量、函数值，以及本模块其他包里搬动时留下的方法同样拒绝：程序里没有它们。
 //
 // workflows 是本包 @Workflow 函数名 → 启动它的写法：直接调用其他 Workflow 函数时报错。
 func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls, workflows map[string]string) ([]helperFunc, error) {
@@ -82,7 +82,7 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 			switch x := node.(type) {
 			case *ast.CallExpr:
 				callee := unwrapTypeArgs(x.Fun)
-				allowed[callee] = true
+				allowed[callee], allowed[ast.Unparen(callee)] = true, true
 				if isWorkflowFunc(info, callee, "ExecuteActivity") && len(x.Args) >= 2 {
 					for _, expr := range markerChain(x.Args[1]) {
 						allowed[expr], markers[expr] = true, true
@@ -186,8 +186,8 @@ func workflowVariableError(pos token.Position, expr ast.Expr) error {
 	return fmt.Errorf("%s: Workflow 定义变量 %s 只能用在普通 Go 代码里；Workflow 里启动子 Workflow 用生成的桥 ExecuteXxxChild，其他地方用生成的常量 XxxWorkflowType 或字符串", pos, name)
 }
 
-// rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法。宿主包与
-// 标准库按原样处理。
+// rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法（能搬动的值
+// 接收者调用此时已经改成函数调用）。宿主包与标准库按原样处理。
 func rejectForeignUse(pkg loadedPackage, sel *ast.SelectorExpr, called bool) error {
 	pos := pkg.fset.Position(sel.Pos())
 	inModule := func(other *gotypes.Package) bool {
@@ -196,7 +196,7 @@ func rejectForeignUse(pkg loadedPackage, sel *ast.SelectorExpr, called bool) err
 	}
 	if selection := pkg.info.Selections[sel]; selection != nil {
 		if selection.Kind() != gotypes.FieldVal && inModule(selection.Obj().Pkg()) {
-			return foreignMethodError(pos, selection.Obj())
+			return foreignMethodError(pos, selection.Obj(), methodRefusal(selection, called))
 		}
 		return nil
 	}

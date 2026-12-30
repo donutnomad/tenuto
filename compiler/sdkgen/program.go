@@ -42,6 +42,8 @@ type Plan struct {
 	WatchFiles []string
 	// shared 是 Workflow 调用到的本模块其他包（按语法扫描，可能多于实际）。
 	shared []string
+	// candidates 是只由同名方法候选带来的契约包（见 usedContracts）→ 读取它的注解时的错误。
+	candidates map[string]error
 	// variables 是「包目录 → 该包的 Workflow 定义变量」，范围与 Bridges 相同。
 	variables map[string][]workflowVariable
 	// Warnings 是不影响生成、但需要告诉使用者的情况（例如同名声明让子 Workflow 桥没有生成），CLI 打到 stderr。
@@ -135,15 +137,32 @@ func Scan(dir string) (Plan, error) {
 	watchFiles = append(watchFiles, reached.sources...)
 	// 契约包在所有含可达函数的文件的 import 里找。
 	childCalls := reached.ownChild
-	var imports []string
-	for _, filename := range reached.files {
-		content, err := os.ReadFile(filename)
-		if err != nil {
-			return Plan{}, err
+	importsOf := func(files []string) (imports []string, err error) {
+		for _, filename := range files {
+			content, err := os.ReadFile(filename)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(childCalls, childBridgeImports(content, filepath.Dir(filename)))
+			imports = append(imports, importPathsOf(content)...)
 		}
-		maps.Copy(childCalls, childBridgeImports(content, filepath.Dir(filename)))
-		imports = append(imports, importPathsOf(content)...)
+		return imports, nil
 	}
+	imports, err := importsOf(reached.files)
+	if err != nil {
+		return Plan{}, err
+	}
+	candidateImports, err := importsOf(reached.candidateFiles)
+	if err != nil {
+		return Plan{}, err
+	}
+	candidates := map[string]error{}
+	for _, path := range append(candidateImports, reached.methodPackages...) {
+		if !slices.Contains(imports, path) {
+			candidates[path] = nil
+		}
+	}
+	imports = slices.AppendSeq(imports, maps.Keys(candidates))
 	var external []string
 	// unused 是引用的包里不参与翻译的契约，只写进那个包的 `wl_gen.go`。
 	var unused []Contract
@@ -160,6 +179,10 @@ func Scan(dir string) (Plan, error) {
 		}
 		importedContracts, sources, err := scanContracts(importedDir, module)
 		if err != nil {
+			if _, candidate := candidates[importedPath]; candidate {
+				candidates[importedPath] = err
+				continue
+			}
 			return Plan{}, err
 		}
 		if len(importedContracts) == 0 && !childCalls[importedPath] {
@@ -226,14 +249,23 @@ func Scan(dir string) (Plan, error) {
 		Bridges:     bridgeFiles(append(allContractsInOrder(contracts), unused...), variables),
 		WatchFiles:  sortedUnique(watchFiles),
 		shared:      reached.packages,
+		candidates:  candidates,
 		variables:   variables,
 		Warnings:    warnings,
 	}, nil
 }
 
 // Generate 在 Plan 之上重写编排源码并翻译成 WLang，把注解里的 policy/version/queue
-// 写进 WorkflowConfig。调用前 Plan.Bridges 必须已经落盘。任何一条 @Workflow 失败时整体返回错误。
-func Generate(plan Plan) (PackageResult, error) {
+// 写进 WorkflowConfig。调用前 Plan.Bridges 必须已经落盘。任何一条 @Workflow 失败时整体返回错误，
+// 结果里只有 WatchFiles。
+func Generate(plan Plan) (result PackageResult, err error) {
+	var shared *sharedPackages
+	defer func() {
+		result.WatchFiles = plan.WatchFiles
+		if shared != nil {
+			result.WatchFiles = sortedUnique(append(shared.watchFiles(), plan.WatchFiles...))
+		}
+	}()
 	if len(plan.Specs) == 0 {
 		return PackageResult{}, fmt.Errorf("%s: 没有 @Workflow", plan.Dir)
 	}
@@ -259,16 +291,14 @@ func Generate(plan Plan) (PackageResult, error) {
 	if err != nil {
 		return PackageResult{}, err
 	}
-	var shared *sharedPackages
-	if len(plan.shared) > 0 || packageNamesDiffer(own, plan.Specs) {
+	if len(plan.shared) > 0 || packageNamesDiffer(own, plan.Specs) || callsMovedMethod(own, plan) {
 		if shared, err = loadSharedPackages(plan); err != nil {
 			return PackageResult{}, err
 		}
 	}
-	result := PackageResult{
+	result = PackageResult{
 		Dir:         plan.Dir,
 		PackageName: plan.PackageName,
-		WatchFiles:  plan.WatchFiles,
 		Bridges:     plan.Bridges,
 	}
 	embedded := embeddedArtifact{file: registration.PackageArtifactFile}
@@ -299,6 +329,78 @@ func packageNamesDiffer(own loadedPackage, specs []workflowSpec) bool {
 	})
 }
 
+// callsMovedMethod 判断 Workflow 可达的本包函数是否调用了movesMethod 选中的本模块方法。包里其他代码调用的不
+// 算，加载那些包要付一次类型检查。
+func callsMovedMethod(own loadedPackage, plan Plan) bool {
+	module, err := findModule(plan.Dir)
+	if err != nil || own.info == nil {
+		return false
+	}
+	decls := map[gotypes.Object]*ast.FuncDecl{}
+	var queue []*ast.FuncDecl
+	for _, file := range own.files {
+		for _, declaration := range file.Decls {
+			fn, ok := declaration.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			decls[own.info.Defs[fn.Name]] = fn
+			if fn.Recv == nil && slices.ContainsFunc(plan.Specs, func(spec workflowSpec) bool { return spec.FuncName == fn.Name.Name }) {
+				queue = append(queue, fn)
+			}
+		}
+	}
+	seen, found := map[*ast.FuncDecl]bool{}, false
+	for len(queue) > 0 && !found {
+		fn := queue[0]
+		queue = queue[1:]
+		if seen[fn] {
+			continue
+		}
+		seen[fn] = true
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return !found
+			}
+			callee := ast.Unparen(unwrapTypeArgs(call.Fun))
+			if decl := calledDecl(own.info, decls, callee, own.path); decl != nil {
+				queue = append(queue, decl)
+			}
+			if selector, ok := callee.(*ast.SelectorExpr); ok && movableMethod(own.info, selector) {
+				method := own.info.Uses[selector.Sel].(*gotypes.Func)
+				_, inModule := module.sharedDir(method.Pkg().Path())
+				found = found || inModule && movesMethod(own.info, selector, method, own.path)
+			}
+			return !found
+		})
+	}
+	return found
+}
+
+// usedContracts 返回一条 Workflow 用得到的契约。只由同名方法候选带来的包，参与翻译的文件导入了它才算：产物不随
+// 无关的代码变化，它的注解有错也只影响用到它的 Workflow。
+func (p Plan) usedContracts(files map[string][]byte) (map[string][]Contract, error) {
+	if len(p.candidates) == 0 {
+		return p.Contracts, nil
+	}
+	imported := map[string]bool{}
+	for _, src := range files {
+		for _, path := range importPathsOf(src) {
+			imported[path] = true
+		}
+	}
+	used := maps.Clone(p.Contracts)
+	for path, err := range p.candidates {
+		if !imported[path] {
+			delete(used, path)
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return used, nil
+}
+
 // generateSpec 找出一条 @Workflow 要翻译的源码并翻译。own 是 Workflow 包的类型检查结果；shared 在需要搬动其他包函数
 // 或统一别名时加载，否则为 nil。
 func generateSpec(plan Plan, spec workflowSpec, loader *packageLoader, own loadedPackage, shared *sharedPackages, impls, starts map[string]string) (*programpkg.WorkflowConfig, error) {
@@ -314,6 +416,10 @@ func generateSpec(plan Plan, spec workflowSpec, loader *packageLoader, own loade
 				return nil, moved.restore(err)
 			}
 		}
+	}
+	var err error
+	if plan.Contracts, err = plan.usedContracts(moved.files); err != nil {
+		return nil, err
 	}
 	sources, err := collectWorkflowSources(pkg, moved.files, spec.File, spec.FuncName, impls, starts)
 	if err != nil {
@@ -749,7 +855,18 @@ func externalPackageDirs(dir string, importPaths []string) map[string]string {
 
 // importedWorkflowPackages 返回 dir 的包在模块内直接与间接引用的、写有 @Workflow 的包：import path → 目录。
 func importedWorkflowPackages(dir string, module moduleInfo) map[string]string {
-	found, seen := map[string]string{}, map[string]bool{dir: true}
+	found := map[string]string{}
+	walkImports(dir, module, func(current, _ string, src []byte) {
+		if path, ok := module.importForDir(current); ok && current != dir && bytes.Contains(src, []byte("@Workflow")) {
+			found[path] = current
+		}
+	})
+	return found
+}
+
+// walkImports 对 dir 与它在模块内直接、间接引用的包的每个非测试源文件调用 visit。
+func walkImports(dir string, module moduleInfo, visit func(dir, filename string, src []byte)) {
+	seen := map[string]bool{dir: true}
 	for queue := []string{dir}; len(queue) > 0; queue = queue[1:] {
 		entries, err := os.ReadDir(queue[0])
 		if err != nil {
@@ -764,9 +881,7 @@ func importedWorkflowPackages(dir string, module moduleInfo) map[string]string {
 			if err != nil {
 				continue
 			}
-			if path, ok := module.importForDir(queue[0]); ok && queue[0] != dir && bytes.Contains(src, []byte("@Workflow")) {
-				found[path] = queue[0]
-			}
+			visit(queue[0], filepath.Join(queue[0], name), src)
 			for _, path := range importPathsOf(src) {
 				if imported, ok := module.dirForImport(path); ok && !seen[imported] {
 					seen[imported] = true
@@ -775,7 +890,6 @@ func importedWorkflowPackages(dir string, module moduleInfo) map[string]string {
 			}
 		}
 	}
-	return found
 }
 
 // importPathsOf 取源码文件 import 的路径。

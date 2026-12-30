@@ -373,7 +373,7 @@ func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workfl
 
 ## Workflow 代码的生成期诊断
 
-生成器把 Workflow 函数和它调用的函数（[同包函数](/develop/go-subset#同包函数)、[其他包的函数](/develop/go-subset#其他包的函数)）一起检查，下列写法报 `file:line` 并给出替代写法，失败时不写任何产物：
+生成器把 Workflow 函数和它调用的函数（[同包函数](/develop/go-subset#同包函数)、[其他包的函数与方法](/develop/go-subset#其他包的函数)）一起检查，下列写法报 `file:line` 并给出替代写法，失败时不写任何产物：
 
 | 写法 | 诊断内容 |
 | --- | --- |
@@ -382,9 +382,10 @@ func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workfl
 | 标准库类型的值与方法，如 `strings.Builder`、`time.Duration` 的 `String()` | `type ... is not supported` / `method call ... is not supported` |
 | 其他 Go 模块的函数 | `call of <pkg>.<Func> is not supported: the package is not bound by the host` |
 | `fmt` 的非常量格式串、`%T`、`%q`、动词与操作数不匹配、个数不一致、带方法的类型或复合类型作操作数 | 指出格式串或操作数 |
-| 泛型、可变参数函数，指针接收者方法，包级变量 | 指向函数声明或变量使用处 |
+| 泛型、可变参数函数，包级变量 | 指向函数声明或变量使用处 |
+| 在 slice 元素上调用指针接收者方法、多返回值的调用直接作方法实参 | `不能这样调用方法 <包名>.<类型>.M：<原因与写法>` |
 | 同包函数或方法当成值使用 | `本包函数 X 不能作为值使用` |
-| 其他包的方法、变量、当值使用的函数 | `不能调用其他包 <包路径> 的方法 M` / `其他包的变量 lib.Limit 在 Workflow 里读不到` / `其他包的函数 lib.Double 不能作为值使用` |
+| 其他包的变量、当值使用的函数、翻译不了的方法写法 | `不能这样使用其他包 <包路径> 的方法 M：<原因与写法>` / `其他包的变量 lib.Limit 在 Workflow 里读不到` / `其他包的函数 lib.Double 不能作为值使用` |
 | 共用函数里的未导出类型或字段 | `共用函数里用到了 <包名> 包未导出的类型 X` |
 | 直接调用 `@Workflow` 函数 | 提示用 `ExecuteXxxChild` 启动子 Workflow |
 | 用到 `@Activity` 方法（调用、当值、作 `ExecuteActivity` 的参数） | `方法 Warehouse.Reserve 是 @Activity，Workflow 里没有它的接收者；用生成的桥 CallReserve 调度` |

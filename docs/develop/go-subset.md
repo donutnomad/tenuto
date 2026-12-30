@@ -38,7 +38,7 @@ v2 的 slice 与 map 在 nil 上与 Go 一致：`xs == nil`、`nil == xs`、`m =
 - Workflow 文件及契约包里的结构体类型。
 - `time.Time` 值（来自 `workflow.Now(ctx)`）的方法：`Add`、`Sub`、`Before`、`After`、`Equal`、`Unix`、`UnixMilli`、`Format`、`String`。其他 `time.Time` 方法（`Year`、`Weekday` 等）与 `time.Duration` 的方法（`Seconds`、`Milliseconds` 等；`time.Duration` 在 Workflow 里是 int64 纳秒）在生成期报 `file:line`。
 - 下表列出的确定性标准库函数（见[标准库函数](#标准库函数)）。
-- Workflow 函数调用的同包函数与方法（见[同包函数](#同包函数)）、同一 Go 模块其他包的函数（见[其他包的函数](#其他包的函数)）：它们的函数体与 Workflow 函数一起翻译进同一个程序。
+- Workflow 函数调用的同包函数与方法（见[同包函数](#同包函数)）、同一 Go 模块其他包的函数与方法（见[其他包的函数](#其他包的函数)）：它们的函数体与 Workflow 函数一起翻译进同一个程序。
 
 生成器在生成期把下列写法折叠成字面量：
 
@@ -75,7 +75,7 @@ for round := 1; round <= maxRounds; round++ {
 | `errors` 包 | 构造错误用 `fmt.Errorf` 或 `workflow.NewApplicationError`，判断错误用 `workflow.IsApplicationError`、`workflow.IsCanceledError` |
 | [标准库函数](#标准库函数)表以外的标准库函数（`sort.Strings`、`strings.Title`、`math.Pow` 等）与类型（`strings.Builder`） | 报错列出该包可调用的函数；其余计算放进 Activity |
 | 其他 Go 模块的函数 | 放进 Activity |
-| 其他包的方法（`sdk/workflow` 与 `time.Time` 值的方法除外）、变量、当值使用的函数 | 见[其他包的函数](#其他包的函数) |
+| 其他包的变量、当值使用的函数与方法、经接口或嵌入字段调用的方法 | 见[其他包的函数](#其他包的函数) |
 | 把同包函数或方法当成值（`f := helper`） | 写闭包 `func(x int) int { return helper(x) }`；`workflow.ExecuteActivity` 的 Activity 参数不受此限 |
 
 ## 标准库函数
@@ -105,10 +105,12 @@ sku := strings.ToUpper(strings.TrimSpace(in.SKU))
 
 ## 同包函数
 
-Workflow 函数可以调用同一个包里的普通函数和值接收者方法，包括其他文件里的函数。生成器从 Workflow 函数出发找出所有被调用的同包函数（包括它们再调用的），把函数体和 Workflow 函数一起翻译进同一个程序。
+Workflow 函数可以调用同一个包里的普通函数和方法（值接收者与指针接收者），包括其他文件里的函数。生成器从 Workflow 函数出发找出所有被调用的同包函数（包括它们再调用的），把函数体和 Workflow 函数一起翻译进同一个程序。
 
 ```go
 func (l Line) Total() int { return l.Qty * l.Cents }
+
+func (o *Order) paid(txHash string) { o.State, o.TxHash = "paid", txHash }
 
 func reserve(ctx workflow.Context, sku string) (string, error) {
     out, err := CallReserve(ctx, ReserveInput{SKU: sku}, workflow.ActivityOptions{StartToCloseTimeout: time.Minute})
@@ -122,15 +124,16 @@ func PlaceOrder(ctx workflow.Context, in OrderInput) (OrderOutput, error) {
 ```
 
 - 支持：多返回值与命名返回值、`defer`、递归与互相调用（调用深度上限 128）、把 `workflow.Context` 作为参数并在函数里调度 Activity、timer、子 Workflow、调用桥 `CallX`、调用上表的标准库函数、读取包级常量。
+- 指针接收者的方法直接修改调用它的变量：`order.paid(txHash)` 之后 `order.State` 就是新值，接收者是结构体类型。写法细节见[方法](#方法)。
 - 参数按 Go 语义传值：结构体参数是副本，slice 与 map 共享。参数是普通局部变量，可以赋值（`in.Region = "us"`、`st.Iter++`），Workflow 入口参数也一样。函数只看得见自己的参数、局部变量、常量与可调用的函数。
-- 生成期拒绝，报函数声明或调用点的 `file:line`：泛型函数、可变参数函数、指针接收者方法、嵌入字段提升的方法、经本包接口类型调用的方法、读写包级变量、把函数或方法当成值。
+- 生成期拒绝，报函数声明或调用点的 `file:line`：泛型函数、可变参数函数、嵌入字段提升的方法、经本包接口类型调用的方法、读写包级变量、把函数或方法当成值。
 - 被调用函数的函数体属于产物：只改一个同包函数也会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
 - 生成器对这些函数做与 Workflow 函数相同的检查与改写（`time.Now`、原生并发、桥调用形态等）。直接调用 `@Activity` 实现函数会报错，要经桥 `CallX` 调度。
 - 直接调用 `@Workflow` 函数会报错，用子 Workflow 桥 [`ExecuteXxxChild`](/develop/code-generation#子-workflow-桥) 启动。
 
 ## 其他包的函数
 
-Workflow 函数、同包函数可以调用同一 Go 模块里其他包的普通函数，这些函数可以继续调用别的函数。多个业务包共用的流程写成一个普通包里的函数，各步骤用函数参数传入：
+Workflow 函数、同包函数可以调用同一 Go 模块里其他包的普通函数和方法，它们可以继续调用别的函数和方法（包括所在包未导出的）。多个业务包共用的流程写成一个普通包里的函数，各步骤用函数参数传入：
 
 ```go
 package approvalflow
@@ -154,16 +157,46 @@ func CreateRiskScreen(ctx workflow.Context, in CreateInput) (approvalflow.Output
 
 `FuncPrepareCreate` 是生成器写出的[绑定参数的桥](/develop/code-generation#绑定参数的桥-funcx)。完整示例见 `docs/examples/shared-flow`。
 
-共用函数的函数体进入每个调用它的 Workflow 的产物：改一个共用函数，所有调用它的 Workflow 的内容版本都改变。共用函数遵守与同包函数相同的规则（泛型、可变参数函数同样拒绝）。下列写法报原文件的 `file:line`：
+### 方法
+
+方法适合放状态转换这类跟着类型走的逻辑，写在 Workflow 包或其他包里都可以，语义与 Go 相同。指针接收者的方法直接修改 `rec`：
+
+```go
+package contract
+
+func (r *Record) Released(txHash, target string) {
+    r.State, r.TxHash, r.Target = "released", txHash, target
+}
+```
+
+```go
+if review.Approved {
+    rec.Released(moved.TxHash, target)
+} else {
+    rec.Tainted(moved.TxHash, target)
+}
+```
+
+- 指针接收者用于结构体类型，可以在字段（`rec.Money.Add(1)`）、指针变量、闭包、循环和 `defer` 里调用，也可以带 `workflow.Context` 并在方法里等待；等待期间其他协程看到的是同一个 `rec`。
+- 值接收者的方法拿到副本，改动通过返回值带出：`rec = rec.WithNote("x")`。结构体与 `type Status string` 这类具名基础类型都可以带值接收者方法，指针上调用时自动解引用。
+- 方法体遵守 Workflow 的语法范围：`*r = Record{...}` 写成逐个字段赋值，`r.Tags = append(r.Tags, x)` 先 `append` 到局部变量再赋给字段。
+
+共用函数与方法的函数体进入每个调用它的 Workflow 的产物：改一个共用函数，所有调用它的 Workflow 的内容版本都改变。它们遵守与同包函数相同的规则（泛型、可变参数函数同样拒绝）。下列写法报原文件的 `file:line`，前两行对本包的方法同样适用：
 
 | 写法 | 替代 |
 | --- | --- |
-| 调用其他包的方法 `money.Twice()` | 写成普通函数，接收者作为参数传入 |
+| 在 slice 元素上调用指针接收者方法 `list[i].Mark()` | 先取到变量，调用后写回：`item := list[i]`、`item.Mark()`、`list[i] = item` |
+| 非结构体类型的指针接收者 `func (c *Count) Up()` | 值接收者，返回改过的值：`c = c.Up()` |
+| 经其他包的接口类型调用方法 | 具体类型的方法 |
+| 嵌入字段提升的方法 `wallet.Twice()` | 嵌入字段改成有名字的字段 `Money lib.Money`，写 `wallet.Money.Twice()` |
+| 泛型类型的方法 | 非泛型类型的方法 |
+| 方法值 `f := rec.Released`、方法表达式 `lib.Record.Released` | 直接调用 `rec.Released(...)`；需要函数值时写闭包 |
+| 把多返回值的调用直接作为方法实参 `m.Add(lib.Pair())` | 先接到变量，再逐个传入 |
 | 读写其他包的变量 `lib.Limit` | 常量或参数 |
 | 把其他包的函数当值 `f := lib.Double` | 闭包 `func(x int) int { return lib.Double(x) }`；`workflow.ExecuteActivity` 的 Activity 参数不受此限 |
-| 共用函数里使用未导出的类型或字段 | 导出它 |
+| 共用函数与方法里使用未导出的类型或字段 | 导出它 |
 | 其他 Go 模块的函数（包括子目录里带自己 `go.mod` 的包） | Activity |
-| 直接调用其他包的 `@Activity` 实现 | 桥 `pkg.CallX` |
+| 直接调用其他包的 `@Activity` 实现（函数或方法） | 桥 `pkg.CallX` |
 | 直接调用其他包的 `@Workflow` 函数 | 子 Workflow 桥 `pkg.ExecuteXxxChild` |
 
 ## 支持的语句

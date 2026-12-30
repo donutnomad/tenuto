@@ -265,7 +265,7 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `@Workflow type="..." 重复声明` | 每条 `@Workflow` 用不同的 `type` |
 | `@Workflow 函数名 A 与 ... 生成同一个产物文件` | 改函数名 |
 | `X 是 @Workflow，不能直接调用` / `不能直接调用 @Workflow 函数` | 用 `ExecuteXxxChild` |
-| `其他包的变量` / `其他包的函数 ... 不能作为值使用` / `不能调用其他包` / `包未导出的类型` | 见 `go-subset.md` 的「其他包的函数」 |
+| `其他包的变量` / `其他包的函数 ... 不能作为值使用` / `不能这样使用其他包` / `包未导出的类型` | 见 `go-subset.md` 的「其他包的函数」 |
 | `@Workflow 函数不能是方法` | 改成包级函数 |
 | `方法 T.M 是 @Activity，Workflow 里没有它的接收者` | 用报错里写出的桥 `CallX` |
 | `@Activity 方法的接收者必须是本包的非泛型类型` | 去掉类型参数，或用 `@RemoteActivity` 声明契约后手动登记 |
@@ -294,7 +294,7 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `workflow 里不能用 ...；用 ...` | 见 `go-subset.md` |
 | `本包函数 X 不能作为值使用` / `方法 M 不能作为值使用` | 写闭包调用它 |
 | `<pkg>.<Func> is not supported` / `call of <pkg>.<Func> is not supported` / `type strings.Builder is not supported` | 换用 `go-subset.md` 清单里的标准库函数，或放进 Activity |
-| `generic function` / `variadic function` / `pointer receiver` / `package-level variable ... is not supported` | 见 `go-subset.md` 的「同包函数」 |
+| `generic function` / `variadic function` / `package-level variable ... is not supported` | 见 `go-subset.md` 的「同包函数」 |
 | `workflow.SetUpdateHandler handler must be an inline function` 等 | 见 `messaging.md` |
 | `workflow.IsApplicationError 只支持完整 if 条件` | 见 `errors.md` |
 | `... (chan int): channels cannot cross workflow boundaries` / `embedded field X is outside json/plain-v1` 等 | 见 `go-subset.md` 的「数据类型」 |

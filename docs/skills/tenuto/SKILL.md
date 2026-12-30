@@ -120,8 +120,8 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 确定性：
 
 - 当前时间用 `workflow.Now(ctx)`，等待用 `workflow.Sleep(ctx, d)`，随机用 `workflow.RandomUUID` / `RandomInt` / `SideEffect`：墙钟与随机数每次重放不同。
-- IO、环境变量、数据库、HTTP 放进 Activity。Workflow 里可以调用一组列明的确定性标准库函数（`strings` 的 `ToUpper`/`Split`/`TrimSpace` 等、`strconv.Itoa`/`Atoi`/`ParseInt` 等、`fmt.Sprintf`/`Sprint`/`Errorf`、`math.Max`/`Round`/`Sqrt` 等），结果与 Go 相同；清单之外的标准库函数（`sort.*`、`time.Parse`、`math.Pow`、`strconv.Quote`）与其他包的函数生成期报 `file:line`。清单与 `fmt` 格式串规则见 `references/go-subset.md`。
-- Workflow 可以调用同包普通函数与值接收者方法（含其他文件里的、递归、带 `workflow.Context` 调度 Activity 的）：函数体一起翻译进产物，改它就改变内容版本。泛型、可变参数、指针接收者、包级变量、函数当值在生成期报错。
+- IO、环境变量、数据库、HTTP 放进 Activity。Workflow 里可以调用一组列明的确定性标准库函数（`strings` 的 `ToUpper`/`Split`/`TrimSpace` 等、`strconv.Itoa`/`Atoi`/`ParseInt` 等、`fmt.Sprintf`/`Sprint`/`Errorf`、`math.Max`/`Round`/`Sqrt` 等），结果与 Go 相同；清单之外的标准库函数（`sort.*`、`time.Parse`、`math.Pow`、`strconv.Quote`）与其他 Go 模块的函数生成期报 `file:line`。清单与 `fmt` 格式串规则见 `references/go-subset.md`。
+- Workflow 可以调用同包与同一 Go 模块其他包的普通函数与方法（含其他文件里的、递归、带 `workflow.Context` 调度 Activity 的；结构体的指针接收者方法直接改动 `rec`，写 `rec.Released(tx)` 即可）：函数体一起翻译进产物，改它就改变内容版本。泛型、可变参数、包级变量、函数当值在生成期报错。
 - 决定 Activity 调度顺序、协程启动顺序、Selector case 顺序的数据用 slice。Workflow 里的 `range m` 按 key 升序遍历（确定、可重放），但升序通常不是业务顺序。
 - 翻译后的 WLang 与 Go 源码行为一致（结构体是值、slice 共享底层数组且 `make` 的容量与 Go 相同、nil slice 输出 `null` 且可以 `append`、`for` 条件每轮求值、`any` 与 nil 的比较（装着 nil 指针的 `any` 不等于 nil）、指向 struct 的指针按地址比较、map 缺失 key 得到零值且可以 `m[k] += v`、载荷里 `type Status string`、`type Tags []string` 这类具名字段的比较与 `range` / `append`、入口参数可以赋值、浮点除以 0 得 `±Inf`）；做不到一致的写法在生成期报错（如定长数组 `[N]T`，改用 slice）。生成期不报错的差异（GD-1～GD-8：`any` 里 `int` 与 `int64` 及具名类型与底层类型不区分、类型化 slice / map 经 `any` 容器后断言不回自己的类型、其他指针按内容比较、解引用 `*int` 这类指针报 `[E_TYPE]`、`*int` 放进 `any` 后按指向的值处理）见 `references/go-subset.md`。`==` 比较两个 error 按身份，判断种类用 `workflow.IsApplicationError`、`workflow.IsCanceledError`；被调用的函数可以用指针形参写回调用方变量（`fill(&order)`），结构体指针结果可以 `return &out, nil`、`return &Output{...}, nil`、`return nil, err`，`&xs[i]`、`p := &x` 生成期报错。
 - 生成器 `-lang=v1|v2`（缺省 v1，冻结）：v2 的值语义与 Go 一致，上一条列的 GD-1～GD-8 差异与生成器改写在 v2 下不存在，生成期拒绝只剩产品规则与能力表项（如定长数组）；v2 Program 要求 Worker 声明 `wflang-semantics:v2`；运行中的 Run 只在同一语义级别内升级（`SetRunPolicy` 也不能跨级别），迁到 v2 靠新启动或 continue-as-new。见 `references/go-subset.md`「语义级别」与 `references/versioning.md`。
@@ -142,11 +142,13 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | `math/rand`、`math/rand/v2`、`crypto/rand`、`github.com/google/uuid` | `workflow.RandomInt`、`workflow.RandomUUID`、`workflow.SideEffect` |
 | `os`、`os/*`、`net`、`net/*` | Activity |
 | `errors.New` 等 `errors` 包函数 | `fmt.Errorf`、`workflow.NewApplicationError`；判断用 `workflow.IsApplicationError` |
-| 清单外的标准库函数与类型（`sort.Strings`、`strings.Builder`）、其他包的函数 | Activity |
+| 清单外的标准库函数与类型（`sort.Strings`、`strings.Builder`）、其他 Go 模块的函数 | Activity |
 | 同包函数当值 `f := helper` | 闭包 `func(x int) int { return helper(x) }` |
 | 其他包的变量 `lib.Limit` | 常量或参数 |
 | 其他包的函数当值 `f := lib.Double` | 闭包；把 Activity 步骤当值传递用桥 `FuncX` |
-| 其他包的方法 `money.Twice()` | 普通函数 |
+| 其他包的接口、嵌入提升、泛型类型的方法，方法值 | 具体类型的方法并直接调用 |
+| 指针接收者方法用在 slice 元素上 `list[i].Mark()` | `item := list[i]`、`item.Mark()`、`list[i] = item` |
+| 非结构体类型的指针接收者 `func (c *Count) Up()` | 值接收者并返回新值 |
 | 直接调用另一个 `@Workflow` 函数 | `ExecuteXxxChild` |
 | `for {}`、`for cond {}`、`goto`、`fn(xs...)`、`float64(v)` / `string(v)` 等转换 | 三段式计数 `for` 或 `range`；`int` / `int64` / `time.Duration` 转换；其余放进 Activity |
 
@@ -266,13 +268,13 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | `StartWorkflow` 返回 `current run conflict` | 该 Workflow ID 已有活跃 Run | 换一个 Workflow ID 启动并行实例；或等它结束、取消或终止 |
 | Query 被拒：`workflow has not completed its first workflow task yet; query handlers are not registered` | Run 刚启动 | 稍后重试 |
 | Activity 一直重试、Run 不结束 | 缺省重试策略不限次数，没有设置 `ScheduleToCloseTimeout` 或 `MaxAttempts` | 给调用设置 `ScheduleToCloseTimeout` 或 `RetryPolicy{MaxAttempts: n}`，永久失败返回 `apperror.NewNonRetryable` |
-| 生成器：`<pkg>.<Func> is not supported: WLang binds no such standard-library function` / `call of <pkg>.<Func> is not supported: the package is not bound by the host` | 调用了清单外的标准库函数或其他包的函数 | 换用清单内的函数，或放进 Activity |
+| 生成器：`<pkg>.<Func> is not supported: WLang binds no such standard-library function` / `call of <pkg>.<Func> is not supported: the package is not bound by the host` | 调用了清单外的标准库函数或其他 Go 模块的函数 | 换用清单内的函数，或放进 Activity |
 | Workflow Task 以 `workflow_panic` 失败、Run Blocked，原因 `[E_BUDGET] ... MaxStringBytes exceeded` / `MaxArrayLength exceeded` / `MaxObjectKeys exceeded` / `MaxSteps exceeded` | Workflow 代码超出执行预算：单个字符串 16 MiB、数组 10 万元素、map 10 万键、每个 Workflow Task 100 万条语句 | 把构造大数据的计算放进 Activity，单个 Workflow Task 里的长循环拆到多个 Workflow Task（循环内等待 Activity、Timer 或 Signal）；修复发布后 Run 从失败处继续；预算表见 `references/go-subset.md` |
 | 生成器：`fmt.Sprintf verb %d does not accept string operand` / `format must be a constant string` / `%q is not supported` | `fmt` 格式串与操作数不符合规则 | 按 `references/go-subset.md` 的 fmt 规则改写 |
 | 生成器：`workflow 里不能用 ...；用 ...` | 用了被拒绝的原生语法或包 | 按报错给出的替代写法改 |
-| 生成器：`其他包的变量 X 在 Workflow 里读不到` / `其他包的函数 X 不能作为值使用` / `不能调用其他包 P 的方法 M` / `包未导出的类型` | 调用其他包时超出支持范围 | 按报错改成常量或参数、闭包、普通函数、导出类型 |
+| 生成器：`其他包的变量 X 在 Workflow 里读不到` / `其他包的函数 X 不能作为值使用` / `不能这样使用其他包 P 的方法 M` / `不能这样调用方法 P.T.M` / `包未导出的类型` | 调用函数或方法时超出支持范围 | 按报错改成常量或参数、闭包、具体类型的方法、先取到变量再调用、导出类型 |
 | Run 一直停在 `running`，反复 `[E_SYMBOL] symbol "lib.Limit" not found` | 产物引用了 Workflow 程序里不存在的其他包变量或函数值 | 用当前版本的生成器重新生成，按报出的 `file:line` 改代码 |
-| 生成器：`本包函数 X 不能作为值使用` / `generic function X is not supported` / `methods with pointer receivers are not supported` / `package-level variable X is not supported` | 同包函数的写法超出支持范围 | 写闭包、去掉泛型与可变参数、改成值接收者并返回新值、改成常量或参数 |
+| 生成器：`本包函数 X 不能作为值使用` / `generic function X is not supported` / `package-level variable X is not supported` | 同包函数的写法超出支持范围 | 写闭包、去掉泛型与可变参数、改成常量或参数 |
 | 生成器：`unsupported ...: conversion from float64 to int is not supported` / `field access on a computed value is not supported` / `fallthrough is not supported` / `range over string is not supported` 等 | 翻译器无法保持与 Go 相同行为的写法 | 按 `references/go-subset.md` 的「生成期拒绝的语法」改写，诊断带 `file:line:col` |
 | 生成器：`Y.Z (Z): embedded field Z is outside json/plain-v1` / `... (chan int): channels cannot cross workflow boundaries` | Workflow 接触的类型里有嵌入字段、channel、函数等无法编码的类型 | 改成具名字段 `Z Z`，其余见 `references/go-subset.md` 的「数据类型」 |
 | 生成器：`X 直接调用了 @Activity 实现 ...；activity 只能通过生成的桥 CallX 调度` / `... 只能用作 out, err := ...` / `... 的返回值被丢弃` | 桥调用形态不对 | 改成四种支持的语句形态之一 |
