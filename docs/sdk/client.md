@@ -344,5 +344,6 @@ func (f *fakeClient) SignalWorkflow(ctx context.Context, workflowID, runID, sign
 | `StartWorkflowOptions` 的 TaskQueue、超时、RetryPolicy、SearchAttributes、Memo、ID 复用策略 | 不支持：超时与重试来自注解生成的配置；Workflow Task 不分队列；同 ID 只拒绝运行中的 Run |
 | `CancelWorkflow` / `TerminateWorkflow` 的 details | 不支持 details |
 | `GetWorkflowUpdateHandle`、`DescribeWorkflow`、`CountWorkflow`、`ListOpenWorkflow` 等 | 没有对应操作：Server 没有只读的 Update 轮询端点；其余由 `DescribeWorkflowExecution` 与 `ListWorkflow` 覆盖 |
+| `ClientOptions.ContextPropagators` | 同名选项，见[把 ctx 里的值带进 Activity](/develop/context-propagation)：值在启动时确定，Workflow 代码读不到也改不了 |
 | 自定义 DataConverter、Interceptors | 不支持：载荷编码由 Server 与 Worker 固定为 JSON |
 | `CompleteActivity`、`RecordActivityHeartbeat`（client 侧） | 不支持：异步完成与心跳由 Worker 进程内的 Activity 完成 |

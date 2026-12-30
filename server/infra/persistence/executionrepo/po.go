@@ -36,6 +36,7 @@ type RunPO struct {
 	IsCurrent              bool       `gorm:"column:is_current"`
 	// The unique marker enforces at most one current run per namespace/workflow.
 	CurrentMarker *string `gorm:"column:current_marker"`
+	HeaderJSON    []byte  `gorm:"column:header_json"`
 }
 
 func (RunPO) TableName() string { return "tenuto_runs" }
@@ -81,6 +82,8 @@ CREATE TABLE IF NOT EXISTS tenuto_runs (
   -- MySQL 唯一索引忽略 NULL，故多个 false 行不冲突；首设并发 TOCTOU 漏判时，
   -- 第二个置 current 写入相同 marker 会撞唯一约束失败，SetCurrentRunCAS 据此返回 false。
   current_marker            VARCHAR(383) DEFAULT NULL,
+  -- header_json 是启动时从调用方 ctx 取出的值，每个 Activity Task 都带上；没有时为 NULL。
+  header_json               LONGBLOB,
   PRIMARY KEY (id),
   -- Run 列表按 namespace（与状态）过滤、按 (created_at, id) 排序翻页；run-stats 按 namespace 分组计数。
   INDEX idx_workflow_runs_namespace (namespace, created_at, id),

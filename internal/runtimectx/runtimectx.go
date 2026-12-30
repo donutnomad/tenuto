@@ -33,6 +33,11 @@ type ActivityInfo struct {
 	TaskToken string
 }
 
+// ContextExtractor 把 Run 的 header 放进 Activity 的 ctx，由 client.ContextPropagator 实现。
+type ContextExtractor interface {
+	Extract(ctx context.Context, header map[string]string) (context.Context, error)
+}
+
 type (
 	activityInfoKey  struct{}
 	heartbeatKey     struct{}

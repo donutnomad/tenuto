@@ -53,12 +53,13 @@ func (s *ScheduleRepository) recordStart(start execution.ScheduleStart, commit f
 	return nil
 }
 
-// cloneSchedule 返回与 entity 不共享 Input 与时间指针的副本：namespace 归一，待保存变更清空。
+// cloneSchedule 返回与 entity 不共享 Input、Header 与时间指针的副本：namespace 归一，待保存变更清空。
 // 存入与读出都经过它，调用方改动自己手里的实体不影响仓储里的记录。
 func cloneSchedule(entity *schedule.Schedule) *schedule.Schedule {
 	clone := *entity
 	clone.Namespace = protocol.NormalizeNamespace(entity.Namespace)
 	clone.Input = cloneAnyMap(entity.Input)
+	clone.Header = cloneStringMap(entity.Header)
 	clone.LastRunAt = cloneTime(entity.LastRunAt)
 	clone.NextRunAt = cloneTime(entity.NextRunAt)
 	clone.BufferDropFrom = cloneTime(entity.BufferDropFrom)

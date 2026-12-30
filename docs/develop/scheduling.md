@@ -43,7 +43,7 @@ scheduleID := handle.GetID() // 由 Server 生成
 | `CatchupWindow` | 否 | 到期点之后仍会补触发的最长延迟（HTTP 字段 `catchup_window`，纳秒）；0 取 365 天，小于 10 秒创建失败。见[触发流程与错过触发](#触发流程与错过触发) |
 | `Description` | 否 | 说明文字 |
 
-Schedule 与它启动的 Run 在 Client 的 Namespace 里。
+Schedule 与它启动的 Run 在 Client 的 Namespace 里。Client 登记了 `ContextPropagator` 时，创建时 `ctx` 里的值随 Schedule 保存，每次触发的 Run 都带上，见 [把 ctx 里的值带进 Activity](/develop/context-propagation)。
 
 ## cron 表达式
 

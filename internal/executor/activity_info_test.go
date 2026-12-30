@@ -49,7 +49,7 @@ func TestRunActivityTaskProvidesActivityInfo(t *testing.T) {
 				StartToCloseTimeout: tc.startToClose, ScheduleToCloseTimeout: tc.scheduleToClose,
 			}
 			runtime := &startedActivityRuntime{startedTime: started}
-			if outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, registry, nil); outcome != "success" || executionErr != nil || reportErr != nil {
+			if outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, registry, nil, nil); outcome != "success" || executionErr != nil || reportErr != nil {
 				t.Fatalf("outcome=%q executionErr=%v reportErr=%v", outcome, executionErr, reportErr)
 			}
 			want := activity.Info{

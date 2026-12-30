@@ -266,7 +266,7 @@ func TestMigrateResumesAfterTheFirstStatementFailed(t *testing.T) {
 // TestMigrateInterruptedWhileWaitingForTheTableLock：长事务读过 tenuto_schedules，0009 的 ALTER 排队等元数据锁时 migrate 退出。
 // ALTER 留在 MySQL 里，长事务结束后生效，进度没有记录；再次执行 migrate 接着完成。
 func TestMigrateInterruptedWhileWaitingForTheTableLock(t *testing.T) {
-	all := tenutosql.TenutoMigrations
+	all := tenutosql.Migrations{Component: tenutosql.TenutoMigrations.Component, List: tenutosql.TenutoMigrations.List[:9]}
 	db := mysqltest.NewEmptyDB(t)
 	if _, _, err := (tenutosql.Migrations{Component: all.Component, List: all.List[:8]}).Migrate(t.Context(), db, discard); err != nil {
 		t.Fatal(err)

@@ -322,9 +322,14 @@ func (c *workflowClient) updateWithStart(ctx context.Context, op *withStartOpera
 	if update.UpdateID == "" {
 		update.UpdateID = newID()
 	}
+	header, err := c.header(ctx)
+	if err != nil {
+		return nil, err
+	}
 	resp, err := c.workflows().UpdateWithStart(ctx, runtimeapi.WorkflowRuntimeUpdateWithStartRequest{
 		Namespace: c.namespace, WorkflowType: op.workflowType, WorkflowID: op.options.ID, StartInput: op.input,
 		UpdateName: update.UpdateName, UpdateID: update.UpdateID, UpdateArgs: args, WaitStage: string(stage),
+		Header: header,
 	})
 	if err != nil {
 		return nil, mapError(callUpdate, err)

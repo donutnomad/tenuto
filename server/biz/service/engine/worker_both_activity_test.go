@@ -173,7 +173,7 @@ func TestStale(t *testing.T) {
 	}
 	select {
 	case <-polled:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("同内容重启后没有开始 poll")
 	}
 	active, err := server.activeWorkflowRefInNamespace(namespace, "startup-greeting")

@@ -150,7 +150,7 @@ func NewResetRun(old *Run, newID, baseRunID string, branchToken []byte, now time
 		ParentRunID:           old.ParentRunID, ParentChildID: old.ParentChildID,
 		ParentScheduledEventID: old.ParentScheduledEventID, FirstRunID: old.FirstRunID,
 		ContinuedRunID: baseRunID, BranchToken: branchToken,
-		Input: old.Input, SearchAttributes: old.SearchAttributes,
+		Input: old.Input, SearchAttributes: old.SearchAttributes, Header: old.Header,
 		Attempt: old.Attempt, Initiator: old.Initiator, CreatedAt: now,
 	})
 	inheritRunUpgradeState(next, old)

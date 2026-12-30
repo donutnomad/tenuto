@@ -13,14 +13,25 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-func (s *Server) activityTaskFromState(st *execution.ActivityState) protocol.Task {
+// activityTaskFromState 按 Run 与 Activity state 重建任务。读不到 Run 时返回错误、由扫描器重投：任务缺了 Workflow ID 与 header
+// 仍会被执行，Activity 读到的租户等值是空的。
+func (s *Server) activityTaskFromState(st *execution.ActivityState) (protocol.Task, error) {
 	run, err := s.mgr.Get(st.RunID)
-	if err != nil || run == nil {
-		run = &execution.Run{ID: st.RunID}
+	if err != nil {
+		return protocol.Task{}, err
 	}
 	task := execution.ActivityTaskFromState(run, st)
 	task.TaskQueue = dispatch.NormalizeActivityTaskQueue(task.TaskQueue)
-	return task
+	return task, nil
+}
+
+// dispatchActivityState 重建并投递 st 这个 attempt 的任务。
+func (s *Server) dispatchActivityState(ctx context.Context, st *execution.ActivityState) error {
+	task, err := s.activityTaskFromState(st)
+	if err != nil {
+		return err
+	}
+	return s.dispatchActivityTask(ctx, task)
 }
 
 // startActivityTimers 为刚调度的 Activity 的首个 attempt 挂扫描窗口内到期的 ScheduleToClose 与 ScheduleToStart（armNear），

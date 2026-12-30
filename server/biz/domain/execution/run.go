@@ -49,13 +49,15 @@ type Run struct {
 	Input                  map[string]any    `json:"input,omitempty"`
 	Output                 map[string]any    `json:"output,omitempty"`
 	SearchAttributes       map[string]string `json:"search_attributes,omitempty"`
-	CreatedAt              time.Time         `json:"created_at"`
-	DeadlineAt             *time.Time        `json:"deadline_at,omitempty"`
-	RunDeadlineAt          *time.Time        `json:"run_deadline_at,omitempty"`
-	Attempt                int               `json:"attempt,omitempty"`
-	Initiator              string            `json:"initiator,omitempty"`
-	IsCurrent              bool              `json:"is_current,omitempty"`
-	patch                  RunPatch
+	// Header 是启动时从调用方 ctx 取出的值，每个 Activity Task 都带上；启动后不再改变，接续、重试、reset 与子 Run 继承它。
+	Header        map[string]string `json:"-"`
+	CreatedAt     time.Time         `json:"created_at"`
+	DeadlineAt    *time.Time        `json:"deadline_at,omitempty"`
+	RunDeadlineAt *time.Time        `json:"run_deadline_at,omitempty"`
+	Attempt       int               `json:"attempt,omitempty"`
+	Initiator     string            `json:"initiator,omitempty"`
+	IsCurrent     bool              `json:"is_current,omitempty"`
+	patch         RunPatch
 }
 
 const (

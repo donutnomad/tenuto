@@ -42,6 +42,9 @@ type Options struct {
 	// Retry 配置调用遇到瞬时错误（连接失败或中断、HTTP 429/502/503/504）时的重试，零值取缺省值。
 	// 从这个 Client 创建的 Worker 的轮询与上报使用同一个策略。
 	Retry RetryOptions
+	// ContextPropagators 把 ctx 里的值带进 Activity：本 Client 启动 Workflow 时取出，从它创建的 Worker 执行 Activity 时放回，
+	// 按顺序调用。
+	ContextPropagators []ContextPropagator
 }
 
 // RetryOptions 配置瞬时错误的重试，对应 Temporal Go SDK 的 gRPC 重试：指数退避加 ±20% 抖动；ctx 有 deadline 时
@@ -197,7 +200,11 @@ func Dial(options Options) (Client, error) {
 				MaximumElapsed: options.Retry.MaximumElapsedTime,
 			},
 		}),
-		namespace: namespace,
+		namespace:   namespace,
+		propagators: options.ContextPropagators,
+	}
+	for _, propagator := range options.ContextPropagators {
+		c.conn.ContextExtractors = append(c.conn.ContextExtractors, propagator)
 	}
 	if owned {
 		c.ownedHTTP = httpClient
@@ -281,8 +288,9 @@ func defaultIdentity() string {
 }
 
 type workflowClient struct {
-	conn      *runtimeclient.Conn
-	namespace string
+	conn        *runtimeclient.Conn
+	namespace   string
+	propagators []ContextPropagator
 	// ownedHTTP 是 Dial 自建的 *http.Client；调用方传入的 HTTPClient 由调用方管理。
 	ownedHTTP *http.Client
 }

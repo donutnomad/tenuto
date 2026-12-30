@@ -75,6 +75,7 @@ export default defineConfig({
           { text: "ApplicationError", link: "/develop/application-error" },
           { text: "Activity 执行生命周期", link: "/develop/activity-execution" },
           { text: "异步 Activity 完成", link: "/develop/async-activity-completion" },
+          { text: "把 ctx 里的值带进 Activity", link: "/develop/context-propagation" },
           { text: "运行 Worker", link: "/develop/workers" },
           { text: "确定性约束", link: "/develop/determinism" },
           { text: "Timer 与 Workflow Sleep", link: "/develop/timers" },

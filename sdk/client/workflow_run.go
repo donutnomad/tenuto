@@ -64,6 +64,10 @@ func (c *workflowClient) ExecuteWorkflow(ctx context.Context, options StartWorkf
 	if err != nil {
 		return nil, err
 	}
+	header, err := c.header(ctx)
+	if err != nil {
+		return nil, err
+	}
 	// Workflow ID 与 request ID 在发送之前确定，重试的每次发送都相同：Server 按 request ID 认出重发的启动，
 	// 返回第一次启动的 Run。
 	workflowID := options.ID
@@ -71,7 +75,7 @@ func (c *workflowClient) ExecuteWorkflow(ctx context.Context, options StartWorkf
 		workflowID = newID()
 	}
 	resp, err := c.workflows().StartWorkflow(ctx, runtimeapi.WorkflowRuntimeStartRequest{
-		Namespace: c.namespace, WorkflowType: workflowType, WorkflowID: workflowID, Input: input, RequestID: newID(),
+		Namespace: c.namespace, WorkflowType: workflowType, WorkflowID: workflowID, Input: input, RequestID: newID(), Header: header,
 	})
 	if err != nil {
 		return nil, mapError(callStart, err)

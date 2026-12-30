@@ -38,9 +38,17 @@ func scheduleToRow(sch *schedule.Schedule) (*SchedulePO, error) {
 			return nil, fmt.Errorf("schedule marshal input: %w", err)
 		}
 	}
+	var headerJSON []byte
+	if len(sch.Header) > 0 {
+		var err error
+		if headerJSON, err = json.Marshal(sch.Header); err != nil {
+			return nil, fmt.Errorf("schedule marshal header: %w", err)
+		}
+	}
 	row := new(SchedulePO).ToPO(sch)
 	row.Namespace = protocol.NormalizeNamespace(sch.Namespace)
 	row.InputJSON = inputJSON
+	row.HeaderJSON = headerJSON
 	return row, nil
 }
 
@@ -51,7 +59,14 @@ func rowToSchedule(row *SchedulePO) (*schedule.Schedule, error) {
 			return nil, fmt.Errorf("schedule unmarshal input: %w", err)
 		}
 	}
+	var header map[string]string
+	if len(row.HeaderJSON) > 0 {
+		if err := json.Unmarshal(row.HeaderJSON, &header); err != nil {
+			return nil, fmt.Errorf("schedule unmarshal header: %w", err)
+		}
+	}
 	return &schedule.Schedule{
+		Header:              header,
 		ID:                  row.ID,
 		Namespace:           row.Namespace,
 		WorkflowType:        row.WorkflowType,

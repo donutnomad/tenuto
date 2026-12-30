@@ -37,6 +37,7 @@ type ScheduleSchemaType struct {
 	StartRetryAt        gsql.DateTimeField // *time.Time
 	CreatedAt           gsql.DateTimeField // time.Time
 	UpdatedAt           gsql.DateTimeField // time.Time
+	HeaderJSON          gsql.StringField   // []byte
 	fieldType           SchedulePO
 	alias               string
 	tableName           string
@@ -77,6 +78,7 @@ func (t *ScheduleSchemaType) WithTable(tableName string) {
 	t.StartRetryAt = t.StartRetryAt.WithTable(&tn)
 	t.CreatedAt = t.CreatedAt.WithTable(&tn)
 	t.UpdatedAt = t.UpdatedAt.WithTable(&tn)
+	t.HeaderJSON = t.HeaderJSON.WithTable(&tn)
 }
 
 func (t ScheduleSchemaType) As(alias string) ScheduleSchemaType {
@@ -121,6 +123,7 @@ func (t ScheduleSchemaType) AllFields() field.BaseFields {
 		t.StartRetryAt,
 		t.CreatedAt,
 		t.UpdatedAt,
+		t.HeaderJSON,
 	}
 }
 
@@ -158,12 +161,13 @@ var ScheduleSchema = ScheduleSchemaType{
 	StartRetryAt:        gsql.DateTimeFieldOf[*time.Time]("tenuto_schedules", "start_retry_at"),
 	CreatedAt:           gsql.DateTimeFieldOf[time.Time]("tenuto_schedules", "created_at"),
 	UpdatedAt:           gsql.DateTimeFieldOf[time.Time]("tenuto_schedules", "updated_at"),
+	HeaderJSON:          gsql.StringFieldOf[[]byte]("tenuto_schedules", "header_json"),
 	fieldType:           SchedulePO{},
 }
 
 // ================ settergen ================
 
-// Missing fields: input_json
+// Missing fields: header_json, input_json
 func (s *SchedulePO) ToPatch(input *schedule.Schedule) map[string]any {
 	b := s.ToPO(input)
 	fields := input.ExportPatch()

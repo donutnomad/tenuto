@@ -54,6 +54,7 @@ type startCall struct {
 	workflowID   string
 	input        map[string]any
 	attributes   map[string]string
+	header       map[string]string
 }
 
 func newFakeFirer(store schedule.Repository) *fakeFirer {
@@ -64,7 +65,7 @@ func newFakeFirer(store schedule.Repository) *fakeFirer {
 	}
 }
 
-func (f *fakeFirer) StartWorkflowForCron(_ context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string, record execution.ScheduleStart) (string, error) {
+func (f *fakeFirer) StartWorkflowForCron(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, attributes map[string]string, record execution.ScheduleStart) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.startAttempts++
@@ -80,7 +81,7 @@ func (f *fakeFirer) StartWorkflowForCron(_ context.Context, namespace, workflowT
 			return "", err
 		}
 	}
-	f.startCalls = append(f.startCalls, startCall{namespace: namespace, workflowType: workflowType, workflowID: workflowID, input: input, attributes: attributes})
+	f.startCalls = append(f.startCalls, startCall{namespace: namespace, workflowType: workflowType, workflowID: workflowID, input: input, attributes: attributes, header: execution.HeaderFrom(ctx)})
 	f.cronRuns[workflowID] = runID
 	return runID, f.startErr
 }
@@ -180,6 +181,7 @@ func TestScheduleDriverTask_DueScheduleTriggered(t *testing.T) {
 
 	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-1", "wf-1", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
+	sch.Header = map[string]string{"tenant": "acme"}
 	if err := store.CreateSchedule(sch); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +201,10 @@ func TestScheduleDriverTask_DueScheduleTriggered(t *testing.T) {
 	if call.attributes[history.ScheduledByIDSearchAttribute] != "sch-1" || call.attributes[history.ScheduledStartTimeSearchAttribute] != fireTime ||
 		call.workflowID != "schedule-sch-1-"+fireTime {
 		t.Fatalf("start call = %+v, want schedule search attributes for fire time %s", call, fireTime)
+	}
+
+	if call.header["tenant"] != "acme" {
+		t.Fatalf("header of the scheduled run = %v, want the schedule's", call.header)
 	}
 
 	// Verify NextRunAt was advanced to future

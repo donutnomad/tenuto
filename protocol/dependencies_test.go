@@ -113,10 +113,10 @@ func packagePathForbidden(importPath, pattern string) bool {
 // History branch 这些创建后不变的字段）、事务外的预检与派发参数。表里的每一项都必须仍然存在。
 func TestEngineWritePathsReadRunInTransaction(t *testing.T) {
 	runReaders := map[string]bool{
-		// 寻址：只取 Run 创建后不变的字段（ID、namespace、Workflow ID 与类型、History branch、目标 Worker、父关联）。
+		// 寻址：只取 Run 创建后不变的字段（ID、namespace、Workflow ID 与类型、History branch、目标 Worker、父关联、header）。
 		"resolveRun": true, "resolveRunRef": true, "runRefOf": true, "runBranchInfo": true,
 		"lockOpenWorkflowTask": true, "TaskRun": true,
-		"runExists": true, "runNamespace": true, "continuedWorkflowType": true,
+		"runExists": true, "runNamespace": true, "runHeader": true, "continuedWorkflowType": true,
 		"resolveActivityCommand": true, "GetWorkflowConfig": true, "activityTaskFromState": true,
 		// 事务外的预检与查询：结果只决定是否继续，写入的事务按锁下读到的 Run 或 execution state 重新判定。
 		"validateInteraction": true, "lookupUpdate": true,

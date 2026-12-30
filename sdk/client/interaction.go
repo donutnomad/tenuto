@@ -100,12 +100,17 @@ func (c *workflowClient) SignalWithStartWorkflowWithOptions(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+	header, err := c.header(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if workflowID == "" {
 		workflowID = newID()
 	}
 	resp, err := c.workflows().SignalWithStart(ctx, runtimeapi.WorkflowRuntimeSignalWithStartRequest{
 		Namespace: c.namespace, WorkflowType: options.WorkflowType, WorkflowID: workflowID,
 		StartInput: startInput, SignalName: options.SignalName, SignalInput: signalInput, RequestID: requestID,
+		Header: header,
 	})
 	if err != nil {
 		return nil, mapError(callStart, err)

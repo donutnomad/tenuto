@@ -229,6 +229,8 @@ func Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 
 Activity 作者用到的函数都在 `sdk/activity` 包：`GetInfo`、`RecordHeartbeat`、`GetLastHeartbeatDetails`、`GetWorkerStopChannel`、`ErrPending`、`ErrWorkerStopping`。
 
+调用方 `ctx` 里的值（租户、操作人）用 `client.ContextPropagator` 带进 Activity，见 [把 ctx 里的值带进 Activity](/develop/context-propagation)。
+
 ## 返回错误
 
 Activity 返回普通 `error` 时，失败只带 message。需要类型、不可重试标记或结构化上下文时返回应用错误：

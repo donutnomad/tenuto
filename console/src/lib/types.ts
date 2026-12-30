@@ -187,6 +187,7 @@ export interface Event {
     attempt?: number
     initiator?: string
     searchAttributes: Record<string, string> | null
+    header?: Record<string, string>
   }
   workflowCompleted?: { output?: Record<string, unknown> }
   workflowFailed?: {

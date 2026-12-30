@@ -2,6 +2,7 @@ package runtimehttp
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,7 +28,8 @@ func TestStartBodies(t *testing.T) {
 			t.Fatalf("run %s workflow id = %+v err=%v, want %q", runID, run, err, workflowID)
 		}
 	}
-	if _, err := server.Definitions().RegisterWorkflowInNamespace("ns", &program.WorkflowConfig{Type: "pay", Program: programtest.Noop()}); err != nil {
+	ref, err := server.Definitions().RegisterWorkflowInNamespace("ns", &program.WorkflowConfig{Type: "pay", Program: programtest.Noop()})
+	if err != nil {
 		t.Fatal(err)
 	}
 	httpServer := httptest.NewServer(NewWorkflowRuntimeHTTPHandler(server))
@@ -90,4 +92,22 @@ func TestStartBodies(t *testing.T) {
 		t.Fatalf("signal-with-start without workflow_id: status %d", code)
 	}
 	requireWorkflowID(signaledNew.RunID, signaledNew.WorkflowID)
+
+	// 四个启动端点都把 header 存进新 Run。
+	for path, body := range map[string]string{
+		"start":             `"namespace":"ns","workflow_type":"pay"`,
+		"start-version":     fmt.Sprintf(`"ref":{"namespace":"ns","workflow_type":"pay","version":%q},"workflow_id":"by-version"`, ref.Version),
+		"signal-with-start": `"namespace":"ns","workflow_type":"pay","signal_name":"go"`,
+		"update-with-start": `"namespace":"ns","workflow_type":"pay","update_name":"u","update_args":[]`,
+	} {
+		var started struct {
+			RunID string `json:"run_id"`
+		}
+		if code := post("/runtime/workflow/"+path, `{`+body+`,"header":{"tenant":"acme"}}`, &started); code != http.StatusOK {
+			t.Fatalf("%s: status %d", path, code)
+		}
+		if run, err := mgr.Get(started.RunID); err != nil || run.Header["tenant"] != "acme" {
+			t.Errorf("%s: run = %+v, err = %v, want the header of the request", path, run, err)
+		}
+	}
 }

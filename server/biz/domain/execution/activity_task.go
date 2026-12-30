@@ -31,6 +31,7 @@ func ActivityTaskFromState(run *Run, state *ActivityState) protocol.Task {
 		HeartbeatTimeout:       time.Duration(state.HeartbeatTimeoutMs) * time.Millisecond,
 		LastHeartbeatDetails:   state.LastHeartbeat,
 		TraceContext:           cloneStringMap(state.TraceContext),
+		Header:                 cloneStringMap(run.Header),
 	}
 }
 

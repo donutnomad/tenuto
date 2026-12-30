@@ -153,6 +153,7 @@ func newWorker(c client.Client, options Options, cache *executor.ExecutionCache)
 		Telemetry:                              options.Telemetry,
 		Workflows:                              options.Workflows,
 		ExecutionCache:                         cache,
+		ContextExtractors:                      conn.ContextExtractors,
 	}
 	if inner.Identity == "" {
 		inner.Identity = conn.Identity

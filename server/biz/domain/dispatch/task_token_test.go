@@ -214,7 +214,7 @@ func TestNormalizeTaskForTokenKeepsStamp(t *testing.T) {
 	}
 }
 
-// token 只签寻址与 fence 字段：载荷与 TraceContext 不进 token，token 大小与输入无关。
+// token 只签寻址与 fence 字段：载荷、TraceContext 与 Header 不进 token，token 大小与输入无关。
 func TestTaskTokenExcludesPayloads(t *testing.T) {
 	codec := testCodec(t)
 	task := protocol.Task{
@@ -223,6 +223,7 @@ func TestTaskTokenExcludesPayloads(t *testing.T) {
 		Input:                map[string]any{"blob": strings.Repeat("x", 64*1024)},
 		LastHeartbeatDetails: map[string]any{"progress": strings.Repeat("y", 64*1024)},
 		TraceContext:         map[string]string{"traceparent": "00-abc"},
+		Header:               map[string]string{"tenant": "acme"},
 	}
 	token, err := codec.Encode(task)
 	if err != nil {
@@ -235,7 +236,7 @@ func TestTaskTokenExcludesPayloads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decoded.Input != nil || decoded.LastHeartbeatDetails != nil || decoded.TraceContext != nil {
+	if decoded.Input != nil || decoded.LastHeartbeatDetails != nil || decoded.TraceContext != nil || decoded.Header != nil {
 		t.Fatalf("decoded token carries payloads: %+v", decoded)
 	}
 	if decoded.RunID != task.RunID || decoded.ScheduledEventID != 5 || decoded.Attempt != 2 || decoded.Stamp != 3 || decoded.TaskQueue != "q" {

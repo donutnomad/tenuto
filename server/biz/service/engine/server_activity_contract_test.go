@@ -282,7 +282,10 @@ func TestActivityRetryKeepsRoutingSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	task := server.activityTaskFromState(state)
+	task, err := server.activityTaskFromState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if task.TaskQueue != "payments" || task.TargetWorkerIdentity != "pay-worker-1" {
 		t.Fatalf("retry lost routing snapshot: %+v", task)
 	}
@@ -373,7 +376,7 @@ func TestActivityQueueWithoutConsumerVersusMissingActivityType(t *testing.T) {
 	}
 	lease.Task.WorkerIdentity = "inventory-worker"
 	lease.Task.WorkerBuildID = "inv@v1"
-	outcome, execErr, reportErr := executor2.RunActivityTask(leaseCtx, lease.Task, NewActivityRuntimeService(server), activity.NewRegistry(), nil)
+	outcome, execErr, reportErr := executor2.RunActivityTask(leaseCtx, lease.Task, NewActivityRuntimeService(server), activity.NewRegistry(), nil, nil)
 	if outcome != "failed" {
 		t.Fatalf("outcome=%q want failed", outcome)
 	}

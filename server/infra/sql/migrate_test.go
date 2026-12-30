@@ -19,6 +19,7 @@ var appliedChecksums = map[string]map[string]string{
 		"0007_drop_legacy_sticky_dispatch": "01620d8fac29f13005b89a3ecb59604239ee9df9757ea52d630e005be150215b",
 		"0008_external_update_runs":        "2399e81a8990b4525d46d878650cdcbef9075e4b09cfffe9b8766a63b0fbba9f",
 		"0009_schedule_last_workflow_id":   "f71816d51096b0f2012990cd25d154ec927a289bf63dad7ab4f6b26f2758da47",
+		"0010_run_header":                  "21f4cabdc11c2adbbdc29d5f3354c8a0df6aab6e9b0c25ba8daa161cf9877007",
 	},
 	"taskq": {
 		"0001_init": "8fb9cecc9a83a709b4fc302c70e457813d48d5c362ca65d5775f3286b170020e",

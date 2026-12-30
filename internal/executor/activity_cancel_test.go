@@ -59,7 +59,7 @@ func TestRunActivityTaskReportsCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			runtime := &cancellingActivityRuntime{reason: tc.reason}
-			outcome, _, reportErr := RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s1", ActivityType: "work"}, runtime, registry, nil)
+			outcome, _, reportErr := RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s1", ActivityType: "work"}, runtime, registry, nil, nil)
 			if outcome != tc.wantOutcome || reportErr != nil {
 				t.Fatalf("outcome = %q reportErr = %v, want %q", outcome, reportErr, tc.wantOutcome)
 			}

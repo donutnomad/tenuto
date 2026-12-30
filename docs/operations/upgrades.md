@@ -436,6 +436,17 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 等待定时器、Signal、子 Workflow、Channel 或 Selector 的运行中 Run，Trace 右上角显示 `completed`。现在显示 `running`，并写明每条执行线在等什么。
 - Console 连不上 Server 时提示的是构建期地址。现在显示运行时配置的地址，构建 Console 不再需要 Server 地址。
 
+### 下一个版本（迁移 `0010_run_header`）
+
+先执行 `tenuto-server migrate`，再升级全部 Server，然后升级 Activity Worker，最后让启动 Workflow 的服务登记 [`ContextPropagator`](/develop/context-propagation)。不登记时行为不变。
+
+- 迁移 0010 给 `tenuto_runs` 与 `tenuto_schedules` 各加一列可空的 `header_json`，在表的末尾，MySQL 8.0.12 起不重建表。它要等正在使用这两张表的事务结束，最多等 10 秒，超时后重新执行 `migrate`，见[数据库 Schema](/deploy/server#数据库-schema)。
+- 混跑：v1.2.8 副本忽略请求里的 `header`，由它启动、接续或重试的 Run 不带这些值；v1.2.8 的 Worker 忽略 Task 里的 `header`。所以全部 Server 与 Activity Worker 升级之后再登记。
+- 升级之前启动的 Run 没有这些值，`Extract` 收到空的 `header`。`Extract` 对缺少的键返回错误时，这些 Run 的 Activity 会一直失败：先让它们结束，再启用这项检查。
+- 回滚：可以回滚到 v1.2.8，它启动时对迁移 0010 只记警告。回滚之后，已经带着这些值的 Run 也受影响：v1.2.8 派发的 Activity（含重试）不带它们，v1.2.8 产生的接续、重试、reset 与子 Run 永久丢失它们，再次升级也不会恢复。回滚之前先让依赖这些值的 Run 结束，或让 `Extract` 在缺少必需的键时返回错误，避免 Activity 以空租户执行。
+- 修复：派发 Activity 时读取 Run 失败一次（例如数据库连接断开），任务照样投出，`activity.GetInfo(ctx)` 的 `WorkflowID`、`WorkflowType` 为空。现在由到期扫描重投。
+- 修复：内存后端（`WORKFLOW_BACKEND=memory`）重投 Worker 退回的 Activity 时丢失输入。
+
 ## Capability 握手
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。

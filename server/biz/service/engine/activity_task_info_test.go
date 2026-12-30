@@ -64,8 +64,8 @@ func TestActivityTaskCarriesWorkflowIdentityAndTimes(t *testing.T) {
 	if err != nil || started.StartedTime == nil || !result.StartedTime.Equal(*started.StartedTime) {
 		t.Fatalf("begin StartedTime = %v, state = %+v, err = %v", result.StartedTime, started, err)
 	}
-	redispatched := server.activityTaskFromState(started)
-	if redispatched.WorkflowID != "order-7" || redispatched.WorkflowType != "order-flow" || !redispatched.ScheduledTime.Equal(started.ScheduledTime) {
+	redispatched, err := server.activityTaskFromState(started)
+	if err != nil || redispatched.WorkflowID != "order-7" || redispatched.WorkflowType != "order-flow" || !redispatched.ScheduledTime.Equal(started.ScheduledTime) {
 		t.Fatalf("redispatched task = %+v", redispatched)
 	}
 }

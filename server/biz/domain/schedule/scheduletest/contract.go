@@ -237,6 +237,7 @@ func testRoundTrip(t *testing.T, store schedule.Repository) {
 		CronExpression:      "*/5 * * * *",
 		Timezone:            "Asia/Shanghai",
 		Input:               map[string]any{"order_id": "o-1", "amount": float64(100)},
+		Header:              map[string]string{"tenant": "acme"},
 		Paused:              false,
 		OverlapPolicy:       "SKIP",
 		CatchupWindow:       2 * time.Hour,
@@ -278,6 +279,9 @@ func testRoundTrip(t *testing.T, store schedule.Repository) {
 	}
 	if got.Timezone != sch.Timezone {
 		t.Errorf("Timezone: want %q, got %q", sch.Timezone, got.Timezone)
+	}
+	if got.Header["tenant"] != "acme" {
+		t.Errorf("Header = %v", got.Header)
 	}
 	if got.Input["order_id"] != "o-1" {
 		t.Errorf("Input[order_id]: want %q, got %v", "o-1", got.Input["order_id"])

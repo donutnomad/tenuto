@@ -361,6 +361,15 @@ func (s *Server) runNamespace(runID string) string {
 	return protocol.NormalizeNamespace(run.Namespace)
 }
 
+// runHeader 返回 Run 的 header，它启动的其他 Run 继承同样的值。
+func (s *Server) runHeader(runID string) (map[string]string, error) {
+	run, err := s.mgr.Get(runID)
+	if err != nil {
+		return nil, err
+	}
+	return run.Header, nil
+}
+
 // validateWorkflowTaskToken 校验 ctx 里的 task token 属于 run 的这个 WFT；fence 按 states 读到的 execution state 判定。
 func (s *Server) validateWorkflowTaskToken(ctx context.Context, run *execution.Run, scheduledEventID int64, states interface {
 	GetWorkflowExecutionState(runID string) (*execution.WorkflowExecutionState, error)
@@ -543,7 +552,7 @@ func (s *Server) deliverActivityTask(ctx context.Context, seen *execution.RunTas
 		}
 		return
 	}
-	s.settleRunTaskDelivery(seen, s.dispatchActivityTask(ctx, s.activityTaskFromState(st)))
+	s.settleRunTaskDelivery(seen, s.dispatchActivityState(ctx, st))
 }
 
 // activityIntentCurrent 报告 Activity 的投递意图 seen 是否仍对应 state 里待领取的 attempt：Scheduled，且 attempt、stamp

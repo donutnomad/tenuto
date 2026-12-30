@@ -35,6 +35,10 @@ func runToRow(run *execution.Run) (*RunPO, error) {
 	if err != nil {
 		return nil, err
 	}
+	header, err := marshalStringMap(run.Header)
+	if err != nil {
+		return nil, err
+	}
 	row := new(RunPO).ToPO(run)
 	row.Namespace = protocol.NormalizeNamespace(run.Namespace)
 	// attempt 从 1 起计，与 tenuto_runs.attempt 的 DEFAULT 1 一致；GORM 插入时写出零值，不会用到列默认值。
@@ -42,6 +46,7 @@ func runToRow(run *execution.Run) (*RunPO, error) {
 	row.InputJSON = input
 	row.OutputJSON = output
 	row.SearchAttributesJSON = searchAttributes
+	row.HeaderJSON = header
 	row.CurrentMarker = currentMarkerFor(run.IsCurrent, run.Namespace, run.WorkflowID)
 	return row, nil
 }
@@ -56,6 +61,10 @@ func rowToRun(row *RunPO) (*execution.Run, error) {
 		return nil, err
 	}
 	searchAttributes, err := unmarshalStringMap(row.SearchAttributesJSON)
+	if err != nil {
+		return nil, err
+	}
+	header, err := unmarshalStringMap(row.HeaderJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +91,7 @@ func rowToRun(row *RunPO) (*execution.Run, error) {
 		Input:                         input,
 		Output:                        output,
 		SearchAttributes:              searchAttributes,
+		Header:                        header,
 		CreatedAt:                     row.CreatedAt,
 		DeadlineAt:                    row.DeadlineAt,
 		RunDeadlineAt:                 row.RunDeadlineAt,

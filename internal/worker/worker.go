@@ -55,6 +55,8 @@ type WorkerOptions struct {
 	// Start 在开始 poll 之前自动登记：新内容首次出现时激活 latest，同 hash 重复
 	// 启动保持 latest；登记失败不启动 poll，错误由 WaitReady 返回。
 	Workflows []registration.Definition
+	// ContextExtractors 在 Activity 函数运行之前依次把 Run 的 header 放进它的 ctx。
+	ContextExtractors []runtimectx.ContextExtractor
 }
 
 type WorkerRole string
@@ -529,7 +531,7 @@ func (w *Worker) HandleActivityTask(ctx context.Context, lease protocol.TaskLeas
 	acked := false
 	var ack sync.WaitGroup
 	defer ack.Wait()
-	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, w.activityRuntime, w.activities, func() {
+	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, w.activityRuntime, w.activities, w.options.ContextExtractors, func() {
 		acked = true
 		ack.Go(func() { w.ackActivity(ctx, lease) })
 	})

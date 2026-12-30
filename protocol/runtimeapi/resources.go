@@ -328,6 +328,8 @@ type ScheduleCreateRequest struct {
 	Paused         bool           `json:"paused,omitempty"`
 	// CatchupWindow（纳秒）为 0 时取 365 天，最小 10 秒。
 	CatchupWindow time.Duration `json:"catchup_window,omitempty"`
+	// Header 是创建 Schedule 的调用方 ctx 里要带给每个 Activity 的值，每次触发的 Run 都带上。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 // ScheduleUpdate 只改写非 nil 的字段。

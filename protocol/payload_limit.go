@@ -17,7 +17,7 @@ const MaxWorkflowTaskCommandsSize = MaxRuntimeRequestBody - 512*1024
 // 超过 MaxWorkflowTaskCommandsSize，或 Server 以 413 拒绝请求体。
 var ErrPayloadTooLarge = errors.New("payload too large")
 
-// DefaultPayloadSizeLimit 是单个载荷（Workflow 输入与结果、Signal 输入、Update 参数、Activity 输入、输出与心跳
+// DefaultPayloadSizeLimit 是单个载荷（Workflow 输入与结果、Run 的 header、Signal 输入、Update 参数、Activity 输入、输出与心跳
 // 详情、子 Workflow 与 Continue-As-New 的输入、Marker 数据）JSON 编码后的缺省字节上限，与 Temporal limit.blobSize.error 的缺省值相同。
 const DefaultPayloadSizeLimit = 2 * 1024 * 1024
 

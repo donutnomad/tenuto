@@ -17,6 +17,7 @@ type SchedulePatch struct {
 	CronExpression      mo.Option[string]
 	Timezone            mo.Option[string]
 	Input               mo.Option[map[string]any]
+	Header              mo.Option[map[string]string]
 	Paused              mo.Option[bool]
 	OverlapPolicy       mo.Option[string]
 	CatchupWindow       mo.Option[time.Duration]
@@ -70,6 +71,11 @@ func (s *Schedule) setTimezone(timezone string) {
 func (s *Schedule) setInput(input map[string]any) {
 	s.Input = input
 	s.patch.Input = mo.Some(input)
+}
+
+func (s *Schedule) setHeader(header map[string]string) {
+	s.Header = header
+	s.patch.Header = mo.Some(header)
 }
 
 func (s *Schedule) setPaused(paused bool) {

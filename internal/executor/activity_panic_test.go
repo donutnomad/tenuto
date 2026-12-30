@@ -51,7 +51,7 @@ func TestRunActivityTaskRecoversPanic(t *testing.T) {
 	}
 	runtime := &recordingActivityRuntime{}
 
-	outcome, executionErr, reportErr := RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s1", ActivityType: "boom"}, runtime, registry, nil)
+	outcome, executionErr, reportErr := RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s1", ActivityType: "boom"}, runtime, registry, nil, nil)
 	if outcome != "failed" || executionErr == nil || reportErr != nil {
 		t.Fatalf("outcome=%q executionErr=%v reportErr=%v, want failed with an execution error", outcome, executionErr, reportErr)
 	}
@@ -67,7 +67,7 @@ func TestRunActivityTaskRecoversPanic(t *testing.T) {
 		t.Fatalf("failure details must carry the stack, got %q", stack)
 	}
 
-	outcome, executionErr, reportErr = RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s2", ActivityType: "ok"}, runtime, registry, nil)
+	outcome, executionErr, reportErr = RunActivityTask(context.Background(), protocol.Task{RunID: "run-1", ActivityID: "s2", ActivityType: "ok"}, runtime, registry, nil, nil)
 	if outcome != "success" || executionErr != nil || reportErr != nil || len(runtime.completed) != 1 {
 		t.Fatalf("next task: outcome=%q executionErr=%v reportErr=%v completed=%v", outcome, executionErr, reportErr, runtime.completed)
 	}

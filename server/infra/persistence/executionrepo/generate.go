@@ -703,6 +703,7 @@ type RunSchemaType struct {
 	Initiator              gsql.StringField   // string
 	IsCurrent              gsql.IntField      // bool
 	CurrentMarker          gsql.StringField   // *string
+	HeaderJSON             gsql.StringField   // []byte
 	fieldType              RunPO
 	alias                  string
 	tableName              string
@@ -747,6 +748,7 @@ func (t *RunSchemaType) WithTable(tableName string) {
 	t.Initiator = t.Initiator.WithTable(&tn)
 	t.IsCurrent = t.IsCurrent.WithTable(&tn)
 	t.CurrentMarker = t.CurrentMarker.WithTable(&tn)
+	t.HeaderJSON = t.HeaderJSON.WithTable(&tn)
 }
 
 func (t RunSchemaType) As(alias string) RunSchemaType {
@@ -795,6 +797,7 @@ func (t RunSchemaType) AllFields() field.BaseFields {
 		t.Initiator,
 		t.IsCurrent,
 		t.CurrentMarker,
+		t.HeaderJSON,
 	}
 }
 
@@ -836,6 +839,7 @@ var RunSchema = RunSchemaType{
 	Initiator:              gsql.StringFieldOf[string]("tenuto_runs", "initiator"),
 	IsCurrent:              gsql.IntFieldOf[bool]("tenuto_runs", "is_current"),
 	CurrentMarker:          gsql.StringFieldOf[*string]("tenuto_runs", "current_marker"),
+	HeaderJSON:             gsql.StringFieldOf[[]byte]("tenuto_runs", "header_json"),
 	fieldType:              RunPO{},
 }
 
@@ -1394,7 +1398,7 @@ func (c *ChildWorkflowStatePO) ToPatch(input *execution.ChildWorkflowState) map[
 	return values
 }
 
-// Missing fields: current_marker, input_json, output_json, search_attributes_json
+// Missing fields: current_marker, header_json, input_json, output_json, search_attributes_json
 func (r *RunPO) ToPatch(input *execution.Run) map[string]any {
 	b := r.ToPO(input)
 	fields := input.ExportPatch()

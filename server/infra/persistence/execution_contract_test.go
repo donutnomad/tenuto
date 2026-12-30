@@ -86,3 +86,8 @@ func TestGormRunDiagnosticsContract(t *testing.T) {
 	t.Parallel()
 	executiontest.RunDiagnosticsContract(t, newContractManager)
 }
+
+func TestGormRunHeaderContract(t *testing.T) {
+	t.Parallel()
+	executiontest.RunHeaderContract(t, newContractManager)
+}

@@ -69,7 +69,7 @@ func runHeartbeatActivity(t *testing.T, runtime ActivityRuntime, task protocol.T
 		t.Fatal(err)
 	}
 	task.RunID, task.ActivityID, task.ActivityType = "run-1", "s1", "work"
-	outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, registry, nil)
+	outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, registry, nil, nil)
 	if reportErr != nil {
 		t.Fatalf("report error: %v", reportErr)
 	}

@@ -228,6 +228,8 @@ type WorkflowStartedEvent struct {
 	// RequestID 是启动请求的幂等键（SDK 每次 ExecuteWorkflow 生成一个，重试时不变）：同一 Workflow ID 的 current Run
 	// 由同一个 RequestID 启动时，重发的启动请求得到这个 Run。
 	RequestID string `json:"requestId,omitempty"`
+	// Header 是启动时从调用方 ctx 取出、随 Run 保存的值；重试、continue-as-new 与子 Workflow 的 Run 继承它。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 type WorkflowCompletedEvent struct {

@@ -15,6 +15,23 @@ defer c.Close()
 
 `Options` 还有 `Identity`（缺省 `<pid>@<hostname>`，Worker 的缺省 Identity）、`HTTPClient`（网关要求的其他凭证在它的 Transport 上配置）、`AuthToken`（每个请求带 `Authorization: Bearer`，对应 Server 的 `WORKFLOW_HTTP_AUTH_TOKEN`）、`TLS`（`*tls.Config`：服务端 CA 与 mTLS 客户端证书，与 `HTTPClient` 互斥，设置后无 scheme 的 `HostPort` 按 https）、`Telemetry`、`Retry`。一个 Client 可被多个 goroutine 共用，也传给 `worker.New`（见 `workers.md`）。每个方法在 `ctx` 取消或到期时返回 `ctx` 的错误。
 
+## 把 ctx 里的值带进 Activity
+
+`Options.ContextPropagators`（`[]client.ContextPropagator`，同 Temporal 的 `ContextPropagator`）把租户、操作人这类值从启动时的 `ctx` 带进每个 Activity 的 `ctx`：
+
+```go
+type ContextPropagator interface {
+    Inject(ctx context.Context, header map[string]string) error                      // 启动 Workflow、创建 Schedule 时从 ctx 取值写进 header
+    Extract(ctx context.Context, header map[string]string) (context.Context, error)  // 每次运行 Activity 函数之前放回 ctx
+}
+```
+
+- 启动方与 Activity Worker 的 `client.Dial` 都要登记；Worker 用创建它的 Client 的登记。按登记顺序调用，会被并发调用。
+- 值随 Run 保存，启动后不变：Activity 重试、continue-as-new、失败重试、Reset、子 Workflow、Workflow 代码里 `UpdateWithStartWorkflow` 启动的 Run 都继承；Signal / Update 投给运行中的 Run 不改变它；Schedule 用创建时的值。
+- `Inject` 出错则启动调用返回错误；JSON 编码后超过载荷上限（缺省 2 MiB，与输入相同）应答 400，与输入合计超过 4 MiB 应答 413；每个 Activity Task 都带一份，只放标识；`Extract` 出错则 Attempt 失败并按重试策略重试。没有值时 `Extract` 仍被调用，`header` 里没有那个键：必需的值缺失时让它返回错误，不用缺省值继续（回滚到 v1.2.8 期间派发的 Activity 都不带值）。
+- Workflow 代码读不到这些值，流程要按它分支时放进输入。值是明文，写在数据库与 `WorkflowStarted.header` 里，不放密码、令牌；Server 不校验真伪。
+- 需要迁移 0010；全部 Server 与 Activity Worker 升级之后再登记。完整示例见 `docs/develop/context-propagation.md`。
+
 ## 瞬时错误重试
 
 SDK 在传输层统一重试瞬时错误（Server 滚动重启、网关切换），与 Temporal Go SDK 一致：200ms 起翻倍、最长 10s、±20% 抖动；`ctx` 有 deadline 时重试到 deadline，没有时最多 1 分钟。`client.Options.Retry`（`client.RetryOptions{Disabled, InitialInterval, MaximumInterval, BackoffCoefficient, MaximumElapsedTime}`）调整，零值取缺省值；从这个 Client 创建的 Worker 用同一个策略。429 以外的 4xx 与 500 不重试。

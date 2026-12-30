@@ -16,7 +16,8 @@ type CreateRequest struct {
 	OverlapPolicy  string         `json:"overlap_policy,omitempty"`
 	Paused         bool           `json:"paused,omitempty"`
 	// CatchupWindow 为 0 时取 schedule.DefaultCatchupWindow。
-	CatchupWindow time.Duration `json:"catchup_window,omitempty"`
+	CatchupWindow time.Duration     `json:"catchup_window,omitempty"`
+	Header        map[string]string `json:"header,omitempty"`
 }
 
 type UpdateRequest struct {

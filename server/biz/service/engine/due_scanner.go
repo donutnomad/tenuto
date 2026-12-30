@@ -204,7 +204,7 @@ func (s *Server) scanRunTask(ctx context.Context, task *execution.RunTask, now t
 		if st.RetryBackoffPending(now) {
 			return false, false, s.mgr.DeferRunTask(task.RunTaskKey, *st.NextAttemptAt, "retry backoff pending")
 		}
-		err = s.dispatchActivityTask(ctx, s.activityTaskFromState(st))
+		err = s.dispatchActivityState(ctx, st)
 		s.settleRunTaskDelivery(task, err)
 		return err == nil, false, nil
 	default:

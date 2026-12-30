@@ -112,11 +112,12 @@ func workerInfoHeaders(ctx context.Context) func(*http.Request) {
 	}
 }
 
-// withoutPayload 去掉任务的输入与心跳详情。Server 按租约 token 与签名的 task token 处理 Ack、Nack，不读这些载荷；带上它们时
+// withoutPayload 去掉任务的输入、心跳详情与 header。Server 按租约 token 与签名的 task token 处理 Ack、Nack，不读这些载荷；带上它们时
 // 大载荷的任务超过请求体上限，永远确认不了。
 func withoutPayload(lease protocol.TaskLease) protocol.TaskLease {
 	lease.Task.Input = nil
 	lease.Task.LastHeartbeatDetails = nil
+	lease.Task.Header = nil
 	return lease
 }
 

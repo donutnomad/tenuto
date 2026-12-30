@@ -198,7 +198,7 @@ func (s *Server) startOrAcceptUpdate(
 	externalRequestID string,
 	checkCurrent bool,
 ) (string, error) {
-	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
+	plan, currentID, err := s.planStart(ctx, namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return "", err
 	}
@@ -306,7 +306,7 @@ func (s *Server) startOrSignal(
 	signalName, requestID string, signalInput map[string]any,
 	checkCurrent bool,
 ) (runID string, eventID int64, err error) {
-	plan, currentID, err := s.planStart(namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
+	plan, currentID, err := s.planStart(ctx, namespace, workflowType, workflowID, startInput, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return "", 0, err
 	}

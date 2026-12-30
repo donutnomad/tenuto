@@ -1,6 +1,7 @@
 package execution
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -23,6 +24,7 @@ type NewRunOptions struct {
 	ParentScheduledEventID int64
 	Input                  map[string]any
 	SearchAttributes       map[string]string
+	Header                 map[string]string
 	DeadlineAt             *time.Time
 	Attempt                int
 	Initiator              string
@@ -37,6 +39,7 @@ type WorkflowStartOptions struct {
 	WorkflowType   string
 	ProgramVersion string
 	Input          map[string]any
+	Header         map[string]string
 	Initiator      string
 	Now            time.Time
 }
@@ -61,10 +64,24 @@ func NewWorkflowVersionRun(opts WorkflowStartOptions) (*Run, error) {
 		WorkflowType:          opts.WorkflowType,
 		WorkflowConfigVersion: opts.ProgramVersion,
 		Input:                 opts.Input,
+		Header:                opts.Header,
 		Attempt:               1,
 		Initiator:             opts.Initiator,
 		CreatedAt:             opts.Now,
 	}), nil
+}
+
+type headerKey struct{}
+
+// WithHeader 让经 ctx 启动的新 Run 带上 header（Run.Header）。
+func WithHeader(ctx context.Context, header map[string]string) context.Context {
+	return context.WithValue(ctx, headerKey{}, header)
+}
+
+// HeaderFrom 返回 WithHeader 写入的 header。
+func HeaderFrom(ctx context.Context) map[string]string {
+	header, _ := ctx.Value(headerKey{}).(map[string]string)
+	return header
 }
 
 func NewID() string {
@@ -110,6 +127,7 @@ func NewRun(opts NewRunOptions) *Run {
 		Status:                 history.StatusRunning,
 		Input:                  opts.Input,
 		SearchAttributes:       opts.SearchAttributes,
+		Header:                 cloneStringMap(opts.Header),
 		DeadlineAt:             opts.DeadlineAt,
 		BranchToken:            branchToken,
 		CreatedAt:              opts.CreatedAt,
@@ -133,6 +151,7 @@ func PrepareStartedRun(run *Run, workflowName string, executionTimeoutMs int64) 
 	event.WorkflowStarted.Attempt = run.Attempt
 	event.WorkflowStarted.Initiator = run.Initiator
 	event.WorkflowStarted.SearchAttributes = cloneStringMap(run.SearchAttributes)
+	event.WorkflowStarted.Header = cloneStringMap(run.Header)
 	return branch.TreeID, branch.BranchID, event, nil
 }
 

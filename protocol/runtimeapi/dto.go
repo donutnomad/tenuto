@@ -32,12 +32,16 @@ type WorkflowRuntimeStartRequest struct {
 	Input        map[string]any `json:"input,omitempty"`
 	// RequestID 是启动的幂等键（至多 128 字节）：Workflow ID 的 current Run 由同一个 RequestID 启动时应答这个 Run。
 	RequestID string `json:"request_id,omitempty"`
+	// Header 是调用方 ctx 里要带给每个 Activity 的值。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 type WorkflowRuntimeStartVersionRequest struct {
 	Ref        WorkflowConfigRef `json:"ref"`
 	WorkflowID string            `json:"workflow_id,omitempty"`
 	Input      map[string]any    `json:"input,omitempty"`
+	// Header 是调用方 ctx 里要带给每个 Activity 的值。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 type WorkflowRuntimeRunRequest struct {
@@ -161,6 +165,8 @@ type WorkflowRuntimeUpdateWithStartRequest struct {
 	UpdateID     string            `json:"update_id,omitempty"` // 空则内部生成
 	UpdateArgs   protocol.Payloads `json:"update_args"`
 	WaitStage    string            `json:"wait_stage,omitempty"` // 空=Accepted，Completed 则长轮询
+	// Header 是调用方 ctx 里要带给每个 Activity 的值；已有运行中的 Run 时不改变它。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 // WorkflowRuntimeUpdateWithStartResponse 携带接收 Update 的 Run（新启动的或复用的）、它的 Workflow ID 和 Update 结果。
@@ -183,6 +189,8 @@ type WorkflowRuntimeSignalWithStartRequest struct {
 	SignalInput  map[string]any `json:"signal_input,omitempty"`
 	// RequestID 是 Signal 的幂等键，语义同 WorkflowRuntimeInteractionRequest.RequestID。
 	RequestID string `json:"request_id,omitempty"`
+	// Header 是调用方 ctx 里要带给每个 Activity 的值；已有运行中的 Run 时不改变它。
+	Header map[string]string `json:"header,omitempty"`
 }
 
 // WorkflowRuntimeSignalWithStartResponse 携带接收 Signal 的 Run、它的 Workflow ID 和 Signal 的事件 ID。

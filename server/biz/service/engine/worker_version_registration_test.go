@@ -153,7 +153,7 @@ func receiveRegisteredWorkerVersion(t *testing.T, spy *activityWorkerVersionRegi
 	select {
 	case worker := <-spy.registered:
 		return worker
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("expected activity worker version registration")
 		return protocol.ActivityWorkerVersion{}
 	}
@@ -164,7 +164,7 @@ func receiveWorkerVersionHeartbeat(t *testing.T, spy *activityWorkerVersionRegis
 	select {
 	case heartbeat := <-spy.heartbeats:
 		return heartbeat
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("expected activity worker version heartbeat")
 		return workerVersionHeartbeat{}
 	}

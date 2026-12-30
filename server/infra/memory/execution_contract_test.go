@@ -79,3 +79,8 @@ func TestMemoryBufferedEventsContract(t *testing.T) {
 func TestMemoryRunDiagnosticsContract(t *testing.T) {
 	executiontest.RunDiagnosticsContract(t, newContractManager)
 }
+
+func TestExecutionManagerRunHeaderContract(t *testing.T) {
+	t.Parallel()
+	executiontest.RunHeaderContract(t, newContractManager)
+}

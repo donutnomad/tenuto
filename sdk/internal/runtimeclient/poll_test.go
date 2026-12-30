@@ -156,7 +156,7 @@ func TestLeaseReportsLeaveOutThePayload(t *testing.T) {
 	}))
 	defer server.Close()
 	lease := protocol.TaskLease{Token: "lease-1", Task: protocol.Task{RunID: "run-1", TaskToken: "signed",
-		Input: map[string]any{"doc": "PAYLOAD"}, LastHeartbeatDetails: map[string]any{"cursor": "PAYLOAD"}}}
+		Input: map[string]any{"doc": "PAYLOAD"}, LastHeartbeatDetails: map[string]any{"cursor": "PAYLOAD"}, Header: map[string]string{"tenant": "PAYLOAD"}}}
 	activities := NewActivityRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{})
 	workflows := NewWorkflowTaskRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{})
 	for _, report := range []func(context.Context, protocol.TaskLease) error{

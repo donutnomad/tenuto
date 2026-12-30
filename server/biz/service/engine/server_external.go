@@ -284,9 +284,14 @@ func (s *Server) updateExternal(ctx context.Context, task *execution.RunTask, in
 		}
 		return s.bindAndResumeExternalUpdate(ctx, task, initiated, recorded)
 	}
+	header, err := s.runHeader(task.RunID)
+	if err != nil {
+		return false, err
+	}
+	// 目标没有运行中的 Run 时由这次操作启动，新 Run 继承调用方的 header。
+	ctx = execution.WithHeader(ctx, header)
 	var runID string
 	var result protocol.WorkflowUpdateResult
-	var err error
 	// 另一个副本同时为同一个 Workflow ID 启动 Run 时 current 指针的 CAS 失败（ErrCurrentRunConflict）：重新解析即可复用
 	// 它启动的 Run，立即重试几次，不等扫描器的退避。
 	for attempt := 1; ; attempt++ {

@@ -11,6 +11,8 @@ type ChildStart struct {
 	WorkflowType     string
 	ConfigVersion    string
 	Input            map[string]any
+	// Header 继承自父 Run。
+	Header map[string]string
 }
 
 // ChildWorkflowID is the workflow ID of the child started by one parent Run
@@ -30,7 +32,7 @@ func NewChildRun(request ChildStart, now time.Time) *Run {
 		WorkflowType:          request.WorkflowType,
 		WorkflowConfigVersion: request.ConfigVersion, ParentRunID: request.ParentRunID,
 		ParentChildID: request.ChildID, ParentScheduledEventID: request.ScheduledEventID,
-		Input: request.Input, Attempt: 1, CreatedAt: now,
+		Input: request.Input, Header: request.Header, Attempt: 1, CreatedAt: now,
 	})
 }
 

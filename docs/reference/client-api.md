@@ -24,6 +24,7 @@ type Options struct {
     TLS        *tls.Config         // Dial 自建客户端的 TLS（服务端 CA、mTLS 客户端证书），与 HTTPClient 互斥
     Telemetry  telemetry.Providers // 零值不加 trace 与指标
     Retry      RetryOptions        // 瞬时错误的重试，零值取缺省值
+    ContextPropagators []ContextPropagator // 把 ctx 里的值带进 Activity，按顺序调用
 }
 
 type RetryOptions struct {
@@ -36,6 +37,15 @@ type RetryOptions struct {
 ```
 
 哪些失败重试、哪些调用只在请求确定没有被处理时重试，见 [瞬时错误与重试](/sdk/client#瞬时错误与重试)。
+
+```go
+type ContextPropagator interface {
+    Inject(ctx context.Context, header map[string]string) error                             // 启动 Workflow、创建 Schedule 时调用
+    Extract(ctx context.Context, header map[string]string) (context.Context, error)         // 每次运行 Activity 函数之前调用
+}
+```
+
+用法与继承规则见 [把 ctx 里的值带进 Activity](/develop/context-propagation)。
 
 ## client.Client
 

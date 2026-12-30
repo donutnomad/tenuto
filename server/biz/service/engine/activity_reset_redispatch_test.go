@@ -138,8 +138,8 @@ func TestResetActivity_RedispatchAfterReset(t *testing.T) {
 
 	// Step 5: 手动模拟 重试 timer 到期触发（30s 太长，直接走 state 重派路径，携带 state 最新 attempt+stamp）
 	stRetry, _, _ := server.GetActivityState(run.ID, scheduledEventID)
-	if err := server.dispatchActivityTask(ctx, server.activityTaskFromState(stRetry)); err != nil {
-		t.Fatalf("dispatchActivityTask attempt=2: %v", err)
+	if err := server.dispatchActivityState(ctx, stRetry); err != nil {
+		t.Fatalf("dispatchActivityState attempt=2: %v", err)
 	}
 
 	// Step 6: Worker 领取 attempt=2 的任务

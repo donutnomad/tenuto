@@ -28,7 +28,7 @@ type startPlan struct {
 //   - 该 Workflow ID 的 current Run 仍在进行 → 返回它的 ID（existingID），不准备新 Run；调用方在事务内读取它；
 //   - 没有 current Run，或 current Run 已结束 → 准备新 Run，提交时以 current CAS 接替 current；
 //   - 新 Run 的 Program 取该 Workflow Type 的 active 配置。
-func (s *Server) planStart(namespace, workflowType, workflowID string, input map[string]any, initiator string) (plan *startPlan, existingID string, err error) {
+func (s *Server) planStart(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, initiator string) (plan *startPlan, existingID string, err error) {
 	expectedCurrent, err := s.mgr.GetCurrentRunID(namespace, workflowID)
 	if err == nil {
 		status, err := s.GetRunStatus(expectedCurrent)
@@ -41,7 +41,7 @@ func (s *Server) planStart(namespace, workflowType, workflowID string, input map
 	} else if !errors.Is(err, execution.ErrNoCurrentRun) {
 		return nil, "", err
 	}
-	plan, err = s.planNewRun(namespace, workflowType, workflowID, input, initiator)
+	plan, err = s.planNewRun(ctx, namespace, workflowType, workflowID, input, initiator)
 	if err != nil {
 		return nil, "", err
 	}
@@ -49,13 +49,13 @@ func (s *Server) planStart(namespace, workflowType, workflowID string, input map
 	return plan, "", nil
 }
 
-// planNewRun 按 Workflow Type 的 active 配置准备一个新 Run。
-func (s *Server) planNewRun(namespace, workflowType, workflowID string, input map[string]any, initiator string) (*startPlan, error) {
+// planNewRun 按 Workflow Type 的 active 配置准备一个新 Run，它带上 ctx 里的 header（execution.WithHeader）。
+func (s *Server) planNewRun(ctx context.Context, namespace, workflowType, workflowID string, input map[string]any, initiator string) (*startPlan, error) {
 	configRef, err := s.activeWorkflowRefInNamespace(namespace, workflowType)
 	if err != nil {
 		return nil, err
 	}
-	run, err := s.newWorkflowVersionRun(workflowID, configRef, input, initiator)
+	run, err := s.newWorkflowVersionRun(ctx, workflowID, configRef, input, initiator)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (s *Server) startWorkflow(ctx context.Context, req startRequest) (*executio
 	if run, err := s.runStartedByRequest(namespace, req.workflowID, req.requestID); run != nil || err != nil {
 		return run, err
 	}
-	plan, existingID, err := s.planStart(namespace, req.workflowType, req.workflowID, req.input, req.initiator)
+	plan, existingID, err := s.planStart(ctx, namespace, req.workflowType, req.workflowID, req.input, req.initiator)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +309,7 @@ func (s *Server) startWorkflowVersion(ctx context.Context, configRef definition.
 	if workflowID == "" {
 		workflowID = execution.NewID()
 	}
-	run, err := s.newWorkflowVersionRun(workflowID, configRef, input, execution.InitiatorEnums.Workflow)
+	run, err := s.newWorkflowVersionRun(ctx, workflowID, configRef, input, execution.InitiatorEnums.Workflow)
 	if err != nil {
 		return nil, err
 	}
@@ -319,14 +319,18 @@ func (s *Server) startWorkflowVersion(ctx context.Context, configRef definition.
 	return run, nil
 }
 
-func (s *Server) newWorkflowVersionRun(workflowID string, configRef definition.WorkflowConfigRef, input map[string]any, initiator string) (*execution.Run, error) {
+func (s *Server) newWorkflowVersionRun(ctx context.Context, workflowID string, configRef definition.WorkflowConfigRef, input map[string]any, initiator string) (*execution.Run, error) {
 	if err := protocol.CheckPayloadSize("workflow input", input, s.payloadSizeLimit); err != nil {
+		return nil, protocol.InvalidRequestf("%w", err)
+	}
+	header := execution.HeaderFrom(ctx)
+	if err := protocol.CheckPayloadSize("workflow header", header, s.payloadSizeLimit); err != nil {
 		return nil, protocol.InvalidRequestf("%w", err)
 	}
 	return execution.NewWorkflowVersionRun(execution.WorkflowStartOptions{
 		Namespace: configRef.Namespace, WorkflowID: workflowID,
 		WorkflowType: configRef.WorkflowType, ProgramVersion: configRef.Version,
-		Input: input, Initiator: initiator,
+		Input: input, Header: header, Initiator: initiator,
 		Now: s.clock.Now(),
 	})
 }

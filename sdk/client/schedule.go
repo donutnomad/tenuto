@@ -135,7 +135,12 @@ func (s scheduleClient) Create(ctx context.Context, options ScheduleOptions) (Sc
 	if err != nil {
 		return nil, err
 	}
+	header, err := s.client.header(ctx)
+	if err != nil {
+		return nil, err
+	}
 	created, err := s.client.workflows().CreateSchedule(ctx, runtimeapi.ScheduleCreateRequest{
+		Header:    header,
 		Namespace: s.client.namespace, WorkflowType: options.WorkflowType, Description: options.Description,
 		CronExpression: options.CronExpression, Timezone: options.TimeZone, Input: input,
 		OverlapPolicy: string(options.OverlapPolicy), Paused: options.Paused, CatchupWindow: options.CatchupWindow,

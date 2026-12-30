@@ -141,7 +141,7 @@ func NewRetryRun(old *Run, id string, now time.Time, startAttrs map[string]strin
 		ID: id, Namespace: old.Namespace, WorkflowID: old.WorkflowID,
 		WorkflowType: old.WorkflowType, WorkflowConfigVersion: old.WorkflowConfigVersion,
 		FirstRunID: old.FirstRunID, ContinuedRunID: old.ID, Input: old.Input,
-		SearchAttributes: cloneStringMap(startAttrs), DeadlineAt: old.DeadlineAt,
+		SearchAttributes: cloneStringMap(startAttrs), Header: old.Header, DeadlineAt: old.DeadlineAt,
 		Attempt: old.Attempt + 1, Initiator: InitiatorEnums.Retry,
 		// 子工作流的重试 run 沿用父关联：最后一次尝试的终态才传播给父 run。
 		ParentRunID: old.ParentRunID, ParentChildID: old.ParentChildID,

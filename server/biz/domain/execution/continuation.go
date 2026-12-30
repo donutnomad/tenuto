@@ -13,7 +13,7 @@ func NewContinuedRun(old *Run, newID, namespace, workflowType, configVersion str
 		ID: newID, Namespace: namespace, WorkflowID: old.WorkflowID,
 		WorkflowType: workflowType, WorkflowConfigVersion: configVersion,
 		FirstRunID: old.FirstRunID, ContinuedRunID: old.ID, Input: input,
-		SearchAttributes: old.SearchAttributes, DeadlineAt: old.DeadlineAt,
+		SearchAttributes: old.SearchAttributes, Header: old.Header, DeadlineAt: old.DeadlineAt,
 		Attempt: 1,
 		// 子工作流 continue-as-new 后沿用父关联：接续链最后一个 run 的终态才传播给父 run。
 		ParentRunID: old.ParentRunID, ParentChildID: old.ParentChildID,

@@ -40,11 +40,12 @@ if info.GetContinueAsNewSuggested() {
 
 Activity 的失败上报超过 4 MiB（413）时，Worker 保留 `Type` 与 `NonRetryable`，message 截到 4 KiB，去掉 details 与 cause 后再报一次。单个 detail 超过 4 MiB 或不能编码成 JSON 时同样去掉 details 与 cause，保留 message、`Type` 与 `NonRetryable`。
 
-MySQL + TaskQ 下，一个 Activity 重试任务同时带输入与心跳详情，Server 与 matching 之间单条 gRPC 消息的收发上限是 16 MiB。自己部署外置 matching（`TASKQ_MATCHING_ENABLED=false`）时，matching 的 gRPC 服务端要配置同样的收发上限（TaskQ `matching.Config.GRPCOptions` 里的 `grpc.MaxRecvMsgSize` 与 `grpc.MaxSendMsgSize`），缺省接收上限是 4 MiB。
+MySQL + TaskQ 下，一个 Activity 重试任务同时带输入、心跳详情与从 ctx 带来的值，Server 与 matching 之间单条 gRPC 消息的收发上限是 16 MiB。自己部署外置 matching（`TASKQ_MATCHING_ENABLED=false`）时，matching 的 gRPC 服务端要配置同样的收发上限（TaskQ `matching.Config.GRPCOptions` 里的 `grpc.MaxRecvMsgSize` 与 `grpc.MaxSendMsgSize`），缺省接收上限是 4 MiB。
 
 | 载荷 | 检查位置 | 超限时 |
 | --- | --- | --- |
 | Workflow 输入（Start、SignalWithStart、UpdateWithStart） | Server 受理请求 | 400，不创建 Run |
+| 从 ctx 带来的值（`header`，见 [把 ctx 里的值带进 Activity](/develop/context-propagation)） | Server 受理启动请求；Schedule 在触发时 | 400，不创建 Run。它与输入合计还要放得进 4 MiB 的请求体 |
 | Signal 输入、Update 参数 | Server 受理请求 | 400，History 不变 |
 | Activity 输入、子 Workflow 输入、Continue-As-New 输入、Marker 数据、Workflow 结果、Update 结果 | Server 提交 Workflow Task 的命令 | 与 `bad_schedule_activity_attributes` 同类的命令错误：Workflow Task 以 `payload_size_limit_exceeded` 失败，命令不落库，Run 保持 Running、显示 Blocked 并退避重试；缩小载荷后发布新代码，Run 继续 |
 | Activity 结果、心跳详情 | Worker 发送之前（上限随 `begin` 的应答下发），Server 再检查一次 | Attempt 以不可重试的 `PayloadSizeLimitExceeded` 失败结束，结果不发送；Workflow 代码从 `Get` 拿到这个 Type 的应用错误 |

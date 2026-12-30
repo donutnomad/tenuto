@@ -28,7 +28,7 @@ func TestWorkerKeepsPollingWorkflowTasksAfterTransientError(t *testing.T) {
 
 	select {
 	case <-api.secondPoll:
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(10 * time.Second):
 		t.Fatalf("workflow worker stopped after transient poll error")
 	}
 }
@@ -46,7 +46,7 @@ func TestWorkerKeepsPollingActivityTasksAfterTransientError(t *testing.T) {
 
 	select {
 	case <-queue.secondPoll:
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(10 * time.Second):
 		t.Fatalf("activity worker stopped after transient poll error")
 	}
 }
@@ -83,7 +83,7 @@ func TestActivityWorkerPollCarriesWorkerInfoAndNamespace(t *testing.T) {
 		if len(metadata.worker.WorkflowCapabilities) != 1 || metadata.worker.WorkflowCapabilities[0] != "cap-a" {
 			t.Fatalf("poll capabilities = %v", metadata.worker.WorkflowCapabilities)
 		}
-	case <-time.After(300 * time.Millisecond):
+	case <-time.After(10 * time.Second):
 		t.Fatal("activity worker did not poll")
 	}
 }

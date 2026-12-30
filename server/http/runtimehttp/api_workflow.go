@@ -347,11 +347,11 @@ func (a *workflowRuntimeHTTPAPI) SetRunPolicy(ctx *gin.Context, req runtimeapi.W
 }
 
 func (a *workflowRuntimeHTTPAPI) Start(ctx *gin.Context, req runtimeapi.WorkflowRuntimeStartRequest) (runtimeapi.WorkflowRuntimeStartResponse, error) {
-	return startResponse(a.engine.StartWorkflow(ctx.Request.Context(), req.Namespace, req.WorkflowType, req.WorkflowID, req.RequestID, req.Input))
+	return startResponse(a.engine.StartWorkflow(execution.WithHeader(ctx.Request.Context(), req.Header), req.Namespace, req.WorkflowType, req.WorkflowID, req.RequestID, req.Input))
 }
 
 func (a *workflowRuntimeHTTPAPI) StartVersion(ctx *gin.Context, req runtimeapi.WorkflowRuntimeStartVersionRequest) (runtimeapi.WorkflowRuntimeStartResponse, error) {
-	return startResponse(a.engine.StartWorkflowVersion(ctx.Request.Context(), definition.WorkflowConfigRef(req.Ref), req.WorkflowID, req.Input))
+	return startResponse(a.engine.StartWorkflowVersion(execution.WithHeader(ctx.Request.Context(), req.Header), definition.WorkflowConfigRef(req.Ref), req.WorkflowID, req.Input))
 }
 
 // startResponse 把新建的 Run 转成启动应答，Workflow ID 是引擎最终采用的值（请求没给时由引擎生成）。
@@ -474,7 +474,7 @@ func (a *workflowRuntimeHTTPAPI) Update(ctx *gin.Context, req runtimeapi.Workflo
 }
 
 func (a *workflowRuntimeHTTPAPI) UpdateWithStart(ctx *gin.Context, req runtimeapi.WorkflowRuntimeUpdateWithStartRequest) (runtimeapi.WorkflowRuntimeUpdateWithStartResponse, error) {
-	runID, result, err := a.engine.UpdateWithStart(ctx.Request.Context(), req.Namespace, req.WorkflowType, req.WorkflowID,
+	runID, result, err := a.engine.UpdateWithStart(execution.WithHeader(ctx.Request.Context(), req.Header), req.Namespace, req.WorkflowType, req.WorkflowID,
 		req.StartInput, req.UpdateName, req.UpdateID, req.UpdateArgs, protocol.UpdateWaitStage(req.WaitStage))
 	if err != nil {
 		return runtimeapi.WorkflowRuntimeUpdateWithStartResponse{}, workflowUpdateError(ctx, err)
@@ -531,7 +531,7 @@ func (a *workflowRuntimeHTTPAPI) Capabilities(*gin.Context) (runtimeapi.RuntimeC
 }
 
 func (a *workflowRuntimeHTTPAPI) SignalWithStart(ctx *gin.Context, req runtimeapi.WorkflowRuntimeSignalWithStartRequest) (runtimeapi.WorkflowRuntimeSignalWithStartResponse, error) {
-	runID, eventID, err := a.engine.SignalWithStart(ctx.Request.Context(), req.Namespace, req.WorkflowType, req.WorkflowID,
+	runID, eventID, err := a.engine.SignalWithStart(execution.WithHeader(ctx.Request.Context(), req.Header), req.Namespace, req.WorkflowType, req.WorkflowID,
 		req.StartInput, req.SignalName, req.RequestID, req.SignalInput)
 	if err != nil {
 		return runtimeapi.WorkflowRuntimeSignalWithStartResponse{}, err

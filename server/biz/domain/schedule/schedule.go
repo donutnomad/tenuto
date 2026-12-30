@@ -93,8 +93,10 @@ type Schedule struct {
 	CronExpression string         `json:"cron_expression"`
 	Timezone       string         `json:"timezone,omitempty"`
 	Input          map[string]any `json:"input,omitempty"`
-	Paused         bool           `json:"paused"`
-	OverlapPolicy  string         `json:"overlap_policy,omitempty"`
+	// Header 是创建时从调用方 ctx 取出的值，每次触发的 Run 都带上。
+	Header        map[string]string `json:"-"`
+	Paused        bool              `json:"paused"`
+	OverlapPolicy string            `json:"overlap_policy,omitempty"`
 	// CatchupWindow 是到期点之后仍会补触发的最长延迟，逐个到期点判定。
 	CatchupWindow time.Duration `json:"catchup_window"`
 	LastRunAt     *time.Time    `json:"last_run_at,omitempty"`
@@ -135,6 +137,7 @@ type NewParams struct {
 	OverlapPolicy  string
 	Paused         bool
 	CatchupWindow  time.Duration
+	Header         map[string]string
 }
 
 // New 校验参数并创建 Schedule；未暂停时按 cron 计算首个 NextRunAt。
@@ -174,7 +177,7 @@ func New(id string, params NewParams, now time.Time) (*Schedule, error) {
 	schedule := &Schedule{
 		ID: id, Namespace: params.Namespace, WorkflowType: params.WorkflowType,
 		Description: params.Description, CronExpression: params.CronExpression,
-		Timezone: params.Timezone, Input: params.Input, Paused: params.Paused,
+		Timezone: params.Timezone, Input: params.Input, Header: params.Header, Paused: params.Paused,
 		OverlapPolicy: string(policy), CatchupWindow: catchupWindow, CreatedAt: now, UpdatedAt: now,
 	}
 	if !schedule.Paused {

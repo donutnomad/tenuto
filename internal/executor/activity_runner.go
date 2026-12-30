@@ -70,6 +70,10 @@ func reportContext(ctx context.Context, deadline time.Time) (context.Context, co
 // the error's details; a result or another error is reported as usual. An
 // Activity whose heartbeat said nobody awaits its result reports nothing.
 //
+// extractors put the values of task.Header into the Activity's ctx, in order; an
+// error or panic of one of them ends the attempt like an error or panic of the
+// Activity itself.
+//
 // The Activity's ctx expires at the attempt deadline, the earlier of
 // StartToClose and ScheduleToClose. An attempt that ends after its ctx expired
 // reports nothing: the Server's timeout decides the attempt, so the Workflow
@@ -78,7 +82,7 @@ func reportContext(ctx context.Context, deadline time.Time) (context.Context, co
 // Heartbeats are throttled (see heartbeater). Results are reported within
 // min(the attempt's remaining time, 60s), at least 5s, so a Server restart
 // during that window does not drop them.
-func RunActivityTask(ctx context.Context, task protocol.Task, runtime ActivityRuntime, activities *activity.Registry, started func()) (outcome string, executionErr, reportErr error) {
+func RunActivityTask(ctx context.Context, task protocol.Task, runtime ActivityRuntime, activities *activity.Registry, extractors []runtimectx.ContextExtractor, started func()) (outcome string, executionErr, reportErr error) {
 	if task.RequestID == "" {
 		// 每份投递一个 Begin 请求标识：应答丢失后的重发由 Server 认作同一次开始。
 		task.RequestID = uuid.NewString()
@@ -111,7 +115,7 @@ func RunActivityTask(ctx context.Context, task protocol.Task, runtime ActivityRu
 	}
 	activityCtx = runtimectx.WithActivityInfo(activityCtx, info)
 
-	output, err, panicked := invokeActivity(activityCtx, fn, task)
+	output, err, panicked := invokeActivity(activityCtx, fn, task, extractors)
 	if errors.Is(activityCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 		// attempt 已到截止时间：不上报结果，由 Server 的超时计时写 ActivityTimedOut，Workflow 稳定收到超时错误
 		// （对标 Temporal Go SDK 的 activityTaskHandlerImpl.Execute）。
@@ -212,9 +216,9 @@ func stoppedByWorker(ctx context.Context, err error) bool {
 	}
 }
 
-// invokeActivity 运行 Activity 实现。实现 panic 时返回 Type 为 PanicError 的 Failure：
+// invokeActivity 用 extractors 把 task.Header 放进 ctx，再运行 Activity 实现。任何一步 panic 时返回 Type 为 PanicError 的 Failure：
 // message 带 panic 值，details 带调用栈，worker 进程继续处理后续任务。
-func invokeActivity(ctx context.Context, fn protocol.ActivityFunc, task protocol.Task) (output map[string]any, err error, panicked *protocol.Failure) {
+func invokeActivity(ctx context.Context, fn protocol.ActivityFunc, task protocol.Task, extractors []runtimectx.ContextExtractor) (output map[string]any, err error, panicked *protocol.Failure) {
 	defer func() {
 		recovered := recover()
 		if recovered == nil {
@@ -226,6 +230,11 @@ func invokeActivity(ctx context.Context, fn protocol.ActivityFunc, task protocol
 			panicked.Details = protocol.Payloads{payload}
 		}
 	}()
+	for _, extractor := range extractors {
+		if ctx, err = extractor.Extract(ctx, task.Header); err != nil {
+			return nil, err, nil
+		}
+	}
 	output, err = fn(ctx, task.Input)
 	return output, err, nil
 }

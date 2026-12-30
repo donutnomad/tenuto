@@ -491,6 +491,7 @@ func cloneRun(run *execution.Run) *execution.Run {
 	cloned.Input = cloneAnyMap(run.Input)
 	cloned.Output = cloneAnyMap(run.Output)
 	cloned.SearchAttributes = cloneStringMap(run.SearchAttributes)
+	cloned.Header = cloneStringMap(run.Header)
 	if run.DeadlineAt != nil {
 		deadline := *run.DeadlineAt
 		cloned.DeadlineAt = &deadline
@@ -551,7 +552,7 @@ type leasedTask struct {
 	expires time.Time
 }
 
-// TaskQueue 是内存 Workflow 任务队列：一份按入队顺序排列的待领任务，各个出队入口按任务自带的路由字段挑选。
+// TaskQueue 是内存任务队列，Workflow 任务直接用它，Activity 任务由 ActivityQueueRouter 按 task queue 各用一条：一份按入队顺序排列的待领任务，各个出队入口按任务自带的路由字段挑选。
 //
 //   - Dequeue 取没有定向的任务。
 //   - DequeueForWorker 先取 sticky 给这个 Worker 的 Workflow Task，再取普通任务。

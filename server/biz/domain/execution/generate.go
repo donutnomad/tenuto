@@ -334,6 +334,7 @@ type RunPatch struct {
 	Input                         mo.Option[map[string]any]
 	Output                        mo.Option[map[string]any]
 	SearchAttributes              mo.Option[map[string]string]
+	Header                        mo.Option[map[string]string]
 	CreatedAt                     mo.Option[time.Time]
 	DeadlineAt                    mo.Option[*time.Time]
 	RunDeadlineAt                 mo.Option[*time.Time]
@@ -450,6 +451,11 @@ func (r *Run) setOutput(output map[string]any) {
 func (r *Run) setSearchAttributes(searchAttributes map[string]string) {
 	r.SearchAttributes = searchAttributes
 	r.patch.SearchAttributes = mo.Some(searchAttributes)
+}
+
+func (r *Run) setHeader(header map[string]string) {
+	r.Header = header
+	r.patch.Header = mo.Some(header)
 }
 
 func (r *Run) setCreatedAt(createdAt time.Time) {

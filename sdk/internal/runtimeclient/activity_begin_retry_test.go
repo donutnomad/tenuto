@@ -93,7 +93,7 @@ func TestBeginRetryAfterLostResponseExecutesAttempt(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, client, registry, func() {})
+	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, client, registry, nil, func() {})
 	if outcome != "success" || executionErr != nil || reportErr != nil || transport.begins.Load() != 2 {
 		t.Fatalf("RunActivityTask outcome=%q executionErr=%v reportErr=%v begin requests=%d, want success after 2 begin requests",
 			outcome, executionErr, reportErr, transport.begins.Load())

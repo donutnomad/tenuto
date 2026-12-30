@@ -57,6 +57,8 @@ type Task struct {
 	HeartbeatTimeout       time.Duration     `json:"heartbeat_timeout,omitempty"`
 	LastHeartbeatDetails   map[string]any    `json:"last_heartbeat_details,omitempty"`
 	TraceContext           map[string]string `json:"trace_context,omitempty"`
+	// Header 是 Run 启动时从调用方 ctx 取出的值，Worker 在执行 Activity 之前放回 ctx。
+	Header map[string]string `json:"header,omitempty"`
 	// ServerCapabilities 是派发 Workflow Task 的 Server 声明的能力（如 ServerCapabilityExternalWorkflowV1），Worker 据此
 	// 判断能否提交较新的命令。
 	ServerCapabilities []string `json:"server_capabilities,omitempty"`

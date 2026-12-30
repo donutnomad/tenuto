@@ -3,6 +3,7 @@ package runtimeclient
 import (
 	"net/http"
 
+	"github.com/donutnomad/tenuto/internal/runtimectx"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
 )
 
@@ -14,6 +15,8 @@ type Conn struct {
 	Workflow      *WorkflowRuntimeHTTPClient
 	WorkflowTasks *WorkflowTaskRuntimeHTTPClient
 	Activities    *ActivityRuntimeHTTPClient
+	// ContextExtractors 是 Client 配置的 ContextPropagator，Worker 执行 Activity 之前依次调用。
+	ContextExtractors []runtimectx.ContextExtractor
 }
 
 // NewConn 用同一个 *http.Client 连接 baseURL 上的全部端点；options 的遥测与重试策略作用于全部端点。

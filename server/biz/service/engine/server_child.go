@@ -27,11 +27,15 @@ func (s *Server) startChildWorkflowRunWithRef(ctx context.Context, req parentChi
 	if req.configRef.WorkflowType == "" || req.configRef.Version == "" {
 		return protocol.InvalidRequestf("child workflow config ref is incomplete")
 	}
+	header, err := s.runHeader(req.parentRunID)
+	if err != nil {
+		return err
+	}
 	child := execution.ChildStart{
 		ParentRunID: req.parentRunID, ChildID: req.childID,
 		ChildRunID: req.childRunID, ScheduledEventID: req.scheduledEventID,
 		Namespace: req.configRef.Namespace, WorkflowType: req.configRef.WorkflowType,
-		ConfigVersion: req.configRef.Version, Input: req.input,
+		ConfigVersion: req.configRef.Version, Input: req.input, Header: header,
 	}
 	now := s.clock.Now()
 	run := execution.NewChildRun(child, now)

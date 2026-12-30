@@ -63,7 +63,7 @@ func TestRunActivityTaskEndsAtAttemptDeadline(t *testing.T) {
 			task.ScheduledTime = time.Now()
 			runtime := &startedActivityRuntime{startedTime: time.Now()}
 			begin := time.Now()
-			outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, waitCtx(t, false), nil)
+			outcome, executionErr, reportErr := RunActivityTask(context.Background(), task, runtime, waitCtx(t, false), nil, nil)
 			if elapsed := time.Since(begin); elapsed > 3*time.Second {
 				t.Fatalf("activity ran %v past its deadline", elapsed)
 			}
@@ -84,7 +84,7 @@ func TestRunActivityTaskKeepsRunningWhenHeartbeatGets4xx(t *testing.T) {
 	begin := time.Now()
 	outcome, _, reportErr := RunActivityTask(context.Background(),
 		protocol.Task{RunID: "run-1", ActivityID: "a1", ActivityType: "hang", StartToCloseTimeout: 300 * time.Millisecond},
-		runtime, waitCtx(t, true), nil)
+		runtime, waitCtx(t, true), nil, nil)
 	if elapsed := time.Since(begin); elapsed < 250*time.Millisecond {
 		t.Fatalf("activity ended after %v: a 4xx heartbeat abandoned the attempt", elapsed)
 	}
@@ -100,7 +100,7 @@ func TestRunActivityTaskAbandonsAttemptWhenRunNotFound(t *testing.T) {
 	begin := time.Now()
 	outcome, _, reportErr := RunActivityTask(context.Background(),
 		protocol.Task{RunID: "run-1", ActivityID: "a1", ActivityType: "hang", StartToCloseTimeout: time.Hour},
-		runtime, waitCtx(t, true), nil)
+		runtime, waitCtx(t, true), nil, nil)
 	if elapsed := time.Since(begin); elapsed > 3*time.Second {
 		t.Fatalf("activity ran %v after the server said the run is gone", elapsed)
 	}

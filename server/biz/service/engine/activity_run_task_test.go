@@ -2,12 +2,16 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
+	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
 // 本文件固定 Activity 投递意图（outbox 行）的写入点与快路径：调度、开始、重试退避、交还、Reset、取消未开始的
@@ -159,5 +163,72 @@ func TestActivityTaskIntentReleaseResetCancel(t *testing.T) {
 	}
 	if rows := activityRunTasks(t, mgr, runID); len(rows) != 0 {
 		t.Fatalf("intent after cancelling the unstarted activity = %+v, want deleted", rows)
+	}
+}
+
+// failingRunReads 让 Run 的读取在 fail 为真时出错，其余操作照常。
+type failingRunReads struct {
+	*memory.ExecutionManager
+	fail atomic.Bool
+}
+
+func (m *failingRunReads) Get(runID string) (*execution.Run, error) {
+	if m.fail.Load() {
+		return nil, errors.New("too many connections")
+	}
+	return m.ExecutionManager.Get(runID)
+}
+
+// 投递时读不到 Run：快路径与扫描都不投出缺少 Workflow ID 与 header 的任务，意图推后；读取恢复后扫描投出完整的任务。
+func TestActivityTaskWaitsForAReadableRun(t *testing.T) {
+	t.Parallel()
+	mgr := &failingRunReads{ExecutionManager: memory.NewExecutionManager()}
+	activityTasks := newTestTaskQueue()
+	server, clk := newFakeClockServer(mgr, newTestTaskQueue(), activityTasks)
+	mgr.WithClock(clk)
+	t.Cleanup(server.Stop)
+	header := map[string]string{"tenant": "acme"}
+	ref, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, contractWorkflowConfig("unreadable-run", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &execution.Run{ID: "run-unreadable", Namespace: protocol.DefaultNamespace, WorkflowID: "unreadable-run", WorkflowType: ref.WorkflowType,
+		WorkflowConfigVersion: ref.Version, Header: header, Status: history.StatusRunning, CreatedAt: clk.Now()}
+	createStartedRunForTest(t, mgr, run)
+	wftID := appendOpenWorkflowTaskForTest(t, mgr, run.ID)
+	if err := server.HandleWorkflowTaskCompleted(server.WorkflowTaskContext(context.Background(), run.ID, wftID), run.ID, wftID, []history.Command{{
+		Type: history.CmdScheduleActivity, ActivityID: "step", ActivityType: "slow", StartToCloseTimeout: time.Hour, RetryPolicy: retryPolicy(3, 30*time.Second),
+	}}, ""); err != nil {
+		t.Fatal(err)
+	}
+	first := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 1 })
+	if _, err := server.HandleActivityStartedWithMetadata(first, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.HandleActivityFailed(context.Background(), run.ID, first.ScheduledEventID, 1, first.Stamp, protocol.Failure{Message: "boom"}); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(30 * time.Second)
+	intent := activityRunTasks(t, mgr, run.ID)[first.ScheduledEventID]
+
+	mgr.fail.Store(true)
+	server.deliverActivityTask(context.Background(), intent)
+	clk.Advance(execution.RunTaskFastPathGrace)
+	_, _ = server.ScanDue(context.Background())
+	if queued := activityTasks.snapshot(); len(queued) != 1 {
+		t.Fatalf("a task was delivered while its run could not be read: %+v", queued[1:])
+	}
+	if intent := activityRunTasks(t, mgr, run.ID)[first.ScheduledEventID]; intent == nil || intent.Deliveries != 0 {
+		t.Fatalf("intent = %+v, want kept and undelivered", intent)
+	}
+
+	mgr.fail.Store(false)
+	clk.Advance(execution.RunTaskFastPathGrace)
+	if _, err := server.ScanDue(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	retry := waitForQueuedActivity(t, activityTasks, func(task protocol.Task) bool { return task.Attempt == 2 })
+	if retry.WorkflowID != "unreadable-run" || !maps.Equal(retry.Header, header) {
+		t.Fatalf("delivered task: workflow id %q, header %v", retry.WorkflowID, retry.Header)
 	}
 }

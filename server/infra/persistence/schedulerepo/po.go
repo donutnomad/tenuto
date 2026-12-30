@@ -32,6 +32,7 @@ type SchedulePO struct {
 	StartRetryAt        *time.Time    `gorm:"column:start_retry_at"`
 	CreatedAt           time.Time     `gorm:"column:created_at"`
 	UpdatedAt           time.Time     `gorm:"column:updated_at"`
+	HeaderJSON          []byte        `gorm:"column:header_json"`
 }
 
 func (SchedulePO) TableName() string { return "tenuto_schedules" }
@@ -73,6 +74,8 @@ CREATE TABLE IF NOT EXISTS tenuto_schedules (
   start_retry_at        DATETIME(3),
   created_at      DATETIME(3)  NOT NULL,
   updated_at      DATETIME(3)  NOT NULL,
+  -- header_json 是创建时从调用方 ctx 取出的值，每次触发的 Run 都带上；没有时为 NULL。
+  header_json     LONGBLOB,
   PRIMARY KEY (namespace, id),
   INDEX idx_workflow_schedules_next_run_at (next_run_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

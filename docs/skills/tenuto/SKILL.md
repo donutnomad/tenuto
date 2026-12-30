@@ -206,6 +206,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 声明 Workflow / Activity、运行生成、读懂产物与桥（`CallX`、`ExecuteXxxChild`） | `@Workflow`、`@Activity`、`tenuto-workflow-gen generate` | `references/codegen.md` |
 | 确认某段 Go 能否写进 Workflow | — | `references/go-subset.md` |
 | 调度 Activity、队列如何决定、超时、重试、心跳、取消、Worker 停止、异步完成、幂等 | `CallX`、`workflow.ExecuteActivity`、`workflow.ActivityOptions`、`workflow.TimeoutTypeOf`、`activity.GetInfo`、`activity.RecordHeartbeat`、`activity.GetWorkerStopChannel`、`activity.ErrWorkerStopping`、`activity.ErrPending` | `references/activities.md` |
+| 把租户、操作人等值从调用方 `ctx` 带进每个 Activity 的 `ctx` | `client.Options.ContextPropagators`、`client.ContextPropagator` | `references/client-api.md#把-ctx-里的值带进-activity` |
 | 类型化错误与分支 | `apperror.New*`、`workflow.NewApplicationError*`、`workflow.IsApplicationError` | `references/errors.md` |
 | 并行、等待最先完成的一个 | `workflow.Go`、`NewWaitGroup`、`NewChannel`、`NewSelector`、`Await` | `references/concurrency.md` |
 | 接收外部事件、暴露状态、带结果的命令 | `workflow.WaitSignal`、`SetQueryHandler`、`SetUpdateHandler` | `references/messaging.md` |

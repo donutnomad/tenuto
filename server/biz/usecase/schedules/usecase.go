@@ -129,7 +129,7 @@ func (u *UseCase) Trigger(ctx context.Context, namespace, scheduleID string) (wo
 		}
 		now := u.clock.Now()
 		workflowID = entity.RunWorkflowID(now)
-		runID, err = u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, workflowID, entity.Input, entity.RunSearchAttributes(now), entity.NewStart(workflowID, now))
+		runID, err = u.firer.StartWorkflowForCron(execution.WithHeader(ctx, entity.Header), entity.Namespace, entity.WorkflowType, workflowID, entity.Input, entity.RunSearchAttributes(now), entity.NewStart(workflowID, now))
 		if err == nil {
 			return workflowID, runID, nil
 		}
@@ -223,7 +223,7 @@ func (u *UseCase) fireAt(ctx context.Context, entity *schedule.Schedule, now tim
 
 	// 触发 workflow（标记 Initiator=Cron），Workflow ID 取这次的到期点
 	start := entity.NewStart(entity.RunWorkflowID(fireTime), now)
-	runID, err := u.firer.StartWorkflowForCron(ctx, entity.Namespace, entity.WorkflowType, start.WorkflowID, entity.Input, entity.RunSearchAttributes(fireTime), start)
+	runID, err := u.firer.StartWorkflowForCron(execution.WithHeader(ctx, entity.Header), entity.Namespace, entity.WorkflowType, start.WorkflowID, entity.Input, entity.RunSearchAttributes(fireTime), start)
 	if errors.Is(err, execution.ErrScheduleStartConflict) {
 		u.logger.Info("schedule driver: the schedule recorded another start, checking again on the next scan", "namespace", entity.Namespace, "schedule_id", entity.ID, "fire_time", fireTime.UTC().Format(time.RFC3339))
 		return false

@@ -161,10 +161,12 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 
 | 路径 | 请求体 | 响应 |
 | --- | --- | --- |
-| `start` | `{namespace, workflow_type, workflow_id?, input, request_id?}` | `{run_id, workflow_id}` |
-| `start-version` | `{ref, workflow_id?, input}` | `{run_id, workflow_id}` |
-| `signal-with-start` | `{namespace, workflow_type, workflow_id?, start_input, signal_name, signal_input, request_id?}` | `{run_id, workflow_id, event_id}` |
-| `update-with-start` | `{namespace, workflow_type, workflow_id?, start_input, update_name, update_id, update_args, wait_stage}` | Update 阶段与结果，含 `run_id`、`workflow_id` |
+| `start` | `{namespace, workflow_type, workflow_id?, input, request_id?, header?}` | `{run_id, workflow_id}` |
+| `start-version` | `{ref, workflow_id?, input, header?}` | `{run_id, workflow_id}` |
+| `signal-with-start` | `{namespace, workflow_type, workflow_id?, start_input, signal_name, signal_input, request_id?, header?}` | `{run_id, workflow_id, event_id}` |
+| `update-with-start` | `{namespace, workflow_type, workflow_id?, start_input, update_name, update_id, update_args, wait_stage, header?}` | Update 阶段与结果，含 `run_id`、`workflow_id` |
+
+`header` 是字符串到字符串的对象，随新 Run 保存，每个 Activity Task 的 `header` 字段带上同样的值；JSON 编码后超过载荷上限（`WORKFLOW_PAYLOAD_SIZE_LIMIT_BYTES`，缺省 2 MiB）返回 400。`signal-with-start` 与 `update-with-start` 复用进行中的 Run 时忽略它。`create-schedule` 同样接受 `header`，每次触发的 Run 都带上。继承规则见 [把 ctx 里的值带进 Activity](/develop/context-propagation)。
 
 `start-version` 的 `ref` 是 `{namespace, workflow_type, version}`，指定一份已登记的配置内容版本；版本不存在时返回 404。
 

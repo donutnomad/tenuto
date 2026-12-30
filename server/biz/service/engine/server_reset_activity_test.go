@@ -35,7 +35,7 @@ func TestResetActivity_PendingActivityResetsToAttempt1(t *testing.T) {
 
 	retryPolicy := &protocol.ParsedRetryPolicy{
 		MaxAttempts:        5,
-		InitialInterval:    10 * time.Millisecond,
+		InitialInterval:    time.Minute, // 第 2 次 attempt 在 reset 之前不到期
 		BackoffCoefficient: 1,
 	}
 
