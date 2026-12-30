@@ -91,7 +91,7 @@ if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil { return Outpu
 - 参数名是 History 里的字段名：有 Run 在跑时改名等于改 `json` tag（`contract mismatch`），见 `versioning.md`。单结构体参数再加参数也会改变 JSON：换新的 `type`，旧登记保留到旧 Run 结束。
 - 把输入结构体拆成参数时，字段的 JSON 名要与参数名相同才兼容（没有 tag 的 `Cmd` 与 `cmd` 不同）。`(Done, error)` 的 `Done` 是空结构体时，改成只返回 `error` 兼容。
 - `ExecuteActivity(ctx, "type", ...)` 直接调度多参数 Activity 时，输入写 `<X>Args{...}`；只返回 `error` 的用 `Get(ctx, nil)`。
-- 生成期报错：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同、包里已声明 `<X>Args`。
+- 生成期报错：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同、包里已声明 `<X>Args`；参数类型是 `[]byte`、`error` 等有方法的接口、`uint`、非 `string` 键的 map、channel、函数，或自带 JSON / 文本编码的类型（`time.Time`、`decimal.Decimal`）。
 - `@RemoteActivity` 相同（参数要写名字）；实现方登记接收同样 JSON 字段的结构体，没有输出时返回 `struct{}`。
 
 ### 桥名
@@ -275,6 +275,8 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `@Activity type="..." 的输出类型 X 不是 JSON object；Activity 的输入输出必须是 struct 或 map[string]any` | 输出包进 struct 字段 |
 | `有没有名字或名为 _ 的参数` / `参数名 X 首字母不能大写` / `参数名 X 与 Y 只差大小写` | 参数名是 JSON 字段名：给每个参数一个以字母开头、互不相同的名字 |
 | `参数 X 是可变参数` / `参数 X 是指针类型 *T` | 改成切片 `[]T` / 改成值类型 |
+| `参数 X 的类型 T 不支持：...` | 按报错改类型：`[]byte` → base64 `string`，`error` → `err.Error()`，`uint` → `uint64`，`time.Time` → `int64` 或 `string` |
+| `warning: Workflow type a.x、b.x 的定义变量都叫 XWorkflow，都不生成` | 改 `type` 让末段不同，或在启动方直接写字符串 |
 | `要为 @Activity type="..." 生成的结构体 XArgs 与 ... 的声明同名` | 给自己的声明改名 |
 | `Workflow W 的输入类型 X 不是 JSON object；Workflow 的输入必须是 struct（或其指针）或 map[string]any` | 包进 struct 字段 |
 | `@Activity type="..." 重复声明` / `生成的桥名 ... 与 ... 冲突` | 改 `type` |

@@ -2,31 +2,18 @@ package sdkgen_test
 
 import (
 	"bytes"
-	"context"
-	"net"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/donutnomad/tenuto/compiler/artifact"
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
-	"github.com/donutnomad/tenuto/compiler/sdkgen/testdata/multiparams/flows"
 	"github.com/donutnomad/tenuto/compiler/sdkgen/testdata/multiparams/svc"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
-	historypkg "github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/activity"
-	"github.com/donutnomad/tenuto/sdk/client"
-	"github.com/donutnomad/tenuto/sdk/registration"
-	"github.com/donutnomad/tenuto/sdk/worker"
-	"github.com/donutnomad/tenuto/server/app/assembly"
-	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
-	"github.com/donutnomad/tenuto/server/http/runtimehttp"
-	"github.com/donutnomad/tenuto/server/infra/memory"
 )
 
 // ============================================
@@ -34,7 +21,7 @@ import (
 // ============================================
 // 测试策略:
 // - Happy Path: testdata/multiparams 里提交的生成文件与当前生成器逐字节一致；v1、v2 执行各种调用写法，Activity 输入是
-//   以参数名为字段的 JSON；内存 Server 与真实 Worker 执行函数、方法与 remote 契约，Worker 重启后重放完成
+//   以参数名为字段的 JSON；端到端测试在 sdk/worker（console/wasm 的测试依赖本包，这里不引入 Server）
 // - Edge Case: 单个参数按实际类型决定输入形态；nil、无类型常量与具名字符串类型；参数名与包名、err 相同；
 //   原先返回空结构体的声明与只返回 error 的登记相互匹配
 // - Error Cases: 每种不支持的参数与丢弃 error 的写法都报 file:line
@@ -159,98 +146,6 @@ func TestMultiParamActivityInputs(t *testing.T) {
 	}
 }
 
-func TestMultiParamEndToEnd(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: memory.NewActivityQueueRouter(16)})
-	serverCtx, stopServer := context.WithCancel(context.Background())
-	httpServer := httptest.NewUnstartedServer(runtimehttp.NewRuntimeHTTPHandler(server))
-	httpServer.Config.BaseContext = func(net.Listener) context.Context { return serverCtx }
-	httpServer.Start()
-	t.Cleanup(func() {
-		stopServer()
-		httpServer.Close()
-		server.Stop()
-	})
-	c, err := client.Dial(client.Options{HostPort: httpServer.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Close)
-
-	useCase := &svc.UseCase{}
-	registry := activity.NewRegistry()
-	for _, err := range []error{
-		flows.RegisterActivities(registry),
-		svc.RegisterActivities(registry),
-		svc.RegisterUseCaseActivities(registry, useCase),
-		// remote 契约的实现用生成的 Args 结构体登记。
-		activity.RegisterActivityOnQueue(registry, "multi", "multi.notify", func(_ context.Context, in svc.NotifyArgs) (struct{}, error) {
-			useCase.Record("notify %s %v", in.Kind, in.Tags)
-			return struct{}{}, nil
-		}),
-	} {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	startWorker := func() *worker.Worker {
-		w, err := worker.New(c, worker.Options{Workflows: []registration.Definition{flows.WorkflowDefinition()}, Activities: registry, BuildID: "multi"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.Start(ctx)
-		t.Cleanup(w.Stop)
-		if err := w.WaitReady(ctx); err != nil {
-			t.Fatal(err)
-		}
-		return w
-	}
-	first := startWorker()
-	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "multi"}, flows.FlowWorkflow.Type(), map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 等 Workflow 停在 Signal 上再换 Worker：新 Worker 从 History 重放前面的全部调用。
-	for joined := false; !joined; time.Sleep(20 * time.Millisecond) {
-		completed := 0
-		events := c.GetWorkflowHistory(ctx, run.GetID(), run.GetRunID())
-		for events.HasNext() {
-			event, err := events.Next()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if event.EventType() == historypkg.EventActivityCompleted {
-				completed++
-			}
-			if event.EventType() == historypkg.EventWorkflowTaskCompleted {
-				joined = completed == 13
-			}
-		}
-		if ctx.Err() != nil {
-			t.Fatalf("workflow did not reach the signal: %d activities, %v", completed, useCase.Calls())
-		}
-	}
-	first.Stop()
-	startWorker()
-	if err := c.SignalWorkflow(ctx, run.GetID(), run.GetRunID(), "go", map[string]any{}); err != nil {
-		t.Fatal(err)
-	}
-	var out flows.Output
-	if err := run.Get(ctx, &out); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"biz/9/why", "load id-1", "bound/7/later", "k e 3 [o] true", "l+r"}
-	if !slices.Equal(out.Notes, want) || !strings.Contains(out.Failed, "not approved: b") {
-		t.Fatalf("output = %+v", out)
-	}
-	wantCalls := []string{"complete a true", "save s", "notify mail []", "save f", "notify sms [x y]", "complete b false"}
-	if got := useCase.Calls(); !slices.Equal(got, wantCalls) {
-		t.Fatalf("calls = %q", got)
-	}
-}
-
 // 多参数的 Activity 也可以直接写 ExecuteActivity：输入是生成的 Args，函数用符号、方法用 type。
 func TestDirectExecuteWithArgs(t *testing.T) {
 	t.Parallel()
@@ -330,9 +225,9 @@ func Resize(_ context.Context, in Item) (Item, error) { return in, nil }
 		if err != nil {
 			t.Fatalf("%s: %v", lang, err)
 		}
-		for activityType, declared := range dispatch.DeclaredActivityContracts(result.Workflow) {
-			if mismatched := protocol.CompareActivityContracts(declared, []protocol.ActivityContract{want[activityType]}); len(mismatched) != 0 || declared.Input != want[activityType].Input {
-				t.Errorf("%s %s: declared %+v, worker %+v", lang, activityType, declared, want[activityType])
+		for _, ref := range result.Workflow.Activities {
+			if registered := want[ref.Type]; ref.Input != registered.Input || ref.Output != "" && ref.Output != registered.Output {
+				t.Errorf("%s: declared %+v, worker %+v", lang, ref, registered)
 			}
 		}
 	}
@@ -365,7 +260,13 @@ func Save(_ context.Context, in svc.UpdateCmd) (Done, error) { return Done{}, ni
 		t.Fatal(err)
 	}
 	contracts := func(wf *program.WorkflowConfig) protocol.ActivityContract {
-		return dispatch.DeclaredActivityContracts(wf)["multi.save"]
+		for _, ref := range wf.Activities {
+			if ref.Type == "multi.save" {
+				return protocol.ActivityContract{Type: ref.Type, Input: ref.Input, Output: ref.Output}
+			}
+		}
+		t.Fatal("multi.save is not declared")
+		return protocol.ActivityContract{}
 	}
 	registry := activity.NewRegistry()
 	if err := svc.RegisterUseCaseActivities(registry, &svc.UseCase{}); err != nil {
@@ -408,6 +309,17 @@ type NamedMap map[string]any
 type Ref = *Item
 
 type Context struct{ A string }
+
+type Code int
+
+func (c *Code) UnmarshalText([]byte) error { return nil }
+
+type AliasCode = Code
+
+// 新的具名类型不继承 Code 的方法。
+type PlainCode Code
+
+type Key string
 `
 
 // 唯一参数按实际类型决定输入形态：struct 与 map[string]any 原样作输入，其他类型放进 Args。
@@ -436,6 +348,8 @@ func TestSingleParamShape(t *testing.T) {
 		{"counts map[string]int", true},
 		{"value any", true},
 		{"status Status", true},
+		{"keys map[kinds.Key]*kinds.Item", true},
+		{"code kinds.PlainCode", true},
 	} {
 		t.Run(tc.param, func(t *testing.T) {
 			dir := sharedFixture(t, map[string]string{
@@ -493,6 +407,16 @@ func TestMultiParamRejections(t *testing.T) {
 		{"same field", "func Run(_ context.Context, id, Id string) error { return nil }", "参数名 id 与 Id 只差大小写"},
 		{"not exportable", "func Run(_ context.Context, a, _b string) error { return nil }", "参数名 _b 首字母不能大写"},
 		{"args declared", "type RunArgs struct{}\n\n// @Activity(type=\"act.run\")\nfunc Run(_ context.Context, a, b string) error { return nil }", "生成的结构体 RunArgs 与"},
+		{"bytes", "func Run(_ context.Context, data []byte) error { return nil }", "参数 data 的类型 []byte 不支持：[]byte 不能放进 JSON 载荷"},
+		{"named bytes", "type Bytes []byte\n\n// @Activity(type=\"act.run\")\nfunc Run(_ context.Context, id string, data Bytes) error { return nil }", "参数 data 的类型 Bytes 不支持"},
+		{"error", "func Run(_ context.Context, id string, cause error) error { return nil }", "参数 cause 的类型 error 不支持"},
+		{"uint", "func Run(_ context.Context, n uint) error { return nil }", "改成 uint64 或 int64"},
+		{"map key", "func Run(_ context.Context, names map[int]string) error { return nil }", "map 的键必须是 string"},
+		{"interface", "func Run(_ context.Context, all []interface{ Cause() string }) error { return nil }", "有方法的接口不能从 JSON 还原"},
+		{"channel", "func Run(_ context.Context, ch chan int) error { return nil }", "函数与 channel 不能放进 JSON 载荷"},
+		{"time", "func Run(_ context.Context, id string, at []time.Time) error { return nil }", "参数 at 的类型 []time.Time 不支持：它自带 JSON 或文本编码"},
+		{"text codec", "func Run(_ context.Context, code kinds.Code) error { return nil }", "参数 code 的类型 kinds.Code 不支持：它自带 JSON 或文本编码"},
+		{"alias of text codec", "func Run(_ context.Context, codes map[string]kinds.AliasCode) error { return nil }", "它自带 JSON 或文本编码"},
 		{"no context", "func Run() error { return nil }", "第一个参数必须是 context.Context，实际没有参数"},
 		{"no error", "func Run(_ context.Context) Local { return Local{} }", "最后一个返回值必须是 error"},
 		{"no result", "func Run(_ context.Context) {}", "必须返回 error 或 (out, error)，实际 0 个返回值"},
@@ -505,7 +429,7 @@ func TestMultiParamRejections(t *testing.T) {
 			}
 			files := map[string]string{
 				"kinds/kinds.go": paramKinds,
-				"act/act.go":     "package act\n\nimport (\n\t\"context\"\n\n\t\"IMPORTBASE/kinds\"\n)\n\nvar _ kinds.ID\n\ntype Local struct{ A string }\n\n" + declaration + "\n",
+				"act/act.go":     "package act\n\nimport (\n\t\"context\"\n\t\"time\"\n\n\t\"IMPORTBASE/kinds\"\n)\n\nvar _ kinds.ID\nvar _ time.Time\n\ntype Local struct{ A string }\n\n" + declaration + "\n",
 			}
 			if tc.name == "context type" {
 				// 类型描述符在 Workflow 的生成里检查。
@@ -619,5 +543,85 @@ func TestErrorOnlyCallRejections(t *testing.T) {
 				t.Errorf("error %q lacks %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// 实参里的闭包可以再调用别的桥：外层整句改写与闭包里的改写不重叠。
+func TestBridgeCallsInsideArguments(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{
+		"FuncX with nil, FuncX in closure": `	outer := act.FuncSend(ctx, func() act.Name {
+		inner := act.FuncSend(ctx, "inner", 1, nil, options)
+		if err := inner(); err != nil {
+			return "failed"
+		}
+		return "outer"
+	}(), 2, nil, options)
+	return nil, outer()
+`,
+		"FuncX, CallX in closure": `	outer := act.FuncSend(ctx, func() act.Name {
+		if err := act.CallSend(ctx, "inner", 1, nil, options); err != nil {
+			return "failed"
+		}
+		return "outer"
+	}(), 2, nil, options)
+	return nil, outer()
+`,
+		"CallX, CallX in closure": `	return nil, act.CallSend(ctx, func() act.Name {
+		if err := act.CallSend(ctx, "inner", 1, nil, options); err != nil {
+			return "failed"
+		}
+		return "outer"
+	}(), 2, nil, options)
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			executeShared(t, errorOnlyFlow(body), `act.send  {"count":1,"name":"inner","tags":null}`, `act.send  {"count":2,"name":"outer","tags":null}`)
+		})
+	}
+	t.Run("struct input", func(t *testing.T) {
+		executeShared(t, errorOnlyFlow(`	return nil, act.CallRun(ctx, act.In{A: func() string {
+		if err := act.CallRun(ctx, act.In{A: "inner"}, options); err != nil {
+			return "failed"
+		}
+		return "outer"
+	}()}, options)
+`), `act.run  {"A":"inner"}`, `act.run  {"A":"outer"}`)
+	})
+}
+
+// 登记函数里有名为 receiver、registry 的参数：类型来自同名的包时，生成文件给那个包换导入名。
+func TestParamTypesFromPackageNamedLikeRegisterParam(t *testing.T) {
+	t.Parallel()
+	for _, pkg := range []string{"receiver", "registry"} {
+		dir := sharedFixture(t, map[string]string{
+			pkg + "/types.go": "package " + pkg + "\n\ntype ID string\n\ntype Out struct{ A string }\n",
+			"act/act.go": strings.ReplaceAll(`package act
+
+import (
+	"context"
+
+	"IMPORTBASE/PKG"
+)
+
+type S struct{}
+
+// @Activity(type="act.run")
+func (S) Run(_ context.Context, a PKG.ID, b string) (PKG.Out, error) { return PKG.Out{}, nil }
+
+// @Activity(type="act.close")
+func (S) Close(_ context.Context, in PKG.Out) error { return nil }
+`, "PKG", pkg),
+		})
+		plan, err := sdkgen.Scan(filepath.Join(dir, "act"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(plan.Bridges[0].Path, plan.Bridges[0].Content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := vetPackage(filepath.Join(dir, "act")); err != nil {
+			t.Fatalf("%s\n%s", out, plan.Bridges[0].Content)
+		}
 	}
 }

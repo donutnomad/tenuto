@@ -269,7 +269,7 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 			contracts = append(contracts, contract)
 		}
 	}
-	lookup := &typeLookup{module: module, packages: map[string]map[string]typeDecl{}, external: map[string]string{}}
+	lookup := &typeLookup{module: module, packages: map[string]map[string]typeDecl{}, codecs: map[string]map[string]bool{}, external: map[string]string{}}
 	for i := range contracts {
 		if err := resolveInput(&contracts[i], lookup); err != nil {
 			return nil, nil, err
@@ -663,7 +663,8 @@ type workflowVariable struct {
 }
 
 // workflowVariables 得到包里各 @Workflow 的定义变量与没有生成变量的原因。Workflow Type 派生不出 Go 标识符时不生成；
-// 名字已经被包里的声明或另一条 @Workflow 占用时也不生成，warning 说明原因。
+// 名字已经被包里的声明占用时也不生成，warning 说明原因。两条 @Workflow 派生出同一个名字时都不生成：给其中一条的话，
+// 加一条 @Workflow 就会让已有的调用方改为启动另一个 Workflow，编译还能通过。
 func workflowVariables(specs []workflowSpec, pkgDir string) ([]workflowVariable, []string, error) {
 	if len(specs) == 0 {
 		return nil, nil, nil
@@ -676,19 +677,31 @@ func workflowVariables(specs []workflowSpec, pkgDir string) ([]workflowVariable,
 	if err != nil {
 		return nil, nil, err
 	}
+	names := make([]string, len(specs))
+	byName := map[string][]string{}
+	for i, spec := range specs {
+		if base, err := exportedName(activityBaseSegment(spec.Annotation.Type)); err == nil {
+			names[i] = base + "Workflow"
+			byName[names[i]] = append(byName[names[i]], spec.Annotation.Type)
+		}
+	}
 	var variables []workflowVariable
 	var warnings []string
-	for _, spec := range specs {
-		base, err := exportedName(activityBaseSegment(spec.Annotation.Type))
-		if err != nil {
+	for i, spec := range specs {
+		name := names[i]
+		if name == "" {
 			continue
 		}
-		name := base + "Workflow"
+		if types := byName[name]; len(types) > 1 {
+			if types[0] == spec.Annotation.Type {
+				warnings = append(warnings, fmt.Sprintf("%s: Workflow type %s 的定义变量都叫 %s，都不生成；要用它就改 type，让末段不同", spec.Annotation.Pos, strings.Join(types, "、"), name))
+			}
+			continue
+		}
 		if pos, exists := declared[name]; exists {
 			warnings = append(warnings, fmt.Sprintf("%s: 包里已经声明了 %s（%s），不生成 Workflow 定义变量 %s；要用它就把自己的声明改名", spec.Annotation.Pos, name, pos, name))
 			continue
 		}
-		declared[name] = spec.Annotation.Pos
 		variables = append(variables, workflowVariable{pkgName, name, spec.Annotation.Type})
 	}
 	return variables, warnings, nil
@@ -1103,7 +1116,7 @@ func (b bridgeImports) imported() []string {
 }
 
 // bridgeLocalNames 是桥函数里的参数与局部变量名，类型引用的包不能用这些名字。
-var bridgeLocalNames = []string{"ctx", "in", "out", "err", "opts", "registry"}
+var bridgeLocalNames = []string{"ctx", "in", "out", "err", "opts", "registry", "receiver"}
 
 // planBridgeImports 给桥文件的每个导入取一个不冲突的名字。类型引用的包沿用契约文件里的名字；两个包同名、
 // 或名字与桥里的局部变量相同时，后出现的包改名为 名字2、名字3……。context、embed 与 SDK 的

@@ -108,6 +108,7 @@ if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil {
 - 把输入结构体拆成多个参数时，字段的 JSON 名要与参数名相同才兼容；没有 `json` tag 的字段 `Cmd` 与参数 `cmd` 不同。
 - 只返回 `error` 时输出是 `{}`，与返回空结构体 `(Done, error)` 的旧写法兼容。
 - 下列写法报 `file:line`：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同的参数、包里已经声明了 `<X>Args`。
+- 参数类型不能是 `[]byte`、`error` 与其他有方法的接口、`uint`、键不是 `string` 的 map、channel、函数，也不能是自带 JSON 或文本编码的类型（`time.Time`、`decimal.Decimal`）：生成时报 `file:line` 并写出该改成什么。
 
 ### 桥名的派生
 
@@ -278,6 +279,7 @@ client.ScheduleOptions{WorkflowType: riskscreens.CreateRiskScreenWorkflow.Type()
 
 - 名字的前半段取自 `type` 的末段，与 `ExecuteXxxChild` 的 Xxx 相同：`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`。
 - 包里已经声明了同名标识符时不生成这个变量，生成器打印 `warning:` 并写出位置；要用它就给自己的声明改名。
+- 包里两条 `@Workflow` 的 `type` 末段相同时（`invoice.sync` 与 `customer.sync`，或 `order.v1` 与 `order.v2`）都没有这个变量，生成器打印 `warning:`：改 `type` 让末段不同，或直接写字符串。
 - 它只用在普通 Go 代码里。Workflow 代码里引用它在生成时报错：启动子 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)，其他地方把 `type` 写成字符串或常量。
 - 登记仍用 `WorkflowDefinition()` / `WorkflowDefinitions()`。
 

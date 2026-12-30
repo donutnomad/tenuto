@@ -8,7 +8,6 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -157,12 +156,22 @@ func (w *rewriter) applyEdits() ([]byte, error) {
 		}
 		edits = append(edits, importEdit)
 	}
-	sort.Slice(edits, func(i, j int) bool { return edits[i].start > edits[j].start })
-	out := append([]byte(nil), w.src...)
+	return applySourceEdits(w.src, edits), nil
+}
+
+// applySourceEdits 从后往前应用互不重叠的改写；同一位置先替换、后插入，插入的文字留在替换结果之前。
+func applySourceEdits(src []byte, edits []sourceEdit) []byte {
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].start != edits[j].start {
+			return edits[i].start > edits[j].start
+		}
+		return edits[i].end > edits[j].end
+	})
+	out := append([]byte(nil), src...)
 	for _, edit := range edits {
 		out = append(out[:edit.start], append([]byte(edit.text), out[edit.end:]...)...)
 	}
-	return out, nil
+	return out
 }
 
 // rewriteBoundCalls 把函数体里的 `pkg.FuncX(ctx, in, opts)` 改写成立即调用的函数字面量
@@ -254,27 +263,23 @@ func (w *rewriter) rewriteBoundCall(call *ast.CallExpr, contract Contract, quali
 	end := sourceEdit{start: w.fset.Position(call.Args[len(call.Args)-1].End()).Offset, end: w.fset.Position(call.End()).Offset}
 	end.text = fmt.Sprintf(";%s return %s { return %s(%s) } }()",
 		strings.Repeat("\n", bytes.Count(w.src[end.start:end.end], []byte("\n"))), result, callName, strings.Join(passed, ", "))
-	params := call.Args[1 : 1+count]
-	switch {
-	case contract.ArgsName == "" || count == 0:
-	case slices.ContainsFunc(params, isNil):
-		// 有 nil 实参时整个字面量按实参原文重写（见 argsLiteral），原来占用的换行放在左花括号之后，行号不变。
-		from := w.fset.Position(params[0].Pos()).Offset
-		to := w.fset.Position(params[count-1].End()).Offset
-		literal := w.argsLiteral(contract, argsName, params)
-		literal = strings.Replace(literal, "{", "{"+strings.Repeat("\n", bytes.Count(w.src[from:to], []byte("\n"))-strings.Count(literal, "\n")), 1)
-		if len(call.Args) == 1+count {
-			end.start, end.text = from, literal+end.text
-		} else {
-			w.edits = append(w.edits, sourceEdit{start: from, end: to, text: literal})
-		}
-	default:
+	if contract.ArgsName != "" && count > 0 {
+		params := call.Args[1 : 1+count]
 		for i, param := range contract.Args {
-			text := param.field() + ": "
-			if i == 0 {
-				text = argsName + "{" + text
+			start := w.fset.Position(params[i].Pos()).Offset
+			edit := sourceEdit{start: start, end: start, text: param.field() + ": "}
+			if isNil(params[i]) {
+				// 省略这个字段（见 argsLiteral）：连同后面的逗号删掉，换行留下，行号不变。
+				edit.end = w.fset.Position(params[i].End()).Offset
+				if i+1 < count {
+					edit.end = w.fset.Position(params[i+1].Pos()).Offset
+				}
+				edit.text = strings.Repeat("\n", bytes.Count(w.src[edit.start:edit.end], []byte("\n")))
 			}
-			w.insertAt(params[i].Pos(), text)
+			if i == 0 {
+				edit.text = argsName + "{" + edit.text
+			}
+			w.edits = append(w.edits, edit)
 		}
 		// 末个参数后面没有选项时，右花括号并进替换尾部的改写，两处改写不共用一个位置。
 		if len(call.Args) == 1+count {
@@ -729,7 +734,7 @@ func (w *rewriter) executeBridge(call *ast.CallExpr, contract Contract, qualifie
 	var rest strings.Builder
 	for i, arg := range call.Args[1:] {
 		rest.WriteString(", ")
-		rest.WriteString(w.source(arg))
+		rest.WriteString(w.take(arg))
 		if call.Ellipsis.IsValid() && i == len(call.Args[1:])-1 {
 			rest.WriteString("...")
 		}
@@ -752,7 +757,7 @@ func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualif
 		argsName = qualifier + "." + argsName
 	}
 	if contract.ArgsName == "" {
-		inExpr = w.source(args[1])
+		inExpr = w.take(args[1])
 	} else {
 		inExpr = w.argsLiteral(contract, argsName, args[1:1+count])
 	}
@@ -763,7 +768,7 @@ func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualif
 	var opts strings.Builder
 	for i, arg := range rest {
 		opts.WriteString(", ")
-		opts.WriteString(w.source(arg))
+		opts.WriteString(w.take(arg))
 		if call.Ellipsis.IsValid() && i == len(rest)-1 {
 			opts.WriteString("...")
 		}
@@ -778,7 +783,7 @@ func (w *rewriter) argsLiteral(contract Contract, argsName string, args []ast.Ex
 	var fields []string
 	for i, param := range contract.Args {
 		if !isNil(args[i]) {
-			fields = append(fields, param.field()+": "+w.source(args[i]))
+			fields = append(fields, param.field()+": "+w.take(args[i]))
 		}
 	}
 	return argsName + "{" + strings.Join(fields, ", ") + "}"
@@ -1048,6 +1053,23 @@ func (w *rewriter) insertAt(pos token.Pos, text string) {
 	}
 	offset := file.Offset(pos)
 	w.edits = append(w.edits, sourceEdit{start: offset, end: offset, text: text})
+}
+
+// take 返回 node 的原文，并应用已经排在这段原文里的改写（实参里的闭包先于外层语句改写），随后移除它们：外层整句
+// 替换时用它取实参，两处改写不重叠。
+func (w *rewriter) take(node ast.Node) string {
+	start, end := w.fset.Position(node.Pos()).Offset, w.fset.Position(node.End()).Offset
+	var inner, outer []sourceEdit
+	for _, edit := range w.edits {
+		if start <= edit.start && edit.end <= end {
+			edit.start, edit.end = edit.start-start, edit.end-start
+			inner = append(inner, edit)
+		} else {
+			outer = append(outer, edit)
+		}
+	}
+	w.edits = outer
+	return string(applySourceEdits(w.src[start:end], inner))
 }
 
 func (w *rewriter) replace(node ast.Node, text string) {

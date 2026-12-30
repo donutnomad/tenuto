@@ -64,7 +64,7 @@ func resolveInput(contract *Contract, types *typeLookup) error {
 		shape := shapeObject
 		// 本包直接声明的结构体不用再读源码。
 		if ident, ok := param.Expr.(*ast.Ident); !ok || !contract.Structs[ident.Name] {
-			shape = types.shape(contract.PkgDir, contract.Imports, param.Expr, false, 0)
+			shape = types.shape(typeRef{contract.PkgDir, contract.Imports, param.Expr}, false, 0)
 		}
 		switch shape {
 		case shapePointer:
@@ -91,6 +91,9 @@ func resolveInput(contract *Contract, types *typeLookup) error {
 			if strings.EqualFold(previous.Name, param.Name) {
 				return fmt.Errorf("%s: %s 的参数名 %s 与 %s 只差大小写，字段名冲突；改其中一个参数名", param.Pos, subject, previous.Name, param.Name)
 			}
+		}
+		if reason := types.unsupported(typeRef{contract.PkgDir, contract.Imports, param.Expr}, false, 0); reason != "" {
+			return fmt.Errorf("%s: %s 的参数 %s 的类型 %s 不支持：%s", param.Pos, subject, param.Name, param.Type, reason)
 		}
 	}
 	contract.ArgsName = strings.TrimPrefix(contract.CallName, "Call") + "Args"
@@ -123,6 +126,7 @@ const (
 type typeLookup struct {
 	module   moduleInfo
 	packages map[string]map[string]typeDecl // 目录 → 类型名 → 声明
+	codecs   map[string]map[string]bool     // 目录 → 自带 JSON 或文本编码的类型名
 	external map[string]string              // 模块外的 import path → 目录
 }
 
@@ -131,26 +135,64 @@ type typeDecl struct {
 	file *ast.File
 }
 
-// shape 沿具名类型与别名找到 expr 的实际类型。dir 与 imports 属于写着 expr 的文件；named 表示已经经过了具名
-// 类型，这时 map 不再是 map[string]any 本身。
-func (l *typeLookup) shape(dir string, imports map[string]string, expr ast.Expr, named bool, depth int) paramShape {
-	if depth > 20 {
+// typeRef 是写在 dir 里某个文件中的类型表达式，imports 是那个文件的导入名 → import path。
+type typeRef struct {
+	dir     string
+	imports map[string]string
+	expr    ast.Expr
+}
+
+// declaration 返回 ref 这个类型名的声明与它所在的目录；ref 不是类型名或查不到声明时 ok 为 false。
+func (l *typeLookup) declaration(ref typeRef) (decl typeDecl, dir string, ok bool) {
+	switch x := ref.expr.(type) {
+	case *ast.Ident:
+		decl, ok = l.types(ref.dir)[x.Name]
+		return decl, ref.dir, ok
+	case *ast.SelectorExpr:
+		root, isName := x.X.(*ast.Ident)
+		if !isName || ref.imports[root.Name] == "" {
+			return typeDecl{}, "", false
+		}
+		path := ref.imports[root.Name]
+		dir, ok = l.module.dirForImport(path)
+		if !ok {
+			// 模块外的包要问一次 go 命令。
+			if dir, ok = l.external[path]; !ok {
+				dir = externalPackageDirs(ref.dir, []string{path})[path]
+				l.external[path] = dir
+			}
+		}
+		if dir != "" {
+			decl, ok = l.types(dir)[x.Sel.Name]
+			return decl, dir, ok
+		}
+	}
+	return typeDecl{}, "", false
+}
+
+// definition 是类型声明右边的类型表达式。
+func (d typeDecl) definition(dir string) typeRef {
+	ref := typeRef{dir: dir, expr: d.spec.Type}
+	if len(typeRoots(d.spec.Type)) > 0 {
+		ref.imports = fileImportAliases(d.file, dir)
+	}
+	return ref
+}
+
+// shape 沿具名类型与别名找到 ref 的实际类型。named 表示已经经过了具名类型，这时 map 不再是 map[string]any 本身。
+func (l *typeLookup) shape(ref typeRef, named bool, depth int) paramShape {
+	if depth > maxTypeDepth {
 		return shapeUnknown
 	}
-	follow := func(dir, name string) (paramShape, bool) {
-		decl, ok := l.types(dir)[name]
-		if !ok || decl.spec.TypeParams != nil {
-			return shapeUnknown, ok
+	if decl, dir, ok := l.declaration(ref); ok {
+		if decl.spec.TypeParams != nil {
+			return shapeUnknown
 		}
-		var declImports map[string]string
-		if len(typeRoots(decl.spec.Type)) > 0 {
-			declImports = fileImportAliases(decl.file, dir)
-		}
-		return l.shape(dir, declImports, decl.spec.Type, named || !decl.spec.Assign.IsValid(), depth+1), true
+		return l.shape(decl.definition(dir), named || !decl.spec.Assign.IsValid(), depth+1)
 	}
-	switch x := expr.(type) {
+	switch x := ref.expr.(type) {
 	case *ast.ParenExpr:
-		return l.shape(dir, imports, x.X, named, depth)
+		return l.shape(typeRef{ref.dir, ref.imports, x.X}, named, depth)
 	case *ast.StarExpr:
 		return shapePointer
 	case *ast.StructType:
@@ -170,32 +212,72 @@ func (l *typeLookup) shape(dir string, imports map[string]string, expr ast.Expr,
 	case *ast.ArrayType, *ast.InterfaceType, *ast.FuncType, *ast.ChanType:
 		return shapeValue
 	case *ast.Ident:
-		if shape, found := follow(dir, x.Name); found {
-			return shape
-		}
 		if isPredeclaredTypeName(x.Name) {
 			return shapeValue
 		}
-	case *ast.SelectorExpr:
-		root, ok := x.X.(*ast.Ident)
-		if !ok || imports[root.Name] == "" {
-			return shapeUnknown
-		}
-		path := imports[root.Name]
-		target, ok := l.module.dirForImport(path)
-		if !ok {
-			// 模块外的包要问一次 go 命令。
-			if target, ok = l.external[path]; !ok {
-				target = externalPackageDirs(dir, []string{path})[path]
-				l.external[path] = target
-			}
-		}
-		if target != "" {
-			shape, _ := follow(target, x.Sel.Name)
-			return shape
-		}
 	}
 	return shapeUnknown
+}
+
+const maxTypeDepth = 20
+
+// unsupported 说明 ref 为什么不能作 Args 的字段，可以时返回空串。规则与 Worker 登记时 activity.ContractOf 对 Go 类型的
+// 检查相同，在生成时报出，不等到 Worker 启动。结构体的字段与单个结构体输入一样，由 Workflow 的生成与登记检查。
+// defined 表示 ref 是一个新具名类型的定义：type B C 不继承 C 的方法，C 自带的编码与 B 无关。
+func (l *typeLookup) unsupported(ref typeRef, defined bool, depth int) string {
+	if depth > maxTypeDepth {
+		return ""
+	}
+	if decl, dir, ok := l.declaration(ref); ok {
+		if !defined && l.codecs[dir][decl.spec.Name.Name] {
+			return "它自带 JSON 或文本编码；改成 string、int64 等类型，在 Activity 里转换"
+		}
+		return l.unsupported(decl.definition(dir), defined || !decl.spec.Assign.IsValid(), depth+1)
+	}
+	part := func(expr ast.Expr) typeRef { return typeRef{ref.dir, ref.imports, expr} }
+	switch x := ref.expr.(type) {
+	case *ast.ParenExpr:
+		return l.unsupported(part(x.X), defined, depth)
+	case *ast.StarExpr:
+		return l.unsupported(part(x.X), false, depth)
+	case *ast.ArrayType:
+		if elem := l.basicName(part(x.Elt), 0); x.Len == nil && (elem == "byte" || elem == "uint8") {
+			return "[]byte 不能放进 JSON 载荷；改成 string，例如 base64 文本"
+		}
+		return l.unsupported(part(x.Elt), false, depth)
+	case *ast.MapType:
+		if l.basicName(part(x.Key), 0) != "string" {
+			return "map 的键必须是 string"
+		}
+		return l.unsupported(part(x.Value), false, depth)
+	case *ast.InterfaceType:
+		if len(x.Methods.List) > 0 {
+			return "有方法的接口不能从 JSON 还原；改成具体类型"
+		}
+	case *ast.FuncType, *ast.ChanType:
+		return "函数与 channel 不能放进 JSON 载荷"
+	case *ast.Ident:
+		switch x.Name {
+		case "error":
+			return "error 不能从 JSON 还原；改成 string，传 err.Error()"
+		case "uint", "uintptr":
+			return "它的宽度取决于平台；改成 uint64 或 int64"
+		case "complex64", "complex128":
+			return "复数不能放进 JSON 载荷"
+		}
+	}
+	return ""
+}
+
+// basicName 沿具名类型找到 ref 的预声明类型名；底层不是预声明类型时返回空串。
+func (l *typeLookup) basicName(ref typeRef, depth int) string {
+	if decl, dir, ok := l.declaration(ref); ok && depth <= maxTypeDepth {
+		return l.basicName(decl.definition(dir), depth+1)
+	}
+	if ident, ok := ref.expr.(*ast.Ident); ok && isPredeclaredTypeName(ident.Name) {
+		return ident.Name
+	}
+	return ""
 }
 
 func (l *typeLookup) types(dir string) map[string]typeDecl {
@@ -203,7 +285,8 @@ func (l *typeLookup) types(dir string) map[string]typeDecl {
 		return decls
 	}
 	decls := map[string]typeDecl{}
-	l.packages[dir] = decls
+	codecs := map[string]bool{}
+	l.packages[dir], l.codecs[dir] = decls, codecs
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return decls
@@ -219,6 +302,14 @@ func (l *typeLookup) types(dir string) map[string]typeDecl {
 			continue
 		}
 		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil {
+				switch fn.Name.Name {
+				case "MarshalJSON", "UnmarshalJSON", "MarshalText", "UnmarshalText":
+					if receiver, ok := derefExpr(fn.Recv.List[0].Type).(*ast.Ident); ok {
+						codecs[receiver.Name] = true
+					}
+				}
+			}
 			if gen, ok := decl.(*ast.GenDecl); ok && gen.Tok == token.TYPE {
 				for _, spec := range gen.Specs {
 					typeSpec := spec.(*ast.TypeSpec)
@@ -278,4 +369,12 @@ func signatureNames(contract Contract, imported []string) []string {
 		names[i] = name
 	}
 	return names
+}
+
+// derefExpr 去掉类型表达式外面的指针。
+func derefExpr(expr ast.Expr) ast.Expr {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		return star.X
+	}
+	return expr
 }

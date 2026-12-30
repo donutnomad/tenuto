@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,6 +49,31 @@ func TestWorkflowVariableNameTaken(t *testing.T) {
 	}
 	if got := warnings.String(); !strings.Contains(got, "create.go:10:6") || !strings.Contains(got, "不生成 Workflow 定义变量 CreateWorkflow") {
 		t.Fatalf("warnings = %q", got)
+	}
+	goCommand(t, dir, "vet", ".")
+}
+
+// 两条 @Workflow 的 type 末段相同时都没有定义变量：变量若归其中一条，已有的调用方会在加入另一条之后启动错的 Workflow。
+func TestWorkflowVariableClash(t *testing.T) {
+	t.Parallel()
+	dir := multiPackage(t)
+	writeFile(t, filepath.Join(dir, "create.go"), multiSource+`
+// @Workflow(type="billing.create")
+func Another(ctx workflow.Context) error { return nil }
+`)
+	var warnings bytes.Buffer
+	if out, err := generate(t, generateOptions{stderr: &warnings}, dir); err != nil {
+		t.Fatalf("generate: %v\n%s", err, out)
+	}
+	if got := warnings.String(); strings.Count(got, "CreateWorkflow") != 1 || !strings.Contains(got, "billing.create、multi.create 的定义变量都叫 CreateWorkflow") {
+		t.Fatalf("warnings = %q", got)
+	}
+	generated, err := os.ReadFile(filepath.Join(dir, "wl_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(generated), "CreateWorkflow") {
+		t.Fatalf("CreateWorkflow is generated:\n%s", generated)
 	}
 	goCommand(t, dir, "vet", ".")
 }
