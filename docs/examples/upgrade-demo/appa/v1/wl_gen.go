@@ -85,7 +85,7 @@ func FuncShip(ctx workflow.Context, in ShipInput, opts ...workflow.ActivityOptio
 	return func() (ShipOutput, error) { return CallShip(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow ReturnFlow ========================
+// ======================== ExecuteReturnFlowChild ========================
 
 var _ func(workflow.Context, ReturnInput) (ReturnOutput, error) = ReturnFlow
 
@@ -95,7 +95,7 @@ func ExecuteReturnFlowChild(ctx workflow.Context, in ReturnInput, opts ...workfl
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "fulfillment", "fulfillment.inspect", Inspect); err != nil {
@@ -116,11 +116,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== ReturnFlowWorkflow ========================
 
-//go:embed _wl.gz
+var ReturnFlowWorkflow = registration.NewWorkflow("return-flow")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

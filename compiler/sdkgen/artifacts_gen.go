@@ -12,7 +12,7 @@ import (
 	"github.com/donutnomad/tenuto/compiler/artifact"
 )
 
-// generatedFile 是包唯一的生成文件。Go 忽略下划线开头的源文件，所以它与产物 _wl.gz 不同，没有前导下划线。
+// generatedFile 是包唯一的生成文件。Go 忽略下划线开头的源文件，所以名字不能以下划线开头。
 const generatedFile = "wl_gen.go"
 
 // IsGeneratedFileName 判断文件名是否由生成器写出：`wl_gen.go`，以及以前带 zz_ 前缀的文件。
@@ -26,10 +26,10 @@ type embeddedArtifact struct {
 	types []string
 }
 
-// packageFile 渲染一个包唯一的生成文件 `wl_gen.go`：契约的桥、登记函数，以及 embed artifacts 的 Workflow 定义。
-func packageFile(dir, pkgName string, contracts []Contract, artifacts []embeddedArtifact) GeneratedFile {
+// packageFile 渲染一个包唯一的生成文件 `wl_gen.go`：契约的桥、登记函数、Workflow 定义变量，以及 embed artifacts 的 Workflow 定义。
+func packageFile(dir, pkgName string, contracts []Contract, variables []workflowVariable, artifacts []embeddedArtifact) GeneratedFile {
 	contracts = slices.SortedFunc(slices.Values(contracts), func(a, b Contract) int { return strings.Compare(a.CallName, b.CallName) })
-	file := GeneratedFile{Path: filepath.Join(dir, generatedFile), Content: renderBridge(dir, pkgName, contracts, artifacts)}
+	file := GeneratedFile{Path: filepath.Join(dir, generatedFile), Content: renderBridge(dir, pkgName, contracts, variables, artifacts)}
 	for _, old := range replacedFilePaths(dir, pkgName) {
 		if generatedSource(old) != nil {
 			file.Replaces = append(file.Replaces, old)
@@ -90,11 +90,10 @@ func renderDefinitions(artifacts []embeddedArtifact, embedPkg, registrationPkg s
 	if len(artifacts) == 0 {
 		return ""
 	}
-	var builder strings.Builder
-	builder.WriteString(bridgeSection("Workflow 定义") + "\n")
+	var embeds strings.Builder
 	var definitions []string
 	for _, embedded := range artifacts {
-		builder.WriteString("//go:embed " + embedded.file + "\n")
+		embeds.WriteString("//go:embed " + embedded.file + "\n")
 		for _, workflowType := range embedded.types {
 			fields := "FS: tenutoWorkflowArtifacts, File: " + strconv.Quote(embedded.file)
 			if len(embedded.types) > 1 {
@@ -103,15 +102,14 @@ func renderDefinitions(artifacts []embeddedArtifact, embedPkg, registrationPkg s
 			definitions = append(definitions, "{"+fields+"}")
 		}
 	}
-	builder.WriteString("var tenutoWorkflowArtifacts " + embedPkg + ".FS\n\n")
 	definition := registrationPkg + ".Definition"
+	name, result := "WorkflowDefinitions", "[]"+definition
+	value := result + "{\n\t\t" + strings.Join(definitions, ",\n\t\t") + ",\n\t}"
 	if len(definitions) == 1 {
-		builder.WriteString("func WorkflowDefinition() " + definition + " {\n\treturn " + definition + definitions[0] + "\n}\n")
-		return builder.String()
+		name, result, value = "WorkflowDefinition", definition, definition+definitions[0]
 	}
-	builder.WriteString("func WorkflowDefinitions() []" + definition + " {\n\treturn []" + definition + "{\n\t\t" +
-		strings.Join(definitions, ",\n\t\t") + ",\n\t}\n}\n")
-	return builder.String()
+	return bridgeSection(name) + "\n" + embeds.String() + "var tenutoWorkflowArtifacts " + embedPkg + ".FS\n\n" +
+		"func " + name + "() " + result + " {\n\treturn " + value + "\n}\n"
 }
 
 // packageClauseName 读取源码的包名。

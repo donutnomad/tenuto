@@ -85,7 +85,7 @@ func FuncReserveInventory(ctx workflow.Context, in ReserveInventoryInput, opts .
 	return func() (ReserveInventoryOutput, error) { return CallReserveInventory(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow PlaceOrder ========================
+// ======================== ExecuteSagaOrderChild ========================
 
 var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
 
@@ -95,7 +95,7 @@ func ExecuteSagaOrderChild(ctx workflow.Context, in OrderInput, opts ...workflow
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "saga", "saga.charge-payment", ChargePayment); err != nil {
@@ -116,11 +116,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== SagaOrderWorkflow ========================
 
-//go:embed _wl.gz
+var SagaOrderWorkflow = registration.NewWorkflow("saga-order")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

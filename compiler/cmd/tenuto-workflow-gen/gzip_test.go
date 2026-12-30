@@ -12,7 +12,7 @@ import (
 // TestGenerateGzipKeepsEqualContent：解压内容相同的 .gz 保留原字节，内容变化或文件损坏时重写。
 func TestGenerateGzipKeepsEqualContent(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "_wl.gz")
+	path := filepath.Join(t.TempDir(), "wl.gz")
 	data := []byte(strings.Repeat(`{"type":"a"}`, 100))
 	var other bytes.Buffer
 	writer, err := gzip.NewWriterLevel(&other, gzip.NoCompression)

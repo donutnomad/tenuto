@@ -166,8 +166,11 @@ func NoOutput(ctx workflow.Context, in map[string]any) error { return nil }
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Bridges) != 0 {
-		t.Fatalf("只返回 error 的 Workflow 不生成桥: %+v", plan.Bridges)
+	if len(plan.Bridges) != 1 {
+		t.Fatalf("bridges = %d, want 1", len(plan.Bridges))
+	}
+	if content := string(plan.Bridges[0].Content); strings.Contains(content, "ExecuteNoOutputChild") || !strings.Contains(content, "var NoOutputWorkflow = ") {
+		t.Fatalf("只返回 error 的 Workflow 没有子 Workflow 桥，只有定义变量:\n%s", content)
 	}
 }
 

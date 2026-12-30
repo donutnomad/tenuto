@@ -45,10 +45,10 @@ func TestPackageArtifactE2E(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	files := fstest.MapFS{"_wl.gz": &fstest.MapFile{Data: compressed.Bytes()}}
+	files := fstest.MapFS{"wl.gz": &fstest.MapFile{Data: compressed.Bytes()}}
 	startE2EWorker(t, ctx, c, worker.Options{BuildID: "gzip-e2e", Workflows: []registration.Definition{
-		{FS: files, File: "_wl.gz", Type: "packed-Echo"},
-		{FS: files, File: "_wl.gz", Type: "packed-Fixed"},
+		{FS: files, File: "wl.gz", Type: "packed-Echo"},
+		{FS: files, File: "wl.gz", Type: "packed-Fixed"},
 	}})
 
 	for workflowType, want := range map[string]string{"packed-Echo": "a", "packed-Fixed": "fixed"} {

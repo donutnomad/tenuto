@@ -25,7 +25,7 @@ func FuncFinalize(ctx workflow.Context, in FinalizeInput, opts ...workflow.Activ
 	return func() (FinalizeOutput, error) { return CallFinalize(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow OrderFlow ========================
+// ======================== ExecuteOrderFlowChild ========================
 
 var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
 
@@ -35,7 +35,7 @@ func ExecuteOrderFlowChild(ctx workflow.Context, in OrderInput, opts ...workflow
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "orders", "orders.finalize", Finalize); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== OrderFlowWorkflow ========================
 
-//go:embed _wl.gz
+var OrderFlowWorkflow = registration.NewWorkflow("order-flow")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

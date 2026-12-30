@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ======================== 子 Workflow Payout ========================
+// ======================== ExecutePayoutChild ========================
 
 var _ func(workflow.Context, PayoutInput) (PayoutOutput, error) = Payout
 
@@ -19,11 +19,15 @@ func ExecutePayoutChild(ctx workflow.Context, in PayoutInput, opts ...workflow.C
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== PayoutWorkflow ========================
 
-//go:embed _wl.gz
+var PayoutWorkflow = registration.NewWorkflow("payout")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

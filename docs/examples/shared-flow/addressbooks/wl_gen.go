@@ -58,7 +58,7 @@ func FuncRejectAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityO
 	return func() (approvalflow.StepOutput, error) { return CallRejectAdd(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow AddAddress ========================
+// ======================== ExecuteAddAddressChild ========================
 
 var _ func(workflow.Context, AddInput) (approvalflow.Output, error) = AddAddress
 
@@ -68,7 +68,7 @@ func ExecuteAddAddressChild(ctx workflow.Context, in AddInput, opts ...workflow.
 	return out, err
 }
 
-// ======================== 登记 Service ========================
+// ======================== RegisterServiceActivities ========================
 
 func RegisterServiceActivities(registry *activity.Registry, receiver *Service) error {
 	if err := activity.RegisterActivity(registry, "shared-flow.address-book.approve-add", receiver.ApproveAdd); err != nil {
@@ -83,11 +83,15 @@ func RegisterServiceActivities(registry *activity.Registry, receiver *Service) e
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== AddAddressWorkflow ========================
 
-//go:embed _wl.gz
+var AddAddressWorkflow = registration.NewWorkflow("shared-flow.add-address")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

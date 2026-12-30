@@ -67,7 +67,7 @@ func FuncReserve(ctx workflow.Context, in ReserveInput, opts ...workflow.Activit
 	return func() (ReserveOutput, error) { return CallReserve(ctx, in, opts...) }
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "lifecycle", "lifecycle.charge", Charge); err != nil {

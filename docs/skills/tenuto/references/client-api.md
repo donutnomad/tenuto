@@ -52,7 +52,7 @@ SDK 在传输层统一重试瞬时错误（Server 滚动重启、网关切换）
 ## 启动 Run 并等待结果
 
 ```go
-run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-o-1"}, "order-flow", OrderInput{OrderID: "o-1"})
+run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-o-1"}, "order-flow", OrderInput{OrderID: "o-1"}) // 或 orders.OrderFlowWorkflow.Type()
 if err != nil {
     return err // 已有活跃 Run：errors.Is(err, client.ErrWorkflowExecutionAlreadyStarted)
 }

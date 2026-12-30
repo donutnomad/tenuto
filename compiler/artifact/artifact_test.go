@@ -102,7 +102,7 @@ func TestLoadDirRequiresOneWorkflow(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadDir(dir); err == nil || !strings.Contains(err.Error(), "_wl.gz") {
+	if _, err := LoadDir(dir); err == nil || !strings.Contains(err.Error(), "wl.gz") {
 		t.Fatalf("缺少产物应报错: %v", err)
 	}
 }

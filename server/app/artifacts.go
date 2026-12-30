@@ -100,7 +100,7 @@ func (a *application) registerWorkflowArtifacts(ctx context.Context) error {
 	return nil
 }
 
-// isWorkflowFile 判断文件名是否为生成器的产物文件名：_wl.gz，以及以前的 workflow.json、
+// isWorkflowFile 判断文件名是否为生成器的产物文件名：wl.gz，以及以前的 workflow.json、
 // workflow.<Go 标识符>.json 与它们的 .gz 压缩形式。
 func isWorkflowFile(name string) bool {
 	if name == registration.PackageArtifactFile {

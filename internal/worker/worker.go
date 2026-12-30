@@ -51,7 +51,7 @@ type WorkerOptions struct {
 	GracefulStopTimeout time.Duration
 	ExecutionCache      *executor.ExecutionCache
 	Telemetry           tenutotel.Providers
-	// Workflows 是随二进制发布的 Workflow 定义（生成器 embed 的 _wl.gz）。
+	// Workflows 是随二进制发布的 Workflow 定义（生成器 embed 的 wl.gz）。
 	// Start 在开始 poll 之前自动登记：新内容首次出现时激活 latest，同 hash 重复
 	// 启动保持 latest；登记失败不启动 poll，错误由 WaitReady 返回。
 	Workflows []registration.Definition

@@ -613,6 +613,43 @@ func childContracts(specs []workflowSpec, pkgDir, importPath string) ([]Contract
 	return contracts, warnings, nil
 }
 
+// workflowVariable 是一条 @Workflow 的定义变量 XWorkflow，X 与子 Workflow 桥 ExecuteXChild 相同。
+type workflowVariable struct {
+	pkgName, name, workflowType string
+}
+
+// workflowVariables 得到包里各 @Workflow 的定义变量与没有生成变量的原因。Workflow Type 派生不出 Go 标识符时不生成；
+// 名字已经被包里的声明或另一条 @Workflow 占用时也不生成，warning 说明原因。
+func workflowVariables(specs []workflowSpec, pkgDir string) ([]workflowVariable, []string, error) {
+	if len(specs) == 0 {
+		return nil, nil, nil
+	}
+	declared, err := packageTopLevelNames(pkgDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	pkgName, err := packageClauseName(specs[0].Source)
+	if err != nil {
+		return nil, nil, err
+	}
+	var variables []workflowVariable
+	var warnings []string
+	for _, spec := range specs {
+		base, err := exportedName(activityBaseSegment(spec.Annotation.Type))
+		if err != nil {
+			continue
+		}
+		name := base + "Workflow"
+		if pos, exists := declared[name]; exists {
+			warnings = append(warnings, fmt.Sprintf("%s: 包里已经声明了 %s（%s），不生成 Workflow 定义变量 %s；要用它就把自己的声明改名", spec.Annotation.Pos, name, pos, name))
+			continue
+		}
+		declared[name] = spec.Annotation.Pos
+		variables = append(variables, workflowVariable{pkgName, name, spec.Annotation.Type})
+	}
+	return variables, warnings, nil
+}
+
 // childContract 从一条 @Workflow 得到子 Workflow 桥 ExecuteXxxChild 的契约。Workflow 的签名是
 // func(workflow.Context, In) (Out, error)、Workflow Type 能派生出 Go 标识符时生成；其他签名（没有输入、只返回
 // error 或只返回数据）不生成桥，ok 为 false，父 Workflow 继续用 workflow.ExecuteChildWorkflow。
@@ -825,8 +862,8 @@ func exportedName(raw string) (string, error) {
 }
 
 // renderBridge 渲染 `wl_gen.go`：每个 Activity 契约一组（签名断言、桥 CallX、绑定参数的桥 FuncX、标记函数），
-// 每个 @Workflow 一个子 Workflow 桥，然后是登记函数与 artifacts 的 Workflow 定义。
-func renderBridge(dir, pkgName string, contracts []Contract, artifacts []embeddedArtifact) []byte {
+// 每个 @Workflow 一个子 Workflow 桥，然后是登记函数、Workflow 定义变量与 artifacts 的 Workflow 定义。
+func renderBridge(dir, pkgName string, contracts []Contract, variables []workflowVariable, artifacts []embeddedArtifact) []byte {
 	hasMarker, hasActivity := false, false
 	for _, contract := range contracts {
 		hasMarker = hasMarker || contract.Remote || contract.Receiver != ""
@@ -843,6 +880,8 @@ func renderBridge(dir, pkgName string, contracts []Contract, artifacts []embedde
 	}
 	if len(artifacts) > 0 {
 		std = append(std, importLine(names.embed, "embed", "embed"))
+	}
+	if len(artifacts) > 0 || len(variables) > 0 {
 		sdk = append(sdk, importLine(names.registration, "registration", registrationSDKPath))
 	}
 	if len(contracts) > 0 {
@@ -893,11 +932,15 @@ func renderBridge(dir, pkgName string, contracts []Contract, artifacts []embedde
 	}
 	builder.WriteString(renderRegisterActivities(contracts, actPkg))
 	builder.WriteString(renderRegisterMethods(contracts, actPkg))
+	for _, variable := range variables {
+		builder.WriteString(bridgeSection(variable.name))
+		builder.WriteString("\nvar " + variable.name + " = " + names.registration + ".NewWorkflow(" + strconv.Quote(variable.workflowType) + ")\n")
+	}
 	builder.WriteString(renderDefinitions(artifacts, names.embed, names.registration))
 	return []byte(builder.String())
 }
 
-// bridgeSection 是桥文件里一组声明开头的分隔行。它后面空一行，不会成为下一个声明的文档注释。
+// bridgeSection 是生成文件里一组声明开头的分隔行，title 取自这一组的函数名。它后面空一行，不会成为下一个声明的文档注释。
 func bridgeSection(title string) string {
 	rule := strings.Repeat("=", 24)
 	return "\n// " + rule + " " + title + " " + rule + "\n"
@@ -934,7 +977,7 @@ func importLine(name, pkgName, path string) string {
 // input、output 是桥文件里输入输出类型的写法。
 func renderChildBridge(contract Contract, wfPkg, input, output string) string {
 	var builder strings.Builder
-	builder.WriteString(bridgeSection("子 Workflow " + contract.FuncName))
+	builder.WriteString(bridgeSection(contract.CallName))
 	builder.WriteString("\nvar _ func(" + wfPkg + ".Context, " + input + ") (" + output + ", error) = " + contract.FuncName + "\n")
 	builder.WriteString("\nfunc " + contract.CallName + "(ctx " + wfPkg + ".Context, in " + input +
 		", opts ..." + wfPkg + ".ChildWorkflowOptions) (" + output + ", error) {\n")
@@ -1107,7 +1150,7 @@ func renderRegisterActivities(contracts []Contract, actPkg string) string {
 		return ""
 	}
 	var builder strings.Builder
-	builder.WriteString(bridgeSection("登记"))
+	builder.WriteString(bridgeSection("RegisterActivities"))
 	builder.WriteString("\nfunc RegisterActivities(registry *" + actPkg + ".Registry) error {\n")
 	for _, contract := range local {
 		builder.WriteString(registerCall(contract, actPkg, contract.MarkerName))
@@ -1147,7 +1190,7 @@ func renderRegisterMethods(contracts []Contract, actPkg string) string {
 			param = "*" + receiver
 		}
 		name := registerMethodsName(receiver)
-		builder.WriteString(bridgeSection("登记 " + receiver))
+		builder.WriteString(bridgeSection(name))
 		builder.WriteString("\nfunc " + name + "(registry *" + actPkg + ".Registry, receiver " + param + ") error {\n")
 		for _, contract := range methods {
 			builder.WriteString(registerCall(contract, actPkg, "receiver."+contract.Method))

@@ -102,7 +102,7 @@ func FuncRejectUpdate(ctx workflow.Context, in UpdateInput, opts ...workflow.Act
 	return func() (approvalflow.StepOutput, error) { return CallRejectUpdate(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow CreateRiskScreen ========================
+// ======================== ExecuteCreateRiskScreenChild ========================
 
 var _ func(workflow.Context, CreateInput) (approvalflow.Output, error) = CreateRiskScreen
 
@@ -112,7 +112,7 @@ func ExecuteCreateRiskScreenChild(ctx workflow.Context, in CreateInput, opts ...
 	return out, err
 }
 
-// ======================== 子 Workflow UpdateRiskScreen ========================
+// ======================== ExecuteUpdateRiskScreenChild ========================
 
 var _ func(workflow.Context, UpdateInput) (approvalflow.Output, error) = UpdateRiskScreen
 
@@ -122,7 +122,7 @@ func ExecuteUpdateRiskScreenChild(ctx workflow.Context, in UpdateInput, opts ...
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivity(registry, "shared-flow.risk-screen.approve-create", ApproveCreate); err != nil {
@@ -146,14 +146,22 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== CreateRiskScreenWorkflow ========================
 
-//go:embed _wl.gz
+var CreateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.create-risk-screen")
+
+// ======================== UpdateRiskScreenWorkflow ========================
+
+var UpdateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.update-risk-screen")
+
+// ======================== WorkflowDefinitions ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinitions() []registration.Definition {
 	return []registration.Definition{
-		{FS: tenutoWorkflowArtifacts, File: "_wl.gz", Type: "shared-flow.create-risk-screen"},
-		{FS: tenutoWorkflowArtifacts, File: "_wl.gz", Type: "shared-flow.update-risk-screen"},
+		{FS: tenutoWorkflowArtifacts, File: "wl.gz", Type: "shared-flow.create-risk-screen"},
+		{FS: tenutoWorkflowArtifacts, File: "wl.gz", Type: "shared-flow.update-risk-screen"},
 	}
 }

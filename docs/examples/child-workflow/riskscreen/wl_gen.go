@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ======================== 子 Workflow RiskScreen ========================
+// ======================== ExecuteRiskScreenChild ========================
 
 var _ func(workflow.Context, ScreenInput) (ScreenOutput, error) = RiskScreen
 
@@ -19,11 +19,15 @@ func ExecuteRiskScreenChild(ctx workflow.Context, in ScreenInput, opts ...workfl
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== RiskScreenWorkflow ========================
 
-//go:embed _wl.gz
+var RiskScreenWorkflow = registration.NewWorkflow("custodian.risk-screen")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

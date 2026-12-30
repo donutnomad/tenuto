@@ -25,7 +25,7 @@ func FuncStep(ctx workflow.Context, in StepInput, opts ...workflow.ActivityOptio
 	return func() (StepOutput, error) { return CallStep(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Steps ========================
+// ======================== ExecuteClusterStepsChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Steps
 
@@ -35,7 +35,7 @@ func ExecuteClusterStepsChild(ctx workflow.Context, in Input, opts ...workflow.C
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "cluster.step", Step); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== ClusterStepsWorkflow ========================
 
-//go:embed _wl.gz
+var ClusterStepsWorkflow = registration.NewWorkflow("cluster-steps")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

@@ -25,7 +25,7 @@ func FuncCompute(ctx workflow.Context, in ComputeInput, opts ...workflow.Activit
 	return func() (ComputeOutput, error) { return CallCompute(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Order ========================
+// ======================== ExecuteClusterOrderChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Order
 
@@ -35,7 +35,7 @@ func ExecuteClusterOrderChild(ctx workflow.Context, in Input, opts ...workflow.C
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "cluster.compute", Compute); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== ClusterOrderWorkflow ========================
 
-//go:embed _wl.gz
+var ClusterOrderWorkflow = registration.NewWorkflow("cluster-order")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

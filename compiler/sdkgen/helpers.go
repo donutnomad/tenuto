@@ -100,10 +100,19 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 				helpers = append(helpers, helperFunc{file: fset.Position(decl.Pos()).Filename, key: funcKey(decl)})
 				queue = append(queue, decl)
 			case *ast.Ident:
+				if _, ok := info.Uses[x].(*gotypes.Var); ok && isWorkflowVariable(info, x) {
+					walkErr = workflowVariableError(fset.Position(x.Pos()), x)
+				}
 				if fnObj, ok := info.Uses[x].(*gotypes.Func); ok && !allowed[x] && fnObj.Pkg() != nil && fnObj.Pkg().Path() == pkgPath && fnObj.Type().(*gotypes.Signature).Recv() == nil {
 					walkErr = fmt.Errorf("%s: 本包函数 %s 不能作为值使用：Workflow 程序只包含被调用的同包函数；需要函数值时写闭包 func(...) { ... %s(...) ... }", fset.Position(x.Pos()), x.Name, x.Name)
 				}
 			case *ast.SelectorExpr:
+				for _, expr := range []ast.Expr{x.X, x} {
+					if isWorkflowVariable(info, expr) {
+						walkErr = workflowVariableError(fset.Position(x.Pos()), expr)
+						return false
+					}
+				}
 				selection := info.Selections[x]
 				if walkErr = rejectActivityMethod(pkg, x, selection, activityImpls); walkErr != nil {
 					return false
@@ -164,6 +173,17 @@ func rejectActivityMethod(pkg loadedPackage, sel *ast.SelectorExpr, selection *g
 	}
 	return fmt.Errorf("%s: 方法 %s.%s 是 @Activity，Workflow 里没有它的接收者；用生成的桥 %s 调度",
 		pkg.fset.Position(sel.Pos()), named.Obj().Name(), fn.Name(), bridge)
+}
+
+// isWorkflowVariable 判断 expr 是不是 @Workflow 的定义变量（registration.Workflow）。
+func isWorkflowVariable(info *gotypes.Info, expr ast.Expr) bool {
+	named, ok := info.TypeOf(expr).(*gotypes.Named)
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == registrationSDKPath && named.Obj().Name() == "Workflow"
+}
+
+func workflowVariableError(pos token.Position, expr ast.Expr) error {
+	name := gotypes.ExprString(expr)
+	return fmt.Errorf("%s: Workflow 定义变量 %s 只能用在普通 Go 代码里；Workflow 里启动子 Workflow 用生成的桥 ExecuteXxxChild，其他地方把 Workflow Type 写成字符串或常量", pos, name)
 }
 
 // rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法。宿主包与

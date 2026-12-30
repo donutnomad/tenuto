@@ -158,15 +158,15 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 
 | 文件 | 内容 |
 | --- | --- |
-| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
-| `_wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
+| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、[Workflow 定义变量](#workflow-定义变量) `XxxWorkflow`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
+| `wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
-文件名是固定的，每个包至多这两个生成文件（Go 忽略下划线开头的源文件，所以 `wl_gen.go` 没有前导下划线）。只含 `@Activity` 的包目录只生成 `wl_gen.go`。只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
+文件名是固定的，每个包至多这两个生成文件。只含 `@Activity` 的包目录只生成 `wl_gen.go`。只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
 
 查看产物的内容：
 
 ```bash
-gzip -dc orders/_wl.gz | jq '.[] | {type, activities}'
+gzip -dc orders/wl.gz | jq '.[] | {type, activities}'
 ```
 
 `wl_gen.go` 按组排列，每组前有一行分隔，写明桥的名字和真正的实现：
@@ -182,9 +182,9 @@ func CallPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.Activity
 func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) { ... }
 ```
 
-各个 Activity 之后依次是子 Workflow 桥、登记函数、Workflow 定义。
+各个 Activity 之后依次是子 Workflow 桥、登记函数、Workflow 定义变量、Workflow 定义，这几组的标题是函数名或变量名，例如 `RegisterActivities`。
 
-以前的生成器写出的 `zz_<pkg>_contract_gen.go`、`zz_<pkg>_artifacts_gen.go`、`workflow.json`、`workflow.<函数名>.json` 与它们的 `.gz`，在重新生成时由这两个文件取代并删除（产物以旧生成文件里 `//go:embed` 记录的为准）。内容版本不变，运行中的 Run 不受影响。生成器与 SDK 用同一个 Tenuto 版本：v1.2.8 及更早的 SDK 读不了 `_wl.gz`。
+以前的生成器写出的 `zz_<pkg>_contract_gen.go`、`zz_<pkg>_artifacts_gen.go`、`workflow.json`、`workflow.<函数名>.json` 与它们的 `.gz`，在重新生成时由这两个文件取代并删除（产物以旧生成文件里 `//go:embed` 记录的为准）。内容版本不变，运行中的 Run 不受影响。生成器与 SDK 用同一个 Tenuto 版本：v1.2.8 及更早的 SDK 读不了 `wl.gz`。
 
 ### 一个包多个 Workflow
 
@@ -202,7 +202,7 @@ worker.Options{Workflows: append(riskscreens.WorkflowDefinitions(), addressbooks
 - 每个 Workflow 有自己的内容版本，只取决于它用到的代码。
 - 任何一条生成失败时，整个包保留上次的产物。
 - 同包两条 `@Workflow` 的 `type` 相同、一个直接调用另一个时报错；启动另一个 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)。
-- Server 按目录登记（[`WORKFLOW_ARTIFACTS`](/reference/configuration)）识别 `_wl.gz` 与以前的文件名；v1.2.8 的 Server 按目录登记只识别 `workflow.json`，先升级 Server 再放新产物。Worker 启动登记适用于任何版本的 Server。
+- Server 按目录登记（[`WORKFLOW_ARTIFACTS`](/reference/configuration)）识别 `wl.gz` 与以前的文件名；v1.2.8 的 Server 按目录登记只识别 `workflow.json`，先升级 Server 再放新产物。Worker 启动登记适用于任何版本的 Server。
 
 生成的桥形如：
 
@@ -220,6 +220,27 @@ func RegisterActivities(registry *activity.Registry) error
 ```
 
 `activity.Handler` 与 `activity.Caller` 断言让实现签名和桥签名的漂移在 Go 编译期暴露。
+
+### Workflow 定义变量
+
+每条 `@Workflow` 有一个 `registration.Workflow` 变量，`Type()` 返回注解里的 `type`。启动 Workflow、创建 Schedule 时用它代替手写的字符串，改名或写错会在编译时发现：
+
+```go
+// 生成在 riskscreens/wl_gen.go
+var CreateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.create-risk-screen")
+
+// 启动方
+run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-1"},
+    riskscreens.CreateRiskScreenWorkflow.Type(), in)
+
+// Schedule
+client.ScheduleOptions{WorkflowType: riskscreens.CreateRiskScreenWorkflow.Type()}
+```
+
+- 名字的前半段取自 `type` 的末段，与 `ExecuteXxxChild` 的 Xxx 相同：`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`。
+- 包里已经声明了同名标识符时不生成这个变量，生成器打印 `warning:` 并写出位置；要用它就给自己的声明改名。
+- 它只用在普通 Go 代码里。Workflow 代码里引用它在生成时报错：启动子 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)，其他地方把 `type` 写成字符串或常量。
+- 登记仍用 `WorkflowDefinition()` / `WorkflowDefinitions()`。
 
 ## 桥调用规则
 

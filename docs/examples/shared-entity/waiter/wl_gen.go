@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ======================== 子 Workflow Waiter ========================
+// ======================== ExecuteWaiterChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Waiter
 
@@ -19,11 +19,15 @@ func ExecuteWaiterChild(ctx workflow.Context, in Input, opts ...workflow.ChildWo
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== WaiterWorkflow ========================
 
-//go:embed _wl.gz
+var WaiterWorkflow = registration.NewWorkflow("slots.waiter")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

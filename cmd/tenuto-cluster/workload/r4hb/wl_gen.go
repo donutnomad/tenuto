@@ -25,7 +25,7 @@ func FuncBeat(ctx workflow.Context, in BeatInput, opts ...workflow.ActivityOptio
 	return func() (BeatOutput, error) { return CallBeat(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Heartbeat ========================
+// ======================== ExecuteR4HbChild ========================
 
 var _ func(workflow.Context, BeatInput) (BeatOutput, error) = Heartbeat
 
@@ -35,7 +35,7 @@ func ExecuteR4HbChild(ctx workflow.Context, in BeatInput, opts ...workflow.Child
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r4.beat", Beat); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== R4HbWorkflow ========================
 
-//go:embed _wl.gz
+var R4HbWorkflow = registration.NewWorkflow("r4-hb")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

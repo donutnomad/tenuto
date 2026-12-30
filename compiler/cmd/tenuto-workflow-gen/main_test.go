@@ -125,7 +125,7 @@ func TestGenerateRejectsDirectActivityCall(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "CallCharge") {
 		t.Fatalf("generate error = %v, want direct-call diagnostic naming CallCharge", err)
 	}
-	for _, name := range []string{"_wl.gz"} {
+	for _, name := range []string{"wl.gz"} {
 		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
 			t.Fatalf("%s must not be written when generation fails", name)
 		}
@@ -181,7 +181,7 @@ func TestGenerateContractPackageAndWatch(t *testing.T) {
 	if len(result.Bridges) != 1 || len(result.WatchFiles) == 0 {
 		t.Fatalf("missing contract watch metadata: %+v", result)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "wl.gz")); !os.IsNotExist(err) {
 		t.Fatalf("contract package must only generate bridges: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -273,7 +273,7 @@ func TestGenerateIsIdempotent(t *testing.T) {
 	if !strings.Contains(second, "up-to-date ") {
 		t.Fatalf("二次生成应报告 up-to-date:\n%s", second)
 	}
-	for _, name := range []string{"_wl.gz", "wl_gen.go"} {
+	for _, name := range []string{"wl.gz", "wl_gen.go"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("缺少产物 %s: %v", name, err)
 		}
@@ -301,7 +301,7 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	before, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
+	before, err := os.ReadFile(filepath.Join(dir, "wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 	if !strings.Contains(err.Error(), "policy=") {
 		t.Fatalf("错误信息应指出 policy: %v", err)
 	}
-	after, readErr := os.ReadFile(filepath.Join(dir, "_wl.gz"))
+	after, readErr := os.ReadFile(filepath.Join(dir, "wl.gz"))
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -345,7 +345,7 @@ func TestGenerateReportsTypeErrors(t *testing.T) {
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	artifactPath, source := filepath.Join(dir, "_wl.gz"), filepath.Join(dir, "workflow.go")
+	artifactPath, source := filepath.Join(dir, "wl.gz"), filepath.Join(dir, "workflow.go")
 	before, err := os.ReadFile(artifactPath)
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestGenerateAllowsReferencesToGeneratedCode(t *testing.T) {
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "wl.gz")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -524,7 +524,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatalf("应监听入口、同包与契约包，实际 %v", dirs)
 	}
 
-	before, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
+	before, err := os.ReadFile(filepath.Join(dir, "wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForOutput(t, &watchOutput, "policy=", "等不到注解失败诊断")
-	after, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
+	after, err := os.ReadFile(filepath.Join(dir, "wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,7 +686,7 @@ func TestWatchAllDirsRegeneratesEveryDirectory(t *testing.T) {
 		results = append(results, sdkgen.PackageResult{Dir: dir, WatchFiles: plan.WatchFiles, Bridges: plan.Bridges})
 	}
 	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, "wl.gz")); err != nil {
 			t.Fatalf("首轮没有生成 %s: %v", dir, err)
 		}
 	}

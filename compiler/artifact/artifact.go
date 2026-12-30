@@ -1,6 +1,6 @@
 // Package artifact 加载 `tenuto-workflow-gen` 产出的产物，并封装两个注册入口。
 //
-// 每个包一份产物 `_wl.gz`：gzip 压缩的 JSON 数组，每条 @Workflow 一个元素，程序与 Activity 契约
+// 每个包一份产物 `wl.gz`：gzip 压缩的 JSON 数组，每条 @Workflow 一个元素，程序与 Activity 契约
 // （`activities` 字段）都在其中。校验失败的错误里带文件名，便于直接定位到出错的那份产物。
 package artifact
 

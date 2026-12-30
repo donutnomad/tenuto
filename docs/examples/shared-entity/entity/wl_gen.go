@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ======================== 子 Workflow Entity ========================
+// ======================== ExecuteEntityChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Entity
 
@@ -19,11 +19,15 @@ func ExecuteEntityChild(ctx workflow.Context, in Input, opts ...workflow.ChildWo
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== EntityWorkflow ========================
 
-//go:embed _wl.gz
+var EntityWorkflow = registration.NewWorkflow("slots.entity")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

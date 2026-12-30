@@ -36,8 +36,8 @@ config JSON 的 sha256 内容版本。同一 `(namespace, workflow_type, 内容�
 
 | 文件 | 内容 |
 | --- | --- |
-| `_wl.gz` | gzip 压缩的 JSON 数组，每条 `@Workflow` 一个元素，元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type` / `task_queue` / `input` / `output` wire 指纹）、`policy` / `version` |
-| `wl_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`；`@Workflow` 包里把同目录 `_wl.gz` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
+| `wl.gz` | gzip 压缩的 JSON 数组，每条 `@Workflow` 一个元素，元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type` / `task_queue` / `input` / `output` wire 指纹）、`policy` / `version` |
+| `wl_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`；`@Workflow` 包里把同目录 `wl.gz` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
 
 `input` / `output` 是 wire 指纹（`wire:<hash>`）：`config.WLangWireFingerprint` 把 WLang 类型描述符转成
 与 Go 包名/类型名无关的 JSON 结构指纹，worker 侧用 `activity.ContractOf[I, O]` 计算同一算法，因此
@@ -96,14 +96,14 @@ Worker 在 `Start` 时把 `registry.Contracts()` 随路由一起上报，Server 
 
 ## 启动自动登记（作者主路径）
 
-生成器写出 `_wl.gz` 后，在 Workflow 源码包的 `wl_gen.go` 末尾写：
+生成器写出 `wl.gz` 后，在 Workflow 源码包的 `wl_gen.go` 末尾写：
 
 ```go
-//go:embed _wl.gz
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }
 ```
 

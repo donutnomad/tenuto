@@ -30,7 +30,7 @@ func TestWaitersReceiveEntityResult(t *testing.T) {
 	const entityID = "slot-1"
 	waiters := make([]client.WorkflowRun, 0, 2)
 	for _, name := range []string{"alice", "bob"} {
-		run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "waiter-" + name}, "slots.waiter", waiter.Input{EntityID: entityID, Name: name})
+		run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "waiter-" + name}, waiter.WaiterWorkflow.Type(), waiter.Input{EntityID: entityID, Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +39,7 @@ func TestWaitersReceiveEntityResult(t *testing.T) {
 	// 两个 Update 都被实体接受之后再释放：之后才到的 waiter 会启动一个新的实体。
 	waitAccepted(ctx, t, c, entityID, 2)
 
-	release, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-" + entityID}, "slots.releaser", releaser.Input{EntityID: entityID, Result: "granted"})
+	release, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-" + entityID}, releaser.ReleaserWorkflow.Type(), releaser.Input{EntityID: entityID, Result: "granted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
 	defer cancel()
 
 	const entityID = "slot-2"
-	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "waiter-carol"}, "slots.waiter", waiter.Input{EntityID: entityID, Name: "carol"})
+	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "waiter-carol"}, waiter.WaiterWorkflow.Type(), waiter.Input{EntityID: entityID, Name: "carol"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
 	}
 	waitAccepted(ctx, t, c, entityID, 1)
 
-	release, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-" + entityID}, "slots.releaser", releaser.Input{EntityID: entityID, Result: "granted"})
+	release, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-" + entityID}, releaser.ReleaserWorkflow.Type(), releaser.Input{EntityID: entityID, Result: "granted"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestReleaserFailsWithoutEntity(t *testing.T) {
 	c := startServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-nobody"}, "slots.releaser", releaser.Input{EntityID: "slot-missing", Result: "x"})
+	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-nobody"}, releaser.ReleaserWorkflow.Type(), releaser.Input{EntityID: "slot-missing", Result: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

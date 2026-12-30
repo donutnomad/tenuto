@@ -25,7 +25,7 @@ func FuncSigdone(ctx workflow.Context, in DoneInput, opts ...workflow.ActivityOp
 	return func() (DoneOutput, error) { return CallSigdone(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Signals ========================
+// ======================== ExecuteR4SigChild ========================
 
 var _ func(workflow.Context, SigInput) (SigOutput, error) = Signals
 
@@ -35,7 +35,7 @@ func ExecuteR4SigChild(ctx workflow.Context, in SigInput, opts ...workflow.Child
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r4.sigdone", Done); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== R4SigWorkflow ========================
 
-//go:embed _wl.gz
+var R4SigWorkflow = registration.NewWorkflow("r4-sig")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

@@ -11,7 +11,7 @@ import (
 	activities "github.com/donutnomad/tenuto/docs/examples/versioned-workflow/activities"
 )
 
-// ======================== 子 Workflow Lifecycle ========================
+// ======================== ExecuteLifecycleDemoChild ========================
 
 var _ func(workflow.Context, Input) (activities.NotifyOutput, error) = Lifecycle
 
@@ -21,11 +21,15 @@ func ExecuteLifecycleDemoChild(ctx workflow.Context, in Input, opts ...workflow.
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== LifecycleDemoWorkflow ========================
 
-//go:embed _wl.gz
+var LifecycleDemoWorkflow = registration.NewWorkflow("lifecycle-demo")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

@@ -25,7 +25,7 @@ func FuncSayHello(ctx workflow.Context, in SayHelloInput, opts ...workflow.Activ
 	return func() (SayHelloOutput, error) { return CallSayHello(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Greet ========================
+// ======================== ExecuteStartupGreetingChild ========================
 
 var _ func(workflow.Context, GreetInput) (GreetOutput, error) = Greet
 
@@ -35,7 +35,7 @@ func ExecuteStartupGreetingChild(ctx workflow.Context, in GreetInput, opts ...wo
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "startup", "startup.say-hello", SayHello); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== StartupGreetingWorkflow ========================
 
-//go:embed _wl.gz
+var StartupGreetingWorkflow = registration.NewWorkflow("startup-greeting")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

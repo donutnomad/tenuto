@@ -132,8 +132,8 @@ go generate ./...
 
 | 文件 | 内容 |
 | --- | --- |
-| `wl_gen.go` | 调用桥 `CallCharge`、`CallNotify`，签名断言，`RegisterActivities`；把 `_wl.gz` 嵌入二进制，导出 `WorkflowDefinition()` |
-| `_wl.gz` | 包里全部 Workflow 的定义（gzip 压缩的 JSON 数组）：注解里的 id、name、policy、version，翻译成 WLang 的程序 `program`，以及调用的 Activity 契约 `activities`（type、task_queue、入参出参的结构指纹；用 `gzip -dc orders/_wl.gz \| jq '.[].activities'` 查看）。嵌入二进制，Worker 启动时登记给 Server |
+| `wl_gen.go` | 调用桥 `CallCharge`、`CallNotify`，签名断言，`RegisterActivities`；把 `wl.gz` 嵌入二进制，导出 `WorkflowDefinition()`；启动时用 `PlaceOrderWorkflow.Type()` 取 Workflow Type |
+| `wl.gz` | 包里全部 Workflow 的定义（gzip 压缩的 JSON 数组）：注解里的 id、name、policy、version，翻译成 WLang 的程序 `program`，以及调用的 Activity 契约 `activities`（type、task_queue、入参出参的结构指纹；用 `gzip -dc orders/wl.gz \| jq '.[].activities'` 查看）。嵌入二进制，Worker 启动时登记给 Server |
 
 在 `CallCharge` 第一次生成之前，编辑器会报未定义，属于正常现象。`go build` 不执行 `go:generate`，所以生成产物要和源码一起提交；CI 里先执行 `go generate ./...`，再用 `git diff --exit-code` 检查产物是否与源码一致。每次修改 Workflow、Activity 签名或注解之后都要重新生成；开发时可以用 `go tool tenuto-workflow-gen generate -watch ./orders` 在保存时自动生成。
 
@@ -231,7 +231,7 @@ func main() {
 	defer c.Close()
 
 	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-1001"},
-		"place-order", orders.OrderInput{OrderID: "1001", Amount: 8850})
+		orders.PlaceOrderWorkflow.Type(), orders.OrderInput{OrderID: "1001", Amount: 8850})
 	if err != nil {
 		log.Fatal(err)
 	}

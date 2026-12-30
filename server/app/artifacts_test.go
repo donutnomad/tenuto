@@ -16,12 +16,12 @@ import (
 	"github.com/donutnomad/tenuto/sdk/client"
 )
 
-// TestFindWorkflowArtifacts 锁住产物文件名：_wl.gz，以及以前的 workflow.json 与 workflow.<函数名>.json，目录与文件路径都识别。
+// TestFindWorkflowArtifacts 锁住产物文件名：wl.gz，以及以前的 workflow.json 与 workflow.<函数名>.json，目录与文件路径都识别。
 func TestFindWorkflowArtifacts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	var want []string
-	for _, name := range []string{"current/_wl.gz", "multi/workflow.Create.json", "multi/workflow.Update.json", "packed/workflow.Create.json.gz", "packed/workflow.json.gz", "single/workflow.json"} {
+	for _, name := range []string{"current/wl.gz", "multi/workflow.Create.json", "multi/workflow.Update.json", "packed/workflow.Create.json.gz", "packed/workflow.json.gz", "single/workflow.json"} {
 		want = append(want, filepath.Join(dir, filepath.FromSlash(name)))
 	}
 	others := []string{filepath.Join(dir, "single", "workflow.my-notes.json"), filepath.Join(dir, "single", "other.json"), filepath.Join(dir, "single", "other.json.gz")}
@@ -75,7 +75,7 @@ func Flow(ctx workflow.Context) error { return nil }
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "_wl.gz")
+	path := filepath.Join(dir, "wl.gz")
 	if err := os.WriteFile(path, compressed.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}

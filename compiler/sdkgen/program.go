@@ -41,6 +41,8 @@ type Plan struct {
 	WatchFiles []string
 	// shared 是 Workflow 调用到的本模块其他包（按语法扫描，可能多于实际）。
 	shared []string
+	// variables 是「包目录 → 该包的 Workflow 定义变量」，范围与 Bridges 相同。
+	variables map[string][]workflowVariable
 	// Warnings 是不影响生成、但需要告诉使用者的情况（例如同名声明让子 Workflow 桥没有生成），CLI 打到 stderr。
 	Warnings []string
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
@@ -100,6 +102,12 @@ func Scan(dir string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	ownVariables, variableWarnings, err := workflowVariables(specs, absolute)
+	if err != nil {
+		return Plan{}, err
+	}
+	warnings = append(warnings, variableWarnings...)
+	variables := map[string][]workflowVariable{absolute: ownVariables}
 	for _, contract := range ownContracts {
 		if contract.BindWarning != "" {
 			warnings = append(warnings, contract.BindWarning)
@@ -113,7 +121,7 @@ func Scan(dir string) (Plan, error) {
 			return Plan{}, fmt.Errorf("%s: 既没有 @Workflow 也没有 @Activity 注解", dir)
 		}
 		return Plan{Dir: absolute, ImportPath: importPath, Contracts: contracts,
-			Bridges: bridgeFiles(ownContracts), WatchFiles: sortedUnique(watchFiles), Warnings: warnings}, nil
+			Bridges: bridgeFiles(ownContracts, nil), WatchFiles: sortedUnique(watchFiles), Warnings: warnings}, nil
 	}
 	packageName, err := packageClauseName(specs[0].Source)
 	if err != nil {
@@ -136,6 +144,8 @@ func Scan(dir string) (Plan, error) {
 		imports = append(imports, importPathsOf(content)...)
 	}
 	var external []string
+	// unused 是引用的契约包里没有用到的子 Workflow 桥：不参与翻译，只写进那个包的 `wl_gen.go`。
+	var unused []Contract
 	for _, importedPath := range sortedUnique(imports) {
 		if importedPath == importPath {
 			continue
@@ -151,24 +161,30 @@ func Scan(dir string) (Plan, error) {
 		if err != nil {
 			return Plan{}, err
 		}
+		if len(importedContracts) == 0 && !childCalls[importedPath] {
+			continue
+		}
+		child, importedVariables, childSources, err := scanPackageWorkflows(importedDir, importedPath)
+		if err != nil {
+			return Plan{}, err
+		}
 		if childCalls[importedPath] {
-			child, childSources, err := scanChildContract(importedDir, importedPath)
-			if err != nil {
-				return Plan{}, err
-			}
 			importedContracts = append(importedContracts, child...)
 			sources = append(sources, childSources...)
+		} else {
+			unused = append(unused, child...)
 		}
 		if len(importedContracts) == 0 {
 			continue
 		}
+		variables[importedDir] = importedVariables
 		contracts[importedPath] = importedContracts
 		watchFiles = append(watchFiles, sources...)
 	}
 	// 模块外的包（另一个 Go 模块里的 @Workflow）按 go 命令解析出的目录只读扫描：桥文件由那个模块自己生成并随
 	// 源码发布，这里只取它的 Workflow Type 与输入输出类型。
 	for importedPath, importedDir := range externalPackageDirs(absolute, external) {
-		child, sources, err := scanChildContract(importedDir, importedPath)
+		child, _, sources, err := scanPackageWorkflows(importedDir, importedPath)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -186,9 +202,10 @@ func Scan(dir string) (Plan, error) {
 		PackageName: packageName,
 		Specs:       specs,
 		Contracts:   contracts,
-		Bridges:     bridgeFiles(allContractsInOrder(contracts)),
+		Bridges:     bridgeFiles(append(allContractsInOrder(contracts), unused...), variables),
 		WatchFiles:  sortedUnique(watchFiles),
 		shared:      reached.packages,
+		variables:   variables,
 		Warnings:    warnings,
 	}, nil
 }
@@ -245,7 +262,7 @@ func Generate(plan Plan) (PackageResult, error) {
 	if len(result.Workflows) == 1 {
 		result.Workflow = result.Workflows[0]
 	}
-	result.Embedded = packageFile(plan.Dir, plan.PackageName, plan.Contracts[plan.ImportPath], []embeddedArtifact{embedded})
+	result.Embedded = packageFile(plan.Dir, plan.PackageName, plan.Contracts[plan.ImportPath], plan.variables[plan.Dir], []embeddedArtifact{embedded})
 	return result, nil
 }
 
@@ -648,15 +665,19 @@ func isChildBridgeName(name string) bool {
 	return strings.HasPrefix(name, "Execute") && strings.HasSuffix(name, "Child") && len(name) > len("ExecuteChild")
 }
 
-// scanChildContract 读取 dir 里的 @Workflow，返回它们的子 Workflow 桥契约（没有 @Workflow 或签名不生成桥时为空）
-// 与读过的源文件。
-func scanChildContract(dir, importPath string) ([]Contract, []string, error) {
+// scanPackageWorkflows 读取 dir 里的 @Workflow，返回它们的子 Workflow 桥契约（没有 @Workflow 或签名不生成桥时为空）、
+// 定义变量与读过的源文件。
+func scanPackageWorkflows(dir, importPath string) ([]Contract, []workflowVariable, []string, error) {
 	specs, sources, err := scanWorkflowSpecs(dir)
 	if err != nil {
-		return nil, sources, err
+		return nil, nil, sources, err
 	}
 	children, _, err := childContracts(specs, dir, importPath)
-	return children, sources, err
+	if err != nil {
+		return nil, nil, sources, err
+	}
+	variables, _, err := workflowVariables(specs, dir)
+	return children, variables, sources, err
 }
 
 // externalPackageDirs 用 go 命令（packages.Load，只要包名与文件）解析模块外 import path 的源码目录，dir 是
@@ -758,25 +779,25 @@ func allContractsInOrder(byImportPath map[string][]Contract) []Contract {
 	return out
 }
 
-// bridgeFiles 按包渲染 `wl_gen.go`，每个契约包一份。已有的 embed 原样带上：
+// bridgeFiles 按包渲染 `wl_gen.go`，每个契约包一份，内容是那个包的全部契约与 Workflow 定义变量。已有的 embed 原样带上：
 // 此时新产物还没有写出，Generate 失败时包仍能编译。
-func bridgeFiles(contracts []Contract) []GeneratedFile {
-	grouped := map[string][]Contract{}
-	var dirs []string
+func bridgeFiles(contracts []Contract, variables map[string][]workflowVariable) []GeneratedFile {
+	grouped, pkgNames := map[string][]Contract{}, map[string]string{}
 	for _, contract := range contracts {
 		if contract.External {
 			continue
 		}
-		if _, exists := grouped[contract.PkgDir]; !exists {
-			dirs = append(dirs, contract.PkgDir)
-		}
 		grouped[contract.PkgDir] = append(grouped[contract.PkgDir], contract)
+		pkgNames[contract.PkgDir] = contract.PkgName
 	}
-	sort.Strings(dirs)
-	files := make([]GeneratedFile, 0, len(dirs))
-	for _, dir := range dirs {
-		pkgName := grouped[dir][0].PkgName
-		files = append(files, packageFile(dir, pkgName, grouped[dir], embeddedArtifacts(dir, pkgName)))
+	for dir, own := range variables {
+		if len(own) > 0 {
+			pkgNames[dir] = own[0].pkgName
+		}
+	}
+	files := make([]GeneratedFile, 0, len(pkgNames))
+	for _, dir := range slices.Sorted(maps.Keys(pkgNames)) {
+		files = append(files, packageFile(dir, pkgNames[dir], grouped[dir], variables[dir], embeddedArtifacts(dir, pkgNames[dir])))
 	}
 	return files
 }

@@ -131,17 +131,17 @@ make build-example    # 先生成再构建示例二进制
 
 | 文件 | 内容 |
 | --- | --- |
-| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
-| `_wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version`。查看：`gzip -dc _wl.gz \| jq '.[].activities'` |
+| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、定义变量 `var XxxWorkflow = registration.NewWorkflow("<type>")`（`XxxWorkflow.Type()` 给启动方与 Schedule 用），并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
+| `wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version`。查看：`gzip -dc wl.gz \| jq '.[].activities'` |
 
-每个包至多这两个生成文件；只含 `@Activity` 的包目录只有 `wl_gen.go`，只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。每组前有一行 `// ======================== PrepareAdd: (*Service).PrepareAdd ========================`，写明桥名 X 与真正的实现，下面先是签名断言，再是 `CallX`、`FuncX`。以前的 `zz_<pkg>_*_gen.go`、`workflow.json`、`workflow.<函数名>.json`（含 `.gz`）在重新生成时被取代并删除，内容版本不变；生成器与 SDK 用同一个 Tenuto 版本。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
+每个包至多这两个生成文件；只含 `@Activity` 的包目录只有 `wl_gen.go`，只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。每组前有一行 `// ======================== PrepareAdd: (*Service).PrepareAdd ========================`，写明桥名 X 与真正的实现，下面先是签名断言，再是 `CallX`、`FuncX`；其余各组（子 Workflow 桥、登记函数、Workflow 定义变量、Workflow 定义）的标题是函数名或变量名。以前的 `zz_<pkg>_*_gen.go`、`workflow.json`、`workflow.<函数名>.json`（含 `.gz`）在重新生成时被取代并删除，内容版本不变；生成器与 SDK 用同一个 Tenuto 版本。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
 
 ### 一个包多个 Workflow
 
-- 一条：`WorkflowDefinition()`。多条：Worker 写 `Workflows: riskscreens.WorkflowDefinitions()`，与其他定义合并用 `append`。产物都在同一个 `_wl.gz`。
+- 一条：`WorkflowDefinition()`。多条：Worker 写 `Workflows: riskscreens.WorkflowDefinitions()`，与其他定义合并用 `append`。产物都在同一个 `wl.gz`。
 - 每个 Workflow 的内容版本只取决于它用到的代码；任何一条生成失败时整个包保留上次产物。
 - 拒绝：`type` 重复、`@Workflow` 之间直接调用（用 `ExecuteXxxChild`）。
-- Server 目录登记（`WORKFLOW_ARTIFACTS`）识别 `_wl.gz` 与以前的文件名；v1.2.8 的 Server 目录登记只认 `workflow.json`。Worker 启动登记不需要升级 Server。
+- Server 目录登记（`WORKFLOW_ARTIFACTS`）识别 `wl.gz` 与以前的文件名；v1.2.8 的 Server 目录登记只认 `workflow.json`。Worker 启动登记不需要升级 Server。
 
 生成的桥（来源：`docs/examples/startup-workflow/wl_gen.go`）：
 

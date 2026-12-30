@@ -18,26 +18,27 @@ func TestPackageFileDefinitions(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		artifacts []embeddedArtifact
+		title     string
 		want      string
 	}{
-		{"一条", []embeddedArtifact{{"_wl.gz", []string{"orders.create"}}}, `//go:embed _wl.gz
+		{"一条", []embeddedArtifact{{"wl.gz", []string{"orders.create"}}}, "WorkflowDefinition", `//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }
 `},
-		{"多条", []embeddedArtifact{{"_wl.gz", []string{"orders.create", "orders.update"}}}, `//go:embed _wl.gz
+		{"多条", []embeddedArtifact{{"wl.gz", []string{"orders.create", "orders.update"}}}, "WorkflowDefinitions", `//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinitions() []registration.Definition {
 	return []registration.Definition{
-		{FS: tenutoWorkflowArtifacts, File: "_wl.gz", Type: "orders.create"},
-		{FS: tenutoWorkflowArtifacts, File: "_wl.gz", Type: "orders.update"},
+		{FS: tenutoWorkflowArtifacts, File: "wl.gz", Type: "orders.create"},
+		{FS: tenutoWorkflowArtifacts, File: "wl.gz", Type: "orders.update"},
 	}
 }
 `},
-		{"以前的多条", []embeddedArtifact{{"workflow.Create.json", []string{"orders.create"}}, {"workflow.Update.json", []string{"orders.update"}}}, `//go:embed workflow.Create.json
+		{"以前的多条", []embeddedArtifact{{"workflow.Create.json", []string{"orders.create"}}, {"workflow.Update.json", []string{"orders.update"}}}, "WorkflowDefinitions", `//go:embed workflow.Create.json
 //go:embed workflow.Update.json
 var tenutoWorkflowArtifacts embed.FS
 
@@ -50,7 +51,7 @@ func WorkflowDefinitions() []registration.Definition {
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			file := packageFile("/tmp/orders", "orders", nil, tc.artifacts)
+			file := packageFile("/tmp/orders", "orders", nil, nil, tc.artifacts)
 			if file.Path != filepath.Join("/tmp/orders", "wl_gen.go") || len(file.Replaces) != 0 {
 				t.Fatalf("file = %q, replaces %q", file.Path, file.Replaces)
 			}
@@ -64,7 +65,7 @@ import (
 	"github.com/donutnomad/tenuto/sdk/registration"
 )
 
-// ======================== Workflow 定义 ========================
+// ======================== ` + tc.title + ` ========================
 
 ` + tc.want
 			if string(file.Content) != want {
@@ -91,8 +92,8 @@ func TestEmbeddedArtifacts(t *testing.T) {
 	}{
 		{"没有生成文件", nil, nil, nil},
 		{"现在的文件", map[string]string{
-			"wl_gen.go": header + "//go:embed _wl.gz\n", "_wl.gz": gzipText(t, "["+workflow("a")+","+workflow("b")+"]"),
-		}, []embeddedArtifact{{"_wl.gz", []string{"a", "b"}}}, nil},
+			"wl_gen.go": header + "//go:embed wl.gz\n", "wl.gz": gzipText(t, "["+workflow("a")+","+workflow("b")+"]"),
+		}, []embeddedArtifact{{"wl.gz", []string{"a", "b"}}}, nil},
 		{"以前的多条", map[string]string{
 			merged: header + "//go:embed workflow.A.json\n//go:embed workflow.B.json.gz\n", "workflow.A.json": workflow("a"), "workflow.B.json.gz": gzipText(t, workflow("b")),
 		}, []embeddedArtifact{{"workflow.A.json", []string{"a"}}, {"workflow.B.json.gz", []string{"b"}}}, []string{merged}},
@@ -100,7 +101,7 @@ func TestEmbeddedArtifacts(t *testing.T) {
 			merged: header, separate: header + "//go:embed workflow.json\n", "workflow.json": workflow("a"),
 		}, []embeddedArtifact{{"workflow.json", []string{"a"}}}, []string{merged, separate}},
 		{"产物已被删除", map[string]string{merged: header + "//go:embed workflow.json\n"}, nil, []string{merged}},
-		{"产物损坏", map[string]string{"wl_gen.go": header + "//go:embed _wl.gz\n", "_wl.gz": "broken"}, []embeddedArtifact{{"_wl.gz", []string{""}}}, nil},
+		{"产物损坏", map[string]string{"wl_gen.go": header + "//go:embed wl.gz\n", "wl.gz": "broken"}, []embeddedArtifact{{"wl.gz", []string{""}}}, nil},
 		{"手写文件", map[string]string{merged: "package orders\n\n//go:embed workflow.json\n", "workflow.json": workflow("a")}, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,7 +116,7 @@ func TestEmbeddedArtifacts(t *testing.T) {
 				t.Fatalf("embeddedArtifacts = %v, want %v", got, tc.want)
 			}
 			var replaces []string
-			for _, path := range packageFile(dir, "orders", nil, got).Replaces {
+			for _, path := range packageFile(dir, "orders", nil, nil, got).Replaces {
 				replaces = append(replaces, filepath.Base(path))
 			}
 			if !slices.Equal(replaces, tc.replaces) {

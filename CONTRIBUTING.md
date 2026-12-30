@@ -67,7 +67,7 @@ GOWORK=off go generate ./...    # or: make generate
 
 Do not add `//go:generate` directives elsewhere; packages carry only their
 annotations and the generated files. Generated files (`generate.go`,
-`wl_gen.go`, `_wl.gz`) are maintained by the
+`wl_gen.go`, `wl.gz`) are maintained by the
 generators: change the source or the annotation and regenerate. Commit the
 generated diff together with the change that caused it; CI fails when
 `go generate ./...` leaves a diff.

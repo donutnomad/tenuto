@@ -80,7 +80,7 @@ func ShipRemoteActivity(_ context.Context, _ ShipInput) (ShipOutput, error) {
 	panic("activity marker ShipRemoteActivity is bound by symbol only")
 }
 
-// ======================== 子 Workflow OrderFlow ========================
+// ======================== ExecuteOrderFlowChild ========================
 
 var _ func(workflow.Context, OrderInput) (OrderOutput, error) = OrderFlow
 
@@ -90,7 +90,7 @@ func ExecuteOrderFlowChild(ctx workflow.Context, in OrderInput, opts ...workflow
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "orders", "orders.price", Price); err != nil {
@@ -99,11 +99,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== OrderFlowWorkflow ========================
 
-//go:embed _wl.gz
+var OrderFlowWorkflow = registration.NewWorkflow("order-flow")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

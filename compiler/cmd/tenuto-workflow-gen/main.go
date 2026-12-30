@@ -28,7 +28,7 @@ const usage = `usage: tenuto-workflow-gen generate [flags] <pkgdir>...
 
 从 <pkgdir> 里的 @Workflow/@Activity 注解写出两个文件：
   wl_gen.go   调用桥、登记函数与 Workflow 定义
-  _wl.gz      包里全部 @Workflow 的定义，gzip 压缩的 JSON 数组（gzip -dc 查看），embed 进二进制
+  wl.gz      包里全部 @Workflow 的定义，gzip 压缩的 JSON 数组（gzip -dc 查看），embed 进二进制
 
 flags:
   -lang <level>   程序的语义级别：wflang/v1（默认，输出与既有产物逐字节相同）或 wflang/v2

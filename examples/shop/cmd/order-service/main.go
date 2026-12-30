@@ -109,7 +109,7 @@ func (a *api) placeOrder(w http.ResponseWriter, r *http.Request) {
 		in.AutoConfirmSeconds = a.autoConfirm
 	}
 	// Workflow ID 用订单号：同一订单重复提交不会启动第二个 Run。
-	run, err := a.c.ExecuteWorkflow(r.Context(), client.StartWorkflowOptions{ID: workflowID(in.OrderID)}, "place-order", in)
+	run, err := a.c.ExecuteWorkflow(r.Context(), client.StartWorkflowOptions{ID: workflowID(in.OrderID)}, orders.PlaceOrderWorkflow.Type(), in)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return

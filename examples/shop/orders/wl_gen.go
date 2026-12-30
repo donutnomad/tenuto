@@ -25,7 +25,7 @@ func FuncNotify(ctx workflow.Context, in NotifyInput, opts ...workflow.ActivityO
 	return func() (NotifyOutput, error) { return CallNotify(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow PlaceOrder ========================
+// ======================== ExecutePlaceOrderChild ========================
 
 var _ func(workflow.Context, OrderInput) (OrderOutput, error) = PlaceOrder
 
@@ -35,7 +35,7 @@ func ExecutePlaceOrderChild(ctx workflow.Context, in OrderInput, opts ...workflo
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivity(registry, "orders.notify", Notify); err != nil {
@@ -44,11 +44,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== PlaceOrderWorkflow ========================
 
-//go:embed _wl.gz
+var PlaceOrderWorkflow = registration.NewWorkflow("place-order")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

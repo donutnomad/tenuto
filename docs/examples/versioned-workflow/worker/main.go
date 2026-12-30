@@ -30,7 +30,7 @@ func main() {
 	buildID := flag.String("build-id", "lifecycle-build-v1", "Activity worker build ID")
 	identity := flag.String("identity", "lifecycle-activity-v1", "worker identity")
 	isDefault := flag.Bool("default", true, "是否为该队列的默认 Activity 路由")
-	artifactsDir := flag.String("artifacts", "docs/examples/versioned-workflow/v2", "产物 _wl.gz 所在目录（读取其中的 Activity 契约）")
+	artifactsDir := flag.String("artifacts", "docs/examples/versioned-workflow/v2", "产物 wl.gz 所在目录（读取其中的 Activity 契约）")
 	flag.Parse()
 
 	if err := run(*url, *namespace, *buildID, *identity, *isDefault, *artifactsDir); err != nil {

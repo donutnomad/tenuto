@@ -159,11 +159,12 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。包里已有同名声明时不生成桥（生成器打 `warning:`）；输出类型在另一个包时父 Workflow 的文件要导入那个包。
 - 多个业务包共用一套流程时，流程写成普通包里的函数（不加 `@Workflow`），各业务包的 `@Workflow` 调用它，步骤用函数参数传入。可调用的范围是同一 Go 模块里的普通函数；改共用函数会改变所有调用它的 Workflow 的内容版本。示例：`docs/examples/shared-flow/`。
 - 把 Activity 步骤传给流程函数用生成的 `FuncX(ctx, in, opts...)`，返回 `func() (Out, error)`：实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
-- 一个包的生成文件固定是 `wl_gen.go` 与 `_wl.gz`（包里全部 `@Workflow`，gzip 压缩的 JSON 数组，`gzip -dc` 查看）。多条 `@Workflow` 时 Worker 用 `Workflows: pkg.WorkflowDefinitions()` 登记，一条时是 `WorkflowDefinition()`。
+- 一个包的生成文件固定是 `wl_gen.go` 与 `wl.gz`（包里全部 `@Workflow`，gzip 压缩的 JSON 数组，`gzip -dc` 查看）。多条 `@Workflow` 时 Worker 用 `Workflows: pkg.WorkflowDefinitions()` 登记，一条时是 `WorkflowDefinition()`。
+- 启动方与 Schedule 的 Workflow Type 用生成的变量取：`pkg.XxxWorkflow.Type()`（Xxx 与 `ExecuteXxxChild` 相同，`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`）。它只用在普通 Go 代码里，Workflow 代码里引用会在生成时报错。包里已有同名声明时不生成（生成器打 `warning:`）。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。
 - 传给 `workflow.Go`、`wg.Go`、`SetUpdateHandler`、`SetQueryHandler`、Selector 的函数写成内联闭包；协程内使用闭包参数 `ctx`：它携带协程路径，缺省 ActivityID 等原语 ID 由此派生。
-- `wl_gen.go`、`_wl.gz` 由生成器维护，改源码后重新生成：手改会让内容 hash、契约指纹与代码不一致。
+- `wl_gen.go`、`wl.gz` 由生成器维护，改源码后重新生成：手改会让内容 hash、契约指纹与代码不一致。
 - `@Workflow` 写在包级函数、`@Activity` 写在包级函数或结构体方法的 `//` 行注释里：`@Workflow` 方法、块注释、未知 key 都被拒绝。`@Activity` 方法用 `Register<结构体名>Activities(registry, 实例)` 登记。
 - 每个 Activity 调用设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`：attempt 开始后 Worker 立即确认队列租约，attempt 的存活只由这两个超时与 `HeartbeatTimeout` 判定，Worker 消失后靠 StartToClose（或 heartbeat）超时重试。缺少时生成器报出调用点；选项来自变量时由 Server 拒绝调度命令，Workflow Task 以 `bad_schedule_activity_attributes` 失败。
 - Activity 至少执行一次（at-least-once），不保证只执行一次：已开始的 attempt 不会因队列重投再执行，但超时重试、Worker 在上报结果前崩溃、Worker 停止时交还 attempt 都会让同一业务操作再执行。每个 Activity 都必须幂等。

@@ -21,12 +21,12 @@ status: Stable
 
 ## 问题 0：Tenuto 由哪几部分组成？一个 Run 是怎么跑完的？
 
-**Server 保存状态并调度，Workflow Worker 按定义重放 Workflow 代码、产生命令，Activity Worker 执行业务代码。Workflow 用 Go 写，生成器把它编译成定义（`_wl.gz`）嵌进二进制，Worker 启动时登记给 Server。**
+**Server 保存状态并调度，Workflow Worker 按定义重放 Workflow 代码、产生命令，Activity Worker 执行业务代码。Workflow 用 Go 写，生成器把它编译成定义（`wl.gz`）嵌进二进制，Worker 启动时登记给 Server。**
 
 | 部分 | 职责 |
 | --- | --- |
 | tenuto-server | 保存 Event History 与执行状态，调度 Activity、Timer、Signal、Update，负责重试和超时（问题 13） |
-| Workflow 定义 | 产物 `_wl.gz` 里的一个元素：编译后的 WLang 程序与它调用的 Activity 契约，按内容 hash 区分版本（问题 12） |
+| Workflow 定义 | 产物 `wl.gz` 里的一个元素：编译后的 WLang 程序与它调用的 Activity 契约，按内容 hash 区分版本（问题 12） |
 | Workflow Worker | 领取 Workflow Task，按 History 确定性地重放程序，产生下一批命令；Server 默认内嵌一个（问题 21） |
 | Activity Worker | 领取 Activity Task，执行业务 Go 函数，上报结果；启动时上报自己拉取的队列、登记的 Activity 与契约（问题 14、20） |
 | Client | 启动 Run，发送 Signal、Query、Update，读取结果 |
@@ -616,11 +616,11 @@ Terminate 仍然立即关闭 Run，不运行 Workflow 代码。完整说明见 [
 
 ## 问题 12：生成器产出哪些 JSON？为什么先用 Go 定义，再生成 JSON，最后用 JSON 注册到 Server？
 
-**每个 Workflow 产出一份 JSON，一个包的全部 Workflow 放在同一个 `_wl.gz` 里（gzip 压缩的 JSON 数组）。每个元素是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `wl_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()`（多条时 `WorkflowDefinitions()`）在 Worker 启动时把它登记到 Server。**
+**每个 Workflow 产出一份 JSON，一个包的全部 Workflow 放在同一个 `wl.gz` 里（gzip 压缩的 JSON 数组）。每个元素是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `wl_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()`（多条时 `WorkflowDefinitions()`）在 Worker 启动时把它登记到 Server。**
 
 | 产物 | 内容 | 运行时 |
 | --- | --- | --- |
-| `_wl.gz` | WorkflowConfig 的数组：`program`、`activities`（符号 → `type`、`task_queue`、入参出参 wire 指纹）、`policy`、`version` | 嵌入二进制，Worker 启动时登记 |
+| `wl.gz` | WorkflowConfig 的数组：`program`、`activities`（符号 → `type`、`task_queue`、入参出参 wire 指纹）、`policy`、`version` | 嵌入二进制，Worker 启动时登记 |
 | `wl_gen.go` | `CallX` / `FuncX` 调用桥、签名断言、`RegisterActivities`；embed 产物，导出 `WorkflowDefinition()` 或 `WorkflowDefinitions()` | 编译进二进制 |
 
 先生成 JSON 的原因：
@@ -630,7 +630,7 @@ Terminate 仍然立即关闭 Run，不运行 Workflow 代码。完整说明见 [
 - **部署单元是一个二进制。** JSON 嵌在二进制里，运行时不读外部文件，产物与二进制不会错配。
 - **产物与源码一致由 CI 保证。** CI 执行 `go generate ./...` 后用 `git diff --exit-code` 检查产物已提交。
 
-审阅时看 Go 源码；确认契约变化时看产物的 `activities`：`gzip -dc _wl.gz | jq '.[].activities'`。
+审阅时看 Go 源码；确认契约变化时看产物的 `activities`：`gzip -dc wl.gz | jq '.[].activities'`。
 
 ## 问题 13：要单独运行一个 tenuto-server 吗？
 

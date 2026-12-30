@@ -22,7 +22,7 @@ func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 	return func() (ChargeOutput, error) { return CallCharge(ctx, in, opts...) }
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "payments", "payments.charge", Charge); err != nil {

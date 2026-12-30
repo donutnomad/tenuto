@@ -1,5 +1,5 @@
 // Package startupflow 演示「构建即携带 Workflow 定义」：作者只写 Go 注解，
-// 生成器把 _wl.gz embed 进二进制，Worker 启动时自动登记。
+// 生成器把 wl.gz embed 进二进制，Worker 启动时自动登记。
 package startupflow
 
 import (

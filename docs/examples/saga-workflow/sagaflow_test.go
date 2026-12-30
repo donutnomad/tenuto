@@ -275,7 +275,7 @@ func runOrder(t *testing.T, scenarioValue string) (error, []historypkg.Event) {
 		t.Fatalf("worker ready: %v", err)
 	}
 
-	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-o-1"}, "saga-order", sagaflow.OrderInput{
+	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-o-1"}, sagaflow.SagaOrderWorkflow.Type(), sagaflow.OrderInput{
 		OrderID: "o-1", Amount: 1999, Scenario: scenarioValue,
 	})
 	if err != nil {

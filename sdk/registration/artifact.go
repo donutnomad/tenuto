@@ -10,7 +10,7 @@ import (
 )
 
 // PackageArtifactFile 是生成器写在包目录里的产物。一个包一份：gzip 压缩的 JSON 数组，每条 Workflow 一个元素。
-const PackageArtifactFile = "_wl.gz"
+const PackageArtifactFile = "wl.gz"
 
 // DecodeArtifacts 返回产物文件 name 里每条 Workflow 的 JSON。name 以 .gz 结尾时先解压；内容是数组时逐个返回元素，
 // 是单个对象时（以前的生成器写出的 workflow.json）返回它自己。

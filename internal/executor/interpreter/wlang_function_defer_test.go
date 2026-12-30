@@ -434,8 +434,8 @@ func TestWLangFunctionDeferSagaCallX(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sdkgen.Scan: %v", err)
 	}
-	if len(plan.Bridges) != 1 {
-		t.Fatalf("期望生成一份 CallX 桥，实际 %d 份", len(plan.Bridges))
+	if len(plan.Bridges) != 2 {
+		t.Fatalf("期望契约包与 Workflow 包各一份 wl_gen.go，实际 %d 份", len(plan.Bridges))
 	}
 	for _, bridge := range plan.Bridges {
 		if err := os.WriteFile(bridge.Path, bridge.Content, 0o644); err != nil {

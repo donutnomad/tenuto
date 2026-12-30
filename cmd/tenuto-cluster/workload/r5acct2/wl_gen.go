@@ -40,7 +40,7 @@ func FuncBook(ctx workflow.Context, in BookInput, opts ...workflow.ActivityOptio
 	return func() (BookOutput, error) { return CallBook(ctx, in, opts...) }
 }
 
-// ======================== 子 Workflow Account ========================
+// ======================== ExecuteR5AcctChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Account
 
@@ -50,7 +50,7 @@ func ExecuteR5AcctChild(ctx workflow.Context, in Input, opts ...workflow.ChildWo
 	return out, err
 }
 
-// ======================== 登记 ========================
+// ======================== RegisterActivities ========================
 
 func RegisterActivities(registry *activity.Registry) error {
 	if err := activity.RegisterActivityOnQueue(registry, "cluster", "r5.audit", Audit); err != nil {
@@ -62,11 +62,15 @@ func RegisterActivities(registry *activity.Registry) error {
 	return nil
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== R5AcctWorkflow ========================
 
-//go:embed _wl.gz
+var R5AcctWorkflow = registration.NewWorkflow("r5-acct")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

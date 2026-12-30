@@ -116,12 +116,12 @@ func TestDefinitions(t *testing.T) {
 	}
 }
 
-// 一个包只有 wl_gen.go 与 _wl.gz 两个生成文件，增删、改名 @Workflow 只改变产物的内容。
+// 一个包只有 wl_gen.go 与 wl.gz 两个生成文件，增删、改名 @Workflow 只改变产物的内容。
 func TestGenerateMultipleWorkflows(t *testing.T) {
 	t.Parallel()
 	dir := multiPackage(t)
 	create, update := filepath.Join(dir, "create.go"), filepath.Join(dir, "update.go")
-	packed := filepath.Join(dir, "_wl.gz")
+	packed := filepath.Join(dir, "wl.gz")
 	// 作者为回放测试另存的旧版本：生成器没有记录过它。
 	writeFile(t, filepath.Join(dir, "workflow.v1.json"), "saved")
 	run := func(options generateOptions, want ...string) string {
@@ -130,7 +130,7 @@ func TestGenerateMultipleWorkflows(t *testing.T) {
 		if err != nil {
 			t.Fatalf("generate: %v\n%s", err, out)
 		}
-		if got := outputFiles(t, dir); !slices.Equal(got, []string{"_wl.gz", "wl_gen.go", "workflow.v1.json"}) {
+		if got := outputFiles(t, dir); !slices.Equal(got, []string{"wl.gz", "wl_gen.go", "workflow.v1.json"}) {
 			t.Fatalf("文件 = %v", got)
 		}
 		workflows, err := artifact.LoadFile(packed)
@@ -213,6 +213,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 	}{
 		"一条":     {files: []string{"workflow.json"}, definitions: "WorkflowDefinition()", types: []string{"multi.create"}},
 		"一条压缩":   {files: []string{"workflow.json.gz"}, definitions: "WorkflowDefinition()", types: []string{"multi.create"}},
+		"下划线开头":  {files: []string{"_wl.gz"}, definitions: "WorkflowDefinition()", types: []string{"multi.create"}},
 		"两个生成文件": {files: []string{"workflow.json"}, separate: true, definitions: "WorkflowDefinition()", types: []string{"multi.create"}},
 		"多条":     {update: true, files: []string{"workflow.Create.json", "workflow.Update.json"}, definitions: "WorkflowDefinitions()...", types: []string{"multi.create", "multi.update"}},
 		"多条压缩":   {update: true, files: []string{"workflow.Create.json.gz", "workflow.Update.json.gz"}, definitions: "WorkflowDefinitions()...", types: []string{"multi.create", "multi.update"}},
@@ -229,7 +230,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 			if out, err := generate(t, generateOptions{}, dir); err != nil {
 				t.Fatalf("generate: %v\n%s", err, out)
 			}
-			generated, packed := filepath.Join(dir, "wl_gen.go"), filepath.Join(dir, "_wl.gz")
+			generated, packed := filepath.Join(dir, "wl_gen.go"), filepath.Join(dir, "wl.gz")
 			want, err := os.ReadFile(generated)
 			if err != nil {
 				t.Fatal(err)
@@ -248,7 +249,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 			if err := json.Unmarshal(data, &workflows); err != nil {
 				t.Fatal(err)
 			}
-			replace := []string{"//go:embed _wl.gz", "//go:embed " + strings.Join(tc.files, "\n//go:embed ")}
+			replace := []string{"//go:embed wl.gz", "//go:embed " + strings.Join(tc.files, "\n//go:embed ")}
 			for i, file := range tc.files {
 				if strings.HasSuffix(file, ".gz") {
 					err = writeGzipIfChanged(filepath.Join(dir, file), workflows[i], io.Discard)
@@ -258,7 +259,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				field := `File: "_wl.gz"`
+				field := `File: "wl.gz"`
 				if tc.update {
 					field += `, Type: "` + tc.types[i] + `"`
 				}
@@ -266,7 +267,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 			}
 			old := strings.NewReplacer(replace...).Replace(string(want))
 			if tc.separate {
-				bridges, definition, found := strings.Cut(old, "// ======================== Workflow 定义 ========================\n")
+				bridges, definition, found := strings.Cut(old, "// ======================== WorkflowDefinition ========================\n")
 				const imports = "\tstdembed \"embed\"\n\n\ttenutoregistration \"github.com/donutnomad/tenuto/sdk/registration\"\n"
 				if !found || !strings.Contains(bridges, imports) {
 					t.Fatalf("生成文件不是预期的样子:\n%s", old)
@@ -291,7 +292,7 @@ func TestGenerateReplacesOldFiles(t *testing.T) {
 			if out, err := generate(t, generateOptions{}, dir); err != nil {
 				t.Fatalf("generate: %v\n%s", err, out)
 			}
-			if got := outputFiles(t, dir); !slices.Equal(got, []string{"_wl.gz", "wl_gen.go"}) {
+			if got := outputFiles(t, dir); !slices.Equal(got, []string{"wl.gz", "wl_gen.go"}) {
 				t.Fatalf("文件 = %v", got)
 			}
 			for path, content := range map[string][]byte{generated: want, packed: wantPacked} {

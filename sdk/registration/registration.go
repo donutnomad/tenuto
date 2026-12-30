@@ -1,6 +1,6 @@
 // Package registration 携带随二进制发布的 Workflow 定义，并在 Worker 启动时登记。
 //
-// 生成器在 Workflow 源码包里写出 wl_gen.go，把同目录的产物 _wl.gz embed 进二进制；作者把生成的
+// 生成器在 Workflow 源码包里写出 wl_gen.go，把同目录的产物 wl.gz embed 进二进制；作者把生成的
 // WorkflowDefinition()（包里多条 Workflow 时是 WorkflowDefinitions()）放进 worker.Options.Workflows（sdk/worker）。
 // 运行期不需要源码目录，也不需要磁盘上的产物。
 package registration
@@ -59,6 +59,18 @@ func (d Definition) Load() (workflowType string, workflowJSON []byte, err error)
 	}
 	return "", nil, fmt.Errorf("registration: embedded %s has workflow types %q; Definition.Type is %q", file, types, d.Type)
 }
+
+// Workflow 是一条 @Workflow 的定义。生成器为每条 @Workflow 写一个这种类型的变量（XWorkflow），启动方用 Type 取
+// Workflow Type，不再手写字符串。
+type Workflow struct {
+	workflowType string
+}
+
+// NewWorkflow 返回 Workflow Type 是 workflowType 的定义，供生成代码使用。
+func NewWorkflow(workflowType string) Workflow { return Workflow{workflowType: workflowType} }
+
+// Type 返回注解里的 Workflow Type。
+func (w Workflow) Type() string { return w.workflowType }
 
 // Registrar 登记一份产物 JSON 原文。
 //

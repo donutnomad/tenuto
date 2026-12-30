@@ -141,7 +141,7 @@ defer c.Close()
 
 run, err := c.ExecuteWorkflow(ctx,
     client.StartWorkflowOptions{ID: "greeting-1001"}, // Workflow ID：这次执行的业务标识，可以留空
-    "startup-greeting",                               // Workflow Type：运行哪个定义
+    "startup-greeting",                               // Workflow Type：运行哪个定义；也可以写 startupflow.StartupGreetingWorkflow.Type()
     map[string]any{"name": "tenuto"},
 )
 if err != nil {

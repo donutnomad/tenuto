@@ -9,7 +9,7 @@ import (
 	workflow "github.com/donutnomad/tenuto/sdk/workflow"
 )
 
-// ======================== 子 Workflow Releaser ========================
+// ======================== ExecuteReleaserChild ========================
 
 var _ func(workflow.Context, Input) (Output, error) = Releaser
 
@@ -19,11 +19,15 @@ func ExecuteReleaserChild(ctx workflow.Context, in Input, opts ...workflow.Child
 	return out, err
 }
 
-// ======================== Workflow 定义 ========================
+// ======================== ReleaserWorkflow ========================
 
-//go:embed _wl.gz
+var ReleaserWorkflow = registration.NewWorkflow("slots.releaser")
+
+// ======================== WorkflowDefinition ========================
+
+//go:embed wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "wl.gz"}
 }

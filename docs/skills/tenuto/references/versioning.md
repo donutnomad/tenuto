@@ -189,7 +189,7 @@ result, err := c.ListWorkflow(ctx, client.ListWorkflowOptions{
 
 每个 `@Activity` 生成三维契约：`type`、`input` 指纹、`output` 指纹（指纹形如 `wire:<hash>`，由 JSON 字段名与类型算出，见 `codegen.md`）。
 
-- Workflow 侧：契约随 Program 写进产物 `_wl.gz`。
+- Workflow 侧：契约随 Program 写进产物 `wl.gz`。
 - Worker 侧：`RegisterActivities` 把契约放进注册表（`activity.ContractOf` 从 Go 类型算出指纹与 wire 结构），Worker `Start` 时随路由上报。
 - 对照规则（`protocol/activity_contract.go` 的 `CompareActivityContracts`）：指纹相同即兼容；不同时按数据流向用 `protocol.CompareWireTypes` 比较结构，input 是 (声明, 上报)、output 是 (上报, 声明)，即写方 → 读方。写方的每个字段读方都要有，类型相同或无损放宽（整数变宽、`T` → `*T`）；读方多出的字段取零值。声明侧的结构由 Server 按指纹在 Program 的类型表里找到；任一侧没有结构时只比较指纹。
 - Server 只在领取时对照，比较逻辑在 `server/biz/domain/dispatch/activity_contract.go`；Worker 注册、定义登记与调度都不做这项对照。调度时（`server/biz/service/engine/server_definition.go` 的 `resolveActivityCommand`）队列确定后照常写入 `ActivityScheduled` 并入队；没声明队列、目录里有多个候选时优先选上报兼容的那个。

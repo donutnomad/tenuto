@@ -340,7 +340,7 @@ func (f *fakeClient) SignalWorkflow(ctx context.Context, workflowID, runID, sign
 
 | Temporal | 这里 |
 | --- | --- |
-| `ExecuteWorkflow(ctx, options, workflowFunc, args...)` | 第三个参数是 Workflow Type 字符串；生成器不产出「函数 → Type」的映射 |
+| `ExecuteWorkflow(ctx, options, workflowFunc, args...)` | 第三个参数是 Workflow Type 字符串；生成器为每条 `@Workflow` 生成变量 `XxxWorkflow`，写 `orders.PlaceOrderWorkflow.Type()` |
 | `StartWorkflowOptions` 的 TaskQueue、超时、RetryPolicy、SearchAttributes、Memo、ID 复用策略 | 不支持：超时与重试来自注解生成的配置；Workflow Task 不分队列；同 ID 只拒绝运行中的 Run |
 | `CancelWorkflow` / `TerminateWorkflow` 的 details | 不支持 details |
 | `GetWorkflowUpdateHandle`、`DescribeWorkflow`、`CountWorkflow`、`ListOpenWorkflow` 等 | 没有对应操作：Server 没有只读的 Update 轮询端点；其余由 `DescribeWorkflowExecution` 与 `ListWorkflow` 覆盖 |
