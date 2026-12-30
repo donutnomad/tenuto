@@ -21,7 +21,9 @@ func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workfl
 
 // ======================== TransferWorkflow ========================
 
-var TransferWorkflow = registration.NewWorkflow("custodian.transfer")
+const TransferWorkflowType = "custodian.transfer"
+
+var TransferWorkflow = registration.NewWorkflow(TransferWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

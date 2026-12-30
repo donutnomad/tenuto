@@ -21,7 +21,9 @@ func ExecutePayoutChild(ctx workflow.Context, in PayoutInput, opts ...workflow.C
 
 // ======================== PayoutWorkflow ========================
 
-var PayoutWorkflow = registration.NewWorkflow("payout")
+const PayoutWorkflowType = "payout"
+
+var PayoutWorkflow = registration.NewWorkflow(PayoutWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

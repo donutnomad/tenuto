@@ -46,7 +46,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== PlaceOrderWorkflow ========================
 
-var PlaceOrderWorkflow = registration.NewWorkflow("place-order")
+const PlaceOrderWorkflowType = "place-order"
+
+var PlaceOrderWorkflow = registration.NewWorkflow(PlaceOrderWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

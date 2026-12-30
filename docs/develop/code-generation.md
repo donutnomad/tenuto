@@ -182,7 +182,7 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
 | --- | --- |
 | `<pkgdir>...` | 一个或多个包目录，每个目录至少包含一条 `@Workflow` 或 `@Activity` |
 | `-gzip` | 没有作用：产物总是压缩的。保留它让已有的生成命令继续可用 |
-| `-watch` | 监听入口文件、同包 DTO、被引用契约包、共用函数包与被调用的子 Workflow 包；每次生成后按新的依赖更新监听目录，生成因共用函数包里的错误失败时，改好那个包就重新生成；生成进行中的保存在本次结束后再触发一次生成；生成失败时保留上次成功产物 |
+| `-watch` | 监听入口文件、同包 DTO、被引用契约包、共用函数包、被调用的子 Workflow 包与直接、间接引用的 `@Workflow` 包；每次生成后按新的依赖更新监听目录，生成因共用函数包里的错误失败时，改好那个包就重新生成；生成进行中的保存在本次结束后再触发一次生成；生成失败时保留上次成功产物 |
 | `-url` | 生成成功后把每份产物提交到该 Server（请求体只有 `namespace` 与 `workflow`）；省略时不联网 |
 | `-lang` | Program 的语义级别：`v1`（缺省，冻结）或 `v2`（值语义与 Go 一致，生成器不再改写比较与类型；要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2。差异见[Workflow 可用的 Go 语法](/develop/go-subset) |
 | `-namespace` | 提交使用的 Namespace，默认 `default` |
@@ -198,7 +198,7 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 
 | 文件 | 内容 |
 | --- | --- |
-| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、[Workflow 定义变量](#workflow-定义变量) `XxxWorkflow`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
+| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、[Workflow 定义变量](#workflow-定义变量) `XxxWorkflow` 与常量 `XxxWorkflowType`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
 | `wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
 文件名是固定的，每个包至多这两个生成文件。只含 `@Activity` 的包目录只生成 `wl_gen.go`。只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
@@ -263,24 +263,27 @@ func RegisterActivities(registry *activity.Registry) error
 
 ### Workflow 定义变量
 
-每条 `@Workflow` 有一个 `registration.Workflow` 变量，`Type()` 返回注解里的 `type`。启动 Workflow、创建 Schedule 时用它代替手写的字符串，改名或写错会在编译时发现：
+每条 `@Workflow` 有一个 Workflow Type 常量和一个 `registration.Workflow` 变量，值都是注解里的 `type`。启动 Workflow、创建 Schedule 时用它们代替手写的字符串，改名或写错会在编译时发现：
 
 ```go
 // 生成在 riskscreens/wl_gen.go
-var CreateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.create-risk-screen")
+const CreateRiskScreenWorkflowType = "shared-flow.create-risk-screen"
+
+var CreateRiskScreenWorkflow = registration.NewWorkflow(CreateRiskScreenWorkflowType)
 
 // 启动方
 run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-1"},
     riskscreens.CreateRiskScreenWorkflow.Type(), in)
 
 // Schedule
-client.ScheduleOptions{WorkflowType: riskscreens.CreateRiskScreenWorkflow.Type()}
+client.ScheduleOptions{WorkflowType: riskscreens.CreateRiskScreenWorkflowType}
 ```
 
-- 名字的前半段取自 `type` 的末段，与 `ExecuteXxxChild` 的 Xxx 相同：`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`。
-- 包里已经声明了同名标识符时不生成这个变量，生成器打印 `warning:` 并写出位置；要用它就给自己的声明改名。
-- 包里两条 `@Workflow` 的 `type` 末段相同时（`invoice.sync` 与 `customer.sync`，或 `order.v1` 与 `order.v2`）都没有这个变量，生成器打印 `warning:`：改 `type` 让末段不同，或直接写字符串。
-- 它只用在普通 Go 代码里。Workflow 代码里引用它在生成时报错：启动子 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)，其他地方把 `type` 写成字符串或常量。
+- 名字的前半段取自 `type` 的末段，与 `ExecuteXxxChild` 的 Xxx 相同：`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow` 与 `CreateRiskScreenWorkflowType`。
+- 包里已经声明了其中一个名字时只不生成那一个，生成器打印 `warning:` 并写出位置；要用它就给自己的声明改名，或删掉手写的常量。
+- 包里两条 `@Workflow` 的 `type` 末段相同时（`invoice.sync` 与 `customer.sync`，或 `order.v1` 与 `order.v2`）都没有变量和常量，生成器打印 `warning:`：改 `type` 让末段不同，或直接写字符串。
+- 常量在 Workflow 代码里也能用，例如 `workflow.ContinueAsNew(ctx, CreateRiskScreenWorkflowType, in)`。变量只用在普通 Go 代码里，Workflow 代码引用它在生成时报错；启动子 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)。
+- Workflow 代码可以用其他包的常量，结果与生成顺序无关：翻译一个包之前，生成器先更新它在同一个模块内直接与间接引用的 `@Workflow` 包的 `wl_gen.go`。改了一个包的 `type` 之后，用到它的常量的 Workflow 包也要重新生成；执行 `go generate ./...` 一次即可。另一个 Go 模块里的包由那个模块自己生成。
 - 登记仍用 `WorkflowDefinition()` / `WorkflowDefinitions()`。
 
 ## 桥调用规则

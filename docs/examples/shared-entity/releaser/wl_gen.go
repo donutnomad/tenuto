@@ -21,7 +21,9 @@ func ExecuteReleaserChild(ctx workflow.Context, in Input, opts ...workflow.Child
 
 // ======================== ReleaserWorkflow ========================
 
-var ReleaserWorkflow = registration.NewWorkflow("slots.releaser")
+const ReleaserWorkflowType = "slots.releaser"
+
+var ReleaserWorkflow = registration.NewWorkflow(ReleaserWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

@@ -148,11 +148,15 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== CreateRiskScreenWorkflow ========================
 
-var CreateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.create-risk-screen")
+const CreateRiskScreenWorkflowType = "shared-flow.create-risk-screen"
+
+var CreateRiskScreenWorkflow = registration.NewWorkflow(CreateRiskScreenWorkflowType)
 
 // ======================== UpdateRiskScreenWorkflow ========================
 
-var UpdateRiskScreenWorkflow = registration.NewWorkflow("shared-flow.update-risk-screen")
+const UpdateRiskScreenWorkflowType = "shared-flow.update-risk-screen"
+
+var UpdateRiskScreenWorkflow = registration.NewWorkflow(UpdateRiskScreenWorkflowType)
 
 // ======================== WorkflowDefinitions ========================
 

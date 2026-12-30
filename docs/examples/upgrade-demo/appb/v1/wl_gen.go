@@ -101,7 +101,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== OrderFlowWorkflow ========================
 
-var OrderFlowWorkflow = registration.NewWorkflow("order-flow")
+const OrderFlowWorkflowType = "order-flow"
+
+var OrderFlowWorkflow = registration.NewWorkflow(OrderFlowWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

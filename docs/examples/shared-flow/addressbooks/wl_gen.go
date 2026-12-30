@@ -85,7 +85,9 @@ func RegisterServiceActivities(registry *activity.Registry, receiver *Service) e
 
 // ======================== AddAddressWorkflow ========================
 
-var AddAddressWorkflow = registration.NewWorkflow("shared-flow.add-address")
+const AddAddressWorkflowType = "shared-flow.add-address"
+
+var AddAddressWorkflow = registration.NewWorkflow(AddAddressWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

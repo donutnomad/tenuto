@@ -26,7 +26,7 @@ func TestBridgeSections(t *testing.T) {
 	remote.Remote = true
 	child := Contract{Type: "svc.pay", CallName: "ExecutePayChild", FuncName: "Pay", Child: true, Input: "In", Output: "Out", InputExpr: in, OutputExpr: out}
 
-	source := renderBridge("", "svc", []Contract{pointer, value, activity("Notify", "Notify"), activity("Send", "SendMail"), remote, child}, []workflowVariable{{"svc", "PayWorkflow", "svc.pay"}}, []embeddedArtifact{{"wl.gz", []string{"svc.pay"}}})
+	source := renderBridge("", "svc", []Contract{pointer, value, activity("Notify", "Notify"), activity("Send", "SendMail"), remote, child}, []workflowVariable{{"svc", "PayWorkflow", "PayWorkflowType", "svc.pay"}}, []embeddedArtifact{{"wl.gz", []string{"svc.pay"}}})
 	if formatted, err := format.Source(source); err != nil || !bytes.Equal(formatted, source) {
 		t.Fatalf("生成内容不是 gofmt 格式: %v\n%s", err, source)
 	}

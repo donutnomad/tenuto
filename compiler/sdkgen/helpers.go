@@ -183,7 +183,7 @@ func isWorkflowVariable(info *gotypes.Info, expr ast.Expr) bool {
 
 func workflowVariableError(pos token.Position, expr ast.Expr) error {
 	name := gotypes.ExprString(expr)
-	return fmt.Errorf("%s: Workflow 定义变量 %s 只能用在普通 Go 代码里；Workflow 里启动子 Workflow 用生成的桥 ExecuteXxxChild，其他地方把 Workflow Type 写成字符串或常量", pos, name)
+	return fmt.Errorf("%s: Workflow 定义变量 %s 只能用在普通 Go 代码里；Workflow 里启动子 Workflow 用生成的桥 ExecuteXxxChild，其他地方用生成的常量 XxxWorkflowType 或字符串", pos, name)
 }
 
 // rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法。宿主包与

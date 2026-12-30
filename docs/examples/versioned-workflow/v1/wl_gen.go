@@ -23,7 +23,9 @@ func ExecuteLifecycleDemoChild(ctx workflow.Context, in Input, opts ...workflow.
 
 // ======================== LifecycleDemoWorkflow ========================
 
-var LifecycleDemoWorkflow = registration.NewWorkflow("lifecycle-demo")
+const LifecycleDemoWorkflowType = "lifecycle-demo"
+
+var LifecycleDemoWorkflow = registration.NewWorkflow(LifecycleDemoWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

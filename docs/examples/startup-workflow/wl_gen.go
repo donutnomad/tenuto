@@ -46,7 +46,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== StartupGreetingWorkflow ========================
 
-var StartupGreetingWorkflow = registration.NewWorkflow("startup-greeting")
+const StartupGreetingWorkflowType = "startup-greeting"
+
+var StartupGreetingWorkflow = registration.NewWorkflow(StartupGreetingWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

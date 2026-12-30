@@ -55,7 +55,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== FlowWorkflow ========================
 
-var FlowWorkflow = registration.NewWorkflow("multi.flow")
+const FlowWorkflowType = "multi.flow"
+
+var FlowWorkflow = registration.NewWorkflow(FlowWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

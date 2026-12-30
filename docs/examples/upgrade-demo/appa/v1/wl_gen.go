@@ -118,7 +118,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== ReturnFlowWorkflow ========================
 
-var ReturnFlowWorkflow = registration.NewWorkflow("return-flow")
+const ReturnFlowWorkflowType = "return-flow"
+
+var ReturnFlowWorkflow = registration.NewWorkflow(ReturnFlowWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

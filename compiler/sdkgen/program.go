@@ -1,6 +1,7 @@
 package sdkgen
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"go/ast"
@@ -144,7 +145,7 @@ func Scan(dir string) (Plan, error) {
 		imports = append(imports, importPathsOf(content)...)
 	}
 	var external []string
-	// unused 是引用的契约包里没有用到的子 Workflow 桥：不参与翻译，只写进那个包的 `wl_gen.go`。
+	// unused 是引用的包里不参与翻译的契约，只写进那个包的 `wl_gen.go`。
 	var unused []Contract
 	for _, importedPath := range sortedUnique(imports) {
 		if importedPath == importPath {
@@ -180,6 +181,26 @@ func Scan(dir string) (Plan, error) {
 		variables[importedDir] = importedVariables
 		contracts[importedPath] = importedContracts
 		watchFiles = append(watchFiles, sources...)
+	}
+	// Workflow Type 常量的值取自那个包的 `wl_gen.go`，可以经别的包转手：翻译之前全部更新，结果才与生成顺序无关。
+	for importedPath, importedDir := range importedWorkflowPackages(absolute, module) {
+		if _, scanned := variables[importedDir]; scanned {
+			continue
+		}
+		child, importedVariables, childSources, err := scanPackageWorkflows(importedDir, importedPath)
+		if err != nil {
+			return Plan{}, err
+		}
+		if len(importedVariables) == 0 {
+			continue
+		}
+		importedContracts, sources, err := scanContracts(importedDir, module)
+		if err != nil {
+			return Plan{}, err
+		}
+		unused = append(append(unused, importedContracts...), child...)
+		variables[importedDir] = importedVariables
+		watchFiles = append(append(watchFiles, sources...), childSources...)
 	}
 	// 模块外的包（另一个 Go 模块里的 @Workflow）按 go 命令解析出的目录只读扫描：桥文件由那个模块自己生成并随
 	// 源码发布，这里只取它的 Workflow Type 与输入输出类型。
@@ -724,6 +745,37 @@ func externalPackageDirs(dir string, importPaths []string) map[string]string {
 		}
 	}
 	return dirs
+}
+
+// importedWorkflowPackages 返回 dir 的包在模块内直接与间接引用的、写有 @Workflow 的包：import path → 目录。
+func importedWorkflowPackages(dir string, module moduleInfo) map[string]string {
+	found, seen := map[string]string{}, map[string]bool{dir: true}
+	for queue := []string{dir}; len(queue) > 0; queue = queue[1:] {
+		entries, err := os.ReadDir(queue[0])
+		if err != nil {
+			continue // 不存在的包由类型检查报错
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			src, err := os.ReadFile(filepath.Join(queue[0], name))
+			if err != nil {
+				continue
+			}
+			if path, ok := module.importForDir(queue[0]); ok && queue[0] != dir && bytes.Contains(src, []byte("@Workflow")) {
+				found[path] = queue[0]
+			}
+			for _, path := range importPathsOf(src) {
+				if imported, ok := module.dirForImport(path); ok && !seen[imported] {
+					seen[imported] = true
+					queue = append(queue, imported)
+				}
+			}
+		}
+	}
+	return found
 }
 
 // importPathsOf 取源码文件 import 的路径。

@@ -46,7 +46,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== R5AcctWorkflow ========================
 
-var R5AcctWorkflow = registration.NewWorkflow("r5-acct")
+const R5AcctWorkflowType = "r5-acct"
+
+var R5AcctWorkflow = registration.NewWorkflow(R5AcctWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

@@ -21,7 +21,9 @@ func ExecuteEntityChild(ctx workflow.Context, in Input, opts ...workflow.ChildWo
 
 // ======================== EntityWorkflow ========================
 
-var EntityWorkflow = registration.NewWorkflow("slots.entity")
+const EntityWorkflowType = "slots.entity"
+
+var EntityWorkflow = registration.NewWorkflow(EntityWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

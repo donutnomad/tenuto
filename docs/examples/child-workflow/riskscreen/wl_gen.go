@@ -21,7 +21,9 @@ func ExecuteRiskScreenChild(ctx workflow.Context, in ScreenInput, opts ...workfl
 
 // ======================== RiskScreenWorkflow ========================
 
-var RiskScreenWorkflow = registration.NewWorkflow("custodian.risk-screen")
+const RiskScreenWorkflowType = "custodian.risk-screen"
+
+var RiskScreenWorkflow = registration.NewWorkflow(RiskScreenWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

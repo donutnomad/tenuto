@@ -21,7 +21,9 @@ func ExecuteWaiterChild(ctx workflow.Context, in Input, opts ...workflow.ChildWo
 
 // ======================== WaiterWorkflow ========================
 
-var WaiterWorkflow = registration.NewWorkflow("slots.waiter")
+const WaiterWorkflowType = "slots.waiter"
+
+var WaiterWorkflow = registration.NewWorkflow(WaiterWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

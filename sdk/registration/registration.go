@@ -61,7 +61,7 @@ func (d Definition) Load() (workflowType string, workflowJSON []byte, err error)
 }
 
 // Workflow 是一条 @Workflow 的定义。生成器为每条 @Workflow 写一个这种类型的变量（XWorkflow），启动方用 Type 取
-// Workflow Type，不再手写字符串。
+// Workflow Type，不再手写字符串；Workflow 代码里用不了变量，用同时生成的常量 XWorkflowType。
 type Workflow struct {
 	workflowType string
 }

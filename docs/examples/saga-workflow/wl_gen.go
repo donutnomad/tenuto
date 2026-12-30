@@ -118,7 +118,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== SagaOrderWorkflow ========================
 
-var SagaOrderWorkflow = registration.NewWorkflow("saga-order")
+const SagaOrderWorkflowType = "saga-order"
+
+var SagaOrderWorkflow = registration.NewWorkflow(SagaOrderWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

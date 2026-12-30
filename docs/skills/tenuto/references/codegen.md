@@ -132,7 +132,7 @@ go tool tenuto-workflow-gen generate \
 | `<pkgdir>...` | 包目录，位于某个 Go 模块内，至少含一条 `@Workflow` 或 `@Activity` |
 | `-lang` | `v1`（缺省，冻结）或 `v2`（值语义与 Go 一致；Program 要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2 |
 | `-gzip` | 没有作用，产物总是压缩的；保留给已有的生成命令 |
-| `-watch` | 监听入口文件、同包 DTO、被引用的契约包、共用函数包与被调用的子 Workflow 包；每次生成后（包括失败）更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
+| `-watch` | 监听入口文件、同包 DTO、被引用的契约包、共用函数包、被调用的子 Workflow 包与直接、间接引用的 `@Workflow` 包；每次生成后（包括失败）更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
 | `-url` | 生成成功后把每份产物提交到该 Server（只发 `namespace` 与 `workflow`）；省略时不联网 |
 | `-namespace` | 提交使用的 Namespace，缺省 `default` |
 | `-publish` | 配合 `-url`：注册并激活 latest；省略时只登记 |
@@ -156,7 +156,7 @@ make build-example    # 先生成再构建示例二进制
 
 | 文件 | 内容 |
 | --- | --- |
-| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、定义变量 `var XxxWorkflow = registration.NewWorkflow("<type>")`（`XxxWorkflow.Type()` 给启动方与 Schedule 用），并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
+| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时含 `RegisterActivities(registry *activity.Registry) error`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`、常量 `const XxxWorkflowType = "<type>"`（启动方、Schedule 与 Workflow 代码都能用；用到其他包的常量时与生成顺序无关，改了 `type` 后 `go generate ./...` 一次即可）与定义变量 `var XxxWorkflow = registration.NewWorkflow(XxxWorkflowType)`（只用在普通 Go 代码），并 embed 产物，导出 `WorkflowDefinition() registration.Definition`，多条时 `WorkflowDefinitions() []registration.Definition` |
 | `wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version`。查看：`gzip -dc wl.gz \| jq '.[].activities'` |
 
 每个包至多这两个生成文件；只含 `@Activity` 的包目录只有 `wl_gen.go`，只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。每组前有一行 `// ======================== PrepareAdd: (*Service).PrepareAdd ========================`，写明桥名 X 与真正的实现，下面先是签名断言，再是 `CallX`、`FuncX`；其余各组（子 Workflow 桥、登记函数、Workflow 定义变量、Workflow 定义）的标题是函数名或变量名。以前的 `zz_<pkg>_*_gen.go`、`workflow.json`、`workflow.<函数名>.json`（含 `.gz`）在重新生成时被取代并删除，内容版本不变；生成器与 SDK 用同一个 Tenuto 版本。内容相同时不重写文件；同一份源码在不同 checkout 得到相同的内容 hash。全部产物提交进版本库，全部由生成器维护。
@@ -276,7 +276,8 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `有没有名字或名为 _ 的参数` / `参数名 X 首字母不能大写` / `参数名 X 与 Y 只差大小写` | 参数名是 JSON 字段名：给每个参数一个以字母开头、互不相同的名字 |
 | `参数 X 是可变参数` / `参数 X 是指针类型 *T` | 改成切片 `[]T` / 改成值类型 |
 | `参数 X 的类型 T 不支持：...` | 按报错改类型：`[]byte` → base64 `string`，`error` → `err.Error()`，`uint` → `uint64`，`time.Time` → `int64` 或 `string` |
-| `warning: Workflow type a.x、b.x 的定义变量都叫 XWorkflow，都不生成` | 改 `type` 让末段不同，或在启动方直接写字符串 |
+| `warning: Workflow type a.x、b.x 的定义变量都叫 XWorkflow，它与常量 XWorkflowType 都不生成` | 改 `type` 让末段不同，或在启动方直接写字符串 |
+| `warning: 包里已经声明了 XWorkflowType（...），不生成 Workflow Type 常量 XWorkflowType` | 删掉手写的常量，用生成的 |
 | `要为 @Activity type="..." 生成的结构体 XArgs 与 ... 的声明同名` | 给自己的声明改名 |
 | `Workflow W 的输入类型 X 不是 JSON object；Workflow 的输入必须是 struct（或其指针）或 map[string]any` | 包进 struct 字段 |
 | `@Activity type="..." 重复声明` / `生成的桥名 ... 与 ... 冲突` | 改 `type` |

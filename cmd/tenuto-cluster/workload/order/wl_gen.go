@@ -46,7 +46,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== ClusterOrderWorkflow ========================
 
-var ClusterOrderWorkflow = registration.NewWorkflow("cluster-order")
+const ClusterOrderWorkflowType = "cluster-order"
+
+var ClusterOrderWorkflow = registration.NewWorkflow(ClusterOrderWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 

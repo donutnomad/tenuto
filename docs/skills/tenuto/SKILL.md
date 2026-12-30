@@ -160,7 +160,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 - 多个业务包共用一套流程时，流程写成普通包里的函数（不加 `@Workflow`），各业务包的 `@Workflow` 调用它，步骤用函数参数传入。可调用的范围是同一 Go 模块里的普通函数；改共用函数会改变所有调用它的 Workflow 的内容版本。示例：`docs/examples/shared-flow/`。
 - 把 Activity 步骤传给流程函数用生成的 `FuncX(ctx, in, opts...)`，返回 `func() (Out, error)`：实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
 - 一个包的生成文件固定是 `wl_gen.go` 与 `wl.gz`（包里全部 `@Workflow`，gzip 压缩的 JSON 数组，`gzip -dc` 查看）。多条 `@Workflow` 时 Worker 用 `Workflows: pkg.WorkflowDefinitions()` 登记，一条时是 `WorkflowDefinition()`。
-- 启动方与 Schedule 的 Workflow Type 用生成的变量取：`pkg.XxxWorkflow.Type()`（Xxx 与 `ExecuteXxxChild` 相同，`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflow`）。它只用在普通 Go 代码里，Workflow 代码里引用会在生成时报错。包里已有同名声明时不生成（生成器打 `warning:`）。
+- Workflow Type 用生成的常量 `pkg.XxxWorkflowType` 或变量 `pkg.XxxWorkflow.Type()`，不手写字符串（Xxx 与 `ExecuteXxxChild` 相同，`shared-flow.create-risk-screen` → `CreateRiskScreenWorkflowType`）。Workflow 代码里只能用常量，引用变量在生成时报错。包里已有同名声明时不生成那一个（生成器打 `warning:`）。
 - 有 Update Handler 的 Workflow 在返回与 Continue-As-New 之前（包括以错误返回）等 Handler 结束：`workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) })`。
 - `SetUpdateHandler` / `SetQueryHandler` 在主函数第一次阻塞之前注册：主协程第一次阻塞（或返回）时还没有同名 Handler 的 Update 以 `UnknownUpdate` 失败完成。
 - Workflow 在主函数返回时结束：仍在等待的 `workflow.Go` 协程、未完成的 Activity / Timer 被放弃（Timer 与 Activity 状态置为 `run_closed`，不写事件、不再触发），执行中的 Update 以 `AcceptedUpdateCompletedWorkflow` 失败结束，仍在运行的子 Workflow 按父关闭策略处理（默认终止，`workflow.ChildWorkflowOptions{ParentClosePolicy: workflow.ParentClosePolicyAbandon}` 让它继续运行）。需要它们的结果就在返回前 `wg.Wait` / `Get` / `Receive`。

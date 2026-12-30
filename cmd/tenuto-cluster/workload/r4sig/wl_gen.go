@@ -46,7 +46,9 @@ func RegisterActivities(registry *activity.Registry) error {
 
 // ======================== R4SigWorkflow ========================
 
-var R4SigWorkflow = registration.NewWorkflow("r4-sig")
+const R4SigWorkflowType = "r4-sig"
+
+var R4SigWorkflow = registration.NewWorkflow(R4SigWorkflowType)
 
 // ======================== WorkflowDefinition ========================
 
