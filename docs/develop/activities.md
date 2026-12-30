@@ -27,21 +27,21 @@ func Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 }
 ```
 
-签名固定为 `func(context.Context, In) (Out, error)`。输入输出经 JSON 在结构体与运行时 Payload 之间转换，字段名取 `json` tag。
-
-`In` 与 `Out` 是 struct 或 `map[string]any`：Activity 的输入输出在线上是一个 JSON object。单个值包进 struct 的字段：
+第一个参数是 `context.Context`，后面可以有任意个参数；返回 `(Out, error)`，或只返回 `error`：
 
 ```go
-type LengthInput struct {
-    Text string `json:"text"`
-}
-
-type LengthOutput struct {
-    Length int `json:"length"`
-}
+func Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error)
+func CompleteUpdate(ctx context.Context, cmd UpdateCmd, approved bool) error
+func Refresh(ctx context.Context) error
 ```
 
-`string`、`int`、切片、指针等其他形状在生成期报错，手写注册时由 `activity.RegisterActivity` 报错，错误信息写出 Activity Type、输入或输出一侧、Go 类型。
+Activity 的输入输出在线上各是一个 JSON object：
+
+- 输入是一个 struct 或 `map[string]any` 时，它本身就是这个 object，字段名取 `json` tag。
+- 其他情况由生成器写出参数结构体，每个参数是一个字段，字段名就是参数名：`CompleteUpdate` 的输入是 `{"cmd": {...}, "approved": true}`。规则见[多个参数与只返回 error](/develop/code-generation#多个参数与只返回-error)。
+- `Out` 是 struct 或 `map[string]any`，单个值包进 struct 的字段。只返回 `error` 时输出是 `{}`。
+
+`Out` 是 `string`、`int`、切片、指针等其他形状时生成期报错。手写注册用 `activity.RegisterActivity`，签名是 `func(context.Context, In) (Out, error)`，`In` 与 `Out` 都是 struct 或 `map[string]any`；不满足时错误信息写出 Activity Type、输入或输出一侧、Go 类型。
 
 | 注解 key | 必填 | 含义 |
 | --- | --- | --- |
@@ -146,6 +146,22 @@ err := activity.RegisterActivityOnQueue(registry, "payments", "payments.settle",
 ```
 
 两侧 DTO 可以各自定义，JSON 字段名、类型与可选性一致时 wire 指纹相同。
+
+远程契约同样可以有多个参数、只返回 `error`，参数要写出名字。实现方登记一个接收同样字段的结构体的函数，没有输出时返回 `struct{}`：
+
+```go
+// @RemoteActivity(type="payments.refund",queue="payments")
+type RefundRemote func(ctx context.Context, orderID string, amount int64) error
+
+// 拥有 payments.refund 的 Worker
+type RefundInput struct {
+    OrderID string `json:"orderID"`
+    Amount  int64  `json:"amount"`
+}
+
+err := activity.RegisterActivityOnQueue(registry, "payments", "payments.refund",
+    func(ctx context.Context, in RefundInput) (struct{}, error) { ... })
+```
 
 ## 注册 Activity
 

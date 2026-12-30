@@ -51,7 +51,7 @@ Workflow 函数规则：
 
 约束：
 
-- 签名固定 `func(context.Context, In) (Out, error)`；`In` / `Out` 是 struct 或 `map[string]any`。
+- 签名：第一个参数 `context.Context`，后面任意个参数；返回 `(Out, error)` 或只返回 `error`。`Out` 是 struct 或 `map[string]any`。
 - 实现是包级函数，或本包非泛型类型的方法；命名函数类型用 `@RemoteActivity`，写 `@Activity` 报错。
 - 一个声明只带一条 `@Activity` 或 `@RemoteActivity`；同一批契约里 `type` 唯一、桥名唯一。
 
@@ -68,6 +68,31 @@ func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput
 - `RegisterActivities` 只登记普通函数；包里只有方法时不生成。
 - 桥名取自 `type`，产物只记 `type`，方法、结构体改名不改变它；普通函数改成方法会改变内容版本。
 - Workflow 里写 `w.Reserve(...)` 或 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 在生成期报错。需要 Future 时直接写 type（字面量或常量）：`workflow.ExecuteActivity(ctx, "warehouse.reserve", in, options)`；方法所在的包是本包或被导入时，队列与契约自动取自注解。
+
+### 多个参数与只返回 error
+
+```go
+// @Activity(type="orders.complete-update",queue="orders")
+func (u *UseCase) CompleteUpdate(ctx context.Context, cmd UpdateCmd, approved bool) error
+
+// 生成
+type CompleteUpdateArgs struct {
+    Cmd      UpdateCmd `json:"cmd"`
+    Approved bool      `json:"approved"`
+}
+func CallCompleteUpdate(ctx workflow.Context, cmd UpdateCmd, approved bool, opts ...workflow.ActivityOptions) error
+func FuncCompleteUpdate(ctx workflow.Context, cmd UpdateCmd, approved bool, opts ...workflow.ActivityOptions) func() error
+
+// Workflow
+if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil { return Output{}, err }
+```
+
+- 输入 JSON：一个 struct 或 `map[string]any` 参数是它自己（不生成 `Args`）；没有参数是 `{}`；一个其他类型或两个以上参数是 `<X>Args`，每个参数一个字段，字段名是参数名。`<X>` 是桥名去掉 `Call`。
+- 参数名是 History 里的字段名：有 Run 在跑时改名等于改 `json` tag（`contract mismatch`），见 `versioning.md`。单结构体参数再加参数也会改变 JSON：换新的 `type`，旧登记保留到旧 Run 结束。
+- 把输入结构体拆成参数时，字段的 JSON 名要与参数名相同才兼容（没有 tag 的 `Cmd` 与 `cmd` 不同）。`(Done, error)` 的 `Done` 是空结构体时，改成只返回 `error` 兼容。
+- `ExecuteActivity(ctx, "type", ...)` 直接调度多参数 Activity 时，输入写 `<X>Args{...}`；只返回 `error` 的用 `Get(ctx, nil)`。
+- 生成期报错：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同、包里已声明 `<X>Args`。
+- `@RemoteActivity` 相同（参数要写名字）；实现方登记接收同样 JSON 字段的结构体，没有输出时返回 `struct{}`。
 
 ### 桥名
 
@@ -173,6 +198,12 @@ out, err = inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseT
 return inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})
 if _, err := inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}); err != nil { ... }
 paid, err := CallCharge(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})
+
+// 只返回 error 的 Activity
+err := inventory.CallRelease(ctx, orderID, reason, options)
+if err := inventory.CallRelease(ctx, orderID, reason, options); err != nil { ... }
+return inventory.CallRelease(ctx, orderID, reason, options)
+return Output{}, inventory.CallRelease(ctx, orderID, reason, options)
 ```
 
 - 输入可以是 struct 字面量、struct 变量、Workflow 入口形参或 `map[string]any`。
@@ -187,6 +218,7 @@ func FuncCharge(ctx workflow.Context, in ChargeInput, opts ...workflow.ActivityO
 
 - 实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。用来把步骤传给流程函数。
 - 写在 Workflow 函数及其调用的函数里的任意表达式位置，超时要求与 `CallX` 相同。
+- 参数与 `CallX` 相同；Activity 只返回 `error` 时返回 `func() error`。
 - 生成期报错：`FuncX` 本身当值使用、`opts...` 展开、写在 `CallX` / `ExecuteXxxChild` 实参里。
 - 包里已声明同名标识符时不生成（打 `warning:`）。
 
@@ -239,14 +271,19 @@ wire 支持的类型：字符串、布尔、定宽整数与 `int`、浮点、指
 | `@Activity 方法的接收者必须是本包的非泛型类型` | 去掉类型参数，或用 `@RemoteActivity` 声明契约后手动登记 |
 | `要为方法 T.M 生成的函数 ... 同名` / `登记函数都叫 ...` | 给自己的声明或类型改名 |
 | `@RemoteActivity 只能标注命名函数类型` / `命名函数类型 X 是远端契约，用 @RemoteActivity 标注`  | 实现函数用 `@Activity`，命名函数类型用 `@RemoteActivity` |
-| `activity 契约必须有两个参数 (ctx, in)` / `第一个参数必须是 context.Context` / `必须返回 (out, error)` | 改成固定签名 |
-| `@Activity type="..." 的输入类型 X 不是 JSON object；Activity 的输入输出必须是 struct 或 map[string]any` | 包进 struct 字段 |
+| `activity 契约第一个参数必须是 context.Context` / `必须返回 error 或 (out, error)` / `最后一个返回值必须是 error` | 改成 `func(ctx, 参数...) (Out, error)` 或 `func(ctx, 参数...) error` |
+| `@Activity type="..." 的输出类型 X 不是 JSON object；Activity 的输入输出必须是 struct 或 map[string]any` | 输出包进 struct 字段 |
+| `有没有名字或名为 _ 的参数` / `参数名 X 首字母不能大写` / `参数名 X 与 Y 只差大小写` | 参数名是 JSON 字段名：给每个参数一个以字母开头、互不相同的名字 |
+| `参数 X 是可变参数` / `参数 X 是指针类型 *T` | 改成切片 `[]T` / 改成值类型 |
+| `要为 @Activity type="..." 生成的结构体 XArgs 与 ... 的声明同名` | 给自己的声明改名 |
 | `Workflow W 的输入类型 X 不是 JSON object；Workflow 的输入必须是 struct（或其指针）或 map[string]any` | 包进 struct 字段 |
 | `@Activity type="..." 重复声明` / `生成的桥名 ... 与 ... 冲突` | 改 `type` |
 | `X 直接调用了 @Activity 实现 ...；activity 只能通过生成的桥 CallX 调度` | 改成 `CallX(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second})` |
 | `CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | 给调用传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}`（或设置 `ScheduleToCloseTimeout`） |
 | `X 只能用作 out, err := ...、out, err = ... 或 return ... 的完整右值` | 先赋给变量，再在表达式里用变量 |
-| `X 的返回值被丢弃` / `X 的输出与错误都被丢弃；必须接收 err` | 至少接收 `err` |
+| `X 的返回值被丢弃` / `X 的输出与错误都被丢弃；必须接收 err` / `X 的错误被丢弃；必须接收 err` | 至少接收 `err` |
+| `X 只返回 error，必须赋值给一个变量 (err)` | 写 `err := CallX(...)` |
+| `X 至少需要 N 个参数 (ctx, a, b)` | 写齐全部参数，选项放在最后 |
 | `activity X 的 marker Y 在翻译产物里是变量引用` | Workflow 函数体内有同名局部变量、参数或函数值遮蔽了 Activity 符号，改名；或包没通过类型检查，先让它编译 |
 | `workflow.go:12:9: cannot use ... as ... value`、`undefined: X`、`declared and not used: x` 等 Go 类型错误 | 包没有通过类型检查：先让手写代码编译通过再生成。其他函数里引用还没生成的 `WorkflowDefinition()` 不报错 |
 | `workflow 里不能用 ...；用 ...` | 见 `go-subset.md` |

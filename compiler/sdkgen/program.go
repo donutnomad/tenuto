@@ -724,6 +724,7 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 	for _, contract := range contracts {
 		imports := ""
 		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+			// Args 的字段类型由生成文件里的结构体带出，这里只需输入与输出类型自身的 import。
 			for _, root := range typeRoots(expr) {
 				line := "import " + root + " " + strconv.Quote(contract.Imports[root]) + "\n"
 				if contract.Imports[root] != "" && !strings.Contains(imports, line) {
@@ -731,11 +732,12 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 				}
 			}
 		}
+		results, body := "("+contract.Output+", error)", "\tvar zero "+contract.Output+"\n\treturn zero, nil\n"
+		if contract.errorOnly() {
+			results, body = "error", "\treturn nil\n"
+		}
 		probe := "package " + contract.PkgName + "\n\n" + imports +
-			"func zzActivityContractProbe(_ any, in " + contract.Input + ") (" + contract.Output + ", error) {\n" +
-			"\tvar zero " + contract.Output + "\n" +
-			"\treturn zero, nil\n" +
-			"}\n"
+			"func zzActivityContractProbe(_ any, in " + contract.Input + ") " + results + " {\n" + body + "}\n"
 		translated, err := loader.translate([]byte(probe), go2wlang.Options{
 			FuncName: "zzActivityContractProbe",
 			Filename: "zz_activity_contract_probe_gen.go",
@@ -746,7 +748,7 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 			return nil, nil, fmt.Errorf("%s: 解析 activity 契约类型失败: %w", contract.Pos, err)
 		}
 		// wlang 把任何包里名为 Context 的类型都当作 context，不为它生成描述符。
-		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+		for _, expr := range contract.typeExprs() {
 			if selector, ok := expr.(*ast.SelectorExpr); ok && selector.Sel.Name == "Context" {
 				return nil, nil, fmt.Errorf("%s: activity %s 的输入输出不能用名为 Context 的类型 %s：Workflow 程序把它当作 context；改一个类型名", contract.Pos, contract.Type, gotypes.ExprString(expr))
 			}
@@ -754,10 +756,14 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 		if translated.Entry.Input == "" {
 			return nil, nil, fmt.Errorf("%s: activity %s 的输入类型 %q 没有描述符（不支持的类型）", contract.Pos, contract.Type, contract.Input)
 		}
-		if translated.Entry.Output == "" {
+		output := translated.Entry.Output
+		if contract.errorOnly() {
+			// 输出一侧留空，Server 不对照。
+			output = ""
+		} else if output == "" {
 			return nil, nil, fmt.Errorf("%s: activity %s 的输出类型 %q 没有描述符（不支持的类型）", contract.Pos, contract.Type, contract.Output)
 		}
-		ids[contract.Pos] = struct{ input, output string }{translated.Entry.Input, translated.Entry.Output}
+		ids[contract.Pos] = struct{ input, output string }{translated.Entry.Input, output}
 		for id, descriptor := range translated.Types {
 			types[id] = descriptor
 		}

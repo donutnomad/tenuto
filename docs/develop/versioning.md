@@ -189,7 +189,7 @@ Activity 内部实现可以常规发布；它的输入输出结构和错误 Type
 
 改 `@Workflow(type)` 等于新建另一个 Workflow，存量 Run 不会换到它；改 `@Activity(type)` 让重放的 ActivityType 失配（见下文「需要版本保护的变化」）。
 
-改 JSON 字段名（如 `json:"order_id"` 改成 `json:"orderId"`）会改变 Activity 契约指纹，并且旧载荷不再对应新字段：
+改 JSON 字段名（如 `json:"order_id"` 改成 `json:"orderId"`）会改变 Activity 契约指纹，并且旧载荷不再对应新字段。[多个参数的 Activity](/develop/code-generation#多个参数与只返回-error) 里参数名就是 JSON 字段名，改参数名是同一种变化：
 
 - `auto_upgrade` 的 Run：History 里已有 `order_id` 形状的载荷时，换版前的载荷检查拒绝升级，Run 留在旧 Program 并以 `ConfigError` 暂停（见下一节）。重放本身不比较载荷，没有这项检查时新类型会把旧载荷解成零值并继续执行。
 - `pinned` 的 Run 留在旧 Program，它的 Activity 需要旧契约的 build；旧 build 已下线时这个 Activity 在队列里等待（新 build 的领取被拒绝），旧 build 重新上线后自动继续。

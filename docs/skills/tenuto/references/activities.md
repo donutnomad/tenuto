@@ -19,8 +19,9 @@ func Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error) {
 }
 ```
 
-- 签名固定 `func(context.Context, In) (Out, error)`。
-- `In` / `Out` 是 struct 或 `map[string]any`。`string`、`int`、切片、指针在生成期报错，手写注册时 `activity.RegisterActivity` 报 `activity "<type>": input type string is not a JSON object; use a struct or map[string]any (wrap a single value in a struct field)`。
+- 签名：`func(ctx context.Context, 任意个参数) (Out, error)`，或只返回 `error`。输入是一个 struct 或 `map[string]any` 时它本身就是线上的 JSON object；没有参数、一个标量或切片、两个以上参数时，生成器写出参数结构体 `<X>Args`，字段名是参数名，见 `codegen.md` 的「多个参数与只返回 error」。
+- `Out` 是 struct 或 `map[string]any`，其他形状在生成期报错；只返回 `error` 时输出是 `{}`。
+- 手写注册（`activity.RegisterActivity`）的签名是 `func(context.Context, In) (Out, error)`，`In` / `Out` 都是 struct 或 `map[string]any`（没有输出时用 `struct{}`），否则 `activity.RegisterActivity` 报 `activity "<type>": input type string is not a JSON object; use a struct or map[string]any (wrap a single value in a struct field)`。
 - 字段名取 `json` tag。DTO 支持的字段类型见 `codegen.md` 的「契约与 wire 指纹」。
 - `@Workflow`、`@Activity` 与 DTO 可以放在同一个包的多个文件里（示例：`docs/examples/saga-workflow/`）。
 - 需要依赖（数据库、客户端）时注解写在结构体方法上：`func (w *Warehouse) Reserve(ctx context.Context, in ReserveInput) (ReserveOutput, error)`；Workflow 仍用 `CallReserve`，Worker 用 `RegisterWarehouseActivities(registry, w)` 登记，见 `codegen.md`。

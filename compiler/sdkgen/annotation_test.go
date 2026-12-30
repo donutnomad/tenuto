@@ -373,7 +373,7 @@ func A(ctx context.Context, in int64) int64 { return in }
 
 // @Workflow(type="bad")
 func W(ctx workflow.Context) error { return nil }`,
-			wantErr: []string{"workflow.go:9", "必须返回 (out, error)"},
+			wantErr: []string{"workflow.go:9", "最后一个返回值必须是 error"},
 		},
 		{
 			name: "重复 activity type",

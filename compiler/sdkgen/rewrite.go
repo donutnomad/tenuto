@@ -8,6 +8,7 @@ import (
 	"go/token"
 	gotypes "go/types"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,8 +66,12 @@ func rewriteWorkflowCalls(src []byte, filename, funcName string, ownImportPath s
 			rewriter.rewriteDirectExecute(call)
 			return true
 		}
-		if _, _, ok := rewriter.matchBridge(call); ok {
-			rewriter.err = fmt.Errorf("%s: %s 只能用作 `out, err := ...`、`out, err = ...` 或 `return ...` 的完整右值", rewriter.position(call.Pos()), rewriter.callText(call))
+		if contract, _, ok := rewriter.matchBridge(call); ok {
+			forms := "`out, err := ...`、`out, err = ...`"
+			if contract.errorOnly() {
+				forms = "`err := ...`、`err = ...`"
+			}
+			rewriter.err = fmt.Errorf("%s: %s 只能用作 %s 或 `return ...` 的完整右值", rewriter.position(call.Pos()), rewriter.callText(call), forms)
 			return false
 		}
 		// 直调 @Activity 实现函数无法调度：Go 能编译时（例如传 context.Background()）
@@ -200,9 +205,10 @@ func rewriteBoundCalls(src []byte, filename, funcName, ownImportPath string, byI
 	return w.applyEdits()
 }
 
+// Args 写法的实参放进 `pkg.XArgs{...}` 求值，内层调用传它的字段：无类型常量与 nil 由此取得参数类型。
 func (w *rewriter) rewriteBoundCall(call *ast.CallExpr, contract Contract, qualifier string) {
-	if len(call.Args) < 2 {
-		w.err = fmt.Errorf("%s: %s 至少需要 (ctx, in) 两个参数", w.position(call.Pos()), w.callText(call))
+	count := contract.paramCount()
+	if !w.checkArgCount(call, contract) {
 		return
 	}
 	if call.Ellipsis.IsValid() {
@@ -210,29 +216,73 @@ func (w *rewriter) rewriteBoundCall(call *ast.CallExpr, contract Contract, quali
 		w.err = fmt.Errorf("%s: %s 不支持用 ... 展开选项；直接传入 %s.ActivityOptions", w.position(call.Pos()), w.callText(call), w.workflowPackageName())
 		return
 	}
-	if !w.checkActivityTimeouts(call, call.Args[2:]) {
+	if !w.checkActivityTimeouts(call, call.Args[1+count:]) {
 		return
 	}
-	outputType, err := w.qualifyType(contract.OutputExpr, contract, qualifier)
-	if err != nil {
-		w.err = err
-		return
+	result := "func() error"
+	if !contract.errorOnly() {
+		outputType, err := w.qualifyType(contract.OutputExpr, contract, qualifier)
+		if err != nil {
+			w.err = err
+			return
+		}
+		result = "func() (" + outputType + ", error)"
 	}
-	names := []string{w.freeName("bridgeCtx"), w.freeName("bridgeIn")}
-	for range call.Args[2:] {
-		names = append(names, w.freeName("bridgeOpts"))
+	names := []string{w.freeName("bridgeCtx")}
+	passed := []string{names[0]}
+	if count > 0 {
+		in := w.freeName("bridgeIn")
+		names = append(names, in)
+		if contract.ArgsName == "" {
+			passed = append(passed, in)
+		}
+		for _, param := range contract.Args {
+			passed = append(passed, in+"."+param.field())
+		}
 	}
-	callName := contract.CallName
+	for range call.Args[1+count:] {
+		name := w.freeName("bridgeOpts")
+		names, passed = append(names, name), append(passed, name)
+	}
+	callName, argsName := contract.CallName, contract.ArgsName
 	if qualifier != "" {
-		callName = qualifier + "." + callName
+		callName, argsName = qualifier+"."+callName, qualifier+"."+argsName
 	}
-	result := "func() (" + outputType + ", error)"
 	// 实参原样留在原处：只替换左括号之前与末个实参之后的部分，后者可能带尾随逗号与换行。
 	open := sourceEdit{start: w.fset.Position(call.Pos()).Offset, end: w.fset.Position(call.Lparen).Offset + 1}
 	open.text = "func() " + result + " { " + strings.Join(names, ", ") + " := "
 	end := sourceEdit{start: w.fset.Position(call.Args[len(call.Args)-1].End()).Offset, end: w.fset.Position(call.End()).Offset}
 	end.text = fmt.Sprintf(";%s return %s { return %s(%s) } }()",
-		strings.Repeat("\n", bytes.Count(w.src[end.start:end.end], []byte("\n"))), result, callName, strings.Join(names, ", "))
+		strings.Repeat("\n", bytes.Count(w.src[end.start:end.end], []byte("\n"))), result, callName, strings.Join(passed, ", "))
+	params := call.Args[1 : 1+count]
+	switch {
+	case contract.ArgsName == "" || count == 0:
+	case slices.ContainsFunc(params, isNil):
+		// 有 nil 实参时整个字面量按实参原文重写（见 argsLiteral），原来占用的换行放在左花括号之后，行号不变。
+		from := w.fset.Position(params[0].Pos()).Offset
+		to := w.fset.Position(params[count-1].End()).Offset
+		literal := w.argsLiteral(contract, argsName, params)
+		literal = strings.Replace(literal, "{", "{"+strings.Repeat("\n", bytes.Count(w.src[from:to], []byte("\n"))-strings.Count(literal, "\n")), 1)
+		if len(call.Args) == 1+count {
+			end.start, end.text = from, literal+end.text
+		} else {
+			w.edits = append(w.edits, sourceEdit{start: from, end: to, text: literal})
+		}
+	default:
+		for i, param := range contract.Args {
+			text := param.field() + ": "
+			if i == 0 {
+				text = argsName + "{" + text
+			}
+			w.insertAt(params[i].Pos(), text)
+		}
+		// 末个参数后面没有选项时，右花括号并进替换尾部的改写，两处改写不共用一个位置。
+		if len(call.Args) == 1+count {
+			end.text = "}" + end.text
+		} else {
+			w.insertAt(call.Args[count].End(), "}")
+		}
+	}
 	w.edits = append(w.edits, open, end)
 }
 
@@ -403,7 +453,11 @@ func (w *rewriter) walkStmt(stmt ast.Stmt, prefix func(string), inInit bool) {
 			if call, ok := s.Rhs[0].(*ast.CallExpr); ok {
 				if contract, qualifier, matched := w.matchBridge(call); matched {
 					w.rewritten[call] = true
-					w.rewriteAssign(s, call, contract, qualifier, prefix, inInit)
+					if contract.errorOnly() {
+						w.rewriteErrorAssign(s, call, contract, qualifier)
+					} else {
+						w.rewriteAssign(s, call, contract, qualifier, prefix, inInit)
+					}
 					return
 				}
 			}
@@ -413,15 +467,32 @@ func (w *rewriter) walkStmt(stmt ast.Stmt, prefix func(string), inInit bool) {
 			if call, ok := s.Results[0].(*ast.CallExpr); ok {
 				if contract, qualifier, matched := w.matchBridge(call); matched {
 					w.rewritten[call] = true
-					w.rewriteReturn(s, call, contract, qualifier)
+					if contract.errorOnly() {
+						w.rewriteErrorCall(call, contract, qualifier)
+					} else {
+						w.rewriteReturn(s, call, contract, qualifier)
+					}
+					return
+				}
+			}
+		} else if len(s.Results) > 1 {
+			// return out, CallX(...)：只返回 error 的桥写在 error 的位置上。
+			if call, ok := s.Results[len(s.Results)-1].(*ast.CallExpr); ok {
+				if contract, qualifier, matched := w.matchBridge(call); matched && contract.errorOnly() {
+					w.rewritten[call] = true
+					w.rewriteErrorCall(call, contract, qualifier)
 					return
 				}
 			}
 		}
 	case *ast.ExprStmt:
 		if call, ok := s.X.(*ast.CallExpr); ok {
-			if _, _, matched := w.matchBridge(call); matched {
-				w.err = fmt.Errorf("%s: %s 的返回值被丢弃；必须写成 `out, err := ...` 或 `return ...`", w.position(call.Pos()), w.callText(call))
+			if contract, _, matched := w.matchBridge(call); matched {
+				form := "out, err := ..."
+				if contract.errorOnly() {
+					form = "err := ..."
+				}
+				w.err = fmt.Errorf("%s: %s 的返回值被丢弃；必须写成 `%s` 或 `return ...`", w.position(call.Pos()), w.callText(call), form)
 				return
 			}
 		}
@@ -570,6 +641,30 @@ func (w *rewriter) rewriteAssign(stmt *ast.AssignStmt, call *ast.CallExpr, contr
 	w.replace(stmt, strings.Join(parts, "; "))
 }
 
+// rewriteErrorAssign 处理只返回 error 的 `err := Call` / `err = Call`。
+func (w *rewriter) rewriteErrorAssign(stmt *ast.AssignStmt, call *ast.CallExpr, contract Contract, qualifier string) {
+	if len(stmt.Lhs) != 1 {
+		w.err = fmt.Errorf("%s: %s 只返回 error，必须赋值给一个变量 (err)，实际 %d 个", w.position(stmt.Pos()), w.callText(call), len(stmt.Lhs))
+		return
+	}
+	name := w.nameOf(stmt.Lhs[0])
+	if w.err != nil {
+		return
+	}
+	if name == "_" {
+		w.err = fmt.Errorf("%s: %s 的错误被丢弃；必须接收 err", w.position(stmt.Pos()), w.callText(call))
+		return
+	}
+	w.rewriteErrorCall(call, contract, qualifier)
+}
+
+// rewriteErrorCall 把只返回 error 的桥调用原地换成 ExecuteActivity(...).Get(ctx, nil)。
+func (w *rewriter) rewriteErrorCall(call *ast.CallExpr, contract Contract, qualifier string) {
+	text := w.executeBridge(call, contract, qualifier, "nil")
+	w.recordUse(contract, qualifier)
+	w.replace(call, text)
+}
+
 // readsOuter 报告调用里是否引用了在调用之外声明的 name；字段名、方法名与闭包自己的同名变量不算。
 func (w *rewriter) readsOuter(call *ast.CallExpr, name string) bool {
 	found := false
@@ -645,26 +740,70 @@ func (w *rewriter) executeBridge(call *ast.CallExpr, contract Contract, qualifie
 
 // executeActivity 生成 `workflow.ExecuteActivity(ctx, marker, in, opts...).Get(ctx, out)`。
 func (w *rewriter) executeActivity(call *ast.CallExpr, contract Contract, qualifier, outArg string) string {
-	args := call.Args
-	ctxExpr := w.source(args[0])
-	if len(args) < 2 {
-		w.err = fmt.Errorf("%s: %s 至少需要 (ctx, in) 两个参数", w.position(call.Pos()), w.callText(call))
+	if !w.checkArgCount(call, contract) {
 		return ""
 	}
-	inExpr := w.source(args[1])
-	if !w.checkActivityTimeouts(call, args[2:]) {
+	args := call.Args
+	ctxExpr := w.source(args[0])
+	count := contract.paramCount()
+	var inExpr string
+	argsName := contract.ArgsName
+	if qualifier != "" {
+		argsName = qualifier + "." + argsName
+	}
+	if contract.ArgsName == "" {
+		inExpr = w.source(args[1])
+	} else {
+		inExpr = w.argsLiteral(contract, argsName, args[1:1+count])
+	}
+	rest := args[1+count:]
+	if !w.checkActivityTimeouts(call, rest) {
 		return ""
 	}
 	var opts strings.Builder
-	for i, arg := range args[2:] {
+	for i, arg := range rest {
 		opts.WriteString(", ")
 		opts.WriteString(w.source(arg))
-		if call.Ellipsis.IsValid() && i == len(args[2:])-1 {
+		if call.Ellipsis.IsValid() && i == len(rest)-1 {
 			opts.WriteString("...")
 		}
 	}
 	return fmt.Sprintf("%s.ExecuteActivity(%s, %s, %s%s).Get(%s, %s)",
 		w.wfAlias, ctxExpr, contract.activityExpr(qualifier), inExpr, opts.String(), ctxExpr, outArg)
+}
+
+// argsLiteral 渲染 `XArgs{Field: arg, ...}`。直接写的 nil 是字段零值，字段整个省略：参数类型的包没有导入时
+// 翻译器写不出 nil 的类型。
+func (w *rewriter) argsLiteral(contract Contract, argsName string, args []ast.Expr) string {
+	var fields []string
+	for i, param := range contract.Args {
+		if !isNil(args[i]) {
+			fields = append(fields, param.field()+": "+w.source(args[i]))
+		}
+	}
+	return argsName + "{" + strings.Join(fields, ", ") + "}"
+}
+
+// isNil 判断实参是不是直接写的 nil。
+func isNil(expr ast.Expr) bool {
+	ident, ok := expr.(*ast.Ident)
+	return ok && ident.Name == "nil"
+}
+
+// checkArgCount 要求桥调用至少写齐 ctx 与全部参数。返回 false 时 w.err 已写入。
+func (w *rewriter) checkArgCount(call *ast.CallExpr, contract Contract) bool {
+	if len(call.Args) >= 1+contract.paramCount() {
+		return true
+	}
+	names := []string{"ctx", "in"}
+	if contract.ArgsName != "" {
+		names = names[:1]
+		for _, param := range contract.Args {
+			names = append(names, param.Name)
+		}
+	}
+	w.err = fmt.Errorf("%s: %s 至少需要 %d 个参数 (%s)", w.position(call.Pos()), w.callText(call), len(names), strings.Join(names, ", "))
+	return false
 }
 
 // isPredeclaredTypeName 判断预声明类型名（不能加包限定）。

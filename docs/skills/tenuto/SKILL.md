@@ -154,8 +154,8 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 
 结构与契约：
 
-- Activity 签名固定为 `func(context.Context, In) (Out, error)`，`In` / `Out` 是 struct 或 `map[string]any`：线上是 JSON object，单个值包进 struct 字段。
-- Workflow 里只通过桥 `CallX` 或 `workflow.ExecuteActivity` 调度 Activity，桥只能是 `out, err := CallX(...)`、`out, err = CallX(...)`、`return CallX(...)`、`if _, err := CallX(...); err != nil` 的完整右值：直接调用 `@Activity` 实现函数、嵌在表达式里、丢弃全部返回值都被拒绝。
+- Activity 签名是 `func(ctx, 任意个参数) (Out, error)` 或只返回 `error`。一个 struct 参数时它就是输入的 JSON；多个参数、没有参数、一个标量时，参数名就是 JSON 字段名（生成 `<X>Args`），有 Run 在跑时不能改参数名。`Out` 是 struct 或 `map[string]any`，单个值包进 struct 字段。
+- Workflow 里只通过桥 `CallX` 或 `workflow.ExecuteActivity` 调度 Activity，桥只能是 `out, err := CallX(...)`、`out, err = CallX(...)`、`return CallX(...)`、`if _, err := CallX(...); err != nil` 的完整右值（只返回 `error` 的是 `err := CallX(...)`、`return CallX(...)`、`return Out{}, CallX(...)`）：直接调用 `@Activity` 实现函数、嵌在表达式里、丢弃全部返回值都被拒绝。
 - 调用子 Workflow 优先用生成的强类型桥 `pkg.ExecuteXxxChild(ctx, in, opts...)`（`(Out, error)`，`opts` 是 `workflow.ChildWorkflowOptions`），调用形态与 `CallX` 相同；它等价于 `workflow.ExecuteChildWorkflow(ctx, "<type>", in, opts...).Get(ctx, &out)`，输出字段可以直接比较。子 Workflow 可以在同包、同模块其他包或另一个模块。并发调用把桥放进 `wg.Go` 协程。包里已有同名声明时不生成桥（生成器打 `warning:`）；输出类型在另一个包时父 Workflow 的文件要导入那个包。
 - 多个业务包共用一套流程时，流程写成普通包里的函数（不加 `@Workflow`），各业务包的 `@Workflow` 调用它，步骤用函数参数传入。可调用的范围是同一 Go 模块里的普通函数；改共用函数会改变所有调用它的 Workflow 的内容版本。示例：`docs/examples/shared-flow/`。
 - 把 Activity 步骤传给流程函数用生成的 `FuncX(ctx, in, opts...)`，返回 `func() (Out, error)`：实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
@@ -279,7 +279,8 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 生成器：`子 Workflow X 的类型 dto.Out 来自 <path>，workflow 文件必须 import 该包`（Activity 桥是 `activity X ...`） | 调用子 Workflow 桥或 Activity 桥的文件没有导入输出类型所在的包 | 在父 Workflow 的文件里导入那个包 |
 | 生成器：`常量 X 的类型 ... 来自其他包，单文件生成算不出它的值` | 只给源码的生成里，常量的类型是其他包的具名类型 | 直接写 SDK 常量（`workflow.ParentClosePolicyAbandon`）或写成字面量 |
 | 生成器：`CallX(ctx, in) 没有设置 StartToCloseTimeout 或 ScheduleToCloseTimeout` | Activity 调用没有关闭超时 | 传 `workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}` |
-| 生成器：`@Activity type="..." 的输入类型 ... 不是 JSON object` | Activity I/O 不是 struct 或 `map[string]any` | 包进 struct 字段 |
+| 生成器：`@Activity type="..." 的输出类型 ... 不是 JSON object` | Activity 的输出不是 struct 或 `map[string]any` | 包进 struct 字段，没有输出时只返回 `error` |
+| 生成器：`参数名是 JSON 字段名，给每个参数命名` / `参数 X 是指针类型` / `参数 X 是可变参数` | 多参数 Activity 的参数写法超出支持范围 | 按报错给参数命名、改成值类型或切片 |
 | 生成器：`Workflow W 的输入类型 ... 不是 JSON object` | Workflow 入参是标量、切片或 `any` | 包进 struct 字段，或用 `map[string]any` |
 | 生成器：`@Workflow policy="auto" 未知，支持 auto_upgrade、pinned`、`未知 key`、`缺少 type`、`注解必须写成 // 行注释`、`@Workflow 注解只能有一个` | 注解写法错误 | 按 `references/codegen.md` 的 key 表修正 |
 | 生成器：`activity ... 的 marker ... 是变量引用 ... 而不是函数符号` | Activity 函数名在 Workflow 函数体内被同名局部变量遮蔽，或包没通过类型检查 | 改局部变量名；先让包编译通过 |

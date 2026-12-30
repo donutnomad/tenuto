@@ -38,7 +38,7 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 
 约束（均由生成器检查）：
 
-- 签名固定为 `func(context.Context, In) (Out, error)`：两个参数，第一个是 `context.Context`；两个返回值，第二个是 `error`，第一个是数据类型。
+- 第一个参数是 `context.Context`，后面可以有任意个参数；返回 `(Out, error)` 或只返回 `error`，见[多个参数与只返回 error](#多个参数与只返回-error)。`Out` 是 struct 或 `map[string]any`。
 - 实现是包级普通函数，或本包非泛型类型的方法。
 - `@RemoteActivity` 只能标在 `type X func(...)` 上；命名函数类型上写 `@Activity` 报错。
 - 一个声明只带一条 `@Activity` 或 `@RemoteActivity`；同一批契约里 `type` 唯一，生成的桥名唯一。
@@ -69,6 +69,45 @@ func RegisterWarehouseActivities(registry *activity.Registry, receiver *Warehous
 - 同一结构体要用几个实例分别提供不同的 Activity 时，用 `@RemoteActivity` 声明契约，再用 `activity.RegisterActivityOnQueue(registry, queue, type, w.Reserve)` 逐个登记。
 
 示例：`docs/examples/shared-flow/addressbooks`。
+
+### 多个参数与只返回 error
+
+```go
+// @Activity(type="orders.complete-update",queue="orders")
+func (u *UseCase) CompleteUpdate(ctx context.Context, cmd UpdateCmd, approved bool) error
+```
+
+生成器写出参数结构体，桥按原来的参数顺序接收，只返回 `error`：
+
+```go
+type CompleteUpdateArgs struct {
+    Cmd      UpdateCmd `json:"cmd"`
+    Approved bool      `json:"approved"`
+}
+
+func CallCompleteUpdate(ctx workflow.Context, cmd UpdateCmd, approved bool, opts ...workflow.ActivityOptions) error
+func FuncCompleteUpdate(ctx workflow.Context, cmd UpdateCmd, approved bool, opts ...workflow.ActivityOptions) func() error
+```
+
+```go
+// Workflow 里
+if err := CallCompleteUpdate(ctx, cmd, true, options); err != nil {
+    return Output{}, err
+}
+```
+
+| 参数（`ctx` 之后） | 输入的 JSON |
+| --- | --- |
+| 一个 struct 或 `map[string]any` | 它自己，不生成参数结构体 |
+| 没有参数 | `{}` |
+| 一个其他类型（`id string`、`ids []string`），或两个以上参数 | 参数结构体 `<X>Args`：一个参数一个字段，字段名是参数名 |
+
+- `<X>` 是桥名去掉 `Call`。登记函数把参数结构体拆开再调用实现，实现的签名不用改。
+- **参数名是 History 里的字段名。** 还有 Run 在跑时改参数名，与改结构体的 `json` tag 一样：新 Worker 领不到旧 Run 的这个 Activity（Server 日志记 `contract mismatch`），任务留在队列里等旧 Worker；处理方法见[改包名、类型名与函数名](/develop/versioning#改包名、类型名与函数名)。参数的 Go 类型名、参数的顺序可以改。
+- 给只有一个结构体参数的 Activity 再加一个参数，输入从结构体本身变成 `{"in": {...}, ...}`，也是不兼容的变化：换一个新的 `type`，旧的登记保留到旧 Run 结束。
+- 把输入结构体拆成多个参数时，字段的 JSON 名要与参数名相同才兼容；没有 `json` tag 的字段 `Cmd` 与参数 `cmd` 不同。
+- 只返回 `error` 时输出是 `{}`，与返回空结构体 `(Done, error)` 的旧写法兼容。
+- 下列写法报 `file:line`：参数没有名字或名为 `_`、可变参数、指针参数、首字母大写后重名或只有大小写不同的参数、包里已经声明了 `<X>Args`。
 
 ### 桥名的派生
 
@@ -253,10 +292,20 @@ return inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeo
 if _, err := inventory.CallReserve(ctx, in, workflow.ActivityOptions{StartToCloseTimeout: 30 * time.Second}); err != nil { ... }
 ```
 
-- 带选项的调用把 `workflow.ActivityOptions{...}` 作为第三个参数传入。
+只返回 `error` 的桥：
+
+```go
+err := inventory.CallRelease(ctx, orderID, reason, options)
+err = inventory.CallRelease(ctx, orderID, reason, options)
+if err := inventory.CallRelease(ctx, orderID, reason, options); err != nil { ... }
+return inventory.CallRelease(ctx, orderID, reason, options)
+return Output{}, inventory.CallRelease(ctx, orderID, reason, options)
+```
+
+- 带选项的调用把 `workflow.ActivityOptions{...}` 作为最后一个参数传入。
 - 输入可以是结构体字面量、结构体变量、Workflow 入口形参或 `map[string]any`；结构体按 `json` tag 展开。
 - 同包调用写 `CallX(ctx, in, opts)`，跨包调用写 `pkg.CallX(ctx, in, opts)`，Workflow 文件需要 import 契约包。`opts` 是 `workflow.ActivityOptions`，至少设置 `StartToCloseTimeout` 或 `ScheduleToCloseTimeout`：两者都缺少时生成器报出调用点 `file:line`。
-- 嵌在其他表达式里的桥调用、丢弃全部返回值的桥调用、直接调用 `@Activity` 实现函数都报 `file:line` 错误，失败时不写任何 JSON 产物。
+- 嵌在其他表达式里的桥调用、丢弃 `error` 的桥调用、直接调用 `@Activity` 实现函数都报 `file:line` 错误，失败时不写任何 JSON 产物。
 - `sdk/workflow` 可以用命名别名导入（`wf "github.com/donutnomad/tenuto/sdk/workflow"`），生成器把别名改写成 Worker 绑定的包名 `workflow`；这时同一文件里不能再有名为 `workflow` 的标识符，否则生成期报 `file:line`。点导入（`.`）和空白导入（`_`）在桥重写时被拒绝。
 
 ## 绑定参数的桥 FuncX
@@ -275,6 +324,7 @@ return approvalflow.Run(ctx, in.Order,
 ```
 
 - 实参在调用 `FuncX` 时求值，Activity 在调用返回的函数时调度。
+- 参数与 `CallX` 相同；Activity 只返回 `error` 时，`FuncX` 返回 `func() error`。
 - `FuncX(...)` 可以写在 Workflow 函数及它调用的函数里的任意表达式位置；跨包写 `pkg.FuncX(...)`。
 - 超时要求与 `CallX` 相同：`StartToCloseTimeout` 或 `ScheduleToCloseTimeout` 至少一个。
 - 下列写法报 `file:line`：不带调用、把 `FuncX` 本身当值使用，`opts...` 展开，写在 `CallX` / `ExecuteXxxChild` 的实参里（先赋给变量）。

@@ -338,7 +338,7 @@ func TestMethodActivityMisuse(t *testing.T) {
 		{"generic receiver", methodService + "\ntype Box[T any] struct{}\n\n// @Activity(type=\"svc.box\")\nfunc (b *Box[T]) Do(_ context.Context, in In) (Out, error) { return Out{}, nil }\n", methodFlow, []string{"svc.go:", "接收者必须是本包的非泛型类型"}},
 		{"register name taken", methodService + "\nfunc RegisterServiceActivities() {}\n", methodFlow, []string{"svc.go:", "RegisterServiceActivities", "同名"}},
 		{"types differ in first letter", methodService + "\ntype Gateway struct{}\n\n// @Activity(type=\"svc.gate\")\nfunc (g *Gateway) Gate(_ context.Context, in In) (Out, error) { return Out{}, nil }\n", methodFlow, []string{"svc.go:", "登记函数都叫 RegisterGatewayActivities"}},
-		{"bad signature", strings.Replace(methodService, "Pointer(_ context.Context, in In)", "Pointer(in In)", 1), methodFlow, []string{"svc.go:", "必须有两个参数"}},
+		{"bad signature", strings.Replace(methodService, "Pointer(_ context.Context, in In)", "Pointer(in In)", 1), methodFlow, []string{"svc.go:", "第一个参数必须是 context.Context"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := methodFiles(methodService, tc.flow)

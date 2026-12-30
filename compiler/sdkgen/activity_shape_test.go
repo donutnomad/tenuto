@@ -9,18 +9,15 @@ import (
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
 )
 
-// 第 7 项：Activity 的输入与输出在线上是 JSON object，标量、切片、命名的非 struct 类型在生成期报错。
+// 第 7 项：Activity 的输出在线上是 JSON object，标量与指针输出在生成期报错；标量、切片等单个参数放进 Args 结构体。
 func TestScanRejectsNonObjectActivityIO(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
 		signature string
 		want      string
 	}{
-		"scalar input":       {"func Length(ctx context.Context, in string) (LengthOutput, error)", "输入类型 string"},
-		"scalar output":      {"func Length(ctx context.Context, in LengthInput) (int, error)", "输出类型 int"},
-		"slice input":        {"func Length(ctx context.Context, in []LengthInput) (LengthOutput, error)", "输入类型 []LengthInput"},
-		"named scalar input": {"func Length(ctx context.Context, in Text) (LengthOutput, error)", "输入类型 Text"},
-		"pointer output":     {"func Length(ctx context.Context, in LengthInput) (*LengthOutput, error)", "输出类型 *LengthOutput"},
+		"scalar output":  {"func Length(ctx context.Context, in LengthInput) (int, error)", "输出类型 int"},
+		"pointer output": {"func Length(ctx context.Context, in LengthInput) (*LengthOutput, error)", "输出类型 *LengthOutput"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

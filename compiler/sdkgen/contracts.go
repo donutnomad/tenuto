@@ -37,6 +37,10 @@ type Contract struct {
 	// InputExpr/OutputExpr 是同一类型的 AST，跨包重写时用于按 import 别名重新限定。
 	InputExpr  ast.Expr
 	OutputExpr ast.Expr
+	// ArgsName 是为参数生成的输入结构体名，Args 是它的字段；输入就是唯一参数时两者为空。只返回 error 时
+	// Output 与 OutputExpr 为空。
+	ArgsName string
+	Args     []activityParam
 	// Imports 是契约文件里的 import 别名 → path，跨包限定类型时用。
 	Imports map[string]string
 	// Structs 是契约包里声明的结构体类型名，用于核对输入输出是 JSON object。
@@ -67,6 +71,35 @@ func (c Contract) annotationName() string {
 		return "@RemoteActivity"
 	}
 	return "@Activity"
+}
+
+// errorOnly 报告 Activity 是否只返回 error。
+func (c Contract) errorOnly() bool { return c.Output == "" }
+
+// paramCount 是桥在 ctx 与选项之间的参数个数。
+func (c Contract) paramCount() int {
+	if c.ArgsName != "" {
+		return len(c.Args)
+	}
+	return 1
+}
+
+// plainForm 报告契约是否是 func(ctx, In) (Out, error)，只有这种形状能用 activity.Handler 与 Caller 断言。
+func (c Contract) plainForm() bool { return c.ArgsName == "" && !c.errorOnly() }
+
+// typeExprs 是桥文件里要写出的全部类型。
+func (c Contract) typeExprs() []ast.Expr {
+	var exprs []ast.Expr
+	if c.ArgsName == "" {
+		exprs = append(exprs, c.InputExpr)
+	}
+	for _, param := range c.Args {
+		exprs = append(exprs, param.Expr)
+	}
+	if !c.errorOnly() {
+		exprs = append(exprs, c.OutputExpr)
+	}
+	return exprs
 }
 
 // implementationKey 是本地实现在包里的名字，与 funcKey 相同：函数名，方法为 "Type.Method"；没有本地实现时为空。
@@ -236,9 +269,14 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 			contracts = append(contracts, contract)
 		}
 	}
-	for _, contract := range contracts {
-		if err := requireObjectType(contract, "输入", contract.Input, contract.InputExpr); err != nil {
+	lookup := &typeLookup{module: module, packages: map[string]map[string]typeDecl{}, external: map[string]string{}}
+	for i := range contracts {
+		if err := resolveInput(&contracts[i], lookup); err != nil {
 			return nil, nil, err
+		}
+		contract := contracts[i]
+		if contract.errorOnly() {
+			continue
 		}
 		if err := requireObjectType(contract, "输出", contract.Output, contract.OutputExpr); err != nil {
 			return nil, nil, err
@@ -272,6 +310,9 @@ func nameBinds(dir string, contracts []Contract) error {
 				return fmt.Errorf("%s: 类型 %s 与 %s（%s）的登记函数都叫 %s；给其中一个类型改名", contract.Pos, contract.Receiver, previous.Receiver, previous.Pos, register)
 			}
 			registers[register] = contract
+		}
+		if pos, exists := declared[contract.ArgsName]; exists {
+			return fmt.Errorf("%s: 要为 %s type=%q 生成的结构体 %s 与 %s 的声明同名；给自己的声明改名", contract.Pos, contract.annotationName(), contract.Type, contract.ArgsName, pos)
 		}
 		name := "Func" + strings.TrimPrefix(contract.CallName, "Call")
 		if pos, exists := declared[name]; exists {
@@ -351,15 +392,13 @@ func fileContracts(fset *token.FileSet, file *ast.File, src []byte, pkgDir, pkgN
 				ImportPath: importPath,
 				Type:       annotation.Type,
 				Queue:      annotation.Queue,
-				Input:      sourceOf(fset, src, params[1]),
-				Output:     sourceOf(fset, src, results[0]),
-				InputExpr:  params[1],
-				OutputExpr: results[0],
+				Args:       activityParams(fset, src, declaration.Type.Params),
 				Imports:    fileImportAliases(file, pkgDir),
 				Structs:    structs,
 				MarkerName: declaration.Name.Name,
 				Pos:        annotation.Pos,
 			}
+			contract.setOutput(fset, src, results)
 			contract.CallName, err = bridgeCallName(annotation.Type, annotation.Pos)
 			if err != nil {
 				return nil, err
@@ -423,15 +462,13 @@ func fileContracts(fset *token.FileSet, file *ast.File, src []byte, pkgDir, pkgN
 					Type:       annotation.Type,
 					Queue:      annotation.Queue,
 					Remote:     true,
-					Input:      sourceOf(fset, src, params[1]),
-					Output:     sourceOf(fset, src, results[0]),
-					InputExpr:  params[1],
-					OutputExpr: results[0],
+					Args:       activityParams(fset, src, funcType.Params),
 					Imports:    fileImportAliases(file, pkgDir),
 					Structs:    structs,
 					MarkerName: typeSpec.Name.Name + "Activity",
 					Pos:        annotation.Pos,
 				}
+				contract.setOutput(fset, src, results)
 				contract.CallName, err = bridgeCallName(annotation.Type, annotation.Pos)
 				if err != nil {
 					return nil, err
@@ -561,24 +598,31 @@ func dirPackageName(dir string) string {
 	return ""
 }
 
-// validateActivitySignature 强制 `func(ctx, In) (Out, error)` 形状。
+// validateActivitySignature 强制 `func(ctx, ...) (Out, error)` 或 `func(ctx, ...) error` 形状。
 func validateActivitySignature(pos string, params, results []ast.Expr) error {
-	if len(params) != 2 {
-		return fmt.Errorf("%s: activity 契约必须有两个参数 (ctx, in)，实际 %d 个", pos, len(params))
+	if len(params) == 0 {
+		return fmt.Errorf("%s: activity 契约的第一个参数必须是 context.Context，实际没有参数", pos)
 	}
 	if !isContextPackageType(params[0]) {
 		return fmt.Errorf("%s: activity 契约第一个参数必须是 context.Context，实际 %s", pos, exprString(params[0]))
 	}
-	if len(results) != 2 {
-		return fmt.Errorf("%s: activity 契约必须返回 (out, error)，实际 %d 个返回值", pos, len(results))
+	if len(results) != 1 && len(results) != 2 {
+		return fmt.Errorf("%s: activity 契约必须返回 error 或 (out, error)，实际 %d 个返回值", pos, len(results))
 	}
-	if !isErrorType(results[1]) {
-		return fmt.Errorf("%s: activity 契约第二个返回值必须是 error，实际 %s", pos, exprString(results[1]))
+	if last := results[len(results)-1]; !isErrorType(last) {
+		return fmt.Errorf("%s: activity 契约最后一个返回值必须是 error，实际 %s", pos, exprString(last))
 	}
-	if isErrorType(results[0]) {
+	if len(results) == 2 && isErrorType(results[0]) {
 		return fmt.Errorf("%s: activity 契约第一个返回值不能是 error", pos)
 	}
 	return nil
+}
+
+// setOutput 记录输出类型；只返回 error 时没有输出。
+func (c *Contract) setOutput(fset *token.FileSet, src []byte, results []ast.Expr) {
+	if len(results) == 2 {
+		c.Output, c.OutputExpr = sourceOf(fset, src, results[0]), results[0]
+	}
 }
 
 // childContracts 得到包里各 @Workflow 的子 Workflow 桥契约与没有生成桥的原因；两条桥同名时报错。
@@ -866,8 +910,10 @@ func exportedName(raw string) (string, error) {
 func renderBridge(dir, pkgName string, contracts []Contract, variables []workflowVariable, artifacts []embeddedArtifact) []byte {
 	hasMarker, hasActivity := false, false
 	for _, contract := range contracts {
-		hasMarker = hasMarker || contract.Remote || contract.Receiver != ""
-		hasActivity = hasActivity || !contract.Child
+		// 方法与多参数等写法的断言、remote 的标记函数和登记适配函数都要写出 context.Context。
+		hasMarker = hasMarker || contract.Remote || contract.Receiver != "" || !contract.Child && !contract.plainForm()
+		// remote 的多参数等写法没有 Caller 断言，也不登记实现，用不到 activity 包。
+		hasActivity = hasActivity || !contract.Child && (!contract.Remote || contract.plainForm())
 	}
 	names := planBridgeImports(dir, contracts)
 	ctxPkg, actPkg, wfPkg := names.context, names.activity, names.workflow
@@ -903,41 +949,89 @@ func renderBridge(dir, pkgName string, contracts []Contract, variables []workflo
 			builder.WriteString(renderChildBridge(contract, wfPkg, input, output))
 			continue
 		}
-		builder.WriteString(bridgeSection(activityTitle(contract)))
-		builder.WriteString("\nvar _ " + actPkg + ".Caller[" + input + ", " + output + "] = " + contract.CallName + "\n")
-		switch {
-		case contract.Receiver != "":
-			receiver := contract.receiverType()
-			builder.WriteString("var _ func(" + receiver + ", " + ctxPkg + ".Context, " + input + ") (" + output + ", error) = (" + receiver + ")." + contract.Method + "\n")
-		case !contract.Remote:
-			builder.WriteString("var _ " + actPkg + ".Handler[" + input + ", " + output + "] = " + contract.MarkerName + "\n")
-		}
-		builder.WriteString("\nfunc " + contract.CallName + "(ctx " + wfPkg + ".Context, in " + input +
-			", opts ..." + wfPkg + ".ActivityOptions) (" + output + ", error) {\n")
-		builder.WriteString("\tvar out " + output + "\n")
-		builder.WriteString("\terr := " + wfPkg + ".ExecuteActivity(ctx, " + contract.activityExpr("") + ", in, opts...).Get(ctx, &out)\n")
-		builder.WriteString("\treturn out, err\n")
-		builder.WriteString("}\n")
-		if contract.BindName != "" {
-			builder.WriteString("\nfunc " + contract.BindName + "(ctx " + wfPkg + ".Context, in " + input +
-				", opts ..." + wfPkg + ".ActivityOptions) func() (" + output + ", error) {\n")
-			builder.WriteString("\treturn func() (" + output + ", error) { return " + contract.CallName + "(ctx, in, opts...) }\n")
-			builder.WriteString("}\n")
-		}
-		if contract.Remote {
-			// 标记函数在 Workflow 程序里代表别的进程里的实现。必须是函数：go2wlang 只把包级函数翻译成 symbol。
-			builder.WriteString("\nfunc " + contract.MarkerName + "(_ " + ctxPkg + ".Context, _ " + input + ") (" + output + ", error) {\n")
-			builder.WriteString("\tpanic(\"activity marker " + contract.MarkerName + " is bound by symbol only\")\n}\n")
-		}
+		builder.WriteString(renderActivityBridge(contract, names, index))
 	}
-	builder.WriteString(renderRegisterActivities(contracts, actPkg))
-	builder.WriteString(renderRegisterMethods(contracts, actPkg))
+	builder.WriteString(renderRegisterActivities(contracts, names))
+	builder.WriteString(renderRegisterMethods(contracts, names))
 	for _, variable := range variables {
 		builder.WriteString(bridgeSection(variable.name))
 		builder.WriteString("\nvar " + variable.name + " = " + names.registration + ".NewWorkflow(" + strconv.Quote(variable.workflowType) + ")\n")
 	}
 	builder.WriteString(renderDefinitions(artifacts, names.embed, names.registration))
 	return []byte(builder.String())
+}
+
+// renderActivityBridge 渲染一个 Activity 契约的那组声明。
+func renderActivityBridge(contract Contract, names bridgeImports, index int) string {
+	ctxPkg, actPkg, wfPkg := names.context, names.activity, names.workflow
+	input, output, types := names.types[index][0], names.types[index][1], names.params[index]
+	result := "(" + output + ", error)"
+	if contract.errorOnly() {
+		result = "error"
+	}
+	// params、args 是桥的参数声明与传参，value 是交给 ExecuteActivity 的输入。
+	params, args, value := []string{"in " + input}, []string{"in"}, "in"
+	signature := []string{input}
+	if contract.ArgsName != "" {
+		params, args, signature = nil, nil, types
+		var fields []string
+		for i, name := range signatureNames(contract, names.imported()) {
+			params = append(params, name+" "+types[i])
+			args = append(args, name)
+			fields = append(fields, contract.Args[i].field()+": "+name)
+		}
+		value = contract.ArgsName + "{" + strings.Join(fields, ", ") + "}"
+	}
+	declared := strings.Join(append([]string{"ctx " + wfPkg + ".Context"}, append(params, "opts ..."+wfPkg+".ActivityOptions")...), ", ")
+	passed := strings.Join(append([]string{"ctx"}, append(args, "opts...")...), ", ")
+
+	var builder strings.Builder
+	builder.WriteString(bridgeSection(activityTitle(contract)))
+	if contract.ArgsName != "" {
+		builder.WriteString(renderArgs(contract, types))
+	}
+	if contract.plainForm() {
+		builder.WriteString("\nvar _ " + actPkg + ".Caller[" + input + ", " + output + "] = " + contract.CallName + "\n")
+	}
+	implementation := strings.Join(append([]string{ctxPkg + ".Context"}, signature...), ", ")
+	switch {
+	case contract.Receiver != "":
+		if !contract.plainForm() {
+			builder.WriteString("\n")
+		}
+		receiver := contract.receiverType()
+		builder.WriteString("var _ func(" + receiver + ", " + implementation + ") " + result + " = (" + receiver + ")." + contract.Method + "\n")
+	case contract.Remote:
+	case contract.plainForm():
+		builder.WriteString("var _ " + actPkg + ".Handler[" + input + ", " + output + "] = " + contract.MarkerName + "\n")
+	default:
+		builder.WriteString("\nvar _ func(" + implementation + ") " + result + " = " + contract.MarkerName + "\n")
+	}
+	builder.WriteString("\nfunc " + contract.CallName + "(" + declared + ") " + result + " {\n")
+	execute := wfPkg + ".ExecuteActivity(ctx, " + contract.activityExpr("") + ", " + value + ", opts...).Get(ctx, "
+	if contract.errorOnly() {
+		builder.WriteString("\treturn " + execute + "nil)\n")
+	} else {
+		builder.WriteString("\tvar out " + output + "\n")
+		builder.WriteString("\terr := " + execute + "&out)\n")
+		builder.WriteString("\treturn out, err\n")
+	}
+	builder.WriteString("}\n")
+	if contract.BindName != "" {
+		builder.WriteString("\nfunc " + contract.BindName + "(" + declared + ") func() " + result + " {\n")
+		builder.WriteString("\treturn func() " + result + " { return " + contract.CallName + "(" + passed + ") }\n")
+		builder.WriteString("}\n")
+	}
+	if contract.Remote {
+		// 标记函数在 Workflow 程序里代表别的进程里的实现。必须是函数：go2wlang 只把包级函数翻译成 symbol。
+		blank := []string{"_ " + ctxPkg + ".Context"}
+		for _, typ := range signature {
+			blank = append(blank, "_ "+typ)
+		}
+		builder.WriteString("\nfunc " + contract.MarkerName + "(" + strings.Join(blank, ", ") + ") " + result + " {\n")
+		builder.WriteString("\tpanic(\"activity marker " + contract.MarkerName + " is bound by symbol only\")\n}\n")
+	}
+	return builder.String()
 }
 
 // bridgeSection 是生成文件里一组声明开头的分隔行，title 取自这一组的函数名。它后面空一行，不会成为下一个声明的文档注释。
@@ -994,6 +1088,18 @@ type bridgeImports struct {
 	context, activity, workflow, embed, registration string
 	specs                                            []string
 	types                                            [][2]string
+	// params 是每个契约的 Args 字段类型在桥文件里的写法。
+	params [][]string
+}
+
+// imported 是桥文件里的全部导入名。
+func (b bridgeImports) imported() []string {
+	names := []string{b.context, b.activity, b.workflow, b.embed, b.registration}
+	for _, spec := range b.specs {
+		name, _, _ := strings.Cut(spec, " ")
+		names = append(names, name)
+	}
+	return names
 }
 
 // bridgeLocalNames 是桥函数里的参数与局部变量名，类型引用的包不能用这些名字。
@@ -1024,7 +1130,7 @@ func planBridgeImports(dir string, contracts []Contract) bridgeImports {
 	}
 	pathName := map[string]string{}
 	for _, contract := range contracts {
-		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+		for _, expr := range contract.typeExprs() {
 			for _, root := range typeRoots(expr) {
 				path, ok := contract.Imports[root]
 				if !ok || path == workflowSDKPath {
@@ -1061,7 +1167,7 @@ func planBridgeImports(dir string, contracts []Contract) bridgeImports {
 	}
 	for _, contract := range contracts {
 		renames := map[string]string{}
-		for _, expr := range []ast.Expr{contract.InputExpr, contract.OutputExpr} {
+		for _, expr := range contract.typeExprs() {
 			for _, root := range typeRoots(expr) {
 				path, ok := contract.Imports[root]
 				if !ok {
@@ -1080,6 +1186,11 @@ func planBridgeImports(dir string, contracts []Contract) bridgeImports {
 			renameTypeRoots(contract.Input, contract.InputExpr, renames),
 			renameTypeRoots(contract.Output, contract.OutputExpr, renames),
 		})
+		params := make([]string, len(contract.Args))
+		for i, param := range contract.Args {
+			params[i] = renameTypeRoots(param.Type, param.Expr, renames)
+		}
+		out.params = append(out.params, params)
 	}
 	return out
 }
@@ -1139,11 +1250,11 @@ func renameTypeRoots(source string, expr ast.Expr, renames map[string]string) st
 //
 // 没有任何本地实现（remote-only 包）时不渲染：remote 契约的实现由拥有该 activity 的
 // worker 注册，生成本包 helper 会让人误以为此处能注册。
-func renderRegisterActivities(contracts []Contract, actPkg string) string {
-	local := make([]Contract, 0, len(contracts))
-	for _, contract := range contracts {
+func renderRegisterActivities(contracts []Contract, names bridgeImports) string {
+	local := make([]int, 0, len(contracts))
+	for index, contract := range contracts {
 		if contract.Receiver == "" && !contract.Remote && !contract.Child {
-			local = append(local, contract)
+			local = append(local, index)
 		}
 	}
 	if len(local) == 0 {
@@ -1151,21 +1262,44 @@ func renderRegisterActivities(contracts []Contract, actPkg string) string {
 	}
 	var builder strings.Builder
 	builder.WriteString(bridgeSection("RegisterActivities"))
-	builder.WriteString("\nfunc RegisterActivities(registry *" + actPkg + ".Registry) error {\n")
-	for _, contract := range local {
-		builder.WriteString(registerCall(contract, actPkg, contract.MarkerName))
+	builder.WriteString("\nfunc RegisterActivities(registry *" + names.activity + ".Registry) error {\n")
+	for _, index := range local {
+		builder.WriteString(registerCall(contracts[index], names, index, contracts[index].MarkerName))
 	}
 	builder.WriteString("\treturn nil\n}\n")
 	return builder.String()
 }
 
-// registerCall 渲染登记一个实现的语句。
-func registerCall(contract Contract, actPkg, implementation string) string {
+// registerCall 渲染登记一个实现的语句。activity.RegisterActivity 只收 func(ctx, In) (Out, error)，其他形状登记
+// 一个适配函数。
+func registerCall(contract Contract, names bridgeImports, index int, implementation string) string {
+	if !contract.plainForm() {
+		implementation = registerAdapter(contract, names, index, implementation)
+	}
+	actPkg := names.activity
 	call := actPkg + ".RegisterActivity(registry, "
 	if contract.Queue != "" {
 		call = actPkg + ".RegisterActivityOnQueue(registry, " + strconv.Quote(contract.Queue) + ", "
 	}
 	return "\tif err := " + call + strconv.Quote(contract.Type) + ", " + implementation + "); err != nil {\n\t\treturn err\n\t}\n"
+}
+
+// registerAdapter 把实现包成 func(ctx, In) (Out, error)；只返回 error 时 Out 是空结构体，线上是 {}。
+func registerAdapter(contract Contract, names bridgeImports, index int, implementation string) string {
+	args := []string{"ctx", "in"}
+	if contract.ArgsName != "" {
+		args = args[:1]
+		for _, param := range contract.Args {
+			args = append(args, "in."+param.field())
+		}
+	}
+	output, result := names.types[index][1], ""
+	call := implementation + "(" + strings.Join(args, ", ") + ")"
+	if contract.errorOnly() {
+		output, result = "struct{}", "struct{}{}, "
+	}
+	return "func(ctx " + names.context + ".Context, in " + names.types[index][0] + ") (" + output + ", error) {\n" +
+		"\t\treturn " + result + call + "\n\t}"
 }
 
 // registerMethodsName 是结构体的登记函数名：Warehouse 与 warehouse 都得到 RegisterWarehouseActivities。
@@ -1176,11 +1310,12 @@ func registerMethodsName(receiver string) string {
 
 // renderRegisterMethods 为每个带方法 Activity 的结构体渲染一个登记函数，实例由调用方传入；任何一个方法的接收者是
 // 指针时参数就是指针。
-func renderRegisterMethods(contracts []Contract, actPkg string) string {
-	byReceiver := map[string][]Contract{}
-	for _, contract := range contracts {
+func renderRegisterMethods(contracts []Contract, names bridgeImports) string {
+	byReceiver, indexes := map[string][]Contract{}, map[string]int{}
+	for index, contract := range contracts {
 		if contract.Receiver != "" {
 			byReceiver[contract.Receiver] = append(byReceiver[contract.Receiver], contract)
+			indexes[contract.Type] = index
 		}
 	}
 	var builder strings.Builder
@@ -1191,9 +1326,9 @@ func renderRegisterMethods(contracts []Contract, actPkg string) string {
 		}
 		name := registerMethodsName(receiver)
 		builder.WriteString(bridgeSection(name))
-		builder.WriteString("\nfunc " + name + "(registry *" + actPkg + ".Registry, receiver " + param + ") error {\n")
+		builder.WriteString("\nfunc " + name + "(registry *" + names.activity + ".Registry, receiver " + param + ") error {\n")
 		for _, contract := range methods {
-			builder.WriteString(registerCall(contract, actPkg, "receiver."+contract.Method))
+			builder.WriteString(registerCall(contract, names, indexes[contract.Type], "receiver."+contract.Method))
 		}
 		builder.WriteString("\treturn nil\n}\n")
 	}
