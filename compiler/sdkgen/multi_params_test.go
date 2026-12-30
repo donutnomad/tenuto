@@ -277,6 +277,67 @@ func (Service) Close(_ context.Context, reason string) error { return nil }
 	}, `act.send  {"count":2,"name":"x"}`, `act.close  {"reason":"done"}`)
 }
 
+// Go 的 int 在线上是 int64：wflang/v2 的程序保留 int 类型，两个级别声明的契约都与 Worker 的登记相同。
+func TestIntActivityTypes(t *testing.T) {
+	t.Parallel()
+	type countArgs struct {
+		N int `json:"n"`
+	}
+	type item struct {
+		Count int   `json:"count"`
+		Sizes []int `json:"sizes"`
+	}
+	want := map[string]protocol.ActivityContract{}
+	for _, contractOf := range []func() (protocol.ActivityContract, error){
+		func() (protocol.ActivityContract, error) {
+			return activity.ContractOf[countArgs, struct{}]("act.count")
+		},
+		func() (protocol.ActivityContract, error) { return activity.ContractOf[item, item]("act.item") },
+	} {
+		contract, err := contractOf()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[contract.Type] = contract
+	}
+	files := map[string]string{
+		"act/act.go": `package act
+
+import "context"
+
+type Item struct {
+	Count int   ` + "`json:\"count\"`" + `
+	Sizes []int ` + "`json:\"sizes\"`" + `
+}
+
+// @Activity(type="act.count")
+func Count(_ context.Context, n int) error { return nil }
+
+// @Activity(type="act.item")
+func Resize(_ context.Context, in Item) (Item, error) { return in, nil }
+`,
+		"flows/workflow.go": flowEntry("\t\"IMPORTBASE/act\"\n", `	options := workflow.ActivityOptions{StartToCloseTimeout: time.Second}
+	if err := act.CallCount(ctx, 3, options); err != nil {
+		return nil, err
+	}
+	_, err := act.CallItem(ctx, act.Item{Count: 4, Sizes: []int{5}}, options)
+	return nil, err
+`),
+	}
+	executeShared(t, files, `act.count  {"n":3}`, `act.item  {"count":4,"sizes":[5]}`)
+	for _, lang := range []string{program.WLangLanguageV1, program.WLangLanguageV2} {
+		result, err := generateShared(t, sharedFixture(t, files), lang)
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		for activityType, declared := range dispatch.DeclaredActivityContracts(result.Workflow) {
+			if mismatched := protocol.CompareActivityContracts(declared, []protocol.ActivityContract{want[activityType]}); len(mismatched) != 0 || declared.Input != want[activityType].Input {
+				t.Errorf("%s %s: declared %+v, worker %+v", lang, activityType, declared, want[activityType])
+			}
+		}
+	}
+}
+
 // 原先返回空结构体 Done 的声明与只返回 error 的登记、只返回 error 的声明与旧的登记都匹配：两边线上都是 {}。
 func TestErrorOnlyMatchesEmptyStructContract(t *testing.T) {
 	t.Parallel()
