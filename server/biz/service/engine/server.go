@@ -85,6 +85,8 @@ type Server struct {
 	stopLongPolls context.CancelFunc
 	// workerPolls 记录各 Worker 实例在途的领取长轮询，Worker 停止时经 ShutdownWorkerPolls 结束，见 worker_polls.go。
 	workerPolls *workerPollSessions
+	// incompatible 扣住并放回 Worker 能力不足的 Workflow Task 投递，见 incompatible_tasks.go。
+	incompatible *incompatibleTasks
 
 	// timers 保存全部进程内 timer 句柄，到期统一进入 fireTimer。锁顺序：keyedMu -> timers 内部锁。
 	timers *timerSet
@@ -160,6 +162,10 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	}
 	server.logger = server.telemetry.providers.Logger
 	server.longPolls, server.stopLongPolls = context.WithCancel(context.Background())
+	server.incompatible = &incompatibleTasks{
+		clock: deps.Clock, queue: wfQueue, logger: server.logger, stopping: server.longPolls,
+		warnedAt: make(map[incompatibleKey]time.Time),
+	}
 	server.runWatch = newRunWatch(deps.Clock, mgr.ListWorkflowExecutionStates, server.logger)
 	server.timers = newTimerSet(deps.Clock, server.fireTimer)
 	server.definitions = definitions.NewUseCase(deps.Configs, definitionRoutes{server}, deps.WorkerVersions, deps.Clock)
@@ -232,6 +238,7 @@ func releaseBeforeLongWait(ctx context.Context) {
 // 应用入口先停它们再调用 Stop，停止后不会再有新 Run 挂上定时器。
 func (s *Server) Stop() {
 	s.stopLongPolls()
+	s.incompatible.wait()
 	s.timers.StopAll()
 	s.runWatch.Stop()
 }

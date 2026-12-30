@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -22,8 +23,8 @@ import (
 
 func TestWorkflowTaskRuntimeHTTPRoutesV2TaskToCapableWorker(t *testing.T) {
 	mgr := memory.NewExecutionManager()
-	workflowTasks := newRuntimeHTTPTestQueue()
-	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: workflowTasks, ActivityRouter: newRuntimeHTTPTestQueue().activities()})
+	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: mgr}, WorkflowQueue: newRuntimeHTTPTestQueue(), ActivityRouter: newRuntimeHTTPTestQueue().activities()})
+	defer server.Stop()
 	program := programpkg.WLangProgram{
 		Schema:           programpkg.WLangProgramSchemaV2,
 		Lang:             programpkg.WLangLanguageV1,
@@ -46,21 +47,22 @@ func TestWorkflowTaskRuntimeHTTPRoutesV2TaskToCapableWorker(t *testing.T) {
 
 	_, err = pollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
 		Identity: "old-http-worker", WorkflowCapabilities: []string{},
-	}), httpServer.URL, time.Second)
-	if err == nil || !strings.Contains(err.Error(), programpkg.WLangProgramV2Capability) {
+	}), httpServer.URL, 300*time.Millisecond)
+	// 缺少能力的 Worker 只看到长轮询到期。
+	if !errors.Is(err, protocol.ErrTaskPollTimeout) {
 		t.Fatalf("old HTTP worker error = %v", err)
 	}
 	history, err := mgr.GetEvents(runID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if countRuntimeEvents(history, historypkg.EventWorkflowTaskStarted) != 0 || len(workflowTasks.tasks) != 1 {
-		t.Fatalf("old HTTP worker changed task state: history=%+v queued=%d", history, len(workflowTasks.tasks))
+	if countRuntimeEvents(history, historypkg.EventWorkflowTaskStarted) != 0 {
+		t.Fatalf("old HTTP worker changed task state: history=%+v", history)
 	}
 
 	lease, err := pollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
 		Identity: "new-http-worker", WorkflowCapabilities: programpkg.CurrentWLangCapabilities(),
-	}), httpServer.URL, time.Second)
+	}), httpServer.URL, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

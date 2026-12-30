@@ -455,6 +455,8 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 新 Program 依赖的 WLang capability 必须先出现在 Server 和可领取任务的 Worker 中。Worker 会声明 executor ABI、incremental activation 和 sticky execution capability。
 
+混跑期间，能力不足的 Worker（含旧版本 Worker）领到的任务由 Server 在 100ms 到 2s 后放回队列，它的同一次长轮询继续领取能执行的任务；具备能力的 Worker 领走放回的任务。Server 按 Workflow Type 与缺少的能力记限频 WARN。
+
 ```bash
 curl -sS -X POST http://tenuto-server:7400/runtime/workflow/capabilities \
   -H 'Content-Type: application/json' -d '{}'

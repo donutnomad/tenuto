@@ -472,8 +472,8 @@ func TestServerRecordsWorkflowTaskStartedWorkerInfo(t *testing.T) {
 func TestServerRequeuesV2WorkflowUntilCapableWorkerPolls(t *testing.T) {
 	t.Parallel()
 	mgr := memory.NewExecutionManager()
-	workflowTasks := &switchableTaskQueue{}
-	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
+	server := assembleServer(mgr, memory.NewTaskQueue(10), newTestTaskQueue())
+	defer server.Stop()
 	program := programpkg.WLangProgram{
 		Schema:           programpkg.WLangProgramSchemaV2,
 		Lang:             programpkg.WLangLanguageV1,
@@ -492,11 +492,13 @@ func TestServerRequeuesV2WorkflowUntilCapableWorkerPolls(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = server.PollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
+	// 缺少能力的 Worker 放下任务继续等，直到自己的期限。
+	oldCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = server.PollWorkflowTask(protocol.WithWorkerInfo(oldCtx, protocol.WorkerInfo{
 		Identity: "old-worker", BuildID: "old-build", WorkflowCapabilities: []string{},
 	}))
-	var unsupported *programpkg.UnsupportedWLangCapabilityError
-	if !errors.As(err, &unsupported) {
+	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("old worker error = %v", err)
 	}
 	history, err := mgr.GetEvents(runID)
@@ -505,9 +507,6 @@ func TestServerRequeuesV2WorkflowUntilCapableWorkerPolls(t *testing.T) {
 	}
 	if countEngineEvents(history, historypkg.EventWorkflowTaskStarted) != 0 {
 		t.Fatalf("old worker started v2 workflow: %+v", history)
-	}
-	if len(workflowTasks.tasks) != 1 {
-		t.Fatalf("requeued tasks = %d", len(workflowTasks.tasks))
 	}
 
 	lease, err := server.PollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
@@ -2566,8 +2565,7 @@ func (q *testTaskQueue) Nack(ctx context.Context, lease protocol.TaskLease) erro
 func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
 	t.Parallel()
 	mgr := memory.NewExecutionManager()
-	workflowTasks := &switchableTaskQueue{}
-	server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
+	server := assembleServer(mgr, memory.NewTaskQueue(10), newTestTaskQueue())
 	defer server.Stop()
 
 	register := func(id string, program programpkg.WLangProgram) definition.WorkflowConfigRef {
@@ -2616,12 +2614,14 @@ func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = server.PollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
+	// 缺少能力的 Worker 放下任务继续等，直到自己的期限。
+	oldCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	_, err = server.PollWorkflowTask(protocol.WithWorkerInfo(oldCtx, protocol.WorkerInfo{
 		Identity: "old-worker", BuildID: "old-build", WorkflowCapabilities: []string{},
 	}))
-	var unsupported *programpkg.UnsupportedWLangCapabilityError
-	if !errors.As(err, &unsupported) {
-		t.Fatalf("worker without v2 capability must be nacked, got %v", err)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("old worker error = %v", err)
 	}
 	history, err := mgr.GetEvents(run.ID)
 	if err != nil {
@@ -2629,9 +2629,6 @@ func TestWorkflowTaskCapabilityUsesSelectedProgramVersion(t *testing.T) {
 	}
 	if countEngineEvents(history, historypkg.EventWorkflowTaskStarted) != 0 {
 		t.Fatal("candidate content must not start on a worker lacking its capability")
-	}
-	if len(workflowTasks.tasks) != 1 {
-		t.Fatalf("nacked task must be requeued, got %d", len(workflowTasks.tasks))
 	}
 
 	lease, err := server.PollWorkflowTask(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{

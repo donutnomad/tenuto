@@ -78,7 +78,7 @@ nondeterministic workflow: extra replay command <...> in Workflow Task <n> (comp
 
 ### 滚动升级顺序（v2）
 
-注册任何 `-lang=v2` Program 之前，全部 Server 与 Worker 必须已升级到本版本；混跑期间新 Server 把 v2 任务退回给不具备 v2 能力的 Worker，直到具备 v2 能力的 Worker 领取。已有的 v1 Program 不受影响（v1 不增加能力要求）。
+注册任何 `-lang=v2` Program 之前，全部 Server 与 Worker 必须已升级到本版本；混跑期间 v2 任务留在队列里，直到具备 v2 能力的 Worker 领取；不具备该能力的 Worker 照常领取其他任务。已有的 v1 Program 不受影响（v1 不增加能力要求）。
 
 ## 定义内容、latest 与 policy
 

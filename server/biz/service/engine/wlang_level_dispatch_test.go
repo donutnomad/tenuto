@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	programpkg "github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
@@ -31,8 +32,8 @@ func TestServerDispatchesByWLangSemanticsCapability(t *testing.T) {
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			mgr := memory.NewExecutionManager()
-			workflowTasks := &switchableTaskQueue{}
-			server := assembleServer(mgr, workflowTasks, newTestTaskQueue())
+			server := assembleServer(mgr, memory.NewTaskQueue(10), newTestTaskQueue())
+			t.Cleanup(server.Stop)
 			if _, err := server.Definitions().RegisterWorkflowInNamespace(protocol.DefaultNamespace, &programpkg.WorkflowConfig{
 				Type: "level-workflow",
 				Program: programpkg.WLangProgram{
@@ -49,19 +50,20 @@ func TestServerDispatchesByWLangSemanticsCapability(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = server.PollWorkflowTask(legacy)
-			var unsupported *programpkg.UnsupportedWLangCapabilityError
+			// 旧 Worker 的 poll 领不到 v2 任务也不返回能力错误：它放下这个任务继续等，直到自己的期限。
+			ctx, cancel := context.WithTimeout(legacy, map[bool]time.Duration{true: 10 * time.Second, false: 300 * time.Millisecond}[tc.legacyTakes])
+			defer cancel()
+			_, err = server.PollWorkflowTask(ctx)
 			switch {
 			case tc.legacyTakes && err != nil:
 				t.Fatalf("旧 Worker 应能领取 %s 任务: %v", tc.lang, err)
-			case !tc.legacyTakes && (!errors.As(err, &unsupported) || unsupported.Capability != programpkg.WLangSemanticsV2Capability):
+			case !tc.legacyTakes && !errors.Is(err, context.DeadlineExceeded):
 				t.Fatalf("旧 Worker 领取 %s 任务的错误 = %v", tc.lang, err)
 			}
 			if !tc.legacyTakes {
-				if len(workflowTasks.tasks) != 1 {
-					t.Fatalf("任务应回到队列，队列长度 = %d", len(workflowTasks.tasks))
-				}
-				if _, err := server.PollWorkflowTask(current); err != nil {
+				ctx, cancel := context.WithTimeout(current, 30*time.Second)
+				defer cancel()
+				if _, err := server.PollWorkflowTask(ctx); err != nil {
 					t.Fatalf("当前 Worker 领取 %s 任务: %v", tc.lang, err)
 				}
 			}

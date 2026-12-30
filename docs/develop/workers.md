@@ -205,7 +205,7 @@ Server 以不可重试的 4xx（400、404、409、413、422）拒绝时，重发
 | Workflow Task 提交，应答 413 | 改报 `WorkflowTaskFailed`（`payload_size_limit_exceeded`），Run Blocked 并退避重试；Worker 在提交前已检查命令总量（3.5 MiB），超限时同样改报、不发送 | 任务结束记录 |
 | Workflow Task 的其他上报 | 既不确认也不退回，投递留到队列的可见性超时；已开始的 Workflow Task 由 Server 超时重新调度 | ERROR `server rejected the workflow task report; leaving the delivery to the queue's visibility timeout` |
 
-Workflow 程序要求的能力超出 Worker 声明时，Workflow Task 照常立即退回，由具备能力的 Worker 领取。载荷上限见 [容量上限](/operations/capacity-limits#载荷大小)。
+Workflow 程序要求的能力超出 Worker 声明时，Server 不把任务交给它：任务在 100ms 到 2s 后放回队列，等具备能力的 Worker 领取，这个 Worker 的同一次长轮询继续领取它能执行的任务。载荷上限见 [容量上限](/operations/capacity-limits#载荷大小)。
 
 ## 优雅退出
 

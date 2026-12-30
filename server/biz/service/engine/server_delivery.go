@@ -3,11 +3,11 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
+	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
 
@@ -50,9 +50,12 @@ func (s *Server) PollWorkflowTask(ctx context.Context) (protocol.TaskLease, erro
 			continue
 		}
 		if started {
+			// 记在领取之后：暂停 Run、陈旧与能力不足的投递没有开始执行，不算进 schedule-to-start 分布。
+			s.telemetry.recordScheduleToStart(ctx, lease.Task, s.clock.Now())
 			return lease, nil
 		}
-		// 这份投递没有开始（WFT 已关闭、另一份投递正在执行、Run 已暂停或选版已变），已被 Ack 或 Nack，继续下一轮 poll。
+		// 这份投递没有开始（WFT 已关闭、另一份投递正在执行、Run 已暂停、选版已变或 Worker 能力不足），已被 Ack、
+		// Nack 或扣住稍后放回，继续下一轮 poll。
 	}
 }
 
@@ -174,9 +177,6 @@ func (s *Server) pollWorkflowTaskOnce(ctx context.Context) (polledWorkflowTask, 
 		Namespace: run.Namespace, WorkflowID: run.WorkflowID, WorkflowType: run.WorkflowType,
 		ProgramVersion: proposal.Version,
 	}, dispatch.WorkflowTaskWorker{Identity: workerInfo.Identity, BuildID: workerInfo.BuildID}, pollState, history.ExecutorABIVersionV1)
-	// 记在这里而非 dequeue 之后：暂停 Run 的 task 走上面的 Ack 分支直接丢弃，
-	// 它们从未真正开始执行，不该算进 schedule-to-start 分布。
-	s.telemetry.recordScheduleToStart(ctx, lease.Task, s.clock.Now())
 	polled.lease = lease
 	polled.config = runConfigRef(run, lease.Task.ProgramVersion)
 	return polled, true, nil
@@ -187,7 +187,7 @@ func (s *Server) pollWorkflowTaskOnce(ctx context.Context) (polledWorkflowTask, 
 // Worker 的陈旧投递在上报时被激活 fence 拒绝，Worker Nack 后队列无限重投。领取的事务按锁下读到的 Run
 // 确定 Program 版本：Run 已暂停时 Server 确认丢弃这份投递，版本与 lease 准备的不同时 Nack 它重新准备，都返回
 // started=false。同一个 open WFT 的另一份投递正在执行时，这份投递被激活 fence 拒绝：Server 直接 Ack 它，返回
-// started=false。
+// started=false。Worker 缺少所选 Program 要求的能力时，这份投递由 incompatibleTasks 稍后放回队列，返回 started=false。
 func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTask) (protocol.TaskLease, bool, error) {
 	lease, workerInfo := polled.lease, polled.workerInfo
 	state := polled.state
@@ -207,8 +207,23 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 	if state.IsTerminal() || !state.WorkflowTaskOpen(scheduledEventID) {
 		return protocol.TaskLease{}, false, s.wfQueue.Ack(ctx, lease)
 	}
-	if err := s.validateWorkflowTaskWorkerCapabilities(ctx, polled.config, lease, workerInfo); err != nil {
+	// 校验本次 lease 实际选中的内容版本，而不是 Run 的 current：AutoUpgrade 候选可能要求更高的能力。
+	wf, err := s.workflowConfigs.GetWorkflowConfig(polled.config)
+	if err != nil {
 		return protocol.TaskLease{}, false, err
+	}
+	if err := wf.Program.ValidateCapabilities(workerInfo.WorkflowCapabilities); err != nil {
+		var unsupported *program.UnsupportedWLangCapabilityError
+		if !errors.As(err, &unsupported) {
+			return protocol.TaskLease{}, false, err
+		}
+		s.incompatible.warn(lease.Task, workerInfo.Identity, unsupported.Capability)
+		waited := incompatibleRequeueMaxDelay
+		if at := state.WorkflowTask.OpenScheduledAt; at != nil {
+			waited = s.clock.Now().Sub(*at)
+		}
+		s.incompatible.hold(lease, waited)
+		return protocol.TaskLease{}, false, nil
 	}
 	if polled.branch.err != nil {
 		return protocol.TaskLease{}, false, polled.branch.err
@@ -270,25 +285,6 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 	s.stopStickyFallback(lease.Task.RunID, scheduledEventID)
 	s.armWorkflowTaskTimeout(lease.Task.RunID, scheduledEventID, now.Add(timeout))
 	return lease, true, nil
-}
-
-func (s *Server) validateWorkflowTaskWorkerCapabilities(ctx context.Context, config definition.WorkflowConfigRef, lease protocol.TaskLease, workerInfo protocol.WorkerInfo) error {
-	// 校验本次 lease 实际选中的内容版本，而不是 Run 的 current：AutoUpgrade 候选若需要
-	// 更高 wlang capability，必须在派发前 Nack 等有能力 worker，不能放行后让 WFT 失败重试。
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	wf, err := s.workflowConfigs.GetWorkflowConfig(config)
-	if err != nil {
-		return err
-	}
-	if err := wf.Program.ValidateCapabilities(workerInfo.WorkflowCapabilities); err != nil {
-		if nackErr := s.wfQueue.Nack(ctx, lease); nackErr != nil {
-			return errors.Join(err, fmt.Errorf("requeue incompatible workflow task: %w", nackErr))
-		}
-		return err
-	}
-	return nil
 }
 
 func (s *Server) PollActivityTask(ctx context.Context, taskQueue string) (protocol.TaskLease, error) {

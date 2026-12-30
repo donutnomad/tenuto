@@ -54,9 +54,9 @@ err := c.UpdateWorkflowExecutionOptions(ctx, client.UpdateWorkflowExecutionOptio
 
 对暂停（`ConfigError`）的 Run 调用它就是恢复：Server 关闭暂停时停在半路的 Workflow Task（History 里是一条 `WorkflowTaskFailed`，`cause` 为 `run_resumed`），再调度一个新的 Workflow Task。内容选择发生在 Workflow Task 开始时，所以 `auto_upgrade` 的恢复在这个新任务上换到 latest，`pinned` 的恢复留在原内容。
 
-**运行中的 Run 只在同一语义级别内升级。** `auto_upgrade` 的 Run 在 Workflow Task 边界选择 latest 时，若 latest 的语义级别（`wflang/v1` 或 `wflang/v2`）与 Run 当前 Program 不同，Run 留在当前内容，按 `pinned` 对待；`SetRunPolicy` 不改变这一点（包括显式设置过策略的 Run）。同一 Run 与同一 (当前版本, 候选版本) 对 Server 只记一条 Warn 日志。迁到另一个级别的方式是 Run 结束后新启动，或在 Run 里 continue-as-new：新建的 Run 是全新 History，按 latest 选版，可以是 v2。Reset 与重试沿用原版本，之后同样不跨级别。`wflang/v2` 的 Program 要求 Worker 声明 `wflang-semantics:v2`，没有该能力的 Worker 领不到它的 Workflow Task（任务退回队列）；v1 Program 不增加能力要求。
+**运行中的 Run 只在同一语义级别内升级。** `auto_upgrade` 的 Run 在 Workflow Task 边界选择 latest 时，若 latest 的语义级别（`wflang/v1` 或 `wflang/v2`）与 Run 当前 Program 不同，Run 留在当前内容，按 `pinned` 对待；`SetRunPolicy` 不改变这一点（包括显式设置过策略的 Run）。同一 Run 与同一 (当前版本, 候选版本) 对 Server 只记一条 Warn 日志。迁到另一个级别的方式是 Run 结束后新启动，或在 Run 里 continue-as-new：新建的 Run 是全新 History，按 latest 选版，可以是 v2。Reset 与重试沿用原版本，之后同样不跨级别。`wflang/v2` 的 Program 要求 Worker 声明 `wflang-semantics:v2`，没有该能力的 Worker 领不到它的 Workflow Task（Server 稍后把任务放回队列）；v1 Program 不增加能力要求。
 
-**滚动升级顺序（v2）。** 注册任何 `-lang=v2` Program 之前，全部 Server 与 Worker 必须已升级到本版本；混跑期间新 Server 把 v2 任务退回给不具备 v2 能力的 Worker，直到具备 v2 能力的 Worker 领取。已有的 v1 Program 不受影响（v1 不增加能力要求）。
+**滚动升级顺序（v2）。** 注册任何 `-lang=v2` Program 之前，全部 Server 与 Worker 必须已升级到本版本；混跑期间 v2 任务留在队列里，直到具备 v2 能力的 Worker 领取；不具备该能力的 Worker 照常领取其他任务。已有的 v1 Program 不受影响（v1 不增加能力要求）。
 
 内容选择在开始 Workflow Task 的事务里按该 Run 此刻的策略与暂停状态确定，多个 Server 副本之间也是如此：`SetRunPolicy` 返回之后，任何副本开始的 Workflow Task 都按新策略选择内容。
 

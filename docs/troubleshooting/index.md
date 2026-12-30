@@ -65,6 +65,8 @@ curl -sS -X POST http://tenuto-server:7400/runtime/workflow/capabilities \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
+能力不足的 Worker 领到这类任务时，Server 在 100ms 到 2s 后把任务放回队列，Worker 照常执行其他任务。Run 停在原处期间，Server 日志每 10 秒至多记一条 WARN `workflow task requeued: worker lacks a required capability`，带 `workflow_type`、`capability` 与 `worker_identity`。
+
 按 Server → Worker → 新 Workflow 的顺序完成升级。
 
 ## Trace 无法加载
