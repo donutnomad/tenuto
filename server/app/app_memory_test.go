@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
 	"github.com/donutnomad/tenuto/sdk/client"
 	"github.com/donutnomad/tenuto/sdk/worker"
+	"github.com/donutnomad/tenuto/telemetry"
 )
 
 func TestNewApplicationMemoryBackendUsesOfficialRuntimeSurface(t *testing.T) {
@@ -98,16 +101,10 @@ func dialMemoryServer(t *testing.T, url string) client.Client {
 }
 
 // runMemoryServer 用 memory 后端跑完整的 Run，就绪后返回 HTTP 地址；测试结束时走正常关闭。
-func runMemoryServer(t *testing.T, overrides map[string]string) string {
+func runMemoryServer(t *testing.T, overrides map[string]string, options ...RunOption) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenLocal(t)
 	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
 	env := map[string]string{"WORKFLOW_BACKEND": "memory", "WORKFLOW_HTTP_ADDR": address}
 	for name, value := range overrides {
 		env[name] = value
@@ -119,7 +116,7 @@ func runMemoryServer(t *testing.T, overrides map[string]string) string {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- Run(ctx, cfg) }()
+	go func() { stopped <- Run(ctx, cfg, append(options, withHTTPListener(listener))...) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -147,6 +144,17 @@ func runMemoryServer(t *testing.T, overrides map[string]string) string {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// listenLocal 打开一个本机监听器，交给 withHTTPListener；Run 没有走到监听时由测试结束时的 Close 关闭。
+func listenLocal(t *testing.T) net.Listener {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return listener
 }
 
 func startEmptyWorkflow(t *testing.T, url string, c client.Client) client.WorkflowRun {
@@ -211,18 +219,30 @@ func waitRunCompleted(t *testing.T, run client.WorkflowRun) {
 	}
 }
 
+// pprofAddresses 从启动日志里取 pprof 实际监听的地址。
+type pprofAddresses chan string
+
+func (a pprofAddresses) Enabled(context.Context, slog.Level) bool { return true }
+func (a pprofAddresses) WithAttrs([]slog.Attr) slog.Handler       { return a }
+func (a pprofAddresses) WithGroup(string) slog.Handler            { return a }
+
+func (a pprofAddresses) Handle(_ context.Context, record slog.Record) error {
+	if strings.HasPrefix(record.Message, "pprof debug listener") {
+		record.Attrs(func(attr slog.Attr) bool {
+			a <- attr.Value.String()
+			return false
+		})
+	}
+	return nil
+}
+
 // WORKFLOW_PPROF_ADDR 开启独立的 pprof 监听；业务 HTTP 端口不提供 /debug/pprof/。缺省不开启。
 func TestPprofListenerIsOptInAndSeparate(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pprofAddr := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	url := runMemoryServer(t, map[string]string{"WORKFLOW_PPROF_ADDR": pprofAddr})
+	addresses := make(pprofAddresses, 1)
+	url := runMemoryServer(t, map[string]string{"WORKFLOW_PPROF_ADDR": "127.0.0.1:0"},
+		WithTelemetry(telemetry.Providers{Logger: slog.New(addresses)}))
+	pprofAddr := <-addresses
 
 	response, err := http.Get("http://" + pprofAddr + "/debug/pprof/goroutine?debug=1")
 	if err != nil {

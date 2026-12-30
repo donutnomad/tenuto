@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -23,14 +22,8 @@ import (
 func TestTaskQRedeliversActivityRetryLargerThanDefaultGRPCLimit(t *testing.T) {
 	t.Parallel()
 	mysqltest.Require(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenLocal(t)
 	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
 	env := mysqlTaskQEnv()
 	env["WORKFLOW_HTTP_ADDR"] = address
 	env["TASKQ_MATCHING_ADDR"] = "127.0.0.1:0"
@@ -41,7 +34,9 @@ func TestTaskQRedeliversActivityRetryLargerThanDefaultGRPCLimit(t *testing.T) {
 	workflowDB, taskQDB := mysqltest.NewDB(t), mysqltest.NewTaskQDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- Run(ctx, cfg, WithDatabase(workflowDB), WithTaskQDatabase(taskQDB)) }()
+	go func() {
+		stopped <- Run(ctx, cfg, WithDatabase(workflowDB), WithTaskQDatabase(taskQDB), withHTTPListener(listener))
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {

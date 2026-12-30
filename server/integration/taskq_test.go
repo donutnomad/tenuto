@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1350,16 +1351,40 @@ func newTaskQHarnessWithOptions(t *testing.T, queues map[string]int, options tas
 		t.Fatal(err)
 	}
 
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	// per-queue 分区配置已从启动期静态 Config 迁移到运行时 DB partition_config 表。
+	// 直接写 override 行落定初始分区，绕过 ResizePartitions 的静默期/drain 编排
+	// （那是为生产缩扩容设计的、会拖慢测试）。须在 Start() 前写好，queue 首次被 poll 时即就位。
+	for name, target := range queues {
+		if err := store.SetPartitions(context.Background(), name, target, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// matching 自己监听：探测与监听之间端口可能被别的测试占用，此时换端口重试。
+	for attempt := 0; ; attempt++ {
+		monitor, srv, err := startMatching(t, store, options)
+		if err == nil {
+			return &taskQHarness{monitor: monitor, server: srv, store: store}
+		}
+		if attempt >= 4 || !strings.Contains(err.Error(), "address already in use") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func startMatching(t *testing.T, store *taskqgormstore.Store, options taskQHarnessOptions) (membership.Monitor, *matching.Server, error) {
+	t.Helper()
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := lis.Addr().String()
+	addr := probe.Addr().String()
 	addrPort, err := netip.ParseAddrPort(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lis.Close(); err != nil {
+	//lint:allow freeport 调用方在端口被占用时换端口重试
+	if err := probe.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1387,21 +1412,11 @@ func newTaskQHarnessWithOptions(t *testing.T, queues map[string]int, options tas
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// per-queue 分区配置已从启动期静态 Config 迁移到运行时 DB partition_config 表。
-	// 直接写 override 行落定初始分区，绕过 ResizePartitions 的静默期/drain 编排
-	// （那是为生产缩扩容设计的、会拖慢测试）。须在 Start() 前写好，queue 首次被 poll 时即就位。
-	for name, target := range queues {
-		if err := store.SetPartitions(context.Background(), name, target, target); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	if err := srv.Start(); err != nil {
-		t.Fatal(err)
+		monitor.Stop()
+		return nil, nil, err
 	}
-
-	return &taskQHarness{monitor: monitor, server: srv, store: store}
+	return monitor, srv, nil
 }
 
 func (h *taskQHarness) frontend(t *testing.T, queueName string) *frontend.Frontend {

@@ -17,12 +17,8 @@ import (
 // 每个 Signal 请求在停机之前只发出请求头与半个请求体，停机之后再发完；它们都要生效并应答带 body 的 200。
 func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenLocal(t)
 	address := listener.Addr().String()
-	_ = listener.Close()
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":        "memory",
 		"WORKFLOW_HTTP_ADDR":      address,
@@ -31,7 +27,7 @@ func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := newApplication(context.Background(), cfg)
+	app, err := newApplication(context.Background(), cfg, withHTTPListener(listener))
 	if err != nil {
 		t.Fatal(err)
 	}

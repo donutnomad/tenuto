@@ -76,6 +76,7 @@ func TestEmbeddedMatchingRoutesThroughMembership(t *testing.T) {
 				t.Fatal(err)
 			}
 			addr = probe.Addr().String()
+			//lint:allow freeport 端口被占用时换端口重试
 			if err := probe.Close(); err != nil {
 				t.Fatal(err)
 			}

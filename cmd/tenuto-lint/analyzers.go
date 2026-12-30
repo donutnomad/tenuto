@@ -17,7 +17,7 @@ import (
 // 来历与正确写法见 AGENTS.md「反复出现的错误」。
 //
 // 确有理由的例外在那一行或上一行写 //lint:allow <规则名> <理由>；没有理由的不生效。
-var analyzers = []*analysis.Analyzer{gsqlFindAnalyzer, jsonNumberAnalyzer, txReplayAnalyzer, parallelTimeAnalyzer}
+var analyzers = []*analysis.Analyzer{gsqlFindAnalyzer, jsonNumberAnalyzer, txReplayAnalyzer, parallelTimeAnalyzer, freePortAnalyzer}
 
 var gsqlFindAnalyzer = &analysis.Analyzer{
 	Name: "gsqlfind",
@@ -324,6 +324,66 @@ func checkTimeLimits(pass *analysis.Pass, body *ast.BlockStmt) {
 				}
 			}
 			report(pass, x.Pos(), "并行的测试断言耗时上限，机器忙时会失败；去掉 t.Parallel()，或把上限放到 %s 以上", slowLimit)
+		}
+		return true
+	})
+}
+
+var freePortAnalyzer = &analysis.Analyzer{
+	Name: "freeport",
+	Doc:  "测试先取空闲端口、放开后再让被测程序监听，中间端口会被并行的测试占用",
+	Run: func(pass *analysis.Pass) (any, error) {
+		for _, file := range pass.Files {
+			if !isTestFile(pass, file) {
+				continue
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				switch fn := n.(type) {
+				case *ast.FuncDecl:
+					if fn.Body != nil {
+						checkReleasedPorts(pass, fn.Body)
+					}
+				case *ast.FuncLit:
+					checkReleasedPorts(pass, fn.Body)
+				}
+				return true
+			})
+		}
+		return nil, nil
+	},
+}
+
+// checkReleasedPorts 报告 body 里从 net.Listen(..., ":0") 得到、当场关闭的监听器；defer 与闭包里的关闭是清理。
+func checkReleasedPorts(pass *analysis.Pass, body *ast.BlockStmt) {
+	listeners := map[types.Object]bool{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit, *ast.DeferStmt:
+			return false
+		case *ast.AssignStmt:
+			if len(x.Rhs) != 1 || len(x.Lhs) != 2 {
+				return true
+			}
+			call, ok := x.Rhs[0].(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 {
+				return true
+			}
+			fn, ok := pass.TypesInfo.Uses[calleeIdent(call)].(*types.Func)
+			if !ok || fn.FullName() != "net.Listen" {
+				return true
+			}
+			address := pass.TypesInfo.Types[call.Args[1]].Value
+			if ident, ok := x.Lhs[0].(*ast.Ident); ok && address != nil && strings.HasSuffix(constant.StringVal(address), ":0") {
+				listeners[pass.TypesInfo.ObjectOf(ident)] = true
+			}
+		case *ast.CallExpr:
+			selector, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok || selector.Sel.Name != "Close" {
+				return true
+			}
+			if ident, ok := selector.X.(*ast.Ident); ok && listeners[pass.TypesInfo.ObjectOf(ident)] {
+				report(pass, x.Pos(), "放开的端口在被测程序监听之前可能被并行的测试占用；把监听器直接交给它，或监听 :0 后读取实际地址")
+			}
 		}
 		return true
 	})

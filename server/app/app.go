@@ -176,9 +176,12 @@ func (a *application) run(ctx, startupCtx context.Context) error {
 	if err := a.startReconciler(lifecycleCtx); err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", cfg.HTTP.Address)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.HTTP.Address, err)
+	listener := a.options.httpListener
+	if listener == nil {
+		var err error
+		if listener, err = net.Listen("tcp", cfg.HTTP.Address); err != nil {
+			return fmt.Errorf("listen on %s: %w", cfg.HTTP.Address, err)
+		}
 	}
 	if cfg.HTTP.HealthAddress != "" {
 		if err := a.startHealthListener(cfg.HTTP.HealthAddress); err != nil {
@@ -777,6 +780,9 @@ func (a *application) close() {
 func (a *application) stop() {
 	if a.health != nil {
 		a.health.ready.Store(false)
+	}
+	if a.options.httpListener != nil {
+		_ = a.options.httpListener.Close()
 	}
 	if a.pprofServer != nil {
 		_ = a.pprofServer.Close()

@@ -10,6 +10,7 @@ package mysqltest
 import (
 	"context"
 	"fmt"
+	"log"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -28,6 +29,7 @@ import (
 	tcmysql "github.com/testcontainers/testcontainers-go/modules/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // EnvVar 是开关环境变量。不设时 MySQL 门控的测试跳过，go test ./... 只跑内存后端。
@@ -139,6 +141,15 @@ func normalizeDSN(dsn string) (string, error) {
 	return cfg.FormatDSN(), nil
 }
 
+// testLogger 与生产入口一样只记 SQL 的占位符形式。带参数值时，大载荷用例的一条慢查询日志有 2 MiB：包里有测试失败时
+// go test 打印全部输出，GitHub 的 runner 处理这样一行要 45 分钟。
+var testLogger = logger.New(log.New(os.Stdout, "\r\n", log.LstdFlags), logger.Config{
+	SlowThreshold:             200 * time.Millisecond,
+	LogLevel:                  logger.Warn,
+	IgnoreRecordNotFoundError: true,
+	ParameterizedQueries:      true,
+})
+
 // NewDB 为单个测试建一个独立的库，执行 Tenuto 的全部迁移（server/infra/sql/migrations），返回连到该库的 *gorm.DB。
 // 没有开启 MySQL 后端测试时跳过 t。连接与库在测试结束时关闭、删除。
 //
@@ -195,7 +206,7 @@ func NewEmptyDB(t *testing.T) *gorm.DB {
 
 	// TranslateError 与生产入口一致：驱动把唯一约束冲突翻译为 gorm.ErrDuplicatedKey，
 	// 仓储按它识别 Run ID、Schedule ID、current 标记与事件 dedupe 的冲突。
-	db, err := gorm.Open(mysql.Open(withDatabase(base, dbName)), &gorm.Config{TranslateError: true})
+	db, err := gorm.Open(mysql.Open(withDatabase(base, dbName)), &gorm.Config{TranslateError: true, Logger: testLogger})
 	if err != nil {
 		t.Fatalf("connect mysql db %s: %v", dbName, err)
 	}

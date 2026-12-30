@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -12,14 +11,8 @@ import (
 // 恢复时向易主中的分区入队，用完启动期限后以 `start embedded workflow worker: context deadline exceeded` 退出。
 func TestRunBecomesReadyWhileStartupRecoveryIsSlow(t *testing.T) {
 	t.Parallel()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenLocal(t)
 	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
 	cfg, err := loadConfig(mapLookup(map[string]string{
 		"WORKFLOW_BACKEND":         "memory",
 		"WORKFLOW_HTTP_ADDR":       address,
@@ -33,7 +26,7 @@ func TestRunBecomesReadyWhileStartupRecoveryIsSlow(t *testing.T) {
 	startupCtx, startupCancel := context.WithTimeout(ctx, cfg.StartupTimeout)
 	defer startupCancel()
 	startupDeadline, _ := startupCtx.Deadline()
-	app, err := newApplication(startupCtx, cfg)
+	app, err := newApplication(startupCtx, cfg, withHTTPListener(listener))
 	if err != nil {
 		t.Fatal(err)
 	}

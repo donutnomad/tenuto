@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net"
+
 	"github.com/donutnomad/taskq/membership"
 	"github.com/donutnomad/tenuto/server/infra/db"
 
@@ -12,6 +14,7 @@ type runOptions struct {
 	workflowDB      db.DB
 	taskQDB         db.DB
 	membershipStore membership.MemberStore
+	httpListener    net.Listener
 }
 
 // RunOption configures process dependencies owned by the caller.
@@ -62,6 +65,14 @@ func WithTaskQDatabase(db db.DB) RunOption {
 func WithMembershipStore(store membership.MemberStore) RunOption {
 	return func(options *runOptions) {
 		options.membershipStore = store
+	}
+}
+
+// withHTTPListener 用已经打开的监听器代替按 Config.HTTP.Address 监听，Run 返回时关闭它。包内测试用：先取空闲端口再
+// 放开的话，Server 监听之前端口可能被并行的测试占用。
+func withHTTPListener(listener net.Listener) RunOption {
+	return func(options *runOptions) {
+		options.httpListener = listener
 	}
 }
 

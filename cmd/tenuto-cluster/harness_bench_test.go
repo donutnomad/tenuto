@@ -191,6 +191,7 @@ func startHarnessServer(b *testing.B, options ...app.RunOption) string {
 		b.Fatal(err)
 	}
 	address := listener.Addr().String()
+	//lint:allow freeport 基准测试单独运行，没有并行的测试抢端口
 	_ = listener.Close()
 	b.Setenv("WORKFLOW_BACKEND", "memory")
 	b.Setenv("WORKFLOW_HTTP_ADDR", address)
