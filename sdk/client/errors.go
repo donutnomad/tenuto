@@ -131,7 +131,7 @@ const (
 	callOther callKind = iota
 	// callStart 是会新建 Run 的调用，409 表示 Workflow ID 已有运行中的 Run。
 	callStart
-	// callUpdate 是 update 与 update-with-start，400 + Failure JSON 是 validator 拒绝。
+	// callUpdate 是 update 与 update-with-start，经 mapUpdateError 映射：400 + Failure JSON 是 validator 拒绝。
 	callUpdate
 )
 
@@ -140,11 +140,6 @@ func mapError(kind callKind, err error) error {
 	var status *runtimeclient.StatusError
 	if err == nil || !errors.As(err, &status) {
 		return err
-	}
-	if kind == callUpdate && status.Code == http.StatusBadRequest {
-		if failure, ok := decodeRejection(status.Body); ok {
-			return fmt.Errorf("%w: %w", ErrUpdateRejected, apperror.FromFailure(failure, decodePayload))
-		}
 	}
 	serviceErr := &ServiceError{StatusCode: status.Code, Message: status.Body}
 	switch status.Code {
@@ -167,6 +162,17 @@ func mapError(kind callKind, err error) error {
 		serviceErr.kind = ErrInternal
 	}
 	return serviceErr
+}
+
+// mapUpdateError 是 update 与 update-with-start 的 mapError：validator 拒绝的 details 用本 Client 的解码函数读取。
+func (c *workflowClient) mapUpdateError(err error) error {
+	var status *runtimeclient.StatusError
+	if errors.As(err, &status) && status.Code == http.StatusBadRequest {
+		if failure, ok := decodeRejection(status.Body); ok {
+			return fmt.Errorf("%w: %w", ErrUpdateRejected, apperror.FromFailure(failure, payloadDecoder(c.unmarshalers)))
+		}
+	}
+	return mapError(callUpdate, err)
 }
 
 // decodeRejection 解析 validator 拒绝的应答体：一个 protocol.Failure JSON。其它 400 的应答体是纯文本。

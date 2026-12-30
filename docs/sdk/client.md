@@ -35,6 +35,7 @@ defer c.Close()
 | `TLS` | 空 | Dial 自建客户端的 `*tls.Config`：`RootCAs` 校验 Server 证书，`Certificates` 是 mTLS 客户端证书；与 `HTTPClient` 互斥 |
 | `Telemetry` | 空 | OpenTelemetry providers，覆盖 HTTP 传播与 Update spans |
 | `Retry` | 见下节 | 瞬时错误的重试策略；从这个 Client 创建的 Worker 的轮询与上报使用同一个策略 |
+| `JSONUnmarshalers` | 空 | `encoding/json/v2` 的解码函数，接口类型在这里登记；Client 读结果与错误 details、从它创建的 Worker 解码 Activity 输入时使用，见[接口类型](/concepts/payloads#接口类型) |
 
 Server 开启内置认证（见[安全部署](/deploy/security)）时：
 
@@ -118,7 +119,7 @@ if err := run.Get(ctx, &out); err != nil {
 ```
 
 - 第三个参数是 Workflow Type，即 `@Workflow(type=...)` 的取值。
-- `args` 至多一个，编码成 JSON 对象（结构体或 map）作为 Workflow 的输入；结果同样是 JSON 对象，`Get` 解码进 `valuePtr`。整数保留精确值，2^53 以上不丢精度。
+- `args` 至多一个，编码成 JSON 对象（结构体或 map）作为 Workflow 的输入；结果同样是 JSON 对象，`Get` 解码进 `valuePtr`。数字的精度规则见 [Payload 与数据转换](/concepts/payloads#数字精度)。
 - `StartWorkflowOptions.ID` 是 Workflow ID，留空时 SDK 生成一个 UUID。同一个 Workflow ID 同时至多一个运行中的 Run：已有运行中的 Run 时返回 `ErrWorkflowExecutionAlreadyStarted`；上一个 Run 结束之后可以用同一个 ID 再启动。规则见 [启动 Run](/develop/workflows#启动-run)。
 - 执行超时、Run 超时与 Workflow 重试策略来自 `@Workflow` 注解生成的配置，不在启动时设置。
 

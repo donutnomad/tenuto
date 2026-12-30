@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -57,6 +58,8 @@ type WorkerOptions struct {
 	Workflows []registration.Definition
 	// ContextExtractors 在 Activity 函数运行之前依次把 Run 的 header 放进它的 ctx。
 	ContextExtractors []runtimectx.ContextExtractor
+	// JSONUnmarshalers 是解码 Activity 输入时使用的解码函数，可以为 nil。
+	JSONUnmarshalers *json.Unmarshalers
 }
 
 type WorkerRole string
@@ -531,7 +534,7 @@ func (w *Worker) HandleActivityTask(ctx context.Context, lease protocol.TaskLeas
 	acked := false
 	var ack sync.WaitGroup
 	defer ack.Wait()
-	outcome, executionErr, reportErr := executor.RunActivityTask(ctx, task, w.activityRuntime, w.activities, w.options.ContextExtractors, func() {
+	outcome, executionErr, reportErr := executor.RunActivityTask(runtimectx.WithJSONUnmarshalers(ctx, w.options.JSONUnmarshalers), task, w.activityRuntime, w.activities, w.options.ContextExtractors, func() {
 		acked = true
 		ack.Go(func() { w.ackActivity(ctx, lease) })
 	})

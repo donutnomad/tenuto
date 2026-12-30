@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
 	"github.com/donutnomad/tenuto/sdk/workflow"
@@ -142,6 +144,10 @@ func (it *historyIterator) fetch() {
 	})
 	if err != nil {
 		it.err = mapError(callOther, err)
+		return
+	}
+	if err := jsonvalue.PlainValues(&page.Events); err != nil {
+		it.err = fmt.Errorf("client: decode history: %w", err)
 		return
 	}
 	it.started = true

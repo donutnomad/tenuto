@@ -52,7 +52,11 @@ func TestErrorMappingTable(t *testing.T) {
 			defer c.Close()
 			conn := c.(*workflowClient).conn
 			err = conn.Workflow.CancelWorkflow(context.Background(), runtimeapi.WorkflowRuntimeCancelRequest{RunID: "run"})
-			err = mapError(tc.kind, err)
+			if tc.kind == callUpdate {
+				err = c.(*workflowClient).mapUpdateError(err)
+			} else {
+				err = mapError(tc.kind, err)
+			}
 			for _, target := range tc.is {
 				if !errors.Is(err, target) {
 					t.Errorf("errors.Is(%v, %v) = false", err, target)

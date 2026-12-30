@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/internal/runtimectx"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/sdk/activity"
@@ -111,7 +112,10 @@ func RunActivityTask(ctx context.Context, task protocol.Task, runtime ActivityRu
 	heartbeats := newHeartbeater(activityCtx, cancel, runtime, task, begin.PayloadSizeLimit)
 	activityCtx = runtimectx.WithHeartbeat(activityCtx, heartbeats.record)
 	if task.LastHeartbeatDetails != nil {
-		activityCtx = runtimectx.WithLastHeartbeat(activityCtx, task.LastHeartbeatDetails)
+		// 用户代码直接读这个 map：数字换成与 encoding/json 相同的类型。超出 float64 范围的数字在解码任务时已经拒绝。
+		if details, err := jsonvalue.PlainMap(task.LastHeartbeatDetails); err == nil {
+			activityCtx = runtimectx.WithLastHeartbeat(activityCtx, details)
+		}
 	}
 	activityCtx = runtimectx.WithActivityInfo(activityCtx, info)
 

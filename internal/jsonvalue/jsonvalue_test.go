@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -18,13 +19,6 @@ func TestDecodeMapNormalizesJSONNumbers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("decoded = %#v", got)
-	}
-}
-
-func TestDecodeMapRejectsIntegerOutsideUint64(t *testing.T) {
-	_, err := DecodeMap([]byte(`{"value":18446744073709551616}`))
-	if err == nil {
-		t.Fatal("out-of-range integer accepted")
 	}
 }
 
@@ -47,11 +41,55 @@ func TestLargeIntegralFloatsRoundTrip(t *testing.T) {
 	}
 }
 
-// float64 不能原样表示的超大整数报错，不静默改值。
-func TestIntegerThatFloat64CannotHoldIsRejected(t *testing.T) {
-	for _, text := range []string{"100000000000000000001", "-9223372036854775809"} {
-		if got, err := DecodeMap([]byte(`{"v":` + text + `}`)); err == nil {
-			t.Errorf("%s accepted as %#v", text, got["v"])
+// int64、uint64、float64 表示会改变数值的数字保留原文；写法不同、数值相同的照常解成数值类型。
+func TestNumbersKeepTheirValue(t *testing.T) {
+	t.Parallel()
+	for text, want := range map[string]any{
+		"1.0": float64(1), "1.10": float64(1.1), "1e2": float64(100), "11E-1": float64(1.1), "-0.0": math.Copysign(0, -1),
+		"0.1": float64(0.1), "1e+21": float64(1e21), "100000000000000000000": float64(1e20),
+		"18446744073709551615": uint64(math.MaxUint64), "-9223372036854775808": int64(math.MinInt64),
+		"18446744073709551616":      json.Number("18446744073709551616"),
+		"100000000000000000001":     json.Number("100000000000000000001"),
+		"-9223372036854775809":      json.Number("-9223372036854775809"),
+		"1000000000000000000000":    json.Number("1000000000000000000000"),
+		"0.12345678901234567890123": json.Number("0.12345678901234567890123"),
+		"12345678901234567890.0":    json.Number("12345678901234567890.0"),
+		"1e-400":                    json.Number("1e-400"),
+	} {
+		got, err := DecodeMap([]byte(`{"v":` + text + `}`))
+		if err != nil {
+			t.Errorf("%s: %v", text, err)
+			continue
 		}
+		if !reflect.DeepEqual(got["v"], want) {
+			t.Errorf("%s = %#v, want %#v", text, got["v"], want)
+		}
+	}
+	for _, text := range []string{"1e400", "-1e400", "1" + strings.Repeat("0", 400)} {
+		if got, err := DecodeMap([]byte(`{"v":` + text + `}`)); err == nil {
+			t.Errorf("%.20s accepted as %#v", text, got["v"])
+		}
+	}
+}
+
+func TestPlainReplacesNumbersInACopy(t *testing.T) {
+	t.Parallel()
+	source, err := DecodeMap([]byte(`{"big":100000000000000000001,"list":[0.12345678901234567890123,7],"nil":null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := PlainMap(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"big": float64(1e20), "list": []any{float64(0.12345678901234568), int64(7)}, "nil": nil}
+	if !reflect.DeepEqual(plain, want) {
+		t.Errorf("plain = %#v", plain)
+	}
+	if source["big"] != json.Number("100000000000000000001") || source["list"].([]any)[0] != json.Number("0.12345678901234567890123") {
+		t.Errorf("source changed: %#v", source)
+	}
+	if empty, err := PlainMap(nil); err != nil || empty != nil {
+		t.Errorf("PlainMap(nil) = %#v, %v", empty, err)
 	}
 }

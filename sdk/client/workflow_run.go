@@ -146,7 +146,7 @@ func (r *workflowRun) outcome(run *runtimeapi.Run, closing history.Event, valueP
 	}
 	switch {
 	case closing.WorkflowCompleted != nil:
-		return "", decodeObject(closing.WorkflowCompleted.Output, valuePtr)
+		return "", decodeObject(closing.WorkflowCompleted.Output, valuePtr, r.client.unmarshalers)
 	case closing.WorkflowContinuedAsNew != nil:
 		return closing.WorkflowContinuedAsNew.NextRunID, nil
 	case closing.WorkflowFailed != nil:
@@ -161,10 +161,10 @@ func (r *workflowRun) outcome(run *runtimeapi.Run, closing history.Event, valueP
 		if failed.TimeoutType != "" {
 			failure.TimeoutType = protocol.TimeoutType(failed.TimeoutType)
 		}
-		return "", executionErr(apperror.FromFailure(failure, decodePayload))
+		return "", executionErr(apperror.FromFailure(failure, payloadDecoder(r.client.unmarshalers)))
 	case closing.WorkflowCancelled != nil:
 		canceled := protocol.Failure{Message: "canceled", Type: apperror.CanceledType, NonRetryable: true, Details: closing.WorkflowCancelled.Details}
-		return "", executionErr(apperror.FromFailure(canceled, decodePayload))
+		return "", executionErr(apperror.FromFailure(canceled, payloadDecoder(r.client.unmarshalers)))
 	case closing.WorkflowTerminated != nil:
 		return "", executionErr(&TerminatedError{Reason: closing.WorkflowTerminated.Reason})
 	}

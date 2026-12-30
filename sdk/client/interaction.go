@@ -162,5 +162,5 @@ func (c *workflowClient) QueryWorkflow(ctx context.Context, workflowID, runID, q
 	if result.QueryRejected {
 		return nil, &QueryFailedError{QueryType: queryType, Message: result.QueryError}
 	}
-	return objectValue{value: result.QueryResult}, nil
+	return objectValue{value: result.QueryResult, unmarshalers: c.unmarshalers}, nil
 }

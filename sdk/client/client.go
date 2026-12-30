@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -45,6 +46,9 @@ type Options struct {
 	// ContextPropagators 把 ctx 里的值带进 Activity：本 Client 启动 Workflow 时取出，从它创建的 Worker 执行 Activity 时放回，
 	// 按顺序调用。
 	ContextPropagators []ContextPropagator
+	// JSONUnmarshalers 是解码用户值时使用的 encoding/json/v2 解码函数：本 Client 读取结果与错误 details，以及从它
+	// 创建的 Worker 解码 Activity 输入。接口类型的字段在这里登记解码函数；JSON null 也会调用它。
+	JSONUnmarshalers *json.Unmarshalers
 }
 
 // RetryOptions 配置瞬时错误的重试，对应 Temporal Go SDK 的 gRPC 重试：指数退避加 ±20% 抖动；ctx 有 deadline 时
@@ -200,9 +204,11 @@ func Dial(options Options) (Client, error) {
 				MaximumElapsed: options.Retry.MaximumElapsedTime,
 			},
 		}),
-		namespace:   namespace,
-		propagators: options.ContextPropagators,
+		namespace:    namespace,
+		propagators:  options.ContextPropagators,
+		unmarshalers: options.JSONUnmarshalers,
 	}
+	c.conn.JSONUnmarshalers = options.JSONUnmarshalers
 	for _, propagator := range options.ContextPropagators {
 		c.conn.ContextExtractors = append(c.conn.ContextExtractors, propagator)
 	}
@@ -291,6 +297,8 @@ type workflowClient struct {
 	conn        *runtimeclient.Conn
 	namespace   string
 	propagators []ContextPropagator
+	// unmarshalers 是 Options.JSONUnmarshalers。
+	unmarshalers *json.Unmarshalers
 	// ownedHTTP 是 Dial 自建的 *http.Client；调用方传入的 HTTPClient 由调用方管理。
 	ownedHTTP *http.Client
 }

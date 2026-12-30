@@ -104,7 +104,7 @@ func abortText(c *gin.Context, status int, text string) error {
 //
 // 用户载荷（start / signal / query / update / schedule 的 input、Activity 的输出与心跳详情、Workflow 命令的
 // 输入输出）里的数字先解码成 json.Number，再归一化成引擎的数值表示：整数是 int64（超过 int64 的是 uint64），
-// 带小数的是 float64。超过 2^53 的整数因此原样保留。
+// 带小数的是 float64，这几种类型表示会改变数值的保留原文。超过 2^53 的整数因此原样保留。
 func onGinBind(c *gin.Context, val any, _ string) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, protocol.MaxRuntimeRequestBody)
 	decode := jsonvalue.Decode

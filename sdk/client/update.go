@@ -75,7 +75,7 @@ func (c *workflowClient) UpdateWorkflow(ctx context.Context, options UpdateWorkf
 		UpdateID: options.UpdateID, WaitStage: string(stage), Args: args,
 	})
 	if err != nil {
-		return nil, mapError(callUpdate, err)
+		return nil, c.mapUpdateError(err)
 	}
 	return c.newUpdateHandle(options.WorkflowID, options.RunID, options.UpdateName, options.UpdateID, args, result)
 }
@@ -153,12 +153,12 @@ func (h *updateHandle) Get(ctx context.Context, valuePtr any) error {
 		return fmt.Errorf("client: invalid update outcome: %w", err)
 	}
 	if result.Outcome.Failure != nil {
-		return apperror.FromFailure(*result.Outcome.Failure, decodePayload)
+		return apperror.FromFailure(*result.Outcome.Failure, payloadDecoder(h.client.unmarshalers))
 	}
 	if valuePtr == nil {
 		return nil
 	}
-	return decodePayload(*result.Outcome.Success, valuePtr)
+	return decodePayload(*result.Outcome.Success, valuePtr, h.client.unmarshalers)
 }
 
 // completed 返回 Completed 阶段的结果。并发的 Get 共用一个轮询：一个调用方轮询，其余等它的结果。
@@ -211,7 +211,7 @@ func (h *updateHandle) pollCompleted(ctx context.Context) (protocol.WorkflowUpda
 			UpdateID: h.updateID, WaitStage: string(protocol.UpdateWaitStageEnums.Completed), Args: h.args,
 		})
 		if err != nil {
-			return protocol.WorkflowUpdateResult{}, mapError(callUpdate, err)
+			return protocol.WorkflowUpdateResult{}, h.client.mapUpdateError(err)
 		}
 		if err := checkReachedStage(result); err != nil {
 			return protocol.WorkflowUpdateResult{}, err
@@ -332,7 +332,7 @@ func (c *workflowClient) updateWithStart(ctx context.Context, op *withStartOpera
 		Header: header,
 	})
 	if err != nil {
-		return nil, mapError(callUpdate, err)
+		return nil, c.mapUpdateError(err)
 	}
 	op.set(&workflowRun{client: c, workflowID: resp.WorkflowID, runID: resp.RunID}, nil)
 	return c.newUpdateHandle(resp.WorkflowID, resp.RunID, update.UpdateName, update.UpdateID, args, resp.Result)

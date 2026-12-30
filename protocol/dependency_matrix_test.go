@@ -42,7 +42,7 @@ func layerRules() map[string][]string {
 		"internal/worker":         concat(innermost, sdkDefinitions, []string{"internal/executor", "internal/worker"}),
 		"sdk":                     concat(innermost, []string{"sdk"}),
 		"sdk/workflow":            {"protocol", "sdk/apperror"},
-		"sdk/apperror":            {"protocol"},
+		"sdk/apperror":            {"protocol", "internal/jsonvalue"},
 		"sdk/activity":            concat(innermost, []string{"sdk/workflow", "sdk/activity"}),
 		"sdk/registration":        {},
 		"sdk/internal":            concat(innermost, []string{"sdk/internal"}),

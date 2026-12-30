@@ -178,7 +178,7 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 
 ## 载荷中的数字
 
-请求体里的用户载荷（`input`、`start_input`、`signal_input`、Schedule 的 `input`、Activity 的 `output` 与心跳 `details`、Workflow 命令的输入输出）按数值原样进入 History：整数解码为 int64，超出 int64 范围的正整数为 uint64，带小数点或指数的为 float64。超过 2^53 的整数不经过浮点数，精度不丢失。超出 64 位范围、又写成不带指数的整数：文本与 Go `encoding/json` 编码某个 `float64` 的结果一致时（例如 `100000000000000000000`）按 float64 接收，其余返回 400。
+请求体里的用户载荷（`input`、`start_input`、`signal_input`、Schedule 的 `input`、Activity 的 `output` 与心跳 `details`、Workflow 命令的输入输出）按数值原样进入 History：整数解码为 int64，超出 int64 范围的正整数为 uint64，带小数点或指数的为 float64。超过 2^53 的整数不经过浮点数，精度不丢失。int64、uint64、float64 表示会改变数值的数字（超过 64 位的整数、位数超出 float64 的小数）保留原文；超出 float64 范围的数字（如 `1e400`）返回 400。
 
 ## Workflow Task Runtime
 

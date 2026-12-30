@@ -154,6 +154,7 @@ func newWorker(c client.Client, options Options, cache *executor.ExecutionCache)
 		Workflows:                              options.Workflows,
 		ExecutionCache:                         cache,
 		ContextExtractors:                      conn.ContextExtractors,
+		JSONUnmarshalers:                       conn.JSONUnmarshalers,
 	}
 	if inner.Identity == "" {
 		inner.Identity = conn.Identity

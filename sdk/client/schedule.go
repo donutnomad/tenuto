@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
 )
 
@@ -163,6 +165,9 @@ func (s scheduleClient) List(ctx context.Context, options ScheduleListOptions) (
 	if err != nil {
 		return nil, mapError(callOther, err)
 	}
+	if err := jsonvalue.PlainValues(&result.Items); err != nil {
+		return nil, fmt.Errorf("client: decode schedules: %w", err)
+	}
 	out := &ScheduleListResult{Total: result.Total, Schedules: make([]ScheduleDescription, len(result.Items))}
 	for i := range result.Items {
 		out.Schedules[i] = scheduleDescription(result.Items[i])
@@ -185,6 +190,9 @@ func (h scheduleHandle) Describe(ctx context.Context) (*ScheduleDescription, err
 	schedule, err := h.client.workflows().GetSchedule(ctx, h.request())
 	if err != nil {
 		return nil, mapError(callOther, err)
+	}
+	if err := jsonvalue.PlainValues(&schedule); err != nil {
+		return nil, fmt.Errorf("client: decode schedule: %w", err)
 	}
 	description := scheduleDescription(schedule)
 	return &description, nil

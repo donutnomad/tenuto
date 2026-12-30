@@ -107,7 +107,7 @@ func TestRunActivityTaskThrottlesHeartbeats(t *testing.T) {
 	if outcome != "success" || len(heartbeats) != 2 {
 		t.Fatalf("outcome = %s heartbeats = %v, want success with 2 RPCs", outcome, heartbeats)
 	}
-	if heartbeats[0]["progress"] != 1 || heartbeats[1]["progress"] != int64(100) {
+	if heartbeats[0]["progress"] != int64(1) || heartbeats[1]["progress"] != int64(100) {
 		t.Fatalf("heartbeat details = %v, want the first and the latest", heartbeats)
 	}
 }

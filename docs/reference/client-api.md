@@ -25,6 +25,7 @@ type Options struct {
     Telemetry  telemetry.Providers // 零值不加 trace 与指标
     Retry      RetryOptions        // 瞬时错误的重试，零值取缺省值
     ContextPropagators []ContextPropagator // 把 ctx 里的值带进 Activity，按顺序调用
+    JSONUnmarshalers   *json.Unmarshalers  // encoding/json/v2：接口类型的解码函数
 }
 
 type RetryOptions struct {

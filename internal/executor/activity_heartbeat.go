@@ -2,7 +2,6 @@ package executor
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 
@@ -69,16 +68,32 @@ func (h *heartbeater) record(details map[string]any) {
 		defer h.mu.Unlock()
 		// 窗口结束时才发出，而 record 返回后 Activity 可以接着改动同一个 map：当场复制。编码不了的 details 由窗口外的
 		// 下一次心跳报错。
-		if encoded, err := json.Marshal(details); err == nil {
-			h.pending, err = jsonvalue.DecodeMap(encoded)
-			h.hasPending = err == nil
+		if pending, err := encodeDetails(details); err == nil {
+			h.pending, h.hasPending = pending, true
 		}
 		return
 	}
 	h.throttled = true
 	h.mu.Unlock()
+	// 编码不了的 details 原样交给发送：请求编码失败，按没有送达处理。
+	if encoded, err := encodeDetails(details); err == nil {
+		details = encoded
+	}
 	h.send(h.ctx, details)
 	h.startWindow()
+}
+
+// encodeDetails 按用户值的编码规则把 details 换成只含 JSON 值的副本：之后的请求编码用 encoding/json，
+// 按值存放的 big.Int 在那里会变成 {}。nil 仍是 nil。
+func encodeDetails(details map[string]any) (map[string]any, error) {
+	if details == nil {
+		return nil, nil
+	}
+	encoded, err := jsonvalue.MarshalUser(details)
+	if err != nil {
+		return nil, err
+	}
+	return jsonvalue.DecodeMap(encoded)
 }
 
 func (h *heartbeater) startWindow() {

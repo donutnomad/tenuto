@@ -13,7 +13,14 @@ if err != nil {
 defer c.Close()
 ```
 
-`Options` 还有 `Identity`（缺省 `<pid>@<hostname>`，Worker 的缺省 Identity）、`HTTPClient`（网关要求的其他凭证在它的 Transport 上配置）、`AuthToken`（每个请求带 `Authorization: Bearer`，对应 Server 的 `WORKFLOW_HTTP_AUTH_TOKEN`）、`TLS`（`*tls.Config`：服务端 CA 与 mTLS 客户端证书，与 `HTTPClient` 互斥，设置后无 scheme 的 `HostPort` 按 https）、`Telemetry`、`Retry`。一个 Client 可被多个 goroutine 共用，也传给 `worker.New`（见 `workers.md`）。每个方法在 `ctx` 取消或到期时返回 `ctx` 的错误。
+`Options` 还有 `Identity`（缺省 `<pid>@<hostname>`，Worker 的缺省 Identity）、`HTTPClient`（网关要求的其他凭证在它的 Transport 上配置）、`AuthToken`（每个请求带 `Authorization: Bearer`，对应 Server 的 `WORKFLOW_HTTP_AUTH_TOKEN`）、`TLS`（`*tls.Config`：服务端 CA 与 mTLS 客户端证书，与 `HTTPClient` 互斥，设置后无 scheme 的 `HostPort` 按 https）、`Telemetry`、`Retry`、`JSONUnmarshalers`（`*json.Unmarshalers`，`encoding/json/v2`）。一个 Client 可被多个 goroutine 共用，也传给 `worker.New`（见 `workers.md`）。每个方法在 `ctx` 取消或到期时返回 `ctx` 的错误。
+
+## 数字与接口类型
+
+- 用户的值用 `encoding/json/v2` 加 v1 兼容选项编解码，输出与 `encoding/json` 相同；按值存放的 `big.Int` 编码成数字。
+- 具体类型（`*big.Int`、`json.Number`、decimal）读到原文的全部数字，超过 64 位的整数与长小数不丢。`any` / map 里读不到 `json.Number`：Client 与 `activity.Register` 是 `int64` / `uint64` / `float64`，Activity 输入结构体里的 `any` 是 `float64`，超过 64 位的整数是 `float64`。经 Workflow 代码的 `any` 是 `float64`，超长数字用字符串传。
+- 非空接口在 `Options.JSONUnmarshalers` 用 `json.UnmarshalFromFunc` 登记；实现类型在 `MarshalJSON` 里写类型字段，函数按它选择实现，`null` 也会传给它。没登记时非 `null` 的值解码报错。Worker 用创建它的 Client 的登记。强类型 Activity 的契约只接受空接口字段。完整示例见 `docs/concepts/payloads.md`。
+- 超过 64 位的数字只有本版本能读：全部 Server 与 Worker 升级之后再发送，发送后不能回滚。
 
 ## 把 ctx 里的值带进 Activity
 
@@ -62,7 +69,7 @@ err = run.Get(ctx, &out)
 
 - 第三个参数是 Workflow Type，即 `@Workflow(type=...)` 的字符串；没有「传函数」的写法。
 - `StartWorkflowOptions.ID` 是 Workflow ID，留空时 SDK 生成 UUID；`run.GetID()`、`run.GetRunID()` 读回。
-- 输入至多一个，编码成 JSON object：传 struct 或 map。结果同样是 JSON object。整数原样保留（int64，超出 int64 的为 uint64），超过 2^53 也不丢精度。
+- 输入至多一个，编码成 JSON object：传 struct 或 map。结果同样是 JSON object。数字规则见「数字与接口类型」。
 - 同一 Namespace + Workflow ID 同时只有一个活跃 Run；current Run 已结束时用同一个 Workflow ID 再次启动会产生新 Run。没有 ID 复用 / 冲突策略选项（`WorkflowIDConflictPolicyUseExisting` 只用于 Update-With-Start）。
 - 执行超时、Run 超时、重试策略来自 `@Workflow` 注解生成的配置，启动时不能设置；也不能在启动时带 Search Attributes、Memo、Task Queue。
 - 新 Run 使用该 Workflow Type 当前 active 的 Program；`SignalWithStartWorkflow`、Update-With-Start 相同。

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/internal/runtimectx"
 	"github.com/donutnomad/tenuto/protocol"
 )
@@ -39,7 +40,20 @@ func (r *Registry) Register(activityType string, fn protocol.ActivityFunc) error
 	if err != nil {
 		return err
 	}
-	return r.add(contract, "", fn)
+	if fn == nil {
+		return r.add(contract, "", nil)
+	}
+	return r.add(contract, "", func(ctx context.Context, input map[string]any) (map[string]any, error) {
+		plain, err := jsonvalue.PlainMap(input)
+		if err != nil {
+			return nil, err
+		}
+		out, err := fn(ctx, plain)
+		if err != nil || out == nil {
+			return nil, err
+		}
+		return structToMap(out)
+	})
 }
 
 func (r *Registry) add(contract Contract, queue string, fn protocol.ActivityFunc) error {
@@ -142,7 +156,7 @@ func RegisterActivityOnQueue[I, O any](reg *Registry, queue, activityType string
 	}
 	return reg.add(contract, queue, func(ctx context.Context, input map[string]any) (map[string]any, error) {
 		var in I
-		if err := mapToStruct(input, &in); err != nil {
+		if err := mapToStruct(input, &in, runtimectx.JSONUnmarshalersFrom(ctx)); err != nil {
 			return nil, err
 		}
 		out, err := fn(ctx, in)

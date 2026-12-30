@@ -1,11 +1,11 @@
 package apperror
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
 
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 	"github.com/donutnomad/tenuto/protocol"
 )
 
@@ -175,12 +175,12 @@ func (e *Error) decodeDetail(index int, target any) error {
 		}
 		return JSONDecoder(e.payloads[index], target)
 	}
-	raw, err := json.Marshal(e.details[index])
+	raw, err := jsonvalue.MarshalUser(e.details[index])
 	if err != nil {
 		return err
 	}
-	//lint:allow jsonnumber 与 Payload.Decode 相同：any 的数字是 float64
-	return json.Unmarshal(raw, target)
+	// 与 Payload.Decode 相同：any 的数字是 float64。本地构造的错误没有 Client，不带解码函数。
+	return jsonvalue.UnmarshalUser(raw, target, nil)
 }
 
 // ToFailure 编码成共享 Failure。已带 payload 的错误原样复用载荷，不二次编码。

@@ -14,7 +14,7 @@ var anyMapType = reflect.TypeOf(map[string]any(nil))
 
 // DecodeEventJSON 解出 CanonicalEventJSON 写出的事件，是存储层读事件的唯一解码入口。
 // map[string]any 载荷里的数字按 jsonvalue 的规则还原：整数是 int64（超过 int64 的是 uint64），
-// 带小数或指数的是 float64，大于 2^53 的整数保持精确。
+// 带小数或指数的是 float64，这几种类型表示会改变数值的保留为 json.Number。
 func DecodeEventJSON(data []byte) (Event, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()

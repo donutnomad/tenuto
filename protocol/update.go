@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/donutnomad/tenuto/internal/jsonvalue"
 )
 
 const PayloadEncodingJSONPlainV1 = "json/plain-v1"
@@ -93,7 +95,7 @@ type WorkflowUpdateResult struct {
 }
 
 func NewJSONPayload(value any) (Payload, error) {
-	raw, err := json.Marshal(value)
+	raw, err := jsonvalue.MarshalUser(value)
 	if err != nil {
 		return Payload{}, fmt.Errorf("encode JSON payload: %w", err)
 	}
@@ -114,8 +116,8 @@ func (p Payload) Decode(target any) error {
 	if len(p.Data) == 0 {
 		return InvalidRequestf("payload data is empty")
 	}
-	//lint:allow jsonnumber Workflow 代码里 any 的数字与 encoding/json 一样是 float64；Client 用自己的解码器
-	if err := json.Unmarshal(p.Data, target); err != nil {
+	// Workflow 代码里 any 的数字与 encoding/json 一样是 float64；Client 用自己的解码器。
+	if err := jsonvalue.UnmarshalUser(p.Data, target, nil); err != nil {
 		return InvalidRequestf("decode JSON payload: %w", err)
 	}
 	return nil

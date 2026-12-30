@@ -450,6 +450,9 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 生成器拒绝 `workflow.Context` 形参不叫 `ctx` 的 Workflow：它在运行时第一次使用这个变量时就失败。
 - 修复：派发 Activity 时读取 Run 失败一次（例如数据库连接断开），任务照样投出，`activity.GetInfo(ctx)` 的 `WorkflowID`、`WorkflowType` 为空。现在由到期扫描重投。
 - 修复：内存后端（`WORKFLOW_BACKEND=memory`）重投 Worker 退回的 Activity 时丢失输入。
+- 超过 64 位的整数与位数超出 `float64` 的小数原样保存（见[数字精度](/concepts/payloads#数字精度)）。旧版本拒绝超过 64 位的整数，并把这类小数改写成 `float64`。全部 Server 与 Worker 升级完成之后再发送这样的值；发送之后不能回滚到旧版本。
+- 按值存放的 `big.Int` 从编码成 `{}` 改为编码成数字，升级发送方即生效。
+- 新字段 `client.Options.JSONUnmarshalers` 登记接口类型的解码函数，不登记时行为不变。
 
 ## Capability 握手
 

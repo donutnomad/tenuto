@@ -6,6 +6,7 @@ package runtimectx
 
 import (
 	"context"
+	"encoding/json/v2"
 	"time"
 )
 
@@ -43,6 +44,7 @@ type (
 	heartbeatKey     struct{}
 	lastHeartbeatKey struct{}
 	workerStopKey    struct{}
+	unmarshalersKey  struct{}
 )
 
 // WithWorkerStop 写入 Worker 开始停止时关闭的 channel。
@@ -82,4 +84,15 @@ func WithLastHeartbeat(ctx context.Context, details map[string]any) context.Cont
 func LastHeartbeatFrom(ctx context.Context) map[string]any {
 	details, _ := ctx.Value(lastHeartbeatKey{}).(map[string]any)
 	return details
+}
+
+// WithJSONUnmarshalers 把 Worker 所用 Client 的 JSONUnmarshalers 带给解码 Activity 输入的代码。
+func WithJSONUnmarshalers(ctx context.Context, unmarshalers *json.Unmarshalers) context.Context {
+	return context.WithValue(ctx, unmarshalersKey{}, unmarshalers)
+}
+
+// JSONUnmarshalersFrom 返回 WithJSONUnmarshalers 放入的解码函数；没有时返回 nil。
+func JSONUnmarshalersFrom(ctx context.Context) *json.Unmarshalers {
+	unmarshalers, _ := ctx.Value(unmarshalersKey{}).(*json.Unmarshalers)
+	return unmarshalers
 }
