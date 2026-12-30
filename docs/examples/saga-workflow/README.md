@@ -9,8 +9,8 @@
 | `workflow.go` | 手写源码：`@Workflow` 编排（`PlaceOrder`） |
 | `activities.go` | 手写源码：5 个 `@Activity` 实现与幂等键常量 |
 | `types.go` | 手写源码：入参、输出与各 Activity 的 DTO |
-| `zz_sagaflow_contract_gen.go` | 生成：`CallReserveInventory` 等调用桥、`RegisterActivities`、`WorkflowDefinition()`（embed `workflow.json`） |
-| `workflow.json` | 生成：可注册的配置（含程序与 Activity 契约） |
+| `wl_gen.go` | 生成：`CallReserveInventory` 等调用桥、`RegisterActivities`、`WorkflowDefinition()`（embed `_wl.gz`） |
+| `_wl.gz` | 生成：可注册的配置（含程序与 Activity 契约），gzip 压缩的 JSON 数组 |
 | `sagaflow_test.go` | 真实 WLang 解释器的行为矩阵测试 |
 | `worker/main.go` | 真实双 Worker 启动顺序（Activity 先，Workflow 后） |
 
@@ -54,7 +54,7 @@ release_inventory:<ReservationID>
 
 ## 重试语义
 
-生成的 `workflow.json` 没有 Workflow 级 `retry_policy`：Workflow 失败后直接进入终态，每个失败场景的 `WorkflowFailed` 事件 `RetryState` 与 `NewExecutionRunID` 都为空，不会自动新建 Run 重跑，人工核对不会被后台重试覆盖。
+生成的定义没有 Workflow 级 `retry_policy`：Workflow 失败后直接进入终态，每个失败场景的 `WorkflowFailed` 事件 `RetryState` 与 `NewExecutionRunID` 都为空，不会自动新建 Run 重跑，人工核对不会被后台重试覆盖。
 
 Activity 默认按 Server 的缺省策略不限次数重试。示例里结果可能不确定的步骤（扣款、发货、退款）写了有限次重试（`MaxAttempts: 3`，间隔 10ms），重试耗尽后 Workflow 拿到错误并转入人工核对或补偿失败；预留与释放库存使用缺省策略，失败时一直重试到成功。重试能安全进行，靠的是上面的业务幂等键：同一个键的重复请求，下游返回第一次的结果。
 

@@ -20,7 +20,7 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 
 `@Workflow` 的 key：`type`（必填）、`name`、`policy`、`version`。
 `policy` 缺省 `auto_upgrade`，合法值 `auto_upgrade` / `pinned`；`policy` 与 `version`
-原样写入 `workflow.json` 的 `policy` / `version`。
+原样写入产物的 `policy` / `version`。
 
 `version` 是作者声明的发布标签，会写进 config JSON 并参与内容 hash；服务端存储和 Run 引用的是
 config JSON 的 sha256 内容版本。同一 `(namespace, workflow_type, 内容版本)` 只保留一份 JSON，
@@ -36,13 +36,13 @@ config JSON 的 sha256 内容版本。同一 `(namespace, workflow_type, 内容�
 
 | 文件 | 内容 |
 | --- | --- |
-| `workflow.json` | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type` / `task_queue` / `input` / `output` wire 指纹）、`policy` / `version` |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`；`@Workflow` 包里把同目录 `workflow.json` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
+| `_wl.gz` | gzip 压缩的 JSON 数组，每条 `@Workflow` 一个元素，元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（符号 → `type` / `task_queue` / `input` / `output` wire 指纹）、`policy` / `version` |
+| `wl_gen.go` | 每个契约包的 typed 桥与稳定 marker，本包有本地实现时额外给出 `RegisterActivities`；`@Workflow` 包里把同目录 `_wl.gz` embed 进二进制，并导出 `WorkflowDefinition()`（Code generated） |
 
 `input` / `output` 是 wire 指纹（`wire:<hash>`）：`config.WLangWireFingerprint` 把 WLang 类型描述符转成
 与 Go 包名/类型名无关的 JSON 结构指纹，worker 侧用 `activity.ContractOf[I, O]` 计算同一算法，因此
 跨模块各自定义的 DTO 只要 JSON 字段名、类型与可选性一致就判定匹配。本地实现的契约由生成 helper
-启动时用 `ContractOf` 现算；`workflow.json` 的 `activities` 是同一算法在生成侧的结果，两边不一致由服务端注册时对照
+启动时用 `ContractOf` 现算；产物的 `activities` 是同一算法在生成侧的结果，两边不一致由服务端注册时对照
 （`docs/examples/versioned-workflow/example_test.go` 另有逐字段回归）。
 
 `symbol` 是 marker 在翻译产物里的符号：同包实现形如 `v1.Charge`，跨包形如 `activities.Charge`，
@@ -96,19 +96,19 @@ Worker 在 `Start` 时把 `registry.Contracts()` 随路由一起上报，Server 
 
 ## 启动自动登记（作者主路径）
 
-生成器写出 `workflow.json` 后，在 Workflow 源码包的 `zz_<pkg>_contract_gen.go` 末尾写：
+生成器写出 `_wl.gz` 后，在 Workflow 源码包的 `wl_gen.go` 末尾写：
 
 ```go
-//go:embed workflow.json
+//go:embed _wl.gz
 var tenutoWorkflowArtifacts embed.FS
 
 func WorkflowDefinition() registration.Definition {
-	return registration.Definition{FS: tenutoWorkflowArtifacts}
+	return registration.Definition{FS: tenutoWorkflowArtifacts, File: "_wl.gz"}
 }
 ```
 
-只打包运行必需的 `workflow.json`（WLang 程序就在它的 `program` 字段里），不需要
-源码目录、其余 JSON 或运行期反射。两次生成逐字节相同。
+只打包这一个产物（WLang 程序就在它的 `program` 字段里），不需要
+源码目录或运行期反射。两次生成逐字节相同。
 
 作者在 Worker 配置里按包引用定义，一个包一行，`Start` 自动上传/登记：
 
@@ -175,12 +175,12 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
   ./docs/examples/versioned-workflow/v2
 ```
 
-不带 `-url` 时默认不联网。`-url` 只提交 `workflow.json`（请求体是 `namespace` 与 `workflow`）。带 `-url` 且不带 `-publish` 时调用
+不带 `-url` 时默认不联网。`-url` 逐条提交产物里的 Workflow（请求体是 `namespace` 与 `workflow`）。带 `-url` 且不带 `-publish` 时调用
 `POST /runtime/workflow/artifacts`（只登记，不改变 active 版本）；带 `-publish` 时调用
 `POST /runtime/workflow/register`（注册并激活 latest）。非 2xx 一律打印响应体并失败。
 
-`-watch` 只比较**手写依赖源码**的内容哈希（入口文件、同包 DTO、被引用契约包），每次成功生成后按新的依赖更新监听目录。输出 JSON 与
-`zz_*_contract_gen.go` 永不参与哈希，所以不会自循环。生成失败时打印诊断并保留上次成功的产物，
+`-watch` 只比较**手写依赖源码**的内容哈希（入口文件、同包 DTO、被引用契约包），每次成功生成后按新的依赖更新监听目录。产物与
+`wl_gen.go` 永不参与哈希，所以不会自循环。生成失败时打印诊断并保留上次成功的产物，
 修好再保存会继续同步。
 
 ## 编排源码里直接调用生成的桥
@@ -224,7 +224,7 @@ func Flow(ctx workflow.Context, in ChargeInput) (ChargeOutput, error) {
   `SettleRemoteActivity`（remote-only，无 `RegisterActivities`）；Workflow 内直接 `remote.CallSettle(ctx, in)`。
 - `v1/`、`v2/`：同一 workflow 的两代源码。v1 记录 `GetVersion(3..4)`，v2 提高到 `GetVersion(3..6)`：
   新执行记录 6 走 `lifecycle.charge-v2` + `payments.settle`；v1 历史读回 4 保留旧 `lifecycle.charge`。
-- `worker/`：从 `workflow.json` 的 `activities` 读契约元数据，注册 workflow worker 与 Activity worker 并上报契约。
+- `worker/`：从产物的 `activities` 读契约元数据，注册 workflow worker 与 Activity worker 并上报契约。
 - `../startup-workflow/`：作者最短路径示例（struct IO + 注解 + 一行 `Workflows`）。`worker/main_test.go`
   编译二进制、复制到没有源码/JSON 的目录后启动，验证仍能登记并激活定义（内存 engine + httptest）。
 

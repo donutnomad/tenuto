@@ -1,21 +1,19 @@
 package appb_test
 
 import (
-	"encoding/json"
-	"os"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/donutnomad/tenuto/compiler/artifact"
 	appav1 "github.com/donutnomad/tenuto/docs/examples/upgrade-demo/appa/v1"
 	appav2 "github.com/donutnomad/tenuto/docs/examples/upgrade-demo/appa/v2"
-	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/sdk/activity"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 )
 
-// app-b 声明的远程契约（生成产物 workflow.json 的 activities 里 fulfillment.* 的条目）与 app-a 同一版本
+// app-b 声明的远程契约（生成产物的 activities 里 fulfillment.* 的条目）与 app-a 同一版本
 // Worker 上报的契约（registry.Contracts()）逐项相等。两个应用各自定义 DTO，
 // 这个测试是它们在发布之前保持一致的手段；Server 在调度时做同样的对照。
 
@@ -25,8 +23,8 @@ func TestRemoteContractsMatchAppA(t *testing.T) {
 		declared string
 		register func(*activity.Registry) error
 	}{
-		{name: "app-b v1 against app-a v1", declared: "v1/workflow.json", register: appav1.RegisterActivities},
-		{name: "app-b v2 against app-a v2", declared: "v2/workflow.json", register: appav2.RegisterActivities},
+		{name: "app-b v1 against app-a v1", declared: "v1", register: appav1.RegisterActivities},
+		{name: "app-b v2 against app-a v2", declared: "v2", register: appav2.RegisterActivities},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if diff := mismatches(t, tt.declared, tt.register); len(diff) > 0 {
@@ -39,7 +37,7 @@ func TestRemoteContractsMatchAppA(t *testing.T) {
 // app-b v1 的声明对上 app-a v2 的实现，只差在 reserve 的入参指纹上：
 // 含税运费是新的 type fulfillment.quote-taxed，旧的 fulfillment.quote 与 fulfillment.ship 原样保留。
 func TestUpgradeChangesExactlyOneContract(t *testing.T) {
-	diff := mismatches(t, "v1/workflow.json", appav2.RegisterActivities)
+	diff := mismatches(t, "v1", appav2.RegisterActivities)
 	want := []string{"fulfillment.reserve: input"}
 	if strings.Join(diff, "; ") != strings.Join(want, "; ") {
 		t.Fatalf("mismatches = %v, want %v", diff, want)
@@ -49,12 +47,8 @@ func TestUpgradeChangesExactlyOneContract(t *testing.T) {
 // 指纹差的那一条是兼容的改动：Server 领取时按数据流向比较结构，app-b v1 写出的 reserve 入参 app-a v2 都能读
 // （v2 只多了 warehouse），所以 v1 Program 上的调用可以由 app-a v2 执行。
 func TestUpgradedContractsAcceptOldDeclarations(t *testing.T) {
-	data, err := os.ReadFile("v1/workflow.json")
+	declared, err := artifact.LoadDir("v1")
 	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow program.WorkflowConfig
-	if err := json.Unmarshal(data, &workflow); err != nil {
 		t.Fatal(err)
 	}
 	registry := activity.NewRegistry()
@@ -65,7 +59,7 @@ func TestUpgradedContractsAcceptOldDeclarations(t *testing.T) {
 	for _, contract := range registry.Contracts() {
 		reported[contract.Type] = contract
 	}
-	for activityType, declared := range dispatch.DeclaredActivityContracts(&workflow) {
+	for activityType, declared := range dispatch.DeclaredActivityContracts(declared.Workflow) {
 		if !strings.HasPrefix(activityType, "fulfillment.") {
 			continue
 		}
@@ -79,16 +73,13 @@ func TestUpgradedContractsAcceptOldDeclarations(t *testing.T) {
 }
 
 // mismatches 返回 declared 里每个 fulfillment.* 契约与 app-a 上报值不相等的维度，按 type 排序。
-func mismatches(t *testing.T, declaredPath string, register func(*activity.Registry) error) []string {
+func mismatches(t *testing.T, declaredDir string, register func(*activity.Registry) error) []string {
 	t.Helper()
-	data, err := os.ReadFile(declaredPath)
+	loaded, err := artifact.LoadDir(declaredDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var workflow program.WorkflowConfig
-	if err := json.Unmarshal(data, &workflow); err != nil {
-		t.Fatal(err)
-	}
+	workflow := loaded.Workflow
 	declared := make([]protocol.ActivityContract, 0, len(workflow.Activities))
 	for _, ref := range workflow.Activities {
 		declared = append(declared, protocol.ActivityContract{Type: ref.Type, Input: ref.Input, Output: ref.Output})

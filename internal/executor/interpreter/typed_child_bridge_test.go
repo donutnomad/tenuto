@@ -1,11 +1,10 @@
 package interpreter
 
 import (
-	"encoding/json"
-	"os"
 	"slices"
 	"testing"
 
+	"github.com/donutnomad/tenuto/compiler/artifact"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
@@ -14,7 +13,7 @@ import (
 // ============================================
 // 生成的子 Workflow 桥（ExecuteXxxChild）在解释器里的行为
 // ============================================
-// 被测程序是 docs/examples/child-workflow/payout 生成的 workflow.json：两个协程并发调用
+// 被测程序是 docs/examples/child-workflow/payout 生成的产物：两个协程并发调用
 // riskscreen.ExecuteRiskScreenChild，再调用 transfer.ExecuteTransferChild，按 out.Status 与失败类型分支。
 // - Happy Path: 两个筛查子 Workflow 在同一批启动；输出字段按结构体解码，out.Status == "confirmed" 分支成立
 // - Happy Path: Status 为其他值时走另一分支
@@ -25,15 +24,11 @@ import (
 
 func loadPayoutWorkflow(t *testing.T) *program.WorkflowConfig {
 	t.Helper()
-	data, err := os.ReadFile("../../../docs/examples/child-workflow/payout/workflow.json")
+	loaded, err := artifact.LoadDir("../../../docs/examples/child-workflow/payout")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var wf program.WorkflowConfig
-	if err := json.Unmarshal(data, &wf); err != nil {
-		t.Fatal(err)
-	}
-	return &wf
+	return loaded.Workflow
 }
 
 // startedChild 返回 childID 的 ChildWorkflowStarted 事件 ID。

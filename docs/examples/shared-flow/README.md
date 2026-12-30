@@ -10,10 +10,10 @@
 | `riskscreens/workflow.go` | 手写源码：同一个包里的 `CreateRiskScreen`、`UpdateRiskScreen` 两个 `@Workflow` |
 | `riskscreens/activities.go` | 手写源码：两条流程的 `@Activity` 实现 |
 | `addressbooks/` | 手写源码：一个 `@Workflow`，用同一个流程；Activity 是 `Service` 的方法，存储由 Worker 注入（`RegisterServiceActivities`） |
-| `*/zz_*_gen.go`、`*/workflow*.json` | 生成：调用桥与可登记的定义 |
+| `*/wl_gen.go`、`*/_wl.gz` | 生成：调用桥与可登记的定义 |
 | `sharedflow_test.go` | 内存版 Server 加真实 Worker 的端到端测试 |
 
-`riskscreens` 有两个 Workflow，产物是 `workflow.CreateRiskScreen.json` 与 `workflow.UpdateRiskScreen.json`，Worker 用 `WorkflowDefinitions()` 登记；`addressbooks` 只有一个，产物是 `workflow.json`，用 `WorkflowDefinition()`。
+`riskscreens` 有两个 Workflow，都在 `_wl.gz` 里，Worker 用 `WorkflowDefinitions()` 登记；`addressbooks` 只有一个，用 `WorkflowDefinition()`。
 
 步骤用生成的 [`FuncX`](/develop/code-generation#绑定参数的桥-funcx) 传入：
 

@@ -16,12 +16,12 @@ import (
 	"github.com/donutnomad/tenuto/sdk/client"
 )
 
-// TestFindWorkflowArtifacts 锁住产物文件名：workflow.json 与 workflow.<函数名>.json，目录与文件路径都识别。
+// TestFindWorkflowArtifacts 锁住产物文件名：_wl.gz，以及以前的 workflow.json 与 workflow.<函数名>.json，目录与文件路径都识别。
 func TestFindWorkflowArtifacts(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	var want []string
-	for _, name := range []string{"multi/workflow.Create.json", "multi/workflow.Update.json", "packed/workflow.Create.json.gz", "packed/workflow.json.gz", "single/workflow.json"} {
+	for _, name := range []string{"current/_wl.gz", "multi/workflow.Create.json", "multi/workflow.Update.json", "packed/workflow.Create.json.gz", "packed/workflow.json.gz", "single/workflow.json"} {
 		want = append(want, filepath.Join(dir, filepath.FromSlash(name)))
 	}
 	others := []string{filepath.Join(dir, "single", "workflow.my-notes.json"), filepath.Join(dir, "single", "other.json"), filepath.Join(dir, "single", "other.json.gz")}
@@ -45,19 +45,24 @@ func TestFindWorkflowArtifacts(t *testing.T) {
 	}
 }
 
-// TestRegisterGzipWorkflowArtifactDirectory 锁住 Server 启动时从目录登记 .gz 产物；损坏的文件阻止启动并带文件名。
-func TestRegisterGzipWorkflowArtifactDirectory(t *testing.T) {
+// TestRegisterPackageArtifact 锁住 Server 启动时从目录登记一个包的产物：里面的每条 Workflow 都能启动；损坏的文件阻止启动并带
+// 文件名。
+func TestRegisterPackageArtifact(t *testing.T) {
 	t.Parallel()
-	generated, err := sdkgen.GenerateFromSource([]byte(`package flows
+	var workflows []any
+	for _, workflowType := range []string{"packed.first", "packed.second"} {
+		generated, err := sdkgen.GenerateFromSource([]byte(`package flows
 
 import workflow "github.com/donutnomad/tenuto/sdk/workflow"
 
 func Flow(ctx workflow.Context) error { return nil }
-`), sdkgen.Options{WorkflowType: "packed", FuncName: "Flow", Filename: "flow.go"})
-	if err != nil {
-		t.Fatal(err)
+`), sdkgen.Options{WorkflowType: workflowType, FuncName: "Flow", Filename: "flow.go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		workflows = append(workflows, generated.Workflow)
 	}
-	data, err := json.Marshal(generated.Workflow)
+	data, err := json.Marshal(workflows)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,18 +75,16 @@ func Flow(ctx workflow.Context) error { return nil }
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	path := filepath.Join(dir, "workflow.json.gz")
+	path := filepath.Join(dir, "_wl.gz")
 	if err := os.WriteFile(path, compressed.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	workflow, err := loadWorkflowArtifact(path)
-	if err != nil || workflow.Type != "packed" {
-		t.Fatalf("loadWorkflowArtifact = %+v, %v", workflow, err)
-	}
 	url := runMemoryServer(t, map[string]string{"WORKFLOW_ARTIFACTS": dir, "WORKFLOW_ARTIFACTS_PUBLISH": "true"})
 	// 能启动 Run 说明定义已登记。
-	if _, err := dialMemoryServer(t, url).ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "packed-1"}, "packed"); err != nil {
-		t.Fatal(err)
+	for _, workflowType := range []string{"packed.first", "packed.second"} {
+		if _, err := dialMemoryServer(t, url).ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: workflowType}, workflowType); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if err := os.WriteFile(path, []byte("broken"), 0o644); err != nil {

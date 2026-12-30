@@ -1,7 +1,7 @@
 // Package activities 是 lifecycle 示例的本地 activity 实现。
 //
 // 每个实现用 `@Activity(type=...,queue=...)` 声明协议身份；生成器据此产出
-// 同包 typed 调用桥（zz_activities_contract_gen.go 里的 CallReserve/CallCharge/...）和
+// 同包 typed 调用桥（wl_gen.go 里的 CallReserve/CallCharge/...）和
 // 稳定 marker（实现函数本身）。
 package activities
 

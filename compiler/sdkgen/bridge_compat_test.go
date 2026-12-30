@@ -88,7 +88,7 @@ func WfDto(ctx workflow.Context, in dto.In) (dto.Out, error) {
 		t.Fatalf("generate: %v", err)
 	}
 	if out, err := vetPackage(pkg); err != nil {
-		bridge, _ := os.ReadFile(filepath.Join(pkg, "zz_wfdto_contract_gen.go"))
+		bridge, _ := os.ReadFile(filepath.Join(pkg, "wl_gen.go"))
 		t.Fatalf("package no longer compiles after generation: %v\n%s\n--- bridge\n%s", err, out, bridge)
 	}
 }
@@ -135,7 +135,7 @@ func ExecutePayChild(ctx workflow.Context, in In) (Out, error) {
 	if _, err := scanWriteGenerate(t, pkg); err != nil {
 		t.Fatalf("generate: %v", err)
 	}
-	if bridge, err := os.ReadFile(filepath.Join(pkg, "zz_coll_contract_gen.go")); err == nil && strings.Contains(string(bridge), "func ExecutePayChild") {
+	if bridge, err := os.ReadFile(filepath.Join(pkg, "wl_gen.go")); err == nil && strings.Contains(string(bridge), "func ExecutePayChild") {
 		t.Fatalf("bridge must not redeclare ExecutePayChild:\n%s", bridge)
 	}
 	if out, err := vetPackage(pkg); err != nil {
@@ -312,7 +312,7 @@ func Clash(ctx workflow.Context, in activity.Req) (Out, error) {
 		t.Fatalf("generate: %v", err)
 	}
 	if out, err := vetPackage(pkg); err != nil {
-		bridge, _ := os.ReadFile(filepath.Join(pkg, "zz_clash_contract_gen.go"))
+		bridge, _ := os.ReadFile(filepath.Join(pkg, "wl_gen.go"))
 		t.Fatalf("package no longer compiles after generation: %v\n%s\n--- bridge\n%s", err, out, bridge)
 	}
 }
@@ -634,7 +634,7 @@ func checkBridgeCase(t *testing.T, c bridgeCase) {
 	cmd := exec.Command("go", append([]string{"build"}, packages...)...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
-		bridge, _ := os.ReadFile(filepath.Join(childPkg, "zz_xfer_contract_gen.go"))
+		bridge, _ := os.ReadFile(filepath.Join(childPkg, "wl_gen.go"))
 		t.Fatalf("generated code does not compile: %v\n%s\n--- bridge\n%s", err, out, bridge)
 	}
 }

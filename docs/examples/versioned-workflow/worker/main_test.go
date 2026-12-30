@@ -9,15 +9,15 @@ import (
 )
 
 // TestWorkerReportsActivityContracts 锁住 worker 侧的契约元数据上报：
-// 实现按 workflow.json 里 activities 的符号注册，registry 里每个 activity 都带 Type/Input/Output。
+// 实现按 产物 里 activities 的符号注册，registry 里每个 activity 都带 Type/Input/Output。
 func TestWorkerReportsActivityContracts(t *testing.T) {
 	t.Parallel()
 	artifacts, err := artifact.LoadDir("../v2")
 	if err != nil {
-		t.Fatalf("加载 workflow.json 失败: %v", err)
+		t.Fatalf("加载 产物 失败: %v", err)
 	}
 	if len(artifacts.Workflow.Activities) == 0 {
-		t.Fatal("workflow.json 的 activities 为空，先生成产物")
+		t.Fatal("产物 的 activities 为空，先生成产物")
 	}
 	registry := wfsdk.NewRegistry()
 	if err := registerActivities(registry, artifacts.Workflow.Activities); err != nil {

@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/donutnomad/tenuto/compiler/artifact"
 	programpkg "github.com/donutnomad/tenuto/program"
+	"github.com/donutnomad/tenuto/sdk/registration"
 	"github.com/donutnomad/wlang/go2wlang"
 	"golang.org/x/tools/go/packages"
 )
@@ -35,7 +35,7 @@ type Plan struct {
 	Specs []workflowSpec
 	// Contracts 是「import path → 该包契约」，含工作流包与被引用的本地契约包。
 	Contracts map[string][]Contract
-	// Bridges 是各契约包的 `zz_<pkg>_contract_gen.go`。
+	// Bridges 是各契约包的 `wl_gen.go`。
 	Bridges []GeneratedFile
 	// WatchFiles 是本次读取的源码（绝对路径）。
 	WatchFiles []string
@@ -45,8 +45,6 @@ type Plan struct {
 	Warnings []string
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
 	Lang string
-	// Gzip 为 true 时产物文件名带 .gz，二进制里 embed 压缩产物；由调用方在 Scan 之后设置。
-	Gzip bool
 }
 
 // PackageResult 是一次 `tenuto-workflow-gen generate <pkgdir>` 的完整产物。
@@ -55,32 +53,24 @@ type PackageResult struct {
 	Dir string
 	// PackageName 是工作流源码包的包名。
 	PackageName string
-	// Workflows 是每条 @Workflow 的产物，按函数名排序。
-	Workflows []WorkflowArtifact
+	// Workflows 是每条 @Workflow 登记用的配置（Program 内联其中），按函数名排序。
+	Workflows []*programpkg.WorkflowConfig
 	// Workflow 是包里只有一条 @Workflow 时它的配置；多条时为 nil。
 	Workflow *programpkg.WorkflowConfig
 	// Bridges 是本次生成使用的桥文件（与 Plan.Bridges 相同，便于调用方复查）。
 	Bridges []GeneratedFile
 	// WatchFiles 是本次生成读过的源码。
 	WatchFiles []string
-	// Embedded 是产物写出后本包 zz_<pkg>_contract_gen.go 的内容：桥加上 embed 各产物的 Workflow 定义。
+	// Embedded 是产物写出后本包 `wl_gen.go` 的内容：桥加上 embed 产物的 Workflow 定义。
 	Embedded GeneratedFile
-}
-
-// WorkflowArtifact 是一条 @Workflow 的产物。
-type WorkflowArtifact struct {
-	// File 是包目录里的文件名：workflow.json，多条时是 workflow.<函数名>.json；Plan.Gzip 时再加 .gz。
-	File string
-	// Workflow 是登记用的配置，Program 内联其中。
-	Workflow *programpkg.WorkflowConfig
 }
 
 // GeneratedFile 是一个待写出的生成文件。
 type GeneratedFile struct {
 	Path    string
 	Content []byte
-	// Replaces 是内容已并入 Path 的旧生成文件，写出 Path 后删除；没有时为空。
-	Replaces string
+	// Replaces 是由 Path 取代的旧生成文件，写出 Path 后删除。
+	Replaces []string
 }
 
 // Scan 收集目录里的 @Workflow/@Activity 注解并渲染桥文件，不做翻译。
@@ -243,26 +233,19 @@ func Generate(plan Plan) (PackageResult, error) {
 		WatchFiles:  plan.WatchFiles,
 		Bridges:     plan.Bridges,
 	}
-	suffix := ""
-	if plan.Gzip {
-		suffix = ".gz"
-	}
-	var artifacts []string
+	embedded := embeddedArtifact{file: registration.PackageArtifactFile}
 	for _, spec := range plan.Specs {
 		workflow, err := generateSpec(plan, spec, loader, own, shared, impls, starts)
 		if err != nil {
 			return PackageResult{}, err
 		}
-		file := artifact.WorkflowFile
-		if len(plan.Specs) > 1 {
-			file = artifact.FuncWorkflowFile(spec.FuncName)
-		} else {
-			result.Workflow = workflow
-		}
-		result.Workflows = append(result.Workflows, WorkflowArtifact{File: file + suffix, Workflow: workflow})
-		artifacts = append(artifacts, file+suffix)
+		result.Workflows = append(result.Workflows, workflow)
+		embedded.types = append(embedded.types, workflow.Type)
 	}
-	result.Embedded = packageFile(plan.Dir, plan.PackageName, plan.Contracts[plan.ImportPath], artifacts)
+	if len(result.Workflows) == 1 {
+		result.Workflow = result.Workflows[0]
+	}
+	result.Embedded = packageFile(plan.Dir, plan.PackageName, plan.Contracts[plan.ImportPath], []embeddedArtifact{embedded})
 	return result, nil
 }
 
@@ -270,7 +253,7 @@ func Generate(plan Plan) (PackageResult, error) {
 // sharedPackages.move 按参与翻译的文件决定。
 func packageNamesDiffer(own loadedPackage, specs []workflowSpec) bool {
 	files := slices.DeleteFunc(slices.Clone(own.files), func(file *ast.File) bool {
-		return ast.IsGenerated(file) || strings.HasPrefix(filepath.Base(own.fset.Position(file.Pos()).Filename), "zz_")
+		return ast.IsGenerated(file) || IsGeneratedFileName(filepath.Base(own.fset.Position(file.Pos()).Filename))
 	})
 	return slices.ContainsFunc(specs, func(spec workflowSpec) bool {
 		entry := fileNamed(own.fset, own.files, spec.File)
@@ -557,7 +540,7 @@ func scanWorkflowSpecs(dir string) ([]workflowSpec, []string, error) {
 	var sources []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || IsGeneratedFileName(name) {
 			continue
 		}
 		filename := filepath.Join(dir, name)
@@ -605,15 +588,6 @@ func scanWorkflowSpecs(dir string) ([]workflowSpec, []string, error) {
 		types[spec.Annotation.Type] = spec.Annotation.Pos
 	}
 	slices.SortFunc(specs, func(a, b workflowSpec) int { return strings.Compare(a.FuncName, b.FuncName) })
-	// 产物文件名取自函数名；不区分大小写的文件系统上只差大小写的两个名字是同一个文件。
-	for i := 1; i < len(specs); i++ {
-		for _, previous := range specs[:i] {
-			if strings.EqualFold(previous.FuncName, specs[i].FuncName) {
-				return nil, nil, fmt.Errorf("%s: @Workflow 函数名 %s 与 %s 的 %s 生成同一个产物文件，改其中一个函数名",
-					specs[i].Annotation.Pos, specs[i].FuncName, previous.Annotation.Pos, previous.FuncName)
-			}
-		}
-	}
 	return specs, sources, nil
 }
 
@@ -784,7 +758,7 @@ func allContractsInOrder(byImportPath map[string][]Contract) []Contract {
 	return out
 }
 
-// bridgeFiles 按包渲染 `zz_<pkg>_contract_gen.go`，每个契约包一份。文件里已有的 embed 列表原样带上：
+// bridgeFiles 按包渲染 `wl_gen.go`，每个契约包一份。已有的 embed 原样带上：
 // 此时新产物还没有写出，Generate 失败时包仍能编译。
 func bridgeFiles(contracts []Contract) []GeneratedFile {
 	grouped := map[string][]Contract{}
@@ -802,7 +776,7 @@ func bridgeFiles(contracts []Contract) []GeneratedFile {
 	files := make([]GeneratedFile, 0, len(dirs))
 	for _, dir := range dirs {
 		pkgName := grouped[dir][0].PkgName
-		files = append(files, packageFile(dir, pkgName, grouped[dir], EmbeddedArtifacts(dir, pkgName)))
+		files = append(files, packageFile(dir, pkgName, grouped[dir], embeddedArtifacts(dir, pkgName)))
 	}
 	return files
 }

@@ -33,8 +33,8 @@ func TestChildBridgeCrossPackageRewrite(t *testing.T) {
 	dir := copyFixture(t, "childbridge")
 	first := generateChildFixture(t, dir)
 
-	transferBridge := filepath.Join(dir, "transfer", "zz_transfer_contract_gen.go")
-	ownBridge := filepath.Join(dir, "zz_childbridge_contract_gen.go")
+	transferBridge := filepath.Join(dir, "transfer", "wl_gen.go")
+	ownBridge := filepath.Join(dir, "wl_gen.go")
 	bridges := map[string]string{}
 	for _, bridge := range first.Bridges {
 		bridges[bridge.Path] = string(bridge.Content)
@@ -260,7 +260,7 @@ func Payout(ctx workflow.Context, in In) (Out, error) {
 
 	// custodian 模块先生成自己的桥（随模块源码发布）。
 	generateChildFixture(t, filepath.Join(custodian, "transfer"))
-	before, err := os.ReadFile(filepath.Join(custodian, "transfer", "zz_transfer_contract_gen.go"))
+	before, err := os.ReadFile(filepath.Join(custodian, "transfer", "wl_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func Payout(ctx workflow.Context, in In) (Out, error) {
 		t.Fatalf("watch 应包含子 Workflow 源码: %v", plan.WatchFiles)
 	}
 	result := generateChildFixture(t, filepath.Join(app, "payout"))
-	after, err := os.ReadFile(filepath.Join(custodian, "transfer", "zz_transfer_contract_gen.go"))
+	after, err := os.ReadFile(filepath.Join(custodian, "transfer", "wl_gen.go"))
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("custodian 的桥文件被改动: %v", err)
 	}

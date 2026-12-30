@@ -12,7 +12,7 @@ import (
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 )
 
-// Workflow 配置里超过 2^53 的数字字面量从 MySQL 读回后不变，经 workflow.json 登记时同样不变。
+// Workflow 配置里超过 2^53 的数字字面量从 MySQL 读回后不变，经产物登记时同样不变。
 func TestWorkflowConfigLargeIntegerLiteralSurvivesStorage(t *testing.T) {
 	t.Parallel()
 	mysqltest.Require(t)

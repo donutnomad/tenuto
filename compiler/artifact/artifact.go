@@ -1,8 +1,7 @@
-// Package artifact 加载 `tenuto-workflow-gen` 产出的 JSON 产物，并封装两个注册入口。
+// Package artifact 加载 `tenuto-workflow-gen` 产出的产物，并封装两个注册入口。
 //
-// 产物目录里每条 Workflow 一个 JSON：只有一条时是 workflow.json，多条时是 workflow.<函数名>.json；程序与
-// Activity 契约（`activities` 字段）都在其中。生成时带 -gzip 的产物在文件名后加 .gz。
-// 校验失败的错误里带文件名，便于直接定位到出错的那份 JSON。
+// 每个包一份产物 `_wl.gz`：gzip 压缩的 JSON 数组，每条 @Workflow 一个元素，程序与 Activity 契约
+// （`activities` 字段）都在其中。校验失败的错误里带文件名，便于直接定位到出错的那份产物。
 package artifact
 
 import (
@@ -15,13 +14,7 @@ import (
 	"github.com/donutnomad/tenuto/sdk/registration"
 )
 
-// WorkflowFile 是包里只有一条 @Workflow 时的产物文件名。
-const WorkflowFile = "workflow.json"
-
-// FuncWorkflowFile 是包里有多条 @Workflow 时 funcName 这一条的产物文件名。
-func FuncWorkflowFile(funcName string) string { return "workflow." + funcName + ".json" }
-
-// Artifacts 是一份产物的强类型视图。
+// Artifacts 是一条 Workflow 产物的强类型视图。
 type Artifacts struct {
 	Dir string
 	// Workflow 是 runtime 接受的 WorkflowConfig bundle；Activity 契约在 Workflow.Activities。
@@ -31,36 +24,43 @@ type Artifacts struct {
 	ContentVersion string
 }
 
-// LoadDir 读取并校验一个产物目录里的 workflow.json。
+// LoadDir 读取并校验一个包目录里的产物，包里有且只有一条 Workflow。多条时用 LoadFile。
 func LoadDir(dir string) (Artifacts, error) {
-	return LoadFile(filepath.Join(dir, WorkflowFile))
-}
-
-// LoadFile 读取并校验一个产物文件，.json 与 .json.gz 均可。
-func LoadFile(path string) (Artifacts, error) {
-	artifacts := Artifacts{Dir: filepath.Dir(path)}
-	name := filepath.Base(path)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Artifacts{}, fmt.Errorf("读取 %s 失败: %w", path, err)
-	}
-	data, err = registration.DecodeArtifact(name, data)
-	if err != nil {
-		return Artifacts{}, fmt.Errorf("%s: gzip 解压失败: %w", name, err)
-	}
-	workflow := &programpkg.WorkflowConfig{}
-	if err := json.Unmarshal(data, workflow); err != nil {
-		return Artifacts{}, fmt.Errorf("%s: JSON 解析失败: %w", name, err)
-	}
-	if workflow.Type == "" {
-		return Artifacts{}, fmt.Errorf("%s: workflow type 为空", path)
-	}
-	artifacts.Workflow = workflow
-
-	version, err := programpkg.WorkflowConfigVersion(workflow)
+	path := filepath.Join(dir, registration.PackageArtifactFile)
+	workflows, err := LoadFile(path)
 	if err != nil {
 		return Artifacts{}, err
 	}
-	artifacts.ContentVersion = version
-	return artifacts, nil
+	if len(workflows) != 1 {
+		return Artifacts{}, fmt.Errorf("%s 里有 %d 条 Workflow，LoadDir 只读一条的产物", path, len(workflows))
+	}
+	return workflows[0], nil
+}
+
+// LoadFile 读取并校验一个产物文件里的全部 Workflow，顺序与文件相同。以前的 workflow.json 与 .json.gz 也能读。
+func LoadFile(path string) ([]Artifacts, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("读取 %s 失败: %w", path, err)
+	}
+	workflows, err := registration.DecodeArtifacts(path, data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	loaded := make([]Artifacts, 0, len(workflows))
+	for _, raw := range workflows {
+		workflow := &programpkg.WorkflowConfig{}
+		if err := json.Unmarshal(raw, workflow); err != nil {
+			return nil, fmt.Errorf("%s: JSON 解析失败: %w", path, err)
+		}
+		if workflow.Type == "" {
+			return nil, fmt.Errorf("%s: workflow type 为空", path)
+		}
+		version, err := programpkg.WorkflowConfigVersion(workflow)
+		if err != nil {
+			return nil, err
+		}
+		loaded = append(loaded, Artifacts{Dir: filepath.Dir(path), Workflow: workflow, ContentVersion: version})
+	}
+	return loaded, nil
 }

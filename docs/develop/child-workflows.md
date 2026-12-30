@@ -28,7 +28,7 @@ if out.Status == "confirmed" {
 
 签名：`func ExecuteTransferChild(ctx workflow.Context, in TransferInput, opts ...workflow.ChildWorkflowOptions) (TransferOutput, error)`。
 
-- 每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己的包里得到一个桥，写在 `zz_<pkg>_contract_gen.go`；桥名取自 Workflow Type 的最后一段，规则见[注解与代码生成](/develop/code-generation#子-workflow-桥)。
+- 每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己的包里得到一个桥，写在 `wl_gen.go`；桥名取自 Workflow Type 的最后一段，规则见[注解与代码生成](/develop/code-generation#子-workflow-桥)。
 - 父 Workflow 可以在同一个包（递归）、同一模块的其他包或另一个 Go 模块里；跨包时 import 子 Workflow 的包。
 - 生成器把调用改写成 `workflow.ExecuteChildWorkflow(ctx, "<子 Workflow 的 type>", in, opts...).Get(ctx, &out)`，`out` 的类型是子 Workflow 的输出类型。Program、命令与 History 与手写的这行代码相同，失败、取消与父关闭策略的语义见下文。
 - 子 Workflow 的输出按 `Out` 的 `json` tag 解码。

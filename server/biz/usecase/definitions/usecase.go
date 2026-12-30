@@ -90,7 +90,7 @@ func (u *UseCase) RegisterWorkflowArtifactInNamespace(namespace string, workflow
 	return u.configs.SaveWorkflowConfigArtifactInNamespace(namespace, workflow)
 }
 
-// RegisterWorkflowJSON 登记 Worker 随二进制发布的 workflow.json（启动期自动登记），返回内容版本。
+// RegisterWorkflowJSON 登记 Worker 随二进制发布的 Workflow 定义（启动期自动登记），返回内容版本。
 func (u *UseCase) RegisterWorkflowJSON(ctx context.Context, namespace string, workflowJSON []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err

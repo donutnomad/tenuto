@@ -233,7 +233,7 @@ func CreateRiskScreen(ctx workflow.Context, in CreateInput) (approvalflow.Output
 
 ## 数据类型
 
-Workflow 代码接触到的每个数据类型都登记进 Program 的类型表（`workflow.json` 里 `program.types`），嵌套深度不限：入口签名、局部变量、复合字面量（包括只出现在 `ExecuteChildWorkflow`、`ExecuteActivity`、`ContinueAsNew` 实参或 Query 结果里的字面量）、闭包与被调用函数的参数和结果、Signal 与 Activity 结果的接收变量、Update Handler 的参数和结果，以及从这些类型经字段、指针、slice、map 元素和具名类型的底层类型能到达的全部类型。
+Workflow 代码接触到的每个数据类型都登记进 Program 的类型表（产物里的 `program.types`），嵌套深度不限：入口签名、局部变量、复合字面量（包括只出现在 `ExecuteChildWorkflow`、`ExecuteActivity`、`ContinueAsNew` 实参或 Query 结果里的字面量）、闭包与被调用函数的参数和结果、Signal 与 Activity 结果的接收变量、Update Handler 的参数和结果，以及从这些类型经字段、指针、slice、map 元素和具名类型的底层类型能到达的全部类型。
 
 - 当前包与其他非 SDK 包（契约包、DTO 包）声明的 struct、具名基础类型、具名 slice / map 都可以用；定长数组见下文「数据类型」。具名基础类型（`type Status string`、`type Priority int`）与具名 slice / map（`type Tags []string`、`type Stock map[string]int`）在 Program 里按底层类型表示：Workflow 输入、Update 参数、Signal、Activity 与子 Workflow 结果解进结构体后，具名字段与常量、字面量的 `==`、`!=`、`switch`、有序比较与算术，以及 `range`、`append`、下标、map 读写、`var t Tags` 的零值与这些类型上的方法，都与 Go 相同。
 - 递归与互相递归的类型可以用，递归要经过指针、slice 或 map，与 Go 相同：

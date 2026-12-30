@@ -159,7 +159,7 @@ func (c *WorkflowTaskRuntimeHTTPClient) CompleteWorkflowActivation(ctx context.C
 	return ack, err
 }
 
-// RegisterWorkflowJSON 按「新内容首次出现时激活」登记随二进制发布的 workflow.json。
+// RegisterWorkflowJSON 按「新内容首次出现时激活」登记随二进制发布的 Workflow 定义。
 //
 // 这是 Worker 启动期自动登记在远程 transport 上的实现：与进程内的
 // 服务端 RegisterWorkflowJSON 走同一语义。

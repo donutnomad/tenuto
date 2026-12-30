@@ -110,7 +110,7 @@ func configsByType(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, workflow := range generateChildFixture(t, dir).Workflows {
-		out[workflow.Workflow.Type] = string(mustMarshal(t, workflow.Workflow))
+		out[workflow.Type] = string(mustMarshal(t, workflow))
 	}
 	return out
 }
@@ -131,15 +131,15 @@ func TestMultipleWorkflowsInOnePackage(t *testing.T) {
 	result := generateChildFixture(t, dir)
 	var files []string
 	for _, workflow := range result.Workflows {
-		files = append(files, workflow.File+"="+workflow.Workflow.Type)
+		files = append(files, workflow.Type)
 	}
-	if got := strings.Join(files, " "); got != "workflow.Create.json=multi.create workflow.Update.json=multi.update" {
+	if got := strings.Join(files, " "); got != "multi.create multi.update" {
 		t.Fatalf("Workflows = %s", got)
 	}
 	if result.Workflow != nil {
 		t.Fatal("多条 Workflow 时 Workflow 为 nil")
 	}
-	create, update := result.Workflows[0].Workflow, result.Workflows[1].Workflow
+	create, update := result.Workflows[0], result.Workflows[1]
 	if len(create.Activities) != 0 || len(update.Activities) != 1 {
 		t.Fatalf("activities = %v / %v", create.Activities, update.Activities)
 	}
@@ -207,7 +207,7 @@ func Caller(ctx workflow.Context, in map[string]any) (map[string]any, error) {
 `,
 	})
 	configs := generateChildFixture(t, dir).Workflows
-	parent := configs[1].Workflow
+	parent := configs[1]
 	commands := executeChildFixture(t, parent, started(map[string]any{"n": 2}))
 	if len(commands) != 1 || commands[0].WorkflowType != "multi.create" {
 		t.Fatalf("Parent 应启动 multi.create: %+v", commands)

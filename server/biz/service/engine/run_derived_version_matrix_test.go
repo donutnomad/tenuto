@@ -249,6 +249,7 @@ func TestBoundaryResetReusesPrefixUnderLatestContent(t *testing.T) {
 // RunTimeout retry 派生 Run：创建时引用失败 Run 的 current（A）；随后的 AutoUpgrade
 // 首个 WFT 可升级到 latest B，Pinned 保持 A。input/target/policy/original/execution deadline 继承。
 func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		policy    string
 		wantAfter string // 首个成功 WFT 后的 current："A" 或 "B"
@@ -257,6 +258,7 @@ func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
 		{policy: execution.RunPolicyPinned, wantAfter: "A"},
 	} {
 		t.Run(tc.policy, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
 			controlled := newControlledReplayServer(t)
 			mgr := controlled.Mgr
@@ -265,8 +267,9 @@ func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
 			workflowID := "derived-retry-content-" + tc.policy
 			registerTargetWorker(t, server, "upgrade-replay-worker", "build-v1", true)
 			refA := registerGeneratedWorkflowTuned(t, server, workflowID, upgradeSourceA, tc.policy, "A", func(wf *program.WorkflowConfig) {
-				wf.RunTimeout = "200ms"
-				wf.ExecutionTimeout = "5s"
+				// 重试的 Run 继承这个超时，而 Worker 在它创建之后才启动：3 秒留给启动 Worker 与首个 WFT。
+				wf.RunTimeout = "3s"
+				wf.ExecutionTimeout = "120s"
 				wf.TargetWorkerIdentity = "upgrade-replay-worker"
 				wf.RetryPolicy = &program.RetryPolicy{MaxAttempts: 2, InitialInterval: "10ms", BackoffCoefficient: 1}
 			})
@@ -280,7 +283,7 @@ func TestRunTimeoutRetryKeepsRunContentAndInheritance(t *testing.T) {
 				t.Fatal("B content version must differ from A")
 			}
 
-			// Run 超时 200ms，正常 0.3s 内完成；等待上限只防卡死，与 TestAutoUpgradeReplayFailureRetriesAndCompletes 一样放宽到
+			// Run 超时 3s，正常 3.1s 内完成；等待上限只防卡死，与 TestAutoUpgradeReplayFailureRetriesAndCompletes 一样放宽到
 			// 45s，避免全量测试与其他进程同机运行时的调度延迟让用例偶发失败。
 			waitForRunStatusWithin(t, server, run1ID, history.StatusFailed, 45*time.Second)
 			failed, err := mgr.Get(run1ID)

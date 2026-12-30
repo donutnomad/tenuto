@@ -74,7 +74,7 @@ func parseScanPackage(dir, importPath string) (*scanPackage, error) {
 	pkg := &scanPackage{path: importPath, funcs: map[string][]scanFunc{}, methods: map[string][]scanFunc{}}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || IsGeneratedFileName(name) {
 			continue
 		}
 		filename := filepath.Join(dir, name)
@@ -307,7 +307,7 @@ func loadSharedPackages(plan Plan) (*sharedPackages, error) {
 		}
 		typeErrors = append(typeErrors, sourceTypeErrors(pkg.Syntax, pkg.TypeErrors))
 		for _, file := range pkg.Syntax {
-			if ast.IsGenerated(file) || strings.HasPrefix(filepath.Base(s.filename(file)), "zz_") {
+			if ast.IsGenerated(file) || IsGeneratedFileName(filepath.Base(s.filename(file))) {
 				continue
 			}
 			for _, declaration := range file.Decls {
@@ -518,7 +518,7 @@ func (m *mover) rewrite(shared []movedFunc, entry *ast.File, own []*ast.File) (*
 		moved.names[m.renamed[fn.pkg.PkgPath+"."+fn.decl.Name.Name]] = fn.pkg.Name + "." + fn.decl.Name.Name
 	}
 	for index, origin := range slices.Sorted(maps.Keys(files)) {
-		// 文件名不带 zz_ 前缀（会被当作生成文件）和包名（可能凑成构建约束后缀）。
+		// 文件名不能像生成文件（IsGeneratedFileName），也不带包名（可能凑成构建约束后缀）。
 		targets[origin] = filepath.Join(m.dir, fmt.Sprintf("tenuto_shared_%d.go", index))
 		moved.origins[targets[origin]] = origin
 	}

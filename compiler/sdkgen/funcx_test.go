@@ -312,7 +312,7 @@ func Own(ctx workflow.Context, in In) (In, error) {
 	if !strings.Contains(strings.Join(plan.Warnings, "\n"), "不生成桥 FuncPay") {
 		t.Fatalf("warnings = %q, want one naming FuncPay", plan.Warnings)
 	}
-	bridge, err := os.ReadFile(filepath.Join(pkg, "zz_own_contract_gen.go"))
+	bridge, err := os.ReadFile(filepath.Join(pkg, "wl_gen.go"))
 	if err != nil || strings.Contains(string(bridge), "func FuncPay") {
 		t.Fatalf("bridge must not redeclare FuncPay: %v\n%s", err, bridge)
 	}

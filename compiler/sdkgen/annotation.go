@@ -15,7 +15,7 @@ import (
 
 // workflowAnnotation 是 `@Workflow(...)` 的解析结果。
 type workflowAnnotation struct {
-	Type    string // Workflow Type，写进 workflow.json 的 type
+	Type    string // Workflow Type，写进产物的 type
 	Name    string
 	Policy  string // 归一化后的策略，缺省 auto_upgrade
 	Version string

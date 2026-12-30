@@ -1,11 +1,11 @@
 # 从普通 Go 到可审阅 JSON
 
 日常修改入口为 `v2/workflow.go` 的 `Lifecycle` 函数；注解、typed 桥与当前 CLI 见
-[GENERATION.md](GENERATION.md)。`v1/workflow.go` 保留变更前的 fixture，用于比较生成结果与验证历史兼容性。四个 Activity 实现在 `activities/activities.go`，使用普通 Go 的 `context.Context` 与 struct 入参/返回值；worker 按 `workflow.json` 的 `activities` 核对并上报 wire 指纹契约。
+[GENERATION.md](GENERATION.md)。`v1/workflow.go` 保留变更前的 fixture，用于比较生成结果与验证历史兼容性。四个 Activity 实现在 `activities/activities.go`，使用普通 Go 的 `context.Context` 与 struct 入参/返回值；worker 按产物的 `activities` 核对并上报 wire 指纹契约。
 
 ## 生成与保存同步
 
-日常主路径是「构建 + 启动」：生成器把 `workflow.json` embed 进二进制，Worker `Start` 时自动登记
+日常主路径是「构建 + 启动」：生成器把 `_wl.gz` embed 进二进制，Worker `Start` 时自动登记
 （新内容首次出现时激活 latest，旧 binary 重启保持 latest）。最短示例见
 `docs/examples/startup-workflow`：struct IO + 注解 + worker 配置里一行
 `Workflows: []registration.Definition{startupflow.WorkflowDefinition()}`。
@@ -42,7 +42,7 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
   ./docs/examples/versioned-workflow/v2
 ```
 
-`-watch` 只哈希手写依赖源码（入口、同包 DTO、被引用契约包），不监听输出 JSON/`zz_*_contract_gen.go`，
+`-watch` 只哈希手写依赖源码（入口、同包 DTO、被引用契约包），不监听 `_wl.gz`/`wl_gen.go`，
 因此不会自循环；生成失败保留上次成功产物，修复后再保存继续。`-url` 非 2xx 打印响应体并失败。
 仓库级 `go generate` 只保留 `server/cmd/tenuto-server/main.go` 一处指令。
 
@@ -53,10 +53,10 @@ Go 版本要求见 `go.mod`。编译链为 Go 源码 → WLang
 
 | 文件/请求 | 形状 | 用途 |
 | --- | --- | --- |
-| `workflow.json` | `id/name/policy/version/program/activities`：`program` 是 WLang 程序，`activities` 把程序里的 Activity 符号映射到类型、队列与契约指纹 | Runtime 接受的 WorkflowConfig |
-| 注册 HTTP body | `{"namespace":"...","workflow":<workflow.json>}` | 向服务注册配置 |
+| `_wl.gz` | gzip 压缩的 JSON 数组，每条 Workflow 一个元素 `type/name/policy/version/program/activities`：`program` 是 WLang 程序，`activities` 把程序里的 Activity 符号映射到类型、队列与契约指纹 | Runtime 接受的 WorkflowConfig |
+| 注册 HTTP body | `{"namespace":"...","workflow":<产物的一个元素>}` | 向服务注册配置 |
 
-`workflow.json` 规范化内容的 hash 就是服务端登记后的配置版本，生成器打印的 `content version` 与注册响应里的版本相同。
+每条 Workflow 规范化内容的 hash 就是服务端登记后的配置版本，生成器打印的 `content version` 与注册响应里的版本相同。
 
 ## 直接从生成文件注册、启动、释放
 
@@ -83,9 +83,8 @@ TENUTO_URL=http://localhost:7400 TENUTO_NAMESPACE=lifecycle-demo \
 export TENUTO_URL=http://127.0.0.1:7400
 export TENUTO_NAMESPACE=lifecycle-demo
 # 先保留一个 v1 旧运行；它将等待 release。
-jq -n --arg namespace "$TENUTO_NAMESPACE" \
-  --slurpfile workflow docs/examples/versioned-workflow/v1/workflow.json \
-  '{namespace:$namespace,workflow:$workflow[0]}' > /tmp/lifecycle-register-v1.json
+gzip -dc docs/examples/versioned-workflow/v1/_wl.gz |
+  jq --arg namespace "$TENUTO_NAMESPACE" '{namespace:$namespace,workflow:.[0]}' > /tmp/lifecycle-register-v1.json
 curl --fail-with-body -sS "$TENUTO_URL/runtime/workflow/register" \
   -H 'Content-Type: application/json' --data-binary @/tmp/lifecycle-register-v1.json
 jq -n --arg namespace "$TENUTO_NAMESPACE" \
@@ -107,9 +106,8 @@ for attempt in $(seq 1 100); do
 done
 jq -e 'any(.[]; has("workflowTaskCompleted"))' /tmp/lifecycle-history-v1.json >/dev/null || exit 1
 # 注册 v2 后的新运行使用新配置；旧运行继续引用 v1。
-jq -n --arg namespace "$TENUTO_NAMESPACE" \
-  --slurpfile workflow docs/examples/versioned-workflow/v2/workflow.json \
-  '{namespace:$namespace, workflow:$workflow[0]}' > /tmp/lifecycle-register.json
+gzip -dc docs/examples/versioned-workflow/v2/_wl.gz |
+  jq --arg namespace "$TENUTO_NAMESPACE" '{namespace:$namespace,workflow:.[0]}' > /tmp/lifecycle-register.json
 curl --fail-with-body -sS "$TENUTO_URL/runtime/workflow/register" \
   -H 'Content-Type: application/json' --data-binary @/tmp/lifecycle-register.json
 # 当前API允许同namespace/workflow_id保留一个active run；先让旧run完成。
@@ -190,7 +188,7 @@ go test -v ./docs/examples/versioned-workflow/... ./compiler/cmd/tenuto-workflow
 go test ./compiler/...
 go vet ./...
 diff -u docs/examples/versioned-workflow/v1/workflow.go docs/examples/versioned-workflow/v2/workflow.go
-diff -u docs/examples/versioned-workflow/v1/workflow.json docs/examples/versioned-workflow/v2/workflow.json
+diff -u <(gzip -dc docs/examples/versioned-workflow/v1/_wl.gz | jq .) <(gzip -dc docs/examples/versioned-workflow/v2/_wl.gz | jq .)
 ```
 
 `TestSourceVersionCompatibility` 使用真实 sdkgen 与 interpreter，执行普通 Go activities 并保存历史，随后将旧历史交给 v2 Program 重放。`TestWatchRegeneratesAfterSaveAndRecovers` 验证保存刷新、语法错误保留产物、修复后继续同步。

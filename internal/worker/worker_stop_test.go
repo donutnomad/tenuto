@@ -145,7 +145,7 @@ func startActivityWorker(t *testing.T, graceful time.Duration, fn protocol.Activ
 }
 
 func TestStopWithNothingRunningReturnsPromptly(t *testing.T) {
-	t.Parallel()
+	// 断言耗时上限，不与其他用例抢 CPU。
 	queue := newStopTestQueue()
 	w := worker.NewActivityWorkerWithQueue(queue, &stopTestRuntime{}, activity.NewRegistry(), worker.WorkerOptions{})
 	w.Start(context.Background())

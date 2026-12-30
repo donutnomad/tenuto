@@ -132,8 +132,8 @@ go generate ./...
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_orders_contract_gen.go` | 调用桥 `CallCharge`、`CallNotify`，签名断言，`RegisterActivities`；把 `workflow.json` 嵌入二进制，导出 `WorkflowDefinition()` |
-| `workflow.json` | Workflow 定义：注解里的 id、name、policy、version，翻译成 WLang 的程序 `program`，以及调用的 Activity 契约 `activities`（type、task_queue、入参出参的结构指纹；审阅时看这一段的 diff 发现契约变化）。嵌入二进制，Worker 启动时登记给 Server |
+| `wl_gen.go` | 调用桥 `CallCharge`、`CallNotify`，签名断言，`RegisterActivities`；把 `_wl.gz` 嵌入二进制，导出 `WorkflowDefinition()` |
+| `_wl.gz` | 包里全部 Workflow 的定义（gzip 压缩的 JSON 数组）：注解里的 id、name、policy、version，翻译成 WLang 的程序 `program`，以及调用的 Activity 契约 `activities`（type、task_queue、入参出参的结构指纹；用 `gzip -dc orders/_wl.gz \| jq '.[].activities'` 查看）。嵌入二进制，Worker 启动时登记给 Server |
 
 在 `CallCharge` 第一次生成之前，编辑器会报未定义，属于正常现象。`go build` 不执行 `go:generate`，所以生成产物要和源码一起提交；CI 里先执行 `go generate ./...`，再用 `git diff --exit-code` 检查产物是否与源码一致。每次修改 Workflow、Activity 签名或注解之后都要重新生成；开发时可以用 `go tool tenuto-workflow-gen generate -watch ./orders` 在保存时自动生成。
 
@@ -142,7 +142,7 @@ go generate ./...
 两类注册都在 Worker 启动时完成：
 
 - **Activity**：生成的 `RegisterActivities(registry)` 一次登记本包全部 `@Activity` 函数；结构体方法用 `Register<结构体名>Activities(registry, 实例)`。也可以逐个登记：`activity.RegisterActivityOnQueue(registry, "orders", "orders.charge", Charge)`。Worker 启动时把每个 Activity 的契约（type、输入输出指纹）随路由上报给 Server。
-- **Workflow**：把 `WorkflowDefinition()` 放进 `worker.Options.Workflows`，`Start` 时登记到 Client 的 Namespace。版本按 `workflow.json` 的内容 hash 区分：新内容首次登记时成为该 Workflow Type 的 latest，新 Run 使用 latest；同一内容重复登记幂等，latest 保持不变。
+- **Workflow**：把 `WorkflowDefinition()` 放进 `worker.Options.Workflows`，`Start` 时登记到 Client 的 Namespace。版本按每条 Workflow 定义的内容 hash 区分：新内容首次登记时成为该 Workflow Type 的 latest，新 Run 使用 latest；同一内容重复登记幂等，latest 保持不变。
 
 ```go
 // cmd/worker/main.go

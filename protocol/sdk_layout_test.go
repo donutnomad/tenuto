@@ -12,7 +12,7 @@ import (
 )
 
 // userFacingSDKPackages 是用户 import 的全部 SDK 包。sdk/registration 留在这里，因为生成器写出的
-// zz_<pkg>_contract_gen.go 返回 registration.Definition。
+// wl_gen.go 返回 registration.Definition。
 var userFacingSDKPackages = []string{
 	"sdk/activity",
 	"sdk/apperror",

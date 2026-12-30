@@ -323,7 +323,7 @@ func equalStrings(left, right []string) bool {
 }
 
 // TestGeneratedArtifactsAreStable 守住二次运行字节稳定：重新生成必须与仓库里的
-// JSON 完全一致，否则说明存在时间戳、map 顺序或随机命名泄漏。
+// 产物完全一致，否则说明存在时间戳、map 顺序或随机命名泄漏。
 func TestGeneratedArtifactsAreStable(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{"v1", "v2"} {
@@ -342,14 +342,14 @@ func TestGeneratedArtifactsAreStable(t *testing.T) {
 			}
 			generated := workflowBytes(t, first)
 			if string(generated) != string(workflowBytes(t, second)) {
-				t.Fatal("两次生成的 workflow.json 不同")
+				t.Fatal("两次生成的 产物 不同")
 			}
-			committed, err := os.ReadFile(filepath.Join(dir, artifact.WorkflowFile))
+			committed, err := artifact.LoadDir(dir)
 			if err != nil {
-				t.Fatalf("读取已提交产物 workflow.json: %v", err)
+				t.Fatalf("读取已提交产物: %v", err)
 			}
-			if string(committed) != string(generated) {
-				t.Fatalf("%s/workflow.json 与重新生成的结果不一致，需要重新运行 tenuto-workflow-gen", dir)
+			if string(workflowBytes(t, sdkgen.PackageResult{Workflow: committed.Workflow})) != string(generated) {
+				t.Fatalf("%s 的产物与重新生成的结果不一致，需要重新运行 tenuto-workflow-gen", dir)
 			}
 			for _, bridge := range first.Bridges {
 				committed, err := os.ReadFile(bridge.Path)
@@ -364,12 +364,12 @@ func TestGeneratedArtifactsAreStable(t *testing.T) {
 	}
 }
 
-// workflowBytes 把生成结果序列化成与 CLI 写盘相同的 workflow.json 字节。
+// workflowBytes 把生成结果序列化成可比较的 JSON。
 func workflowBytes(t *testing.T, result sdkgen.PackageResult) []byte {
 	t.Helper()
 	data, err := json.MarshalIndent(result.Workflow, "", "  ")
 	if err != nil {
-		t.Fatalf("序列化 workflow.json: %v", err)
+		t.Fatalf("序列化 产物: %v", err)
 	}
 	return append(data, '\n')
 }
@@ -377,7 +377,7 @@ func workflowBytes(t *testing.T, result sdkgen.PackageResult) []byte {
 // TestRemoteContractFreshGeneration 锁住 remote 契约的完整链路：
 // CallSettle → 生成器 AST 重写 → ExecuteActivity(remote.SettleRemoteActivity)+Get。
 //
-// 用例从一份**没有任何 zz_*_contract_gen.go / JSON** 的副本开始，验证首次生成成功、
+// 用例从一份**没有任何生成文件与产物** 的副本开始，验证首次生成成功、
 // 二次生成字节稳定、删掉生成文件后仍能重建同样的产物。
 func TestRemoteContractFreshGeneration(t *testing.T) {
 	t.Parallel()
@@ -398,7 +398,7 @@ func TestRemoteContractFreshGeneration(t *testing.T) {
 				t.Fatalf("二次生成失败: %v", err)
 			}
 			if string(workflowBytes(t, first)) != string(workflowBytes(t, second)) {
-				t.Fatal("二次生成的 workflow.json 不稳定")
+				t.Fatal("二次生成的 产物 不稳定")
 			}
 			// 删掉生成文件后重建：版本必须一致。
 			bridgePaths := make([]string, 0, len(plan.Bridges))
@@ -418,7 +418,7 @@ func TestRemoteContractFreshGeneration(t *testing.T) {
 				t.Fatalf("删除生成文件后重建失败: %v", err)
 			}
 			if string(workflowBytes(t, rebuilt)) != string(workflowBytes(t, first)) {
-				t.Fatal("重建后 workflow.json 漂移")
+				t.Fatal("重建后 产物 漂移")
 			}
 			_ = bridgePaths
 		})
@@ -435,7 +435,7 @@ func TestRemoteContractFreshGeneration(t *testing.T) {
 	if strings.Contains(v2Program, `"CallSettle"`) {
 		t.Fatalf("v2 WLang 里仍有未重写的 CallSettle:\n%s", v2Program)
 	}
-	remoteBridge, err := os.ReadFile(filepath.Join(temp, "remote", "zz_remote_contract_gen.go"))
+	remoteBridge, err := os.ReadFile(filepath.Join(temp, "remote", "wl_gen.go"))
 	if err != nil {
 		t.Fatalf("remote 桥文件缺失: %v", err)
 	}
@@ -482,7 +482,7 @@ func copyExampleTree(t *testing.T, names ...string) string {
 	return absolute
 }
 
-// copyGoFiles 只复制手写 Go 文件（跳过 zz_* 生成文件与 _test.go）。
+// copyGoFiles 只复制手写 Go 文件（跳过生成文件与 _test.go）。
 func copyGoFiles(source, target, modulePath, copiedPrefix string) error {
 	entries, err := os.ReadDir(source)
 	if err != nil {
@@ -501,7 +501,7 @@ func copyGoFiles(source, target, modulePath, copiedPrefix string) error {
 			}
 			continue
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || sdkgen.IsGeneratedFileName(name) {
 			continue
 		}
 		data, err := os.ReadFile(from)
@@ -537,7 +537,7 @@ func mustArtifactJSON(t *testing.T, value any) []byte {
 }
 
 // TestRegisterActivitiesMatchesManifest 锁住生成 helper 的验收点：
-// activities.RegisterActivities 注册全部本地实现，上报的契约与 workflow.json 的 activities 逐字段一致
+// activities.RegisterActivities 注册全部本地实现，上报的契约与 产物 的 activities 逐字段一致
 // （同一 wire 指纹算法），handler 可直接调用，remote 契约不被它注册。
 func TestRegisterActivitiesMatchesManifest(t *testing.T) {
 	t.Parallel()
@@ -547,7 +547,7 @@ func TestRegisterActivitiesMatchesManifest(t *testing.T) {
 	}
 	manifest, err := artifact.LoadDir("v2")
 	if err != nil {
-		t.Fatalf("加载 workflow.json: %v", err)
+		t.Fatalf("加载 产物: %v", err)
 	}
 	declared := map[string]program.ActivityRef{}
 	for _, ref := range manifest.Workflow.Activities {
@@ -560,10 +560,10 @@ func TestRegisterActivitiesMatchesManifest(t *testing.T) {
 	for _, contract := range reported {
 		want, ok := declared[contract.Type]
 		if !ok {
-			t.Fatalf("上报的 %s 不在 workflow.json 的 activities 里（%v）", contract.Type, declared)
+			t.Fatalf("上报的 %s 不在 产物 的 activities 里（%v）", contract.Type, declared)
 		}
 		if contract.Input != want.Input || contract.Output != want.Output {
-			t.Fatalf("%s 契约与 workflow.json 不一致：上报 %+v，声明 %+v", contract.Type, contract, want)
+			t.Fatalf("%s 契约与 产物 不一致：上报 %+v，声明 %+v", contract.Type, contract, want)
 		}
 	}
 	// 注册的是同一份实现：handler 能直接调用。
@@ -585,7 +585,7 @@ func TestRegisterActivitiesMatchesManifest(t *testing.T) {
 }
 
 // TestFreshGeneratedActivityHelperCompiles 锁住「首次生成即可编译」：
-// 从没有 zz_* 生成文件的副本出发，生成 activities/remote 的桥文件后直接构建这两个包。
+// 从没有生成文件的副本出发，生成 activities/remote 的桥文件后直接构建这两个包。
 func TestFreshGeneratedActivityHelperCompiles(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -600,7 +600,7 @@ func TestFreshGeneratedActivityHelperCompiles(t *testing.T) {
 		writePlanBridges(t, plan)
 	}
 	for _, dir := range []string{"activities", "remote"} {
-		content, err := os.ReadFile(filepath.Join(temp, dir, "zz_"+dir+"_contract_gen.go"))
+		content, err := os.ReadFile(filepath.Join(temp, dir, "wl_gen.go"))
 		if err != nil {
 			t.Fatalf("缺少 %s 的桥文件: %v", dir, err)
 		}

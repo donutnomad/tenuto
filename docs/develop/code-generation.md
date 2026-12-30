@@ -42,7 +42,7 @@ type SettleRemote func(context.Context, SettleInput) (SettleOutput, error)
 - 实现是包级普通函数，或本包非泛型类型的方法。
 - `@RemoteActivity` 只能标在 `type X func(...)` 上；命名函数类型上写 `@Activity` 报错。
 - 一个声明只带一条 `@Activity` 或 `@RemoteActivity`；同一批契约里 `type` 唯一，生成的桥名唯一。
-- `@Activity` 写了 `queue` 时，`workflow.json` 声明这个队列，生成的 `RegisterActivities` 用 `activity.RegisterActivityOnQueue` 一起登记，Worker 据此决定拉取的队列。省略时两边都不带队列：Server 按 Worker 的登记选路，Worker 在 `ActivityTaskQueues`（不写时是 `default`）上提供它。
+- `@Activity` 写了 `queue` 时，产物声明这个队列，生成的 `RegisterActivities` 用 `activity.RegisterActivityOnQueue` 一起登记，Worker 据此决定拉取的队列。省略时两边都不带队列：Server 按 Worker 的登记选路，Worker 在 `ActivityTaskQueues`（不写时是 `default`）上提供它。
 
 ### 结构体方法
 
@@ -63,7 +63,7 @@ func RegisterWarehouseActivities(registry *activity.Registry, receiver *Warehous
 
 - 任何一个 `@Activity` 方法的接收者是指针时，参数是指针；全部是值接收者时，参数是值。
 - `RegisterActivities(registry)` 只登记普通函数；包里只有方法时不生成它。
-- 桥名取自 `type`，`workflow.json` 里也只记 `type`：方法与结构体改名不改变它。把普通函数改成方法会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
+- 桥名取自 `type`，产物里也只记 `type`：方法与结构体改名不改变它。把普通函数改成方法会改变 Workflow 的内容版本，部署时按[版本控制](/develop/versioning)处理。
 - Workflow 里没有接收者实例：调用 `w.Reserve(...)`、写 `workflow.ExecuteActivity(ctx, w.Reserve, ...)` 都在生成期报错并写出该用的桥。
 - 需要 Future（先发起几个 Activity 再一起等待）时直接写 `type`，字面量与常量都可以：`workflow.ExecuteActivity(ctx, "warehouse.reserve", in, options)`。方法所在的包是本包，或被 Workflow 与它调用的函数所在的包导入时，注解里的队列与输入输出契约自动带上，与 `CallReserve` 相同。
 - 同一结构体要用几个实例分别提供不同的 Activity 时，用 `@RemoteActivity` 声明契约，再用 `activity.RegisterActivityOnQueue(registry, queue, type, w.Reserve)` 逐个登记。
@@ -141,7 +141,7 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
 | 参数 | 作用 |
 | --- | --- |
 | `<pkgdir>...` | 一个或多个包目录，每个目录至少包含一条 `@Workflow` 或 `@Activity` |
-| `-gzip` | 产物写成 gzip 压缩的紧凑 JSON（文件名加 `.gz`），见[压缩产物](#压缩产物) |
+| `-gzip` | 没有作用：产物总是压缩的。保留它让已有的生成命令继续可用 |
 | `-watch` | 监听入口文件、同包 DTO、被引用契约包、共用函数包与被调用的子 Workflow 包；每次生成后按新的依赖更新监听目录，生成因共用函数包里的错误失败时，改好那个包就重新生成；生成进行中的保存在本次结束后再触发一次生成；生成失败时保留上次成功产物 |
 | `-url` | 生成成功后把每份产物提交到该 Server（请求体只有 `namespace` 与 `workflow`）；省略时不联网 |
 | `-lang` | Program 的语义级别：`v1`（缺省，冻结）或 `v2`（值语义与 Go 一致，生成器不再改写比较与类型；要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2。差异见[Workflow 可用的 Go 语法](/develop/go-subset) |
@@ -150,7 +150,7 @@ go run ./compiler/cmd/tenuto-workflow-gen generate \
 
 Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKEN` 传 token（不提供命令行参数，参数会出现在进程列表里）：`TENUTO_AUTH_TOKEN=... tenuto-workflow-gen generate -url ...`。
 
-每个包生成完打印 `output: <dir> (content version <version>)`。包里有多条 `@Workflow` 时每份产物打印一行，冒号后是产物文件路径。`<version>` 是产物 JSON 规范化内容的版本，与服务端登记后在 `list-configs`、Console 里显示的版本相同，换行风格不影响它。
+每个包生成完打印 `output: <dir> (content version <version>)`。包里有多条 `@Workflow` 时每条打印一行，目录后面写出它的 Workflow Type。`<version>` 是这条 Workflow 规范化 JSON 的内容版本，与服务端登记后在 `list-configs`、Console 里显示的版本相同，排版不影响它。
 
 包里有类型错误时生成失败：按 `file:line:col` 列出错误，退出码 1，产物保持不变。检查范围是包里的手写文件。未定义的名字在 Workflow 函数与它调用的函数里报错；其他函数可以引用还没生成的代码（`WorkflowDefinition()`、别的生成器的产物），它们由 `go build` 检查。导入的包自己的类型错误同样由 `go build` 检查。
 
@@ -158,12 +158,18 @@ Server 开启 `WORKFLOW_HTTP_AUTH_TOKEN` 时，用环境变量 `TENUTO_AUTH_TOKE
 
 | 文件 | 内容 |
 | --- | --- |
-| `zz_<pkg>_contract_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
-| `workflow.json`（多条时 `workflow.<函数名>.json`） | Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
+| `wl_gen.go` | 每个契约包的 `CallX` 与 `FuncX` 桥、签名断言；有本地实现时包含 `RegisterActivities`；`@Workflow` 包另有子 Workflow 桥 `ExecuteXxxChild`，并把产物 embed 进二进制，导出 `WorkflowDefinition()`，多条 `@Workflow` 时导出 `WorkflowDefinitions()` |
+| `_wl.gz` | 包里全部 `@Workflow` 的定义：gzip 压缩的 JSON 数组，按函数名排序。每个元素是 Runtime 接受的 WorkflowConfig：`program`（WLang 程序）、`activities`（程序里的 Activity 符号，结构体方法是 `type` → `type`、`task_queue`、输入输出 wire 指纹）、`policy`、`version` |
 
-只含 `@Activity` 的包目录只生成 `zz_<pkg>_contract_gen.go`。只含 `@Workflow` 的包的 `zz_<pkg>_contract_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
+文件名是固定的，每个包至多这两个生成文件（Go 忽略下划线开头的源文件，所以 `wl_gen.go` 没有前导下划线）。只含 `@Activity` 的包目录只生成 `wl_gen.go`。只含 `@Workflow` 的包的 `wl_gen.go` 里只有子 Workflow 桥与 Workflow 定义。产物内容相同时不重写文件；产物不含源码目录的绝对路径，同一份源码在不同 checkout 得到相同的内容 hash。
 
-`zz_<pkg>_contract_gen.go` 按组排列，每组前有一行分隔，写明桥的名字和真正的实现：
+查看产物的内容：
+
+```bash
+gzip -dc orders/_wl.gz | jq '.[] | {type, activities}'
+```
+
+`wl_gen.go` 按组排列，每组前有一行分隔，写明桥的名字和真正的实现：
 
 ```go
 // ======================== PrepareAdd: (*Service).PrepareAdd ========================
@@ -176,14 +182,16 @@ func CallPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.Activity
 func FuncPrepareAdd(ctx workflow.Context, in AddInput, opts ...workflow.ActivityOptions) func() (approvalflow.PrepareOutput, error) { ... }
 ```
 
-各个 Activity 之后依次是子 Workflow 桥、登记函数、Workflow 定义。v1.2.8 及更早的生成器把 Workflow 定义单独写在 `zz_<pkg>_artifacts_gen.go`，重新生成时它并入 `zz_<pkg>_contract_gen.go`，旧文件自动删除。
+各个 Activity 之后依次是子 Workflow 桥、登记函数、Workflow 定义。
+
+以前的生成器写出的 `zz_<pkg>_contract_gen.go`、`zz_<pkg>_artifacts_gen.go`、`workflow.json`、`workflow.<函数名>.json` 与它们的 `.gz`，在重新生成时由这两个文件取代并删除（产物以旧生成文件里 `//go:embed` 记录的为准）。内容版本不变，运行中的 Run 不受影响。生成器与 SDK 用同一个 Tenuto 版本：v1.2.8 及更早的 SDK 读不了 `_wl.gz`。
 
 ### 一个包多个 Workflow
 
-| 包里的 `@Workflow` | 产物 | 导出 |
-| --- | --- | --- |
-| 一条 | `workflow.json` | `WorkflowDefinition() registration.Definition` |
-| 多条 | 每条一个 `workflow.<函数名>.json`，都在包目录里 | `WorkflowDefinitions() []registration.Definition` |
+| 包里的 `@Workflow` | 导出 |
+| --- | --- |
+| 一条 | `WorkflowDefinition() registration.Definition` |
+| 多条 | `WorkflowDefinitions() []registration.Definition` |
 
 ```go
 worker.Options{Workflows: riskscreens.WorkflowDefinitions()}
@@ -193,15 +201,8 @@ worker.Options{Workflows: append(riskscreens.WorkflowDefinitions(), addressbooks
 
 - 每个 Workflow 有自己的内容版本，只取决于它用到的代码。
 - 任何一条生成失败时，整个包保留上次的产物。
-- 同包两条 `@Workflow` 的 `type` 相同、函数名只差大小写、一个直接调用另一个时报错；启动另一个 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)。
-- 在一条与多条之间切换时，生成器删除过期产物（以上次的 `zz_<pkg>_contract_gen.go` 里 `//go:embed` 记录的文件为准）。
-- Server 按目录登记（[`WORKFLOW_ARTIFACTS`](/reference/configuration)）识别两种文件名；v1.2.8 的 Server 按目录登记只识别 `workflow.json`。Worker 启动登记适用于任何版本的 Server。
-
-### 压缩产物
-
-`-gzip` 把产物写成 `workflow.json.gz`（多条时 `workflow.<函数名>.json.gz`）并 embed 压缩文件，Worker 加载时解压。内容版本与未压缩时相同，体积大幅缩小（`docs/examples/saga-workflow` 从 60655 字节到 3276 字节）。在加与不加 `-gzip` 之间切换时，生成器删除另一种形式的文件。压缩产物不供直接阅读；要在评审里看 `activities` 的 diff 时用默认的 `.json`。
-
-v1.2.8 的 Server 按目录登记只读 `.json`；Worker 启动登记不需要升级 Server。
+- 同包两条 `@Workflow` 的 `type` 相同、一个直接调用另一个时报错；启动另一个 Workflow 用 [`ExecuteXxxChild`](#子-workflow-桥)。
+- Server 按目录登记（[`WORKFLOW_ARTIFACTS`](/reference/configuration)）识别 `_wl.gz` 与以前的文件名；v1.2.8 的 Server 按目录登记只识别 `workflow.json`，先升级 Server 再放新产物。Worker 启动登记适用于任何版本的 Server。
 
 生成的桥形如：
 
@@ -260,7 +261,7 @@ return approvalflow.Run(ctx, in.Order,
 
 ## 子 Workflow 桥
 
-每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己包的 `zz_<pkg>_contract_gen.go` 里得到一个子 Workflow 桥：
+每个签名为 `func(workflow.Context, In) (Out, error)` 的 `@Workflow` 在自己包的 `wl_gen.go` 里得到一个子 Workflow 桥：
 
 ```go
 // @Workflow(type="custodian.transfer")

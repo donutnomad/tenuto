@@ -106,7 +106,7 @@ func copyFile(t *testing.T, source, target string) {
 	}
 }
 
-// expectedContentVersion 从二进制里的 workflow.json 算出内容版本。
+// expectedContentVersion 从二进制里的产物算出内容版本。
 func expectedContentVersion(t *testing.T) string {
 	t.Helper()
 	_, workflowJSON, err := startupflow.WorkflowDefinition().Load()

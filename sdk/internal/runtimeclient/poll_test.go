@@ -103,7 +103,7 @@ func (s *silentThenAnswering) RoundTrip(r *http.Request) (*http.Response, error)
 
 // 连接失效而没有关闭时，长轮询与其他可以重发的请求等到各自的上限就中止并重发；重发会再执行一次的请求一直等到 ctx 结束。
 func TestUnansweredRequestIsSentAgain(t *testing.T) {
-	t.Parallel()
+	// 断言耗时上限，不与其他用例抢 CPU。
 	for name, test := range map[string]struct {
 		call     func(context.Context, *http.Client) error
 		requests int

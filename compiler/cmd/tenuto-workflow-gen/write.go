@@ -3,24 +3,12 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 
 	"github.com/donutnomad/tenuto/compiler/sdkgen"
-	"github.com/donutnomad/tenuto/sdk/registration"
 )
-
-// marshalJSON 输出稳定、可审阅的 JSON。
-func marshalJSON(value any) ([]byte, error) {
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
-}
 
 // writeIfChanged 只在内容变化时写文件，并打印写出路径。
 //
@@ -45,7 +33,7 @@ func writeIfChanged(path string, data []byte, stdout io.Writer) error {
 // 压缩结果随 Go 版本可能不同。gzip 头不带文件名与时间，相同输入得到相同字节。
 func writeGzipIfChanged(path string, data []byte, stdout io.Writer) error {
 	if existing, err := os.ReadFile(path); err == nil {
-		if decoded, err := registration.DecodeArtifact(path, existing); err == nil && bytes.Equal(decoded, data) {
+		if decoded, err := gunzip(existing); err == nil && bytes.Equal(decoded, data) {
 			fmt.Fprintf(stdout, "up-to-date %s\n", path)
 			return nil
 		}
@@ -64,21 +52,21 @@ func writeGzipIfChanged(path string, data []byte, stdout io.Writer) error {
 	return writeIfChanged(path, compressed.Bytes(), stdout)
 }
 
-// writeGenerated 写出一个生成文件，然后删除内容已并入它的旧文件。
-func writeGenerated(file sdkgen.GeneratedFile, stdout io.Writer) error {
-	if err := writeIfChanged(file.Path, file.Content, stdout); err != nil || file.Replaces == "" {
-		return err
+func gunzip(data []byte) ([]byte, error) {
+	reader, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
 	}
-	return removeFile(file.Replaces, stdout)
+	return io.ReadAll(reader)
 }
 
-// removeStaleArtifacts 删除上次生成记录过、本次不再产出的产物。
-func removeStaleArtifacts(result sdkgen.PackageResult, current map[string]bool, stdout io.Writer) error {
-	for _, name := range sdkgen.EmbeddedArtifacts(result.Dir, result.PackageName) {
-		if current[name] {
-			continue
-		}
-		if err := removeFile(filepath.Join(result.Dir, name), stdout); err != nil {
+// writeGenerated 写出一个生成文件，然后删除由它取代的旧文件。
+func writeGenerated(file sdkgen.GeneratedFile, stdout io.Writer) error {
+	if err := writeIfChanged(file.Path, file.Content, stdout); err != nil {
+		return err
+	}
+	for _, path := range file.Replaces {
+		if err := removeFile(path, stdout); err != nil {
 			return err
 		}
 	}

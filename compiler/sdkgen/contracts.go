@@ -201,7 +201,7 @@ func scanContracts(dir string, module moduleInfo) ([]Contract, []string, error) 
 	callNames := map[string]string{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || IsGeneratedFileName(name) {
 			continue
 		}
 		filename := filepath.Join(absolute, name)
@@ -676,7 +676,7 @@ func packageTopLevelNames(dir string) (map[string]string, error) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || IsGeneratedFileName(name) {
 			continue
 		}
 		filename := filepath.Join(dir, name)
@@ -824,9 +824,9 @@ func exportedName(raw string) (string, error) {
 	return string(runes), nil
 }
 
-// renderBridge 渲染 `zz_<pkg>_contract_gen.go`：每个 Activity 契约一组（签名断言、桥 CallX、绑定参数的桥 FuncX、标记函数），
+// renderBridge 渲染 `wl_gen.go`：每个 Activity 契约一组（签名断言、桥 CallX、绑定参数的桥 FuncX、标记函数），
 // 每个 @Workflow 一个子 Workflow 桥，然后是登记函数与 artifacts 的 Workflow 定义。
-func renderBridge(dir, pkgName string, contracts []Contract, artifacts []string) []byte {
+func renderBridge(dir, pkgName string, contracts []Contract, artifacts []embeddedArtifact) []byte {
 	hasMarker, hasActivity := false, false
 	for _, contract := range contracts {
 		hasMarker = hasMarker || contract.Remote || contract.Receiver != ""

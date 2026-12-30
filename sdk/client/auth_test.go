@@ -134,7 +134,7 @@ func TestClientAndWorkerSendTokenAndClientCertificate(t *testing.T) {
 
 // 401 不重试：重试策略开启时，凭证错误的调用也只发一次，返回 ErrUnauthenticated。
 func TestUnauthenticatedIsNotRetried(t *testing.T) {
-	t.Parallel()
+	// 断言耗时上限，不与其他用例抢 CPU。
 	_, auth := newAuthTestEnv(t)
 	for _, token := range []string{"", "wrong-token-0123456789"} {
 		c, err := client.Dial(client.Options{HostPort: auth.url, AuthToken: token, TLS: auth.clientTLS(t, true)})
@@ -157,7 +157,7 @@ func TestUnauthenticatedIsNotRetried(t *testing.T) {
 
 // Server 要求客户端证书时，没有证书的 Client 在 TLS 握手失败后不重试到超时。
 func TestMissingClientCertificateIsNotRetried(t *testing.T) {
-	t.Parallel()
+	// 断言耗时上限，不与其他用例抢 CPU。
 	_, auth := newAuthTestEnv(t)
 	c, err := client.Dial(client.Options{HostPort: auth.url, AuthToken: sdkTestToken, TLS: auth.clientTLS(t, false)})
 	must(t, err)

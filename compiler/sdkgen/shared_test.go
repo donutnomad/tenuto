@@ -1047,9 +1047,9 @@ func TestSharedSiblingWorkflowDoesNotChangeProgram(t *testing.T) {
 		return regexp.MustCompile(`tmp[-_]childbridge[-_]\d+`).ReplaceAllString(string(mustMarshal(t, wf.Program.Program)), "tmp")
 	}
 	for _, generated := range both.Workflows {
-		if generated.Workflow.Type == "t.flow" {
-			if normalize(generated.Workflow) != normalize(alone.Workflow) {
-				t.Fatalf("program changed\n%s\n%s", normalize(alone.Workflow), normalize(generated.Workflow))
+		if generated.Type == "t.flow" {
+			if normalize(generated) != normalize(alone.Workflow) {
+				t.Fatalf("program changed\n%s\n%s", normalize(alone.Workflow), normalize(generated))
 			}
 			return
 		}

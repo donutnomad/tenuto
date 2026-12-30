@@ -1043,7 +1043,7 @@ func TraceChildDebugSuite(ctx workflow.Context, input map[string]any) error {
 		log.Fatalf("generate no-handler workflow: %v", err)
 	}
 
-	// Workflow worker：本进程生成的定义随 Worker 启动登记（与生成器 embed 的 workflow.json 走同一条路径）。
+	// Workflow worker：本进程生成的定义随 Worker 启动登记（与生成器 embed 的产物走同一条路径）。
 	var definitions []registration.Definition
 	for _, wf := range []*program.WorkflowConfig{
 		wf1, wf2, wf3, wf3High, wfChild, wf4, wfLongRunning, wfFlaky,

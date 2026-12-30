@@ -183,7 +183,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 // ctx 有 deadline 时重试到 deadline 为止，返回最后一次的错误；没有 deadline 时重试 MaximumElapsed。
 func TestRetryStopsAtDeadlineOrMaximumElapsed(t *testing.T) {
-	t.Parallel()
+	// 断言耗时上限，不与其他用例抢 CPU。
 	server, attempts := statusServer(t, http.StatusServiceUnavailable, 1<<30, writeRun)
 
 	client := NewWorkflowRuntimeHTTPClient(server.URL, nil, RuntimeHTTPClientOptions{Retry: fastRetry})

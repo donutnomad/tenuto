@@ -125,12 +125,12 @@ func TestGenerateRejectsDirectActivityCall(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "CallCharge") {
 		t.Fatalf("generate error = %v, want direct-call diagnostic naming CallCharge", err)
 	}
-	for _, name := range []string{"workflow.json"} {
+	for _, name := range []string{"_wl.gz"} {
 		if _, statErr := os.Stat(filepath.Join(dir, name)); statErr == nil {
 			t.Fatalf("%s must not be written when generation fails", name)
 		}
 	}
-	bridges, globErr := filepath.Glob(filepath.Join(dir, "activities", "zz_*_contract_gen.go"))
+	bridges, globErr := filepath.Glob(filepath.Join(dir, "activities", "wl_gen.go"))
 	if globErr != nil || len(bridges) != 1 {
 		t.Fatalf("expected one complete bridge, got %v (%v)", bridges, globErr)
 	}
@@ -181,7 +181,7 @@ func TestGenerateContractPackageAndWatch(t *testing.T) {
 	if len(result.Bridges) != 1 || len(result.WatchFiles) == 0 {
 		t.Fatalf("missing contract watch metadata: %+v", result)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "workflow.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); !os.IsNotExist(err) {
 		t.Fatalf("contract package must only generate bridges: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -273,13 +273,13 @@ func TestGenerateIsIdempotent(t *testing.T) {
 	if !strings.Contains(second, "up-to-date ") {
 		t.Fatalf("二次生成应报告 up-to-date:\n%s", second)
 	}
-	for _, name := range []string{"workflow.json"} {
+	for _, name := range []string{"_wl.gz", "wl_gen.go"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("缺少产物 %s: %v", name, err)
 		}
 	}
-	// 程序与 Activity 契约都只放在 workflow.json 里，不单独写文件。
-	for _, name := range []string{"wlang.json", "activities.json"} {
+	// 程序与 Activity 契约都只放在产物里，不单独写文件。
+	for _, name := range []string{"workflow.json", "wlang.json", "activities.json"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("不应写出 %s: %v", name, err)
 		}
@@ -301,7 +301,7 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	before, err := os.ReadFile(filepath.Join(dir, "workflow.json"))
+	before, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 	if !strings.Contains(err.Error(), "policy=") {
 		t.Fatalf("错误信息应指出 policy: %v", err)
 	}
-	after, readErr := os.ReadFile(filepath.Join(dir, "workflow.json"))
+	after, readErr := os.ReadFile(filepath.Join(dir, "_wl.gz"))
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -338,14 +338,14 @@ func TestGenerateFailureKeepsPreviousArtifacts(t *testing.T) {
 	}
 }
 
-// TestGenerateReportsTypeErrors：包里有类型错误时报出位置、以非零状态退出，workflow.json 不变。
+// TestGenerateReportsTypeErrors：包里有类型错误时报出位置、以非零状态退出，产物不变。
 func TestGenerateReportsTypeErrors(t *testing.T) {
 	t.Parallel()
 	dir := copyFixture(t)
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	artifactPath, source := filepath.Join(dir, "workflow.json"), filepath.Join(dir, "workflow.go")
+	artifactPath, source := filepath.Join(dir, "_wl.gz"), filepath.Join(dir, "workflow.go")
 	before, err := os.ReadFile(artifactPath)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +375,7 @@ func TestGenerateReportsTypeErrors(t *testing.T) {
 				t.Errorf("退出码 %d，stderr %q，期望非零退出并指出 %q", code, stderr.String(), tc.want)
 			}
 			if after, err := os.ReadFile(artifactPath); err != nil || !bytes.Equal(before, after) {
-				t.Errorf("workflow.json 被改动（err=%v）", err)
+				t.Errorf("产物被改动（err=%v）", err)
 			}
 			if err := os.WriteFile(source, workflowSource, 0o644); err != nil {
 				t.Fatal(err)
@@ -401,7 +401,7 @@ func TestGenerateAllowsReferencesToGeneratedCode(t *testing.T) {
 	if stdout, err := generate(t, generateOptions{}, dir); err != nil {
 		t.Fatalf("首次生成失败: %v\n%s", err, stdout)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "workflow.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -459,7 +459,7 @@ func TestPublishAndRegisterClients(t *testing.T) {
 		if _, ok := calls[0].body["workflow"]; !ok || len(calls[0].body) != 2 {
 			t.Fatalf("登记请求应只有 namespace 与 workflow: %+v", calls[0].body)
 		}
-		// 打印的内容版本就是服务端为该 workflow.json 计算的版本。
+		// 打印的内容版本就是服务端为这份产物计算的版本。
 		loaded, err := artifact.LoadDir(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -524,7 +524,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatalf("应监听入口、同包与契约包，实际 %v", dirs)
 	}
 
-	before, err := os.ReadFile(filepath.Join(dir, "workflow.json"))
+	before, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +552,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForOutput(t, &watchOutput, "policy=", "等不到注解失败诊断")
-	after, err := os.ReadFile(filepath.Join(dir, "workflow.json"))
+	after, err := os.ReadFile(filepath.Join(dir, "_wl.gz"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -560,7 +560,7 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatal("watch 失败时不应改动上次成功产物")
 	}
 
-	// 2) 修复并改名 → 重新生成成功，workflow.json 反映新名字。
+	// 2) 修复并改名 → 重新生成成功，产物反映新名字。
 	fixed := strings.Replace(string(content), `name="Orders Demo"`, `name="Orders Demo v2"`, 1)
 	if fixed == string(content) {
 		t.Fatal("fixture 里找不到 name=\"Orders Demo\"")
@@ -569,12 +569,12 @@ func TestWatchRegeneratesAfterSaveAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForOutput(t, &watchOutput, "output: "+dir, "等不到修复后的重新生成")
-	recovered, err := os.ReadFile(filepath.Join(dir, "workflow.json"))
+	recovered, err := artifact.LoadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(recovered), "Orders Demo v2") {
-		t.Fatalf("修复后产物没有更新:\n%s", recovered)
+	if recovered.Workflow.Name != "Orders Demo v2" {
+		t.Fatalf("修复后产物没有更新: %q", recovered.Workflow.Name)
 	}
 	cancel()
 	<-done
@@ -686,7 +686,7 @@ func TestWatchAllDirsRegeneratesEveryDirectory(t *testing.T) {
 		results = append(results, sdkgen.PackageResult{Dir: dir, WatchFiles: plan.WatchFiles, Bridges: plan.Bridges})
 	}
 	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(dir, "workflow.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(dir, "_wl.gz")); err != nil {
 			t.Fatalf("首轮没有生成 %s: %v", dir, err)
 		}
 	}

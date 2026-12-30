@@ -94,7 +94,7 @@ Workflow Worker 的 `config`、`events`、`status` 不接受 Run ID，按请求�
 ```json
 {
   "namespace": "orders",
-  "workflow": { "type": "order-flow", "...": "生成器写出的 workflow.json 全文" },
+  "workflow": { "type": "order-flow", "...": "产物 _wl.gz 数组里的一个元素" },
   "activate_if_new": false
 }
 ```

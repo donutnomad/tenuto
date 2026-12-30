@@ -87,7 +87,7 @@ func (s *Server) DeregisterActivityWorkerVersionInNamespace(ctx context.Context,
 	return s.refreshActivityWorkerVersions(now)
 }
 
-// RegisterWorkflowJSON 登记 Worker 随二进制发布的 workflow.json（启动期自动登记）。Server 借它满足
+// RegisterWorkflowJSON 登记 Worker 随二进制发布的 Workflow 定义（启动期自动登记）。Server 借它满足
 // registration.Registrar，同进程 Worker 经这个接口登记。
 //
 // 新内容首次出现时激活 latest；同 hash 重复启动（旧二进制重启）不动 latest；

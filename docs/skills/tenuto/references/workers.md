@@ -63,7 +63,7 @@ func run(ctx context.Context, url, namespace string) error {
 
 `w.Run(ctx)` 等于 `Start` + `WaitReady` + 阻塞到 `ctx` 结束 + `Stop`，登记失败时返回错误。一个 Worker 同时跑 Workflow 与 Activity 的写法见 `SKILL.md` 的编写流程第 3 步（来源 `docs/examples/startup-workflow/worker/main.go`）。
 
-`RegisterActivities` 与 `WorkflowDefinition` 由生成器写进 `zz_*_gen.go`（见 `codegen.md`）。跨包的 Activity 各自调用所在包的 `RegisterActivities(registry)`。
+`RegisterActivities` 与 `WorkflowDefinition` 由生成器写进 `wl_gen.go`（见 `codegen.md`）。跨包的 Activity 各自调用所在包的 `RegisterActivities(registry)`。
 
 ## worker.New
 

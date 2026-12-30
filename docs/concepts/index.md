@@ -12,7 +12,7 @@ Tenuto 把长时间运行的业务过程建模为 Workflow Execution。业务代
 
 ## Workflow Definition
 
-Workflow Definition 是可版本化的流程定义：带 `@Workflow` 注解的 Go 函数经 `tenuto-workflow-gen` 翻译为 WLang Program，见 [注解与代码生成](/develop/code-generation)。登记到服务端的 `workflow.json`（`program.WorkflowConfig`）携带这段 Program 与它引用的 Activity，Worker 的 WLang 解释器执行它。
+Workflow Definition 是可版本化的流程定义：带 `@Workflow` 注解的 Go 函数经 `tenuto-workflow-gen` 翻译为 WLang Program，见 [注解与代码生成](/develop/code-generation)。登记到服务端的 Workflow 定义（`program.WorkflowConfig`）携带这段 Program 与它引用的 Activity，Worker 的 WLang 解释器执行它。
 
 每个注册版本都由内容哈希标识。Run 固定引用创建时的配置版本，重放时始终使用同一份程序。
 

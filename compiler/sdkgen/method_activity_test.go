@@ -18,7 +18,7 @@ import (
 // 测试策略:
 // - Happy Path: 指针与值接收者、未导出结构体、带与不带 queue、同包与跨包调用；直接写 type（字面量、常量、共用函数里）
 //   与桥得到同样的队列和契约；生成的登记函数在真实 Go 程序里执行到传入的实例
-// - Edge Case: 方法与结构体改名后 workflow.json 逐字节不变
+// - Edge Case: 方法与结构体改名后 产物逐字节不变
 // - Error Cases: Workflow 里用到方法（调用、当值、作 ExecuteActivity 的参数、经嵌入提升）、泛型接收者、生成的名字
 //   与已有声明同名，都报 file:line
 

@@ -87,7 +87,7 @@ curl -X POST localhost:8080/orders/<order_id>/delivered
 | `cmd/*-service/` | 三个进程入口 |
 | `internal/svc/` | 连接 Tenuto、启动 Activity Worker 的公共代码 |
 
-`contracts` 与 `orders` 的 `zz_*_gen.go`、`*.json` 由生成器产生。修改 Workflow、Activity 签名或注解后执行：
+`contracts` 与 `orders` 的 `wl_gen.go`、`_wl.gz` 由生成器产生。修改 Workflow、Activity 签名或注解后执行：
 
 ```bash
 go generate ./...

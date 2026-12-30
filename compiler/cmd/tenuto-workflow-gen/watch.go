@@ -20,7 +20,7 @@ import (
 const watchInterval = 250 * time.Millisecond
 
 // watchDirsOf 取本次生成读过源码的目录。只监听这些目录里的手写 Go 文件：
-// 输出 JSON 与 zz_*_contract_gen.go 永不参与哈希，避免自循环。
+// 产物与 wl_gen.go 永不参与哈希，避免自循环。
 func watchDirsOf(result sdkgen.PackageResult) []string {
 	seen := map[string]bool{}
 	var dirs []string
@@ -51,7 +51,7 @@ func hashWatchDir(dir string) (string, error) {
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "zz_") {
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || sdkgen.IsGeneratedFileName(name) {
 			continue
 		}
 		names = append(names, name)

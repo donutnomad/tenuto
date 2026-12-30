@@ -46,7 +46,7 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 	generated := map[*ast.FuncDecl]bool{}
 	var entry *ast.FuncDecl
 	for _, file := range files {
-		isGenerated := ast.IsGenerated(file) || strings.HasPrefix(filepath.Base(fset.Position(file.Pos()).Filename), "zz_")
+		isGenerated := ast.IsGenerated(file) || IsGeneratedFileName(filepath.Base(fset.Position(file.Pos()).Filename))
 		for _, declaration := range file.Decls {
 			fn, ok := declaration.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {

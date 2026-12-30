@@ -39,7 +39,7 @@ export function activityRoutings(workers: WorkerListItem[]): ActivityRouting[] {
 }
 
 // TaskQueueSource 说明一次 Activity 调度的队列从哪里来。
-//   - declared：Run 的 Workflow 定义（workflow.json 的 activities）声明了这个队列；
+//   - declared：Run 的 Workflow 定义（产物的 activities）声明了这个队列；
 //   - call-site：定义声明了别的队列，调用处的 ActivityOptions.TaskQueue 改派到了这里；
 //   - undeclared：定义没有声明队列，队列来自调用处的 ActivityOptions.TaskQueue，或由 Server 按 Worker 登记选择。
 export type TaskQueueSource = "declared" | "call-site" | "undeclared"

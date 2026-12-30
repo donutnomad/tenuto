@@ -1,8 +1,10 @@
 package artifact
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/program/programtest"
+	"github.com/donutnomad/tenuto/sdk/registration"
 )
 
 // writeArtifacts 在临时目录写一套最小产物。
@@ -23,19 +26,22 @@ func writeArtifacts(t *testing.T) string {
 		Activities: map[string]program.ActivityRef{"demo.Charge": {
 			Symbol: "demo.Charge", Type: "demo.charge", TaskQueue: "demo", Input: "demo.In", Output: "demo.Out",
 		}}}
-	writeJSON(t, dir, WorkflowFile, workflow)
+	writePacked(t, dir, []*program.WorkflowConfig{workflow})
 	return dir
 }
 
-func writeJSON(t *testing.T, dir, name string, value any) {
+func writePacked(t *testing.T, dir string, workflows []*program.WorkflowConfig) string {
 	t.Helper()
-	data, err := json.MarshalIndent(value, "", "  ")
+	path := filepath.Join(dir, registration.PackageArtifactFile)
+	file, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), append(data, '\n'), 0o644); err != nil {
+	writer := gzip.NewWriter(file)
+	if err := errors.Join(json.NewEncoder(writer).Encode(workflows), writer.Close(), file.Close()); err != nil {
 		t.Fatal(err)
 	}
+	return path
 }
 
 // TestLoadDirReadsAndHashesArtifacts 覆盖完整加载与内容哈希。
@@ -51,7 +57,7 @@ func TestLoadDirReadsAndHashesArtifacts(t *testing.T) {
 	if ref := loaded.Workflow.Activities["demo.Charge"]; ref.Type != "demo.charge" || ref.TaskQueue != "demo" {
 		t.Fatalf("activities 内容异常: %+v", loaded.Workflow.Activities)
 	}
-	// 内容版本与服务端登记 workflow.json 时算出的版本一致。
+	// 内容版本与服务端登记这份配置时算出的版本一致。
 	want, err := program.WorkflowConfigVersion(loaded.Workflow)
 	if err != nil {
 		t.Fatal(err)
@@ -59,32 +65,45 @@ func TestLoadDirReadsAndHashesArtifacts(t *testing.T) {
 	if loaded.ContentVersion == "" || loaded.ContentVersion != want {
 		t.Fatalf("ContentVersion = %q, want %q", loaded.ContentVersion, want)
 	}
-	// workflow.json 换行风格不影响版本（版本按规范化 JSON 计算）。
-	raw, err := os.ReadFile(filepath.Join(dir, WorkflowFile))
+	// 以前的 workflow.json 也能读，排版不影响版本（版本按规范化 JSON 计算）。
+	raw, err := json.MarshalIndent(loaded.Workflow, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, WorkflowFile), []byte(strings.ReplaceAll(string(raw), "\n", "\r\n")), 0o644); err != nil {
+	plain := filepath.Join(dir, "workflow.json")
+	if err := os.WriteFile(plain, []byte(strings.ReplaceAll(string(raw), "\n", "\r\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	crlf, err := LoadDir(dir)
-	if err != nil {
-		t.Fatal(err)
+	old, err := LoadFile(plain)
+	if err != nil || len(old) != 1 {
+		t.Fatalf("LoadFile = %+v, %v", old, err)
 	}
-	if crlf.ContentVersion != loaded.ContentVersion {
-		t.Fatalf("CRLF 改变了内容版本: %s vs %s", crlf.ContentVersion, loaded.ContentVersion)
+	if old[0].ContentVersion != loaded.ContentVersion {
+		t.Fatalf("内容版本变了: %s vs %s", old[0].ContentVersion, loaded.ContentVersion)
 	}
 }
 
-// TestLoadDirRequiresWorkflowFile 锁住 workflow.json 必需。
-func TestLoadDirRequiresWorkflowFile(t *testing.T) {
+// TestLoadDirRequiresOneWorkflow：LoadDir 要求目录里恰好一份产物、一条 Workflow；多条时 LoadFile 按顺序全部返回。
+func TestLoadDirRequiresOneWorkflow(t *testing.T) {
 	dir := writeArtifacts(t)
-	if err := os.Remove(filepath.Join(dir, WorkflowFile)); err != nil {
+	second := &program.WorkflowConfig{Type: "second", Name: "Second", Program: programtest.Noop()}
+	loaded, err := LoadDir(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, err := LoadDir(dir)
-	if err == nil || !strings.Contains(err.Error(), WorkflowFile) {
-		t.Fatalf("缺少 workflow.json 应报错: %v", err)
+	path := writePacked(t, dir, []*program.WorkflowConfig{loaded.Workflow, second})
+	if _, err := LoadDir(dir); err == nil || !strings.Contains(err.Error(), "2 条") {
+		t.Fatalf("两条 Workflow: %v", err)
+	}
+	all, err := LoadFile(path)
+	if err != nil || len(all) != 2 || all[0].ContentVersion != loaded.ContentVersion || all[1].Workflow.Type != "second" {
+		t.Fatalf("LoadFile = %+v, %v", all, err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDir(dir); err == nil || !strings.Contains(err.Error(), "_wl.gz") {
+		t.Fatalf("缺少产物应报错: %v", err)
 	}
 }
 

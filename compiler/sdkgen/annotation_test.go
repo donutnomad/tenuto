@@ -67,7 +67,7 @@ func copyTree(source, target, sourcePath, targetPath string) error {
 			}
 			continue
 		}
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasPrefix(entry.Name(), "zz_") {
+		if !strings.HasSuffix(entry.Name(), ".go") || IsGeneratedFileName(entry.Name()) {
 			continue
 		}
 		data, err := os.ReadFile(from)
@@ -224,7 +224,7 @@ func TestGenerateDoesNotDependOnGeneratedFiles(t *testing.T) {
 // readBridge 读取 fixture 目录里的桥文件。
 func readBridge(t *testing.T, dir string) []byte {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "zz_orders_contract_gen.go"))
+	data, err := os.ReadFile(filepath.Join(dir, "wl_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestBridgeFilesCoverLocalAndRemote(t *testing.T) {
 	}
 	var remoteBridge string
 	for _, bridge := range result.Bridges {
-		if strings.HasSuffix(bridge.Path, "zz_payments_contract_gen.go") {
+		if strings.HasSuffix(bridge.Path, "payments/wl_gen.go") {
 			remoteBridge = string(bridge.Content)
 		}
 	}

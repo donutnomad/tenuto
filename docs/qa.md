@@ -21,12 +21,12 @@ status: Stable
 
 ## 问题 0：Tenuto 由哪几部分组成？一个 Run 是怎么跑完的？
 
-**Server 保存状态并调度，Workflow Worker 按定义重放 Workflow 代码、产生命令，Activity Worker 执行业务代码。Workflow 用 Go 写，生成器把它编译成定义（`workflow.json`）嵌进二进制，Worker 启动时登记给 Server。**
+**Server 保存状态并调度，Workflow Worker 按定义重放 Workflow 代码、产生命令，Activity Worker 执行业务代码。Workflow 用 Go 写，生成器把它编译成定义（`_wl.gz`）嵌进二进制，Worker 启动时登记给 Server。**
 
 | 部分 | 职责 |
 | --- | --- |
 | tenuto-server | 保存 Event History 与执行状态，调度 Activity、Timer、Signal、Update，负责重试和超时（问题 13） |
-| Workflow 定义 | `workflow.json`：编译后的 WLang 程序与它调用的 Activity 契约，按内容 hash 区分版本（问题 12） |
+| Workflow 定义 | 产物 `_wl.gz` 里的一个元素：编译后的 WLang 程序与它调用的 Activity 契约，按内容 hash 区分版本（问题 12） |
 | Workflow Worker | 领取 Workflow Task，按 History 确定性地重放程序，产生下一批命令；Server 默认内嵌一个（问题 21） |
 | Activity Worker | 领取 Activity Task，执行业务 Go 函数，上报结果；启动时上报自己拉取的队列、登记的 Activity 与契约（问题 14、20） |
 | Client | 启动 Run，发送 Signal、Query、Update，读取结果 |
@@ -66,7 +66,7 @@ Workflow 代码会被反复重放，所以必须确定（问题 7）；Activity 
 同一条注解一次生成两份产物：
 
 - **Worker 上报侧**：`RegisterActivities(registry)` 把实现和契约一起登记进注册表，worker 启动时上报注册表里的全部契约。
-- **Workflow 声明侧**：`workflow.json` 的 `activities` 字段随 Program 一起编译，表示这个 Workflow 期望的契约。
+- **Workflow 声明侧**：Workflow 定义的 `activities` 字段随 Program 一起编译，表示这个 Workflow 期望的契约。
 
 服务端在 worker 开始执行前逐维度对照，对照领取者自己的上报（`server/biz/service/engine/server_activity.go` 的 `RefuseIncompatibleActivityClaim`）；调度时不对照，只在目录里有多个候选时优先选上报兼容的那个。比较逻辑在 `protocol/activity_contract.go` 的 `CompareActivityContracts`：
 
@@ -616,12 +616,12 @@ Terminate 仍然立即关闭 Run，不运行 Workflow 代码。完整说明见 [
 
 ## 问题 12：生成器产出哪些 JSON？为什么先用 Go 定义，再生成 JSON，最后用 JSON 注册到 Server？
 
-**每个 Workflow 产出一个 JSON：包里只有一条 `@Workflow` 时是 `workflow.json`，多条时是各自的 `workflow.<函数名>.json`（加 `-gzip` 时文件名带 `.gz`）。它是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `zz_<pkg>_contract_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()`（多条时 `WorkflowDefinitions()`）在 Worker 启动时把它登记到 Server。**
+**每个 Workflow 产出一份 JSON，一个包的全部 Workflow 放在同一个 `_wl.gz` 里（gzip 压缩的 JSON 数组）。每个元素是 Server 接受的 Workflow 定义，包含编译后的 WLang 程序 `program`、调用的 Activity 契约 `activities`，以及 `type`、`name`、`policy`、`version`。生成的 `wl_gen.go` 用 `//go:embed` 把它打进二进制，`WorkflowDefinition()`（多条时 `WorkflowDefinitions()`）在 Worker 启动时把它登记到 Server。**
 
 | 产物 | 内容 | 运行时 |
 | --- | --- | --- |
-| `workflow.json` | WorkflowConfig：`program`、`activities`（符号 → `type`、`task_queue`、入参出参 wire 指纹）、`policy`、`version` | 嵌入二进制，Worker 启动时登记 |
-| `zz_<pkg>_contract_gen.go` | `CallX` / `FuncX` 调用桥、签名断言、`RegisterActivities`；embed 产物 JSON，导出 `WorkflowDefinition()` 或 `WorkflowDefinitions()` | 编译进二进制 |
+| `_wl.gz` | WorkflowConfig 的数组：`program`、`activities`（符号 → `type`、`task_queue`、入参出参 wire 指纹）、`policy`、`version` | 嵌入二进制，Worker 启动时登记 |
+| `wl_gen.go` | `CallX` / `FuncX` 调用桥、签名断言、`RegisterActivities`；embed 产物，导出 `WorkflowDefinition()` 或 `WorkflowDefinitions()` | 编译进二进制 |
 
 先生成 JSON 的原因：
 
@@ -630,7 +630,7 @@ Terminate 仍然立即关闭 Run，不运行 Workflow 代码。完整说明见 [
 - **部署单元是一个二进制。** JSON 嵌在二进制里，运行时不读外部文件，产物与二进制不会错配。
 - **产物与源码一致由 CI 保证。** CI 执行 `go generate ./...` 后用 `git diff --exit-code` 检查产物已提交。
 
-审阅时看 Go 源码；`workflow.json` 的 `activities` 一段可以用来确认契约变化。
+审阅时看 Go 源码；确认契约变化时看产物的 `activities`：`gzip -dc _wl.gz | jq '.[].activities'`。
 
 ## 问题 13：要单独运行一个 tenuto-server 吗？
 
@@ -653,7 +653,7 @@ tenuto-server migrate && tenuto-server
 Server 调度一个 Activity 时按顺序取队列，取到的队列写进 History 的 `ActivityScheduled.taskQueue`（`server/biz/service/engine/server_definition.go` 的 `resolveActivityCommand`）：
 
 1. 调用处的 `ActivityOptions.TaskQueue`，只作用于这一次调用。
-2. `@Activity(queue=...)`：写进 `workflow.json`，生成的 `RegisterActivities` 用 `activity.RegisterActivityOnQueue` 连同队列一起登记。
+2. `@Activity(queue=...)`：写进 Workflow 定义，生成的 `RegisterActivities` 用 `activity.RegisterActivityOnQueue` 连同队列一起登记。
 3. 都没写：定义不声明队列，Server 在路由目录里选。目录是在线 Worker 上报的「拉取的队列 × 登记的 Activity 类型」；有契约兼容的路由时先排除不兼容的，再优先默认路由（`ActivityWorkerVersionDefault`），再按权重（`server/biz/domain/dispatch/activity_routes.go` 的 `ResolveActivityRoute`）。
 
 Workflow Task 不分队列，由 Server 派给任意 Workflow Worker。
@@ -726,7 +726,7 @@ Server 不判断「是不是同一份代码」：type、入参指纹、出参指
 
 **是。改完后没有 Worker 拉 `queue01` 时，投在 `queue01` 的任务没人领取；不会丢失或重复执行，有 Worker 重新拉 `queue01` 后继续。受影响的范围取决于队列写在哪里。**
 
-队列写在 `@Activity(queue)` 时，它是 `workflow.json` 的一部分，改队列就是发布一份新定义（内容 hash 变了）：
+队列写在 `@Activity(queue)` 时，它是 Workflow 定义的一部分，改队列就是发布一份新定义（内容 hash 变了）：
 
 | Run | 之后调度这个 Activity 投到 | 新 build 只拉 `queue02` 时 |
 | --- | --- | --- |
@@ -762,7 +762,7 @@ type ChargeRemote func(context.Context, ChargeInput) (ChargeOutput, error)
 | `CallX` 调用桥 | 生成 | 生成，Workflow 里写 `contracts.CallCharge(ctx, in)` |
 | Workflow 程序里的写法 | 实现函数的符号（`orders.Notify`）；结构体方法是它的 `type` 字符串 | 生成的 `ChargeRemoteActivity`，函数体只有 panic，Server 只按符号绑定到 `payments.charge` |
 | `RegisterActivities` | 登记；结构体方法由 `Register<结构体名>Activities(registry, 实例)` 登记 | 不登记；只有 remote 契约的包不生成 `RegisterActivities`（`compiler/sdkgen/contracts.go` 的 `renderRegisterActivities`） |
-| `workflow.json` 的契约 | type、queue、入参出参指纹 | 同左，指纹从函数类型的 `In`、`Out` 算出 |
+| Workflow 定义的契约 | type、queue、入参出参指纹 | 同左，指纹从函数类型的 `In`、`Out` 算出 |
 
 实现方用同一组 queue、type 登记：
 
@@ -811,7 +811,7 @@ Server 不判断是不是同一份代码，契约一致就视为可以互相替�
 
 ### 追问：BuildID 按 Git commit 填，能用它区分 Activity 结果的新旧含义吗？
 
-不能。领取时 Server 对照的是 Run 声明的契约（`type`、入参指纹、出参指纹）和领取者上报的契约，不看 BuildID；`workflow.json` 也不记录 BuildID。
+不能。领取时 Server 对照的是 Run 声明的契约（`type`、入参指纹、出参指纹）和领取者上报的契约，不看 BuildID；Workflow 定义也不记录 BuildID。
 
 | | BuildID | `type` |
 | --- | --- | --- |

@@ -30,7 +30,7 @@ func main() {
 	buildID := flag.String("build-id", "lifecycle-build-v1", "Activity worker build ID")
 	identity := flag.String("identity", "lifecycle-activity-v1", "worker identity")
 	isDefault := flag.Bool("default", true, "是否为该队列的默认 Activity 路由")
-	artifactsDir := flag.String("artifacts", "docs/examples/versioned-workflow/v2", "workflow.json 所在目录（读取其中的 Activity 契约）")
+	artifactsDir := flag.String("artifacts", "docs/examples/versioned-workflow/v2", "产物 _wl.gz 所在目录（读取其中的 Activity 契约）")
 	flag.Parse()
 
 	if err := run(*url, *namespace, *buildID, *identity, *isDefault, *artifactsDir); err != nil {
@@ -107,7 +107,7 @@ func run(url, namespace, buildID, identity string, isDefault bool, artifactsDir 
 //
 // 本地实现由 activities 包的生成 helper 一行登记。payments.settle 是 remote 契约：
 // 实现在本 worker 手写提供、不在 @Activity 标注的包里，所以保留这一条手写登记，
-// 并按 workflow.json 里该符号的契约核对。
+// 并按产物里该符号的契约核对。
 func registerActivities(registry *wfsdk.Registry, declared map[string]program.ActivityRef) error {
 	if err := activities.RegisterActivities(registry); err != nil {
 		return err
@@ -116,22 +116,22 @@ func registerActivities(registry *wfsdk.Registry, declared map[string]program.Ac
 	return nil
 }
 
-// register 按 workflow.json 里的 type 与 queue 登记实现，并把实现的契约与生成产物对照。
+// register 按产物里的 type 与 queue 登记实现，并把实现的契约与生成产物对照。
 //
 // 两边都是 wire 指纹（与 Go 类型身份无关）：generator 侧 config.WLangWireFingerprint，
-// worker 侧 activity.ContractOf。不一致说明 workflow.json 落后于实现，直接 fail fast，
+// worker 侧 activity.ContractOf。不一致说明产物落后于实现，直接 fail fast，
 // 让问题停在启动阶段，而不是领取时被拒绝（contract mismatch）、任务一直留在队列里。
 func register[I, O any](registry *wfsdk.Registry, declared map[string]program.ActivityRef, symbol string, fn func(context.Context, I) (O, error)) {
 	ref, ok := declared[symbol]
 	if !ok {
-		panic(fmt.Sprintf("workflow.json 缺少 Activity 符号 %s（先生成产物再启动 worker）", symbol))
+		panic(fmt.Sprintf("产物缺少 Activity 符号 %s（先生成产物再启动 worker）", symbol))
 	}
 	expected, err := wfsdk.ContractOf[I, O](ref.Type)
 	if err != nil {
 		panic(fmt.Sprintf("计算 %s 的契约指纹失败: %v", ref.Type, err))
 	}
 	if expected.Input != ref.Input || expected.Output != ref.Output {
-		panic(fmt.Sprintf("workflow.json 的 %s 契约与实现不一致（重新生成产物）：声明 input=%s output=%s，实现 input=%s output=%s",
+		panic(fmt.Sprintf("产物的 %s 契约与实现不一致（重新生成产物）：声明 input=%s output=%s，实现 input=%s output=%s",
 			ref.Type, ref.Input, ref.Output, expected.Input, expected.Output))
 	}
 	if err := wfsdk.RegisterActivityOnQueue(registry, ref.TaskQueue, ref.Type, fn); err != nil {

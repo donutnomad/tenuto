@@ -248,7 +248,7 @@ func (c *WorkflowRuntimeHTTPClient) ShutdownWorkerPolls(ctx context.Context, nam
 }
 
 // RegisterWorkflowJSON 让 Activity-role Worker 经路由 registry 登记随二进制发布的
-// workflow.json，语义与 WorkflowTaskRuntimeHTTPClient.RegisterWorkflowJSON 相同。
+// Workflow 定义，语义与 WorkflowTaskRuntimeHTTPClient.RegisterWorkflowJSON 相同。
 func (c *WorkflowRuntimeHTTPClient) RegisterWorkflowJSON(ctx context.Context, namespace string, workflowJSON []byte) (string, error) {
 	return registerWorkflowJSON(ctx, namespace, workflowJSON, c.post)
 }

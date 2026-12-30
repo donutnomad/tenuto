@@ -36,7 +36,7 @@ type scenario struct {
 	// wantCauseType 是终态失败 cause 的 Type；空串表示没有 cause。
 	wantCauseType string
 	// wantActivityRetryState 是 ChargePayment 终态 ActivityFailed 的 RetryState
-	// （工作流级 RetryState 恒空：生成的 workflow.json 没有 workflow retry_policy）。
+	// （工作流级 RetryState 恒空：生成的 定义 没有 workflow retry_policy）。
 	wantActivityRetryState string
 	// wantChargeFailures 是 ChargePayment 的中间失败次数（ActivityAttemptFailed = 总尝试数-1）。
 	wantChargeFailures int
@@ -165,7 +165,7 @@ func TestSagaOrderScenarios(t *testing.T) {
 			if !strings.Contains(failed.WorkflowFailed.Error, sc.wantErr) {
 				t.Fatalf("失败信息 = %q, want 包含 %q", failed.WorkflowFailed.Error, sc.wantErr)
 			}
-			// 生成的 workflow.json 没有 workflow 级 retry_policy：Run 失败是终态，不会新建 Run。
+			// 生成的 定义 没有 workflow 级 retry_policy：Run 失败是终态，不会新建 Run。
 			if failed.WorkflowFailed.NewExecutionRunID != "" {
 				t.Fatalf("默认配置下不应新建 retry Run: %+v", failed.WorkflowFailed)
 			}

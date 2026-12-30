@@ -97,7 +97,7 @@ func copyFixtureTree(t *testing.T, source, target, sourceImport, targetImport st
 			}
 			continue
 		}
-		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasPrefix(entry.Name(), "zz_") {
+		if !strings.HasSuffix(entry.Name(), ".go") || sdkgen.IsGeneratedFileName(entry.Name()) {
 			continue
 		}
 		data, err := os.ReadFile(from)
@@ -289,6 +289,6 @@ func TestArtifactIgnoresCheckoutPath(t *testing.T) {
 		t.Fatalf("Generate: %v", err)
 	}
 	if raw := string(mustMarshal(t, result.Workflow)); strings.Contains(raw, dir) {
-		t.Fatalf("workflow.json leaks checkout path %s", dir)
+		t.Fatalf("artifact leaks checkout path %s", dir)
 	}
 }

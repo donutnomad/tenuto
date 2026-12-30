@@ -41,7 +41,7 @@ Task Queue 决定 Activity Task 被哪一组 Worker 领取。Workflow Task 不�
 Activity 的队列是 Activity 自己的属性，有两种写法：
 
 ```go
-// 在 Activity 上声明：workflow.json 记录这个队列，Worker 从生成的 RegisterActivities 推导出要拉取它
+// 在 Activity 上声明：产物记录这个队列，Worker 从生成的 RegisterActivities 推导出要拉取它
 // @Activity(type="payments.charge-card",queue="payments-activities")
 func ChargeCard(ctx context.Context, input ChargeInput) (ChargeOutput, error) { ... }
 
