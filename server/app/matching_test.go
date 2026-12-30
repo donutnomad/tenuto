@@ -161,11 +161,15 @@ func TestEmbeddedMatchingRoutesThroughMembership(t *testing.T) {
 	server.Stop()
 	monitor.Stop()
 
-	again, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatalf("matching address was not released: %v", err)
-	}
-	_ = again.Close()
+	// 端口放开后可能先被并行的测试拿去用一阵，等到能监听为止；没有放开时一直失败。
+	waitFor(t, func() bool {
+		again, err := net.Listen("tcp", addr)
+		if err != nil {
+			return false
+		}
+		_ = again.Close()
+		return true
+	}, "matching address was not released")
 }
 
 func waitForMembershipRecord(t *testing.T, db *gormio.DB) {
