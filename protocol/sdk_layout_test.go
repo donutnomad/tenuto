@@ -20,6 +20,7 @@ var userFacingSDKPackages = []string{
 	"sdk/registration",
 	"sdk/worker",
 	"sdk/workflow",
+	"sdk/workflowtype",
 }
 
 // sdk/ 下除 sdk/internal 之外、含非测试 Go 文件的目录，恰好是 userFacingSDKPackages。

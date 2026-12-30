@@ -25,7 +25,7 @@ func (w *Worker) handleWorkflowTaskIncrementally(
 		Cache:        w.executionCache,
 		Key:          key,
 		Capabilities: w.options.WorkflowCapabilities,
-		NewSession:   interpreter.NewExecutionSession,
+		NewSession:   interpreter.Host{Types: w.options.WorkflowTypes}.NewExecutionSession,
 		NewHistory:   interpreter.NewSliceHistoryIterator,
 		ReadEvents: func(ctx context.Context, runID string) ([]history.Event, error) {
 			return executor.ReadWorkflowEvents(ctx, w.workflowAPI, runID)

@@ -3,6 +3,7 @@ package definitions
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
@@ -34,10 +35,26 @@ type UseCase struct {
 	routes  ActivityRoutes
 	workers WorkerVersions
 	clock   clock.Clock
+	// capabilities 是本 Server 进程能执行的 Program 能力。
+	capabilities []string
 }
 
-func NewUseCase(configs definition.ConfigRepository, routes ActivityRoutes, workers WorkerVersions, clk clock.Clock) *UseCase {
-	return &UseCase{configs: configs, routes: routes, workers: workers, clock: clk}
+func NewUseCase(configs definition.ConfigRepository, routes ActivityRoutes, workers WorkerVersions, clk clock.Clock, capabilities []string) *UseCase {
+	return &UseCase{configs: configs, routes: routes, workers: workers, clock: clk, capabilities: capabilities}
+}
+
+// validate 在领域校验之上拒绝本 Server 没有登记类型的 Program：它的 Query 与内嵌 Worker 都要执行这些类型。
+func (u *UseCase) validate(namespace string, workflow *programpkg.WorkflowConfig) error {
+	if err := definition.ValidateWorkflowConfig(namespace, workflow); err != nil {
+		return err
+	}
+	if len(workflow.Program.Bound) == 0 {
+		return nil
+	}
+	if err := workflow.Program.ValidateCapabilities(u.capabilities); err != nil {
+		return fmt.Errorf("workflow %q: %w", workflow.Type, err)
+	}
+	return nil
 }
 
 // RegisterWorkflowInNamespace 保存内容版本并把它设为 active。配置指定了目标 Worker 时，
@@ -71,7 +88,7 @@ func (u *UseCase) RegisterWorkflowInNamespace(namespace string, workflow *progra
 
 // activateConfig 校验配置与 Activity 路由后保存并激活；校验失败时 active 保持不变。
 func (u *UseCase) activateConfig(namespace string, workflow *programpkg.WorkflowConfig) (definition.WorkflowConfigRef, error) {
-	if err := definition.ValidateWorkflowConfig(namespace, workflow); err != nil {
+	if err := u.validate(namespace, workflow); err != nil {
 		return definition.WorkflowConfigRef{}, err
 	}
 	if err := u.routes.ValidateWorkflowConfigInNamespace(namespace, workflow); err != nil {
@@ -84,7 +101,7 @@ func (u *UseCase) activateConfig(namespace string, workflow *programpkg.Workflow
 // Worker 与应用启动加载既有产物走这条路径，旧版本重启时 active 留在原版本。
 func (u *UseCase) RegisterWorkflowArtifactInNamespace(namespace string, workflow *programpkg.WorkflowConfig) (definition.WorkflowConfigRef, error) {
 	namespace = protocol.NormalizeNamespace(namespace)
-	if err := definition.ValidateWorkflowConfig(namespace, workflow); err != nil {
+	if err := u.validate(namespace, workflow); err != nil {
 		return definition.WorkflowConfigRef{}, err
 	}
 	return u.configs.SaveWorkflowConfigArtifactInNamespace(namespace, workflow)
@@ -120,7 +137,7 @@ func (u *UseCase) EnrollWorkflowInNamespace(namespace string, workflow *programp
 		return definition.WorkflowConfigRef{}, err
 	}
 	namespace = protocol.NormalizeNamespace(namespace)
-	if err := definition.ValidateWorkflowConfig(namespace, workflow); err != nil {
+	if err := u.validate(namespace, workflow); err != nil {
 		return definition.WorkflowConfigRef{}, err
 	}
 	version, err := programpkg.WorkflowConfigVersion(workflow)

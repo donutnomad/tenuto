@@ -133,6 +133,8 @@ err := app.Run(ctx, cfg,
 )
 ```
 
+Workflow 调用了[声明类型](/develop/go-subset#调用自己类型的方法)的方法时，这里还要传 `app.WithTypes(workflowtypes.Types()...)`。
+
 `Logger` 可以是进程已有的 `*slog.Logger`（例如同时写 stdout 与 OpenTelemetry 的 fan-out handler），级别过滤由它的 handler 决定。未设置的字段用 no-op 实现：不设 `Logger` 时 Tenuto 的日志被丢弃。经 `app.WithDatabase` / `app.WithTaskQDatabase` 注入的 gorm 句柄保留调用方自己配置的 gorm Logger，Tenuto 不替换；希望它们同样走这个 `Logger` 时，打开句柄时设置 `gorm.Config{TranslateError: true, Logger: logger.NewSlogLogger(...)}`。
 
 ## 可选 CPU Profile

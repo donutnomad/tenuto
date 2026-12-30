@@ -23,6 +23,17 @@ func ReplayWLangForDebug(
 	onStep wlruntime.StepHook,
 	effectHooks ...executor.DebugEffectHook,
 ) (executor.DebugReplayResult, error) {
+	return Host{}.ReplayWLangForDebug(ctx, programJSON, events, onStep, effectHooks...)
+}
+
+// ReplayWLangForDebug 同包函数 ReplayWLangForDebug，程序可以用到 h 的声明类型。
+func (h Host) ReplayWLangForDebug(
+	ctx context.Context,
+	programJSON []byte,
+	events []history.Event,
+	onStep wlruntime.StepHook,
+	effectHooks ...executor.DebugEffectHook,
+) (executor.DebugReplayResult, error) {
 	var artifact program.WLangProgram
 	if err := json.Unmarshal(programJSON, &artifact); err != nil {
 		return executor.DebugReplayResult{}, fmt.Errorf("parse debug program: %w", err)
@@ -30,14 +41,15 @@ func ReplayWLangForDebug(
 	if err := artifact.ValidateArtifact(); err != nil {
 		return executor.DebugReplayResult{}, fmt.Errorf("parse debug program: %w", err)
 	}
-	if err := artifact.ValidateCapabilities(program.CurrentWLangCapabilities()); err != nil {
+	supported := append(program.CurrentWLangCapabilities(), program.WorkflowTypeCapabilities(h.Types.Bound())...)
+	if err := artifact.ValidateCapabilities(supported); err != nil {
 		return executor.DebugReplayResult{}, fmt.Errorf("parse debug program: %w", err)
 	}
 
 	activities := make(map[string]program.ActivityRef)
 	collectDebugSymbols(artifact.Program, activities)
 	workflow := &program.WorkflowConfig{Type: "debug-replay", Program: artifact, Activities: activities}
-	replay := NewWorkflowExecutorWithContext(ctx, workflow, events)
+	replay := h.NewExecutor(ctx, workflow, events)
 	replay.stepHook = onStep
 	if len(effectHooks) > 0 && effectHooks[0] != nil {
 		replay.debugEffectHook = enrichDebugEffectHook(events, effectHooks[0])

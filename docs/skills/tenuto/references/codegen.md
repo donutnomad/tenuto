@@ -132,6 +132,7 @@ go tool tenuto-workflow-gen generate \
 | `<pkgdir>...` | 包目录，位于某个 Go 模块内，至少含一条 `@Workflow` 或 `@Activity` |
 | `-lang` | `v1`（缺省，冻结）或 `v2`（值语义与 Go 一致；Program 要求 Worker 声明 `wflang-semantics:v2`）；也接受 `wflang/v1`、`wflang/v2` 写法；其他值退出码 2 |
 | `-gzip` | 没有作用，产物总是压缩的；保留给已有的生成命令 |
+| `-types <dir>` | 声明包目录（`@WorkflowType`），可重复；Workflow 调用声明类型的方法时必需。声明包本身用 `generate <dir>` 写出 `Types()`。见 `go-subset.md`「调用自己类型的方法」 |
 | `-watch` | 监听入口文件、同包 DTO、被引用的契约包、共用函数包、被调用的子 Workflow 包与直接、间接引用的 `@Workflow` 包；每次生成后（包括失败）更新监听目录；生成进行中的保存在本次结束后再触发一次生成 |
 | `-url` | 生成成功后把每份产物提交到该 Server（只发 `namespace` 与 `workflow`）；省略时不联网 |
 | `-namespace` | 提交使用的 Namespace，缺省 `default` |

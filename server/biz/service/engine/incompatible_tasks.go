@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
@@ -74,8 +75,8 @@ func (h *incompatibleTasks) requeue(lease protocol.TaskLease) {
 }
 
 // warn 记下 Run 没有推进的原因，限频。
-func (h *incompatibleTasks) warn(task protocol.Task, workerIdentity, capability string) {
-	key := incompatibleKey{namespace: task.Namespace, workflowType: task.WorkflowType, capability: capability}
+func (h *incompatibleTasks) warn(task protocol.Task, workerIdentity string, missing *program.UnsupportedWLangCapabilityError) {
+	key := incompatibleKey{namespace: task.Namespace, workflowType: task.WorkflowType, capability: missing.Error()}
 	now := h.clock.Now()
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -84,7 +85,7 @@ func (h *incompatibleTasks) warn(task protocol.Task, workerIdentity, capability 
 	}
 	h.warnedAt[key] = now
 	h.logger.Warn("workflow task requeued: worker lacks a required capability; the run waits for a worker that declares it",
-		slog.String("namespace", task.Namespace), slog.String("workflow_type", task.WorkflowType), slog.String("capability", capability),
+		slog.String("namespace", task.Namespace), slog.String("workflow_type", task.WorkflowType), slog.String("missing", missing.Error()),
 		slog.String("run_id", task.RunID), slog.String("worker_identity", workerIdentity))
 }
 

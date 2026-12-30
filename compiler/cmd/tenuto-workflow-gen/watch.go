@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -147,7 +148,7 @@ func watchAllDirs(ctx context.Context, dirs []string, results []sdkgen.PackageRe
 		for _, result := range latest {
 			current = append(current, result)
 		}
-		return watchDirsForPackages(current, dirs)
+		return watchDirsForPackages(current, slices.Concat(dirs, options.typeDirs))
 	}
 	if len(watchList()) == 0 {
 		return nil
@@ -156,6 +157,9 @@ func watchAllDirs(ctx context.Context, dirs []string, results []sdkgen.PackageRe
 		// 逐个目录重生成并收集错误：一个目录失败不能截断其余目录，
 		// 否则它们的本次修改会被 watch 哈希吞掉、长期停留在旧产物。
 		var errs []error
+		if err := options.loadTypes(); err != nil {
+			errs = append(errs, err)
+		}
 		for _, dir := range dirs {
 			result, err := generatePackage(ctx, dir, options)
 			if err != nil {

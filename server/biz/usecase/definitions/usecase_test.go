@@ -62,7 +62,7 @@ type testEnv struct {
 
 func newEnv() *testEnv {
 	env := &testEnv{store: memory.NewDefinitionRepository(), routes: &fakeRoutes{}, workers: &fakeWorkers{}}
-	env.usecase = definitions.NewUseCase(env.store, env.routes, env.workers, systemclock.Clock{})
+	env.usecase = definitions.NewUseCase(env.store, env.routes, env.workers, systemclock.Clock{}, nil)
 	return env
 }
 
@@ -330,7 +330,7 @@ func TestEnrollRejectsOverlongTargetBeforeRefresh(t *testing.T) {
 func TestReplicasShareLatestVersion(t *testing.T) {
 	store := memory.NewDefinitionRepository()
 	newReplica := func() *definitions.UseCase {
-		return definitions.NewUseCase(store, &fakeRoutes{}, &fakeWorkers{}, systemclock.Clock{})
+		return definitions.NewUseCase(store, &fakeRoutes{}, &fakeWorkers{}, systemclock.Clock{}, nil)
 	}
 	replicaA, replicaB := newReplica(), newReplica()
 

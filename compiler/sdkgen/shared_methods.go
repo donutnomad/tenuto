@@ -144,7 +144,7 @@ func methodRefusal(selection *gotypes.Selection, called bool) string {
 	named, _ := gotypes.Unalias(derefType(recv)).(*gotypes.Named)
 	switch {
 	case named != nil && !gotypes.IsInterface(named) && hasCodec(named):
-		return "它的类型自带 JSON 或文本编码，Workflow 读不到它的内容；在 Activity 里调用"
+		return "它的类型自带 JSON 或文本编码，Workflow 读不到它的内容；在 Activity 里调用，或" + declareHint
 	case gotypes.IsInterface(recv):
 		return "经接口调用时不知道执行哪个实现；改用具体类型的方法，或在 Activity 里调用"
 	case selection.Kind() == gotypes.MethodExpr:

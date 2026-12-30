@@ -259,3 +259,7 @@ Worker 先请求 Server 结束长轮询、再断开连接，是因为 Server 不
 Worker 是否在线只由它自己的心跳决定：网络分区或数据库故障让心跳失败超过上述期限、登记被删除后，下一次心跳得到 404，Worker 立即重新登记（失败时从 1 秒起加倍退避、不超过心跳间隔），重新进入选路。
 
 部署平台在 `SIGTERM` 后预留的终止宽限期大于 `GracefulStopTimeout` 加约 7 秒（结束长轮询最多 4 秒、注销最多 3 秒），让 `Stop()` 走完（Kubernetes 缺省 30 秒）。
+
+## 声明类型
+
+Workflow 调用业务类型的方法时，Workflow Worker 用 `worker.Options.WorkflowTypes` 登记声明，与 Server 的 `app.WithTypes` 传同一组。少了 Program 用到的类型时这个 Worker 领不到它的任务。见[调用自己类型的方法](/develop/go-subset#调用自己类型的方法)。

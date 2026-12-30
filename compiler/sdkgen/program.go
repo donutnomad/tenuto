@@ -48,6 +48,8 @@ type Plan struct {
 	variables map[string][]workflowVariable
 	// Warnings 是不影响生成、但需要告诉使用者的情况（例如同名声明让子 Workflow 桥没有生成），CLI 打到 stderr。
 	Warnings []string
+	// Types 是生成时可以调用的声明类型（-types），由调用方在 Scan 之后设置；nil 表示没有。
+	Types *DeclaredTypes
 	// Lang 是生成的语义级别："wflang/v1"（空串等价）或 "wflang/v2"，由调用方在 Scan 之后设置。
 	Lang string
 }
@@ -93,6 +95,10 @@ func Scan(dir string) (Plan, error) {
 	if !ok {
 		return Plan{}, fmt.Errorf("%s 不在模块 %s 内", absolute, module.Path)
 	}
+	declared, err := scanWorkflowTypes(absolute)
+	if err != nil {
+		return Plan{}, err
+	}
 	ownContracts, ownSources, err := scanContracts(absolute, module)
 	if err != nil {
 		return Plan{}, err
@@ -100,6 +106,17 @@ func Scan(dir string) (Plan, error) {
 	specs, specSources, err := scanWorkflowSpecs(absolute)
 	if err != nil {
 		return Plan{}, err
+	}
+	if len(declared.types) > 0 {
+		if len(specs) > 0 || len(ownContracts) > 0 {
+			return Plan{}, fmt.Errorf("%s: @WorkflowType 要写在单独的声明包里，同一个包不能有 @Workflow 或 @Activity", declared.types[0].pos)
+		}
+		file, err := declared.file(absolute)
+		if err != nil {
+			return Plan{}, err
+		}
+		return Plan{Dir: absolute, ImportPath: importPath, PackageName: declared.packageName,
+			Bridges: []GeneratedFile{file}, WatchFiles: sortedUnique(declared.sources)}, nil
 	}
 	children, warnings, err := childContracts(specs, absolute, importPath)
 	if err != nil {
@@ -121,7 +138,7 @@ func Scan(dir string) (Plan, error) {
 	watchFiles := append(append([]string{}, specSources...), ownSources...)
 	if len(specs) == 0 {
 		if len(ownContracts) == 0 {
-			return Plan{}, fmt.Errorf("%s: 既没有 @Workflow 也没有 @Activity 注解", dir)
+			return Plan{}, fmt.Errorf("%s: 没有 @Workflow、@Activity 或 @WorkflowType 注解", dir)
 		}
 		return Plan{Dir: absolute, ImportPath: importPath, Contracts: contracts,
 			Bridges: bridgeFiles(ownContracts, nil), WatchFiles: sortedUnique(watchFiles), Warnings: warnings}, nil
@@ -265,6 +282,9 @@ func Generate(plan Plan) (result PackageResult, err error) {
 		if shared != nil {
 			result.WatchFiles = sortedUnique(append(shared.watchFiles(), plan.WatchFiles...))
 		}
+		if plan.Types != nil {
+			result.WatchFiles = sortedUnique(slices.Concat(result.WatchFiles, plan.Types.WatchFiles))
+		}
 	}()
 	if len(plan.Specs) == 0 {
 		return PackageResult{}, fmt.Errorf("%s: 没有 @Workflow", plan.Dir)
@@ -286,7 +306,13 @@ func Generate(plan Plan) (result PackageResult, err error) {
 	for _, spec := range plan.Specs {
 		files[spec.File] = spec.Source
 	}
+	for id := range plan.Types.declarations() {
+		if packageOf(id) == plan.ImportPath {
+			return PackageResult{}, fmt.Errorf("声明的类型 %s 定义在 Workflow 所在的包里；把它移到另一个包", id)
+		}
+	}
 	loader := newPackageLoader()
+	loader.declared = plan.Types
 	own, err := loader.loadPackage(files, plan.Specs[0].File, plan.Dir)
 	if err != nil {
 		return PackageResult{}, err
@@ -421,6 +447,7 @@ func generateSpec(plan Plan, spec workflowSpec, loader *packageLoader, own loade
 	if plan.Contracts, err = plan.usedContracts(moved.files); err != nil {
 		return nil, err
 	}
+	pkg.declared = plan.Types
 	sources, err := collectWorkflowSources(pkg, moved.files, spec.File, spec.FuncName, impls, starts)
 	if err != nil {
 		return nil, moved.restore(err)
@@ -936,9 +963,6 @@ func probeContractDescriptors(loader *packageLoader, contracts []Contract, lang 
 			Filename: "zz_activity_contract_probe_gen.go",
 			Dir:      contract.PkgDir,
 			Lang:     lang,
-			// 与 Workflow 的翻译一致，否则契约的 wire 结构与 Program 里的描述符对不上。
-			OpaqueTypes: true,
-			BoundTypes:  boundTypes(),
 		})
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: 解析 activity 契约类型失败: %w", contract.Pos, err)

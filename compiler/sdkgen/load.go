@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/donutnomad/wlang/go2wlang"
 	"golang.org/x/tools/go/packages"
@@ -22,6 +23,8 @@ import (
 // packages.Load 遇到 Overlay 会把全部依赖从源码重新检查一遍，一次生成要付好几次这个代价。磁盘上的源码变化后
 // 要换一个新的 packageLoader。
 type packageLoader struct {
+	// declared 是这次生成可以调用的声明类型。
+	declared *DeclaredTypes
 	fset     *token.FileSet
 	packages map[string]*packages.Package
 	importer gotypes.Importer
@@ -136,6 +139,8 @@ func (l *packageLoader) packageIn(dir string) *packages.Package {
 
 // translate 把 opts.Filename（内容 src）交给翻译器；包已经在这里检查过，翻译器不用再加载一遍。
 func (l *packageLoader) translate(src []byte, opts go2wlang.Options) (*go2wlang.Result, error) {
+	// 签名探测与 Workflow 的翻译用同一组类型，契约的 wire 结构才和 Program 里的描述符对得上。
+	opts.OpaqueTypes, opts.BoundTypes = true, boundTypes(l.declared)
 	if opts.Dir != "" {
 		filename := opts.Filename
 		if !filepath.IsAbs(filename) {
@@ -150,5 +155,12 @@ func (l *packageLoader) translate(src []byte, opts go2wlang.Options) (*go2wlang.
 			opts.Package = &go2wlang.Package{Path: pkg.path, Fset: pkg.fset, Files: pkg.files, Info: pkg.info}
 		}
 	}
-	return go2wlang.TranslateFileDetailed(src, opts)
+	result, err := go2wlang.TranslateFileDetailed(src, opts)
+	// 翻译器只知道它读不进这个类型，不知道可以声明它的方法。
+	if err != nil && strings.Contains(err.Error(), "type with its own JSON encoding") {
+		err = fmt.Errorf("%w；或%s", err, declareHint)
+	}
+	return result, err
 }
+
+const declareHint = "在单独的声明包里用 @WorkflowType 列出要调用的方法，生成时带 -types <声明包目录>"

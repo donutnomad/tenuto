@@ -1,0 +1,378 @@
+package sdkgen
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	gotypes "go/types"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/donutnomad/tenuto/internal/boundtypes"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
+)
+
+// 本文件处理 Workflow 代码可以调用方法的声明类型。声明包里只写 @WorkflowType 标注，生成器为它写 Types()；生成
+// Workflow 时（-types）在声明包自己的模块里运行 Types()，取得类型与签名。签名取自那里而不是业务模块：它与 Server、
+// Worker 链接的是同一份代码。
+
+const workflowTypeSDKPath = "github.com/donutnomad/tenuto/sdk/workflowtype"
+
+// annotatedType 是一条 @WorkflowType 标注。
+type annotatedType struct {
+	name string
+	// importPath 是类型别名指向的包；定义在声明包里的类型为空。
+	importPath     string
+	methods, funcs []string
+	pos            string
+}
+
+type typeScan struct {
+	packageName string
+	types       []annotatedType
+	sources     []string
+}
+
+// scanWorkflowTypes 读出目录里的 @WorkflowType 标注，按类型名排序。
+func scanWorkflowTypes(dir string) (typeScan, error) {
+	var scan typeScan
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return scan, err
+	}
+	fset := token.NewFileSet()
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || IsGeneratedFileName(name) {
+			continue
+		}
+		filename := filepath.Join(dir, name)
+		src, err := os.ReadFile(filename)
+		if err != nil {
+			return scan, err
+		}
+		if IsGeneratedSource(src) {
+			continue
+		}
+		file, err := parser.ParseFile(fset, filename, src, parser.ParseComments)
+		if err != nil {
+			return scan, err
+		}
+		scan.packageName = file.Name.Name
+		scan.sources = append(scan.sources, filename)
+		for _, declaration := range file.Decls {
+			if err := scan.declaration(fset, file, dir, declaration); err != nil {
+				return scan, err
+			}
+		}
+	}
+	slices.SortFunc(scan.types, func(a, b annotatedType) int { return strings.Compare(a.name, b.name) })
+	return scan, nil
+}
+
+func (s *typeScan) declaration(fset *token.FileSet, file *ast.File, dir string, declaration ast.Decl) error {
+	general, _ := declaration.(*ast.GenDecl)
+	var placed int
+	annotations, err := declarationAnnotations(fset, declarationDocs(declaration)...)
+	if err != nil {
+		return err
+	}
+	if general != nil && general.Tok == token.TYPE {
+		for _, spec := range general.Specs {
+			typ := spec.(*ast.TypeSpec)
+			docs := []*ast.CommentGroup{typ.Doc}
+			if len(general.Specs) == 1 {
+				docs = append(docs, general.Doc)
+			}
+			own, err := declarationAnnotations(fset, docs...)
+			if err != nil {
+				return err
+			}
+			for _, entry := range own {
+				if entry.Kind != "WorkflowType" {
+					continue
+				}
+				placed++
+				if err := s.add(entry, file, dir, typ); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, entry := range annotations {
+		if entry.Kind != "WorkflowType" {
+			continue
+		}
+		if placed == 0 {
+			return fmt.Errorf("%s: @WorkflowType 要写在一个类型声明上", entry.pos())
+		}
+		placed--
+	}
+	return nil
+}
+
+func (s *typeScan) add(entry annotationEntry, file *ast.File, dir string, spec *ast.TypeSpec) error {
+	if err := checkAnnotationKeys(entry, map[string]bool{"methods": true, "funcs": true}); err != nil {
+		return err
+	}
+	names := func(value string) (out []string) {
+		for _, name := range strings.Split(value, ",") {
+			if name = strings.TrimSpace(name); name != "" && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	typ := annotatedType{name: spec.Name.Name, methods: names(entry.Values["methods"]), funcs: names(entry.Values["funcs"]), pos: entry.pos()}
+	switch {
+	case spec.TypeParams != nil:
+		return fmt.Errorf("%s: @WorkflowType 不支持泛型类型", typ.pos)
+	case spec.Assign.IsValid():
+		selector, ok := spec.Type.(*ast.SelectorExpr)
+		var root *ast.Ident
+		if ok {
+			root, ok = selector.X.(*ast.Ident)
+		}
+		if ok {
+			typ.importPath, ok = fileImportAliases(file, dir)[root.Name]
+		}
+		if !ok {
+			return fmt.Errorf("%s: @WorkflowType 的类型别名要直接指向另一个包里的类型，写成 type %s = pkg.Name", typ.pos, typ.name)
+		}
+	}
+	if slices.ContainsFunc(s.types, func(other annotatedType) bool { return other.name == typ.name }) {
+		return fmt.Errorf("%s: @WorkflowType 类型 %s 重复标注", typ.pos, typ.name)
+	}
+	s.types = append(s.types, typ)
+	return nil
+}
+
+// file 渲染声明包的 wl_gen.go：只有 Types()，用方法表达式引用声明的方法，名字写错时这个文件编译不过。
+func (s typeScan) file(dir string) (GeneratedFile, error) {
+	// 函数要带上类型所在包的名字；方法表达式经类型别名写。
+	aliases := map[string]string{}
+	taken := map[string]bool{"workflowtype": true, "Types": true}
+	for _, typ := range s.types {
+		taken[typ.name] = true
+	}
+	for _, typ := range s.types {
+		if typ.importPath == "" || len(typ.funcs) == 0 || aliases[typ.importPath] != "" {
+			continue
+		}
+		base := resolvePackageNames(dir, []string{typ.importPath})[typ.importPath]
+		alias := base
+		for i := 2; taken[alias]; i++ {
+			alias = base + strconv.Itoa(i)
+		}
+		taken[alias] = true
+		aliases[typ.importPath] = alias
+	}
+	var builder strings.Builder
+	builder.WriteString("// Code generated by tenuto-workflow-gen. DO NOT EDIT.\n\npackage " + s.packageName + "\n\nimport (\n")
+	for _, path := range slices.Sorted(maps.Keys(aliases)) {
+		builder.WriteString("\t" + aliases[path] + " " + strconv.Quote(path) + "\n")
+	}
+	builder.WriteString("\tworkflowtype " + strconv.Quote(workflowTypeSDKPath) + "\n)\n")
+	builder.WriteString(bridgeSection("Types"))
+	builder.WriteString("\nfunc Types() []workflowtype.Type {\n\treturn []workflowtype.Type{\n")
+	for _, typ := range s.types {
+		list := func(kind string, names []string, qualifier string) {
+			if len(names) == 0 {
+				builder.WriteString("nil,\n")
+				return
+			}
+			builder.WriteString("workflowtype." + kind + "{\n")
+			for _, name := range names {
+				builder.WriteString(strconv.Quote(name) + ": " + qualifier + name + ",\n")
+			}
+			builder.WriteString("},\n")
+		}
+		builder.WriteString("workflowtype.New[" + typ.name + "](\n")
+		list("Methods", typ.methods, typ.name+".")
+		qualifier := ""
+		if alias := aliases[typ.importPath]; alias != "" {
+			qualifier = alias + "."
+		}
+		list("Funcs", typ.funcs, qualifier)
+		builder.WriteString("),\n")
+	}
+	builder.WriteString("}\n}\n")
+	content, err := format.Source([]byte(builder.String()))
+	if err != nil {
+		return GeneratedFile{}, fmt.Errorf("%s: 生成 Types(): %w", dir, err)
+	}
+	return GeneratedFile{Path: filepath.Join(dir, generatedFile), Content: content}, nil
+}
+
+// DeclaredTypes 是若干声明包里声明过的类型，按类型 ID 索引。nil 表示没有声明。
+type DeclaredTypes struct {
+	byID map[string]workflowtype.Declaration
+	// WatchFiles 是读过的声明包源码。
+	WatchFiles []string
+}
+
+// LoadTypes 读取 dirs 里的声明包。出错时返回值仍带着读过的源码。
+func LoadTypes(dirs []string) (*DeclaredTypes, error) {
+	out := &DeclaredTypes{byID: map[string]workflowtype.Declaration{}}
+	var all []workflowtype.Declaration
+	for _, dir := range dirs {
+		declarations, sources, err := describePackage(dir)
+		out.WatchFiles = append(out.WatchFiles, sources...)
+		if err != nil {
+			return out, err
+		}
+		for _, declaration := range declarations {
+			if _, ok := out.byID[declaration.ID]; ok {
+				return out, fmt.Errorf("%s: 类型 %s 在多个声明包里声明", dir, declaration.ID)
+			}
+			// 内置数值类型所在包的函数已经绑定，同名的声明用内置的那一份。
+			for name := range declaration.Funcs {
+				if isBoundName(packageOf(declaration.ID), name) {
+					delete(declaration.Funcs, name)
+				}
+			}
+			out.byID[declaration.ID] = declaration
+			all = append(all, declaration)
+		}
+	}
+	return out, workflowtype.CheckReferences(all)
+}
+
+// describePackage 在声明包自己的模块里编译并运行一个调用 Types() 的小程序。程序与这次按标注生成的 wl_gen.go 只经
+// -overlay 出现，不写进用户的目录。
+func describePackage(dir string) ([]workflowtype.Declaration, []string, error) {
+	absolute, err := filepath.Abs(dir)
+	if err == nil {
+		// go 命令按解析过符号链接的工作目录匹配 overlay 里的路径。
+		absolute, err = filepath.EvalSymlinks(absolute)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	scan, err := scanWorkflowTypes(absolute)
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	if len(scan.types) == 0 {
+		return nil, scan.sources, fmt.Errorf("%s: -types 指向的包没有 @WorkflowType 标注", dir)
+	}
+	if scan.packageName == "main" {
+		return nil, scan.sources, fmt.Errorf("%s: 声明包不能是 package main：Server 要导入它", dir)
+	}
+	module, err := findModule(absolute)
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	importPath, ok := module.importForDir(absolute)
+	if !ok {
+		return nil, scan.sources, fmt.Errorf("%s 不在模块 %s 内", absolute, module.Path)
+	}
+	generated, err := scan.file(absolute)
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	temp, err := os.MkdirTemp("", "tenuto-types-")
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	defer os.RemoveAll(temp)
+	program := "tenuto_manifest_" + strings.TrimPrefix(filepath.Base(temp), "tenuto-types-")
+	main := "package main\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\n\tdeclared " + strconv.Quote(importPath) +
+		"\n\t\"" + workflowTypeSDKPath + "\"\n)\n\nfunc main() {\n" +
+		"\tdeclarations, err := workflowtype.Describe(declared.Types()...)\n\tvar data []byte\n\tif err == nil {\n\t\tdata, err = json.Marshal(declarations)\n\t}\n" +
+		"\tif err == nil {\n\t\terr = os.WriteFile(os.Args[1], data, 0o600)\n\t}\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, err)\n\t\tos.Exit(1)\n\t}\n}\n"
+	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {
+		filepath.Join(absolute, program, "main.go"): filepath.Join(temp, "main.go"),
+		generated.Path: filepath.Join(temp, generatedFile),
+	}})
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	for name, content := range map[string][]byte{"main.go": []byte(main), generatedFile: generated.Content, "overlay.json": overlay} {
+		if err := os.WriteFile(filepath.Join(temp, name), content, 0o600); err != nil {
+			return nil, scan.sources, err
+		}
+	}
+	// 结果写进文件：声明包依赖的 init 可能往标准输出打印。
+	result := filepath.Join(temp, "manifest.json")
+	command := exec.Command("go", "run", "-overlay="+filepath.Join(temp, "overlay.json"), "./"+program, result)
+	command.Dir = absolute
+	// 生成器可能在交叉编译的环境里运行，这个程序要在本机执行。
+	command.Env = append(os.Environ(), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	var output bytes.Buffer
+	command.Stdout, command.Stderr = &output, &output
+	if err := command.Run(); err != nil {
+		return nil, scan.sources, fmt.Errorf("%s: 运行声明包的 Types(): %w\n%s", dir, err, strings.TrimSpace(output.String()))
+	}
+	data, err := os.ReadFile(result)
+	if err != nil {
+		return nil, scan.sources, err
+	}
+	var declarations []workflowtype.Declaration
+	err = json.Unmarshal(data, &declarations)
+	return declarations, scan.sources, err
+}
+
+func packageOf(id string) string { return id[:strings.LastIndex(id, ".")] }
+
+// isBoundName 报告内置数值类型表是否已经绑定 path 包的函数或变量 name。
+func isBoundName(path, name string) bool {
+	return slices.ContainsFunc(boundtypes.Types(), func(typ boundtypes.Type) bool {
+		_, isFunc := typ.Funcs[name]
+		_, isVar := typ.Vars[name]
+		return packageOf(typ.ID) == path && (isFunc || isVar)
+	})
+}
+
+func (d *DeclaredTypes) declarations() map[string]workflowtype.Declaration {
+	if d == nil {
+		return nil
+	}
+	return d.byID
+}
+
+// declares 报告 named 是不是声明过的类型。
+func (d *DeclaredTypes) declares(named *gotypes.Named) bool {
+	if d == nil || named == nil || named.Obj().Pkg() == nil {
+		return false
+	}
+	_, ok := d.byID[named.Obj().Pkg().Path()+"."+named.Obj().Name()]
+	return ok
+}
+
+// binds 报告 callee 调用的 fn 是不是由宿主执行的声明方法或函数：这样的调用不搬动，也不翻译函数体。方法按接收者表达式的
+// 类型查：从嵌入字段提升来的方法声明在外层类型上，fn 自己的接收者是被嵌入的类型。
+func (d *DeclaredTypes) binds(info *gotypes.Info, callee ast.Expr, fn *gotypes.Func) bool {
+	if d == nil || fn.Pkg() == nil {
+		return false
+	}
+	if fn.Signature().Recv() != nil {
+		selector, ok := callee.(*ast.SelectorExpr)
+		if !ok || info.Selections[selector] == nil {
+			return false
+		}
+		named, ok := gotypes.Unalias(derefType(info.Selections[selector].Recv())).(*gotypes.Named)
+		if !ok || named.Obj().Pkg() == nil {
+			return false
+		}
+		_, bound := d.byID[named.Obj().Pkg().Path()+"."+named.Obj().Name()].Methods[fn.Name()]
+		return bound
+	}
+	for id, declaration := range d.byID {
+		if _, ok := declaration.Funcs[fn.Name()]; ok && packageOf(id) == fn.Pkg().Path() {
+			return true
+		}
+	}
+	return false
+}

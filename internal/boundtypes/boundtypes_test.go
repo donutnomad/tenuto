@@ -196,7 +196,7 @@ func TestConstructors(t *testing.T) {
 
 func TestTableMatchesTheRealTypes(t *testing.T) {
 	reg := wflang.DefaultRegistry()
-	require.NoError(t, Bind(reg))
+	require.NoError(t, Bind(reg, nil))
 	reals := map[string]struct {
 		typ         reflect.Type
 		funcs, vars map[string]any
@@ -458,7 +458,7 @@ func TestTranslatedWorkflows(t *testing.T) {
 				})
 				require.NoError(t, err)
 				reg := wflang.DefaultRegistry()
-				require.NoError(t, Bind(reg))
+				require.NoError(t, Bind(reg, nil))
 				prog, err := wflang.NewEngine(wflang.EngineOptions{Registry: reg}).CompileJSON(res.JSON)
 				require.NoError(t, err, string(res.JSON))
 				input, err := reg.DecodeJSONValueAt(level, res.Entry.Input, json.RawMessage(c.in))

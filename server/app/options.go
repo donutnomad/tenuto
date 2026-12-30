@@ -6,6 +6,7 @@ import (
 	"github.com/donutnomad/taskq/membership"
 	"github.com/donutnomad/tenuto/server/infra/db"
 
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	"github.com/donutnomad/tenuto/telemetry"
 )
 
@@ -15,6 +16,7 @@ type runOptions struct {
 	taskQDB         db.DB
 	membershipStore membership.MemberStore
 	httpListener    net.Listener
+	types           []workflowtype.Type
 }
 
 // RunOption configures process dependencies owned by the caller.
@@ -24,6 +26,14 @@ type RunOption func(*runOptions)
 func WithTelemetry(providers telemetry.Providers) RunOption {
 	return func(options *runOptions) {
 		options.telemetry = providers
+	}
+}
+
+// WithTypes 登记 Workflow 代码可以调用方法的类型，通常传声明包生成的 Types()...。注册用到它们的 Workflow、内嵌的
+// Workflow Worker 与 Query 都需要。
+func WithTypes(types ...workflowtype.Type) RunOption {
+	return func(options *runOptions) {
+		options.types = append(options.types, types...)
 	}
 }
 

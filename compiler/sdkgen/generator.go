@@ -157,8 +157,6 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		PackageAliases:   sources.aliases,
 		LocalPackageName: sources.localName,
 		Lang:             opts.Lang,
-		OpaqueTypes:      true,
-		BoundTypes:       boundTypes(),
 	})
 	if err != nil {
 		return Result{}, err
@@ -253,6 +251,9 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		if _, registered := artifact.Types[value.typeID]; !registered {
 			return Result{}, fmt.Errorf("%s: error 类型 %s，%s", value.pos, value.name, errorValueHint)
 		}
+	}
+	if artifact.Bound, err = sources.loader.declaredUse(envelope.Program, artifact.Types); err != nil {
+		return Result{}, err
 	}
 	if err := artifact.ValidateArtifact(); err != nil {
 		return Result{}, err

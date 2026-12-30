@@ -31,7 +31,7 @@ var (
 
 func layerRules() map[string][]string {
 	domain := concat(innermost, []string{"server/biz/domain"})
-	sdkDefinitions := []string{"sdk/workflow", "sdk/apperror", "sdk/activity", "sdk/registration"}
+	sdkDefinitions := []string{"sdk/workflow", "sdk/apperror", "sdk/activity", "sdk/registration", "sdk/workflowtype"}
 	return map[string][]string{
 		"protocol":            {"protocol", "internal/jsonvalue"},
 		"protocol/runtimeapi": {"protocol"},
@@ -47,6 +47,7 @@ func layerRules() map[string][]string {
 		"sdk/apperror":            {"protocol", "internal/jsonvalue"},
 		"sdk/activity":            concat(innermost, []string{"sdk/workflow", "sdk/apperror", "sdk/activity"}),
 		"sdk/registration":        {},
+		"sdk/workflowtype":        {"internal/jsonvalue", "internal/boundtypes"},
 		"sdk/internal":            concat(innermost, []string{"sdk/internal"}),
 		"sdk/client":              concat(innermost, sdkDefinitions, []string{"sdk/client", "sdk/internal/runtimeclient"}),
 		"sdk/worker":              concat(innermost, sdkDefinitions, []string{"sdk/worker", "sdk/client", "sdk/internal/runtimeclient", "internal/worker", "internal/executor"}),

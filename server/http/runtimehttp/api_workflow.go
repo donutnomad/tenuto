@@ -213,6 +213,7 @@ type WorkflowRuntimeHTTPAPI interface {
 
 // workflowEngine 是 workflow 端点里由执行引擎实现的操作，*engine.Server 满足它。
 type workflowEngine interface {
+	WorkflowCapabilities() []string
 	StartWorkflow(ctx context.Context, namespace, workflowType, workflowID, requestID string, input map[string]any) (*execution.Run, error)
 	StartWorkflowVersion(ctx context.Context, ref definition.WorkflowConfigRef, workflowID string, input map[string]any) (*execution.Run, error)
 	CancelWorkflow(ctx context.Context, namespace, workflowID, runID, reason string) error
@@ -526,7 +527,7 @@ func workflowUpdateError(ctx *gin.Context, err error) error {
 
 func (a *workflowRuntimeHTTPAPI) Capabilities(*gin.Context) (runtimeapi.RuntimeCapabilities, error) {
 	return runtimeapi.RuntimeCapabilities{
-		WorkflowCapabilities: program.CurrentWLangCapabilities(),
+		WorkflowCapabilities: a.engine.WorkflowCapabilities(),
 	}, nil
 }
 

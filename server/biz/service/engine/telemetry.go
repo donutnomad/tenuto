@@ -22,6 +22,8 @@ type serverOptions struct {
 	telemetry        tenutotel.Providers
 	queryConcurrency int
 	payloadSizeLimit int
+	// declaredCapabilities 是登记的声明类型对应的能力。
+	declaredCapabilities []string
 }
 
 // DefaultQueryConcurrency 是一个 Server 进程同时在本地重放 History 求值 Query 的默认上限。
@@ -39,6 +41,13 @@ func WithQueryConcurrency(n int) ServerOption {
 func WithPayloadSizeLimit(limit int) ServerOption {
 	return func(options *serverOptions) {
 		options.payloadSizeLimit = limit
+	}
+}
+
+// WithDeclaredCapabilities 告诉 Server 本进程登记了哪些声明类型：用到其他类型的 Program 不能在它上面注册。
+func WithDeclaredCapabilities(capabilities []string) ServerOption {
+	return func(options *serverOptions) {
+		options.declaredCapabilities = capabilities
 	}
 }
 

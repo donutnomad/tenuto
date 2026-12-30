@@ -29,6 +29,7 @@ import (
 	"github.com/donutnomad/tenuto/internal/executor"
 	"github.com/donutnomad/tenuto/internal/worker"
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	"github.com/donutnomad/tenuto/server/app/assembly"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/biz/service/engine"
@@ -95,6 +96,8 @@ type application struct {
 	retentionGC    interface{ Stop() }
 	// workflowWorker 在本进程内执行 Workflow Task；WORKFLOW_WORKER_ENABLED=false 时为 nil。
 	workflowWorker *worker.Worker
+	// types 是 WithTypes 登记的声明类型。
+	types *workflowtype.Set
 	// reconciler 与 dueScanner 是 MySQL 后端的周期补偿与兜底扫描 leader manager；内存后端两者都在本进程运行，
 	// 用 reconcilerCancel 与 reconcilerWG。
 	reconciler       interface{ Stop() }
@@ -240,6 +243,9 @@ func newApplication(ctx context.Context, cfg Config, options ...RunOption) (_ *a
 			app.close()
 		}
 	}()
+	if app.types, err = workflowtype.NewSet(runOptions.types...); err != nil {
+		return nil, err
+	}
 	taskTokenCodec, err := dispatch.NewTaskTokenCodec(cfg.TaskTokenSecret)
 	if err != nil {
 		return nil, err
@@ -256,6 +262,7 @@ func newApplication(ctx context.Context, cfg Config, options ...RunOption) (_ *a
 			ActivityRouter: memory.NewActivityQueueRouter(1024),
 			TaskTokens:     taskTokenCodec,
 			Clock:          app.clock,
+			WorkflowTypes:  app.types,
 		}, engine.WithTelemetry(app.telemetry), engine.WithPayloadSizeLimit(cfg.payloadSizeLimit()), engine.WithQueryConcurrency(cfg.QueryConcurrency))
 	} else if err := app.configureMySQLTaskQ(ctx, taskTokenCodec); err != nil {
 		return nil, err
@@ -410,6 +417,7 @@ func (a *application) configureMySQLTaskQ(ctx context.Context, taskTokens *dispa
 		ActivityRouter: a.activityRouter,
 		TaskTokens:     taskTokens,
 		Clock:          a.clock,
+		WorkflowTypes:  a.types,
 	}, engine.WithTelemetry(a.telemetry), engine.WithPayloadSizeLimit(a.cfg.payloadSizeLimit()), engine.WithQueryConcurrency(a.cfg.QueryConcurrency))
 
 	resolver, err := a.monitor.GetResolver(a.cfg.TaskQ.ServiceName)
@@ -690,6 +698,7 @@ func (a *application) startWorkflowWorker(ctx, readyCtx context.Context) error {
 		return fmt.Errorf("create embedded workflow worker cache: %w", err)
 	}
 	worker := worker.NewWorkflowWorker(a.server, worker.WorkerOptions{
+		WorkflowTypes:       a.types,
 		WorkflowConcurrency: cfg.Concurrency,
 		WorkflowTaskTimeout: cfg.TaskTimeout,
 		Identity:            a.cfg.NodeID,

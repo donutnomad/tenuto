@@ -32,7 +32,7 @@ type activityAnnotation struct {
 
 // annotationEntry 是一条已解析的注解及其位置。
 type annotationEntry struct {
-	Kind   string // "Workflow" | "Activity" | "RemoteActivity"
+	Kind   string // "Workflow" | "Activity" | "RemoteActivity" | "WorkflowType"
 	File   string
 	Line   int
 	Values map[string]string
@@ -56,7 +56,7 @@ func parseAnnotationLine(fset *token.FileSet, comment *ast.Comment) (annotationE
 		body = strings.TrimSpace(strings.TrimPrefix(raw, "//"))
 	case strings.HasPrefix(raw, "/*"):
 		inner := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(raw, "/*"), "*/"))
-		if strings.HasPrefix(inner, "@Workflow(") || strings.HasPrefix(inner, "@Activity(") || strings.HasPrefix(inner, "@RemoteActivity(") {
+		if strings.HasPrefix(inner, "@Workflow(") || strings.HasPrefix(inner, "@Activity(") || strings.HasPrefix(inner, "@RemoteActivity(") || strings.HasPrefix(inner, "@WorkflowType(") {
 			return entry, false, fmt.Errorf("%s: 注解必须写成 // 行注释", entry.pos())
 		}
 		return entry, false, nil
@@ -73,6 +73,9 @@ func parseAnnotationLine(fset *token.FileSet, comment *ast.Comment) (annotationE
 	case strings.HasPrefix(body, "@RemoteActivity("):
 		entry.Kind = "RemoteActivity"
 		body = strings.TrimPrefix(body, "@RemoteActivity(")
+	case strings.HasPrefix(body, "@WorkflowType("):
+		entry.Kind = "WorkflowType"
+		body = strings.TrimPrefix(body, "@WorkflowType(")
 	default:
 		return entry, false, nil
 	}

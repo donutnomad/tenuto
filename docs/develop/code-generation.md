@@ -146,6 +146,17 @@ go get -tool github.com/donutnomad/tenuto/compiler/cmd/tenuto-workflow-gen@lates
 
 生成器版本随 `require github.com/donutnomad/tenuto` 固定，与 SDK 一起升级。下文的命令在业务模块里把 `go run ./compiler/cmd/tenuto-workflow-gen` 换成 `go tool tenuto-workflow-gen`。完整流程见[接入已有项目](/quickstart/integrate)。
 
+### 声明类型
+
+Workflow 要调用自带编码的业务类型的方法时，先在单独的声明包里标注 `// @WorkflowType(methods="...", funcs="...")`：
+
+```bash
+go tool tenuto-workflow-gen generate ./workflowtypes                      # 写出 Types()
+go tool tenuto-workflow-gen generate -types ./workflowtypes ./flows       # 生成调用它们的 Workflow
+```
+
+`-types` 可以重复；声明包可以在另一个模块里，生成器在那个模块里运行它，不向它的目录写文件。`-watch` 同时监听声明包。规则见[调用自己类型的方法](/develop/go-subset#调用自己类型的方法)。
+
 ### 在 Tenuto 仓库中
 
 仓库只有一处 `//go:generate` 入口，位于 `server/cmd/tenuto-server/main.go`。从仓库根目录执行：

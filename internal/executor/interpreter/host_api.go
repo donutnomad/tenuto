@@ -142,6 +142,13 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 	if err := wf.Program.ValidateArtifact(); err != nil {
 		return err
 	}
+	// Query 与重放不经过任务领取时的能力核对，少登记的类型在这里报出签名。
+	if len(wf.Program.Bound) > 0 {
+		supported := append(programpkg.CurrentWLangCapabilities(), programpkg.WorkflowTypeCapabilities(e.types.Bound())...)
+		if err := wf.Program.ValidateCapabilities(supported); err != nil {
+			return err
+		}
+	}
 	level := capability.LevelOf(wf.Program.Lang)
 	program, err := parsedProgram(wf.Program)
 	if err != nil {
@@ -157,7 +164,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 	}
 	// 只有 v3 Program 能调用内置数值类型，其余 Program 不为绑定付出代价。
 	if wf.Program.Schema == programpkg.WLangProgramSchemaV3 {
-		if err := boundtypes.Bind(reg); err != nil {
+		if err := e.types.Bind(reg); err != nil {
 			return err
 		}
 	}

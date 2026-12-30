@@ -302,6 +302,7 @@ type sharedPackages struct {
 	// own 是 Workflow 包。
 	own       *packages.Package
 	contracts map[string][]Contract
+	types     *DeclaredTypes
 	// funcs 按「包路径.funcKey」索引各包的手写函数。两个包的类型对象不能互相比较，一律按这个键查找。
 	funcs map[string]movedFunc
 	// loaded 按 import path 索引已经加载的包。
@@ -330,7 +331,7 @@ func loadSharedPackages(plan Plan) (*sharedPackages, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &sharedPackages{dir: plan.Dir, fset: token.NewFileSet(), module: module, contracts: plan.Contracts,
+	s := &sharedPackages{dir: plan.Dir, fset: token.NewFileSet(), module: module, contracts: plan.Contracts, types: plan.Types,
 		funcs: map[string]movedFunc{}, loaded: map[string]*packages.Package{}}
 	if err := s.load(append([]string{"."}, plan.shared...)...); err != nil {
 		return nil, err
@@ -496,6 +497,9 @@ func (m *mover) reach(entry string, activityImpls map[string]string) ([]movedFun
 			callee := ast.Unparen(unwrapTypeArgs(call.Fun))
 			fn := calledFunc(current.pkg.TypesInfo, callee)
 			if fn == nil || fn.Pkg() == nil {
+				return true
+			}
+			if m.types.binds(current.pkg.TypesInfo, callee, fn) {
 				return true
 			}
 			path, key := fn.Pkg().Path(), fn.Name()

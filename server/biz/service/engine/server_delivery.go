@@ -217,7 +217,7 @@ func (s *Server) startWorkflowTask(ctx context.Context, polled polledWorkflowTas
 		if !errors.As(err, &unsupported) {
 			return protocol.TaskLease{}, false, err
 		}
-		s.incompatible.warn(lease.Task, workerInfo.Identity, unsupported.Capability)
+		s.incompatible.warn(lease.Task, workerInfo.Identity, unsupported)
 		waited := incompatibleRequeueMaxDelay
 		if at := state.WorkflowTask.OpenScheduledAt; at != nil {
 			waited = s.clock.Now().Sub(*at)

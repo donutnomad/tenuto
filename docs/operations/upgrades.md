@@ -455,6 +455,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 新字段 `client.Options.JSONUnmarshalers` 登记接口类型的解码函数，不登记时行为不变。
 - 自带 JSON 或文本编码的类型与有方法的接口可以经过 Workflow（见[不透明值与内置数值类型](/develop/go-subset#不透明值与内置数值类型)）。按顺序升级：全部 Server，然后全部 Worker，最后发布用到这些类型的 Workflow。它们生成 `wlang/program/v3`：旧 Server 拒绝登记，旧 Worker 领不到这样的任务（任务留在队列里等新 Worker，其他 Workflow 照常执行），旧版本的 Trace 回放与 `tenuto-cluster` 检查拒绝这样的 Program。发布之后不能回滚到旧 Server：它读不了超过 64 位的数字与 v3 Program。其余 Workflow 的产物逐字节不变。
 - 只实现了 `UnmarshalJSON` / `UnmarshalText`（没有对应编码方法）的具名类型，wire 指纹从按结构计算改为 `json` 标量。新 Server 对照契约时，任一侧是 `json` 的位置不判定，已登记的 Workflow 与升级后的 Worker 照常配合；全部 Server 升级之后再升级用到这种类型的 Worker，旧 Server 会以 `contract mismatch` 拒绝它领取。
+- 新功能[声明类型](/develop/go-subset#调用自己类型的方法)：Workflow 调用业务类型的方法。顺序是：升级全部 Server 并在 `app.Run` 里传 `app.WithTypes(...)`，升级全部 Workflow Worker 并设置 `worker.Options.WorkflowTypes`，最后发布调用这些方法的 Workflow。少登记类型的 Server 拒绝注册这样的 Workflow，artifacts 目录里已有它的 Server 启动失败；少登记的 Worker 领不到它的任务，其他 Workflow 照常执行。增加方法或改签名按同样顺序。
 - Workflow 里结构体 `error` 类型的字面量与变量在生成期报错；这些写法之前生成成功、运行时以 `type ... not registered` 失败。
 
 ## Capability 握手

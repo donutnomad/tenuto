@@ -7,7 +7,9 @@ import (
 
 	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/internal/worker"
+	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/sdk/activity"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	"github.com/donutnomad/tenuto/server/biz/domain/batch"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
 	"github.com/donutnomad/tenuto/server/biz/domain/definition"
@@ -55,6 +57,8 @@ type Options struct {
 	// ReconcileFullScanInterval 是 Engine 全量补偿的间隔，留空时取 engine.DefaultReconcileFullScanInterval。NewServer
 	// 不使用它。
 	ReconcileFullScanInterval time.Duration
+	// WorkflowTypes 是登记的声明类型：Query 重放用它，Server 据它拒绝执行不了的 Program。
+	WorkflowTypes *workflowtype.Set
 }
 
 // NewServer 按 opts 选定各依赖的具体实现并构造 Server；未给出的仓储使用内存实现。
@@ -77,7 +81,7 @@ func NewServer(opts Options, options ...engine.ServerOption) *engine.Server {
 		WorkerVersions: stores.WorkerVersions,
 		Schedules:      stores.Schedules,
 		Batches:        stores.Batches,
-		QueryEvaluator: interpreter.QueryEvaluator{},
+		QueryEvaluator: interpreter.QueryEvaluator{Host: interpreter.Host{Types: opts.WorkflowTypes}},
 		Clock:          clk,
 	}
 	if deps.Configs == nil {
@@ -108,10 +112,12 @@ func NewServer(opts Options, options ...engine.ServerOption) *engine.Server {
 	if deps.Batches == nil {
 		deps.Batches = memory.NewBatchRepository()
 	}
+	options = append(options, engine.WithDeclaredCapabilities(program.WorkflowTypeCapabilities(opts.WorkflowTypes.Bound())))
 	return engine.NewServer(deps, options...)
 }
 
 // NewEngine 构造一个 Server 与同进程 Worker 的组合。
 func NewEngine(opts Options, registry *activity.Registry, workerOpts worker.WorkerOptions) *Engine {
+	workerOpts.WorkflowTypes = opts.WorkflowTypes
 	return newEngine(NewServer(opts), opts.Stores.Executions, registry, workerOpts, opts)
 }

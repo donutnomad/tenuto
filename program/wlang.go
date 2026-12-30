@@ -1,7 +1,10 @@
 package program
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/wlang/capability"
@@ -25,6 +28,15 @@ const (
 	// v1 Program 不新增任何要求，滚动升级期间尚未升级的 Worker 继续领取 v1 任务。
 	WLangSemanticsV2Capability = "wflang-semantics:v2"
 )
+
+// WorkflowTypeCapabilities 返回登记了 bound 里这些声明的进程要声明的能力。
+func WorkflowTypeCapabilities(bound []string) []string {
+	out := make([]string, len(bound))
+	for i, signature := range bound {
+		out[i] = WorkflowTypeCapability(signature)
+	}
+	return out
+}
 
 type WLangTypeDescriptor = wlangtypes.TypeDescriptor
 
@@ -59,6 +71,14 @@ type WLangProgram struct {
 	// 同 store.go 的 EnqueuedAt 先例。
 	Entry            WLangEntryDescriptor `json:"entry,omitzero"`
 	HandlerABISchema string               `json:"handler_abi_schema,omitempty"`
+	// Bound 是执行这个 Program 的进程要登记过的声明类型：类型 ID 与用到的方法、函数的签名文本，排好序。
+	Bound []string `json:"bound,omitempty"`
+}
+
+// WorkflowTypeCapability 是 Bound 里一条声明对应的能力名。能力随每次领取任务放在请求头里，所以用签名文本的哈希。
+func WorkflowTypeCapability(signature string) string {
+	sum := sha256.Sum256([]byte(signature))
+	return "workflow-type:" + hex.EncodeToString(sum[:8])
 }
 
 // NewWLangProgram 用当前 schema、语言和 handler ABI 封装一段 wlang 语句。
@@ -80,6 +100,9 @@ func (p WLangProgram) RequiredCapabilities() []string {
 	if p.Lang == WLangLanguageV2 {
 		required = append(required, WLangSemanticsV2Capability)
 	}
+	for _, signature := range p.Bound {
+		required = append(required, WorkflowTypeCapability(signature))
+	}
 	return required
 }
 
@@ -89,11 +112,21 @@ func CurrentWLangCapabilities() []string {
 }
 
 type UnsupportedWLangCapabilityError struct {
+	// Capability 是缺少的语言能力；只缺声明类型时为空。
 	Capability string
+	// Declared 是缺少的全部声明类型与签名文本。
+	Declared []string
 }
 
 func (e *UnsupportedWLangCapabilityError) Error() string {
-	return fmt.Sprintf("workflow worker does not support required capability %q", e.Capability)
+	var parts []string
+	if e.Capability != "" {
+		parts = append(parts, fmt.Sprintf("workflow worker does not support required capability %q", e.Capability))
+	}
+	if len(e.Declared) > 0 {
+		parts = append(parts, "this process has not registered these declared types (app.WithTypes, worker.Options.WorkflowTypes): "+strings.Join(e.Declared, "; "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Is 把它归为请求引起的失败：程序要求的能力超出 Worker 的声明。
@@ -101,17 +134,29 @@ func (e *UnsupportedWLangCapabilityError) Is(target error) bool {
 	return target == protocol.ErrInvalidRequest
 }
 
+// ValidateCapabilities 一次列出缺少的全部声明类型：逐个报告要部署多次才能补齐。
 func (p WLangProgram) ValidateCapabilities(supported []string) error {
 	set := make(map[string]struct{}, len(supported))
 	for _, capability := range supported {
 		set[capability] = struct{}{}
 	}
-	for _, required := range p.RequiredCapabilities() {
-		if _, ok := set[required]; !ok {
-			return &UnsupportedWLangCapabilityError{Capability: required}
+	missing := &UnsupportedWLangCapabilityError{}
+	language := p
+	language.Bound = nil
+	for _, required := range language.RequiredCapabilities() {
+		if _, ok := set[required]; !ok && missing.Capability == "" {
+			missing.Capability = required
 		}
 	}
-	return nil
+	for _, signature := range p.Bound {
+		if _, ok := set[WorkflowTypeCapability(signature)]; !ok {
+			missing.Declared = append(missing.Declared, signature)
+		}
+	}
+	if missing.Capability == "" && len(missing.Declared) == 0 {
+		return nil
+	}
+	return missing
 }
 
 // ValidateArtifact 是注册与存储路径的校验：接受 wflang/v1 与 wflang/v2，descriptor 按程序的语义级别绑定。

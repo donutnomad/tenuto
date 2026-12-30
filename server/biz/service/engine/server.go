@@ -3,10 +3,12 @@ package engine
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/batch"
 	"github.com/donutnomad/tenuto/server/biz/domain/clock"
@@ -39,6 +41,8 @@ type Server struct {
 	tokens *dispatch.TaskTokenCodec
 	// payloadSizeLimit 是单个载荷的字节上限，见 WithPayloadSizeLimit。
 	payloadSizeLimit int
+	// capabilities 是本进程能执行的 Program 能力。
+	capabilities []string
 
 	wfQueue         dispatch.TaskQueue
 	actQueue        dispatch.ActivityTaskQueueRouter
@@ -168,7 +172,8 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	}
 	server.runWatch = newRunWatch(deps.Clock, mgr.ListWorkflowExecutionStates, server.logger)
 	server.timers = newTimerSet(deps.Clock, server.fireTimer)
-	server.definitions = definitions.NewUseCase(deps.Configs, definitionRoutes{server}, deps.WorkerVersions, deps.Clock)
+	server.capabilities = append(program.CurrentWLangCapabilities(), resolved.declaredCapabilities...)
+	server.definitions = definitions.NewUseCase(deps.Configs, definitionRoutes{server}, deps.WorkerVersions, deps.Clock, server.capabilities)
 	server.view = executionview.New(mgr, deps.Configs, deps.WorkerVersions, deps.Schedules, deps.Clock)
 	server.scheduleUseCase = schedules.NewUseCase(deps.Schedules, server, deps.Clock, server.logger)
 	server.batches = batches.NewUseCase(deps.Batches, mgr, server, deps.Clock, server.logger)
@@ -176,6 +181,9 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 	server.dispatcher = dispatch.NewService(wfQueue, actQueue, deps.TaskTokens.Attach, server.stickyAssignment, deps.Clock)
 	return server
 }
+
+// WorkflowCapabilities 返回本进程能执行的 Program 能力。
+func (s *Server) WorkflowCapabilities() []string { return slices.Clone(s.capabilities) }
 
 // Logger 返回 Server 的日志记录器，HTTP 边界用它记录服务端故障。
 func (s *Server) Logger() *slog.Logger { return s.logger }

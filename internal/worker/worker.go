@@ -19,6 +19,7 @@ import (
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/activity"
 	"github.com/donutnomad/tenuto/sdk/registration"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
 )
 
@@ -30,15 +31,17 @@ const (
 )
 
 type WorkerOptions struct {
-	Namespace                              string
-	WorkflowConcurrency                    int
-	ActivityConcurrency                    int
-	Role                                   WorkerRole
-	ActivityTaskQueues                     []string
-	WorkflowTaskTimeout                    time.Duration
-	Identity                               string
-	BuildID                                string
-	WorkflowCapabilities                   []string
+	Namespace            string
+	WorkflowConcurrency  int
+	ActivityConcurrency  int
+	Role                 WorkerRole
+	ActivityTaskQueues   []string
+	WorkflowTaskTimeout  time.Duration
+	Identity             string
+	BuildID              string
+	WorkflowCapabilities []string
+	// WorkflowTypes 是这个进程登记的声明类型；它的能力自动加进 WorkflowCapabilities。
+	WorkflowTypes                          *workflowtype.Set
 	ActivityWorkerVersionDefault           bool
 	ActivityWorkerVersionWeight            int
 	ActivityWorkerVersionRegistry          ActivityWorkerVersionRegistryAPI
@@ -140,6 +143,9 @@ func New(workflowAPI WorkflowWorkerAPI, activityQueue ActivityWorkerQueueAPI, ac
 	}
 	if opts.WorkflowCapabilities == nil {
 		opts.WorkflowCapabilities = program.CurrentWLangCapabilities()
+	}
+	if bound := opts.WorkflowTypes.Bound(); len(bound) > 0 {
+		opts.WorkflowCapabilities = executor.AppendWorkflowCapabilities(opts.WorkflowCapabilities, program.WorkflowTypeCapabilities(bound)...)
 	}
 	if opts.ExecutionCache != nil {
 		opts.WorkflowCapabilities = executor.AppendWorkflowCapabilities(opts.WorkflowCapabilities,
@@ -485,7 +491,7 @@ func (w *Worker) HandleWorkflowTask(ctx context.Context, lease protocol.TaskLeas
 		WorkflowTaskOptions: executor.WorkflowTaskOptions{
 			Capabilities: w.options.WorkflowCapabilities,
 			Execute: func(ctx context.Context, workflow *program.WorkflowConfig, events []history.Event) ([]history.Command, error) {
-				return interpreter.NewWorkflowExecutorWithContext(ctx, workflow, events).Execute()
+				return interpreter.Host{Types: w.options.WorkflowTypes}.NewExecutor(ctx, workflow, events).Execute()
 			},
 			BlockedCause: executor.WorkflowTaskBlockedCause,
 		},

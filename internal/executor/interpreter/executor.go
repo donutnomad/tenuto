@@ -11,6 +11,7 @@ import (
 	coroutine2 "github.com/donutnomad/tenuto/internal/executor/coroutine"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	wlruntime "github.com/donutnomad/wlang/runtime"
 
 	"github.com/donutnomad/tenuto/program"
@@ -31,6 +32,8 @@ import (
 type WorkflowExecutor struct {
 	ctx      context.Context
 	workflow *program.WorkflowConfig
+	// types 是进程登记的声明类型，nil 表示没有。
+	types *workflowtype.Set
 
 	// 事实表：由 applyBatch 从事件灌入，协程只读。Activity 的结果以调度事件 ID 为键。
 	completed map[int64]map[string]any

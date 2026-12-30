@@ -15,6 +15,7 @@ import (
 	"github.com/donutnomad/tenuto/sdk/client"
 	"github.com/donutnomad/tenuto/sdk/internal/runtimeclient"
 	"github.com/donutnomad/tenuto/sdk/registration"
+	"github.com/donutnomad/tenuto/sdk/workflowtype"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
 )
 
@@ -46,6 +47,9 @@ type Options struct {
 	// 之前登记它们：新内容首次出现时成为 latest，同一内容重复登记保持 latest；登记失败时不拉取任务，
 	// 错误由 WaitReady 返回。
 	Workflows []registration.Definition
+	// WorkflowTypes 是 Workflow 代码可以调用方法的类型，通常传声明包生成的 Types()，与 Server 的 app.WithTypes
+	// 相同。少了 Program 用到的类型时，这个 Worker 领不到它的 Workflow Task。
+	WorkflowTypes []workflowtype.Type
 	// Activities 是本 Worker 执行的 Activity（生成代码里的 RegisterActivities 登记到它）。
 	// 契约随 Worker 的 Activity 路由一起上报。
 	Activities *activity.Registry
@@ -134,7 +138,12 @@ func newWorker(c client.Client, options Options, cache *executor.ExecutionCache)
 	if err != nil {
 		return nil, err
 	}
+	types, err := workflowtype.NewSet(options.WorkflowTypes...)
+	if err != nil {
+		return nil, fmt.Errorf("worker: %w", err)
+	}
 	inner := internalworker.WorkerOptions{
+		WorkflowTypes:                          types,
 		Namespace:                              conn.Namespace,
 		WorkflowConcurrency:                    options.WorkflowConcurrency,
 		ActivityConcurrency:                    options.ActivityConcurrency,

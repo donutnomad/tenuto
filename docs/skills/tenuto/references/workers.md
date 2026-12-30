@@ -156,3 +156,7 @@ WORKFLOW_BACKEND=memory WORKFLOW_HTTP_ADDR=127.0.0.1:7400 go run ./server/cmd/te
 | `worker.New` panic：`Options.BuildID is empty and the binary carries no VCS revision` | 用 `go build` 在 Git 仓库里构建，或显式设置 `BuildID`（`go run` 与 `go test` 不写入 revision） |
 | Activity 一直 Scheduled，日志 `activity claim refused`（`contract mismatch`） | Worker 与 Program 是否来自同一次生成；新旧 build 是否用了不同 BuildID（见 `versioning.md`） |
 | Workflow Task 反复超时 | 函数体里的纯计算是否过重；调大 `WorkflowTaskTimeout` 或把计算放进 Activity |
+
+## 声明类型
+
+Workflow 调用业务类型的方法时，Workflow Worker 设置 `worker.Options.WorkflowTypes: workflowtypes.Types()`，与 Server 的 `app.WithTypes` 相同；少登记的 Worker 领不到这类 Workflow Task。见 `go-subset.md`「调用自己类型的方法」。

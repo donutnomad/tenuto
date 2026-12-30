@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -196,18 +198,38 @@ func checkBig(raw json.RawMessage) error {
 	return nil
 }
 
-// Bind 把 Types 里列出的宿主包绑进 reg。
-func Bind(reg *registry.Registry) error {
+// Bind 把 Types 里列出的宿主包绑进 reg。extra 是声明类型的函数，按包路径给出：一个包只能绑定一次，与内置类型
+// 同包的要在这里合并。
+func Bind(reg *registry.Registry, extra map[string][]registry.FuncSpec) error {
+	packages := maps.Clone(extra)
+	if packages == nil {
+		packages = map[string][]registry.FuncSpec{}
+	}
 	for _, b := range bindings() {
-		if err := reg.BindGoPackage(b.id, registry.PackageSpec{Functions: b.methods}); err != nil {
-			return err
-		}
-		functions := append(append([]registry.FuncSpec(nil), b.funcs...), b.vars...)
-		if err := reg.BindGoPackage(b.importPath(), registry.PackageSpec{Functions: functions}); err != nil {
+		packages[b.id] = b.methods
+		packages[b.importPath()] = slices.Concat(b.funcs, b.vars, packages[b.importPath()])
+	}
+	for _, path := range slices.Sorted(maps.Keys(packages)) {
+		if err := reg.BindGoPackage(path, registry.PackageSpec{Functions: packages[path]}); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// DecimalOperand、BigOperand、KeepDecimal 与 EncodeBig 让声明类型的方法按内置类型同样的上限和写法收发数值。
+func DecimalOperand(raw json.RawMessage) decimal.Decimal { return decimalOperand(raw) }
+
+func BigOperand(raw json.RawMessage) *big.Int { return bigOperand(raw) }
+
+func KeepDecimal(x decimal.Decimal) json.RawMessage { return keepDecimal(x) }
+
+// EncodeBig 把 nil 写成 nil，程序收到 nil 指针。
+func EncodeBig(x *big.Int) json.RawMessage {
+	if x == nil {
+		return nil
+	}
+	return encodeBig(x)
 }
 
 // unary 把一元运算变成收 JSON 原文的宿主函数。

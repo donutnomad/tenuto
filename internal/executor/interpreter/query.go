@@ -23,12 +23,12 @@ var errQueryHandlerBlocked = errors.New("query handler must not block or start c
 var errQueryHandlerConsumesSignal = errors.New("query handler must not consume a Signal (SignalFuture.Get or Selector on a SignalFuture that has not received one)")
 
 // QueryEvaluator 实现服务端的 executions.QueryEvaluator 端口。
-type QueryEvaluator struct{}
+type QueryEvaluator struct{ Host }
 
 // EvaluateQuery replays History in read-only mode through the last completed
 // Workflow Task and invokes a registered Query handler against that state.
-func (QueryEvaluator) EvaluateQuery(ctx context.Context, wf *program.WorkflowConfig, events []history.Event, name string, input map[string]any) (map[string]any, bool, string) {
-	interpreter := NewWorkflowExecutorWithContext(ctx, wf, events)
+func (q QueryEvaluator) EvaluateQuery(ctx context.Context, wf *program.WorkflowConfig, events []history.Event, name string, input map[string]any) (map[string]any, bool, string) {
+	interpreter := q.NewExecutor(ctx, wf, events)
 	api, wlExec, err := interpreter.ReplayForQuery()
 	if err != nil {
 		return nil, true, "query replay failed: " + err.Error()

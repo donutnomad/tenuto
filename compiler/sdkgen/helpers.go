@@ -195,6 +195,10 @@ func rejectForeignUse(pkg loadedPackage, sel *ast.SelectorExpr, called bool) err
 			(other.Path() == pkg.modulePath || strings.HasPrefix(other.Path(), pkg.modulePath+"/"))
 	}
 	if selection := pkg.info.Selections[sel]; selection != nil {
+		// 声明类型的方法由翻译器处理：列出的绑定到宿主函数，没列出的报错并给出可用的名字。
+		if named, _ := gotypes.Unalias(derefType(selection.Recv())).(*gotypes.Named); pkg.declared.declares(named) {
+			return nil
+		}
 		if selection.Kind() != gotypes.FieldVal && inModule(selection.Obj().Pkg()) {
 			return foreignMethodError(pos, selection.Obj(), methodRefusal(selection, called))
 		}
@@ -281,6 +285,7 @@ func undefinedInWorkflow(fn *ast.FuncDecl, typeErrors []gotypes.Error) error {
 
 // loadedPackage 是一次类型检查的结果。
 type loadedPackage struct {
+	declared   *DeclaredTypes
 	fset       *token.FileSet
 	files      []*ast.File
 	types      *gotypes.Package

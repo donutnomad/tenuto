@@ -254,3 +254,22 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 步数在每个 Workflow Task 开始时清零，重放时每个 Workflow Task 重新计数，长期运行的 Run 不会因累计步数失败；其余上限针对单个值或单条协程；同时存在的协程（`workflow.Go`、执行中的 Update Handler）没有固定上限，有协程取得进展时所有等待中的 `workflow.Await` 条件重新求值并计步。生成器给每个循环体插入一条语句，循环每轮至少计一步。超出时 Workflow Task 以 `workflow_panic` 失败（reason 以 `[E_BUDGET]` 开头，带超出的预算与位置），Run 保持 Running、显示 Blocked 并退避重试，修复代码发布后继续；Workflow 代码不能捕获。字符串 `+` / `+=`，`strings.Repeat`、`Replace`、`ReplaceAll`、`Join`、`Split`、`Fields`，`fmt.Sprintf`、`Sprint`、`Sprintln`、`Errorf`，`strconv.FormatFloat` 在分配之前按参数算出结果大小，`strings.Repeat("x", 1<<34)` 立即失败；`m[k] = v` 新增 key、`append` 分别检查 key 数与长度；其余函数在返回后检查结果。上限针对单个值，构造大字符串或大数组的计算放进 Activity。
 
 单个 Workflow Task 另有超时，Worker 缺省 10 秒（`worker.DefaultWorkflowTaskTimeout`）。长循环在循环内等待 Activity、Timer 或 Signal，让执行跨越多个 Workflow Task，各自计步；History 接近上限前用 Continue-As-New。
+
+## 调用自己类型的方法（声明类型）
+
+自带 JSON / 文本编码的业务类型缺省不透明。要在 Workflow 里调用它的方法：
+
+1. 单独的声明包（不含 `@Workflow` / `@Activity`）：
+
+   ```go
+   // @WorkflowType(methods="Add,Sub", funcs="FromCents")
+   type Amount = money.Amount
+   ```
+
+   `tenuto-workflow-gen generate ./workflowtypes` 写出 `Types() []workflowtype.Type`。
+2. Server：`app.Run(ctx, cfg, app.WithTypes(workflowtypes.Types()...))`；自建 Workflow Worker：`worker.Options{WorkflowTypes: workflowtypes.Types()}`。
+3. 生成：`tenuto-workflow-gen generate -types <声明包目录> <workflow 包>`（`-types` 可重复）。
+
+限制：类型导出、非泛型、有成对的编解码方法、零值可往返；方法是值接收者、非可变参数、至少一个结果；指针参数指向副本，改过的值要返回；参数与结果只能是 bool、string、整数（含具名）、声明类型及其指针、`decimal.Decimal`、`*big.Int`、末尾 `error`。没有自带编码的结构体不需要声明。方法必须只由参数决定结果，不能改接收者共享的 slice / map / 指针数据；声明类型没有内置数值类型的位数上限，在自己的解码里限制；声明代码要能编译到 `GOOS=js`，不含密钥。
+
+缺少声明时：注册返回错误并列出签名（artifacts 里有这种 Workflow 的 Server 启动失败），Worker 领不到任务，Query / 重放报缺少的签名。生成报「签名不一致」时，业务模块与声明包所在模块用的不是同一版本的类型。

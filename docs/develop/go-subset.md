@@ -314,7 +314,7 @@ type Order struct {
 
 生成期按 `file:line` 拒绝，改在 Activity 里做：
 
-- 读字段、调用方法（下表的内置数值类型除外）、类型断言回它自己；
+- 读字段、调用方法（下表的内置数值类型与[声明过的类型](#调用自己类型的方法)除外）、类型断言回它自己；
 - 复合字面量、常量、类型转换、两个值之间的比较；
 - 作 map 键；
 - 在 Workflow 里建出 `error` 类型的值（见下文）。
@@ -362,6 +362,83 @@ Workflow 与 Activity 的输入、结果在线上是 JSON 对象。自带 `Marsh
 写法不对的值（例如 `"abc"` 当作 decimal、`"12"` 当作 big.Int）在解码时就报错，不论 Workflow 是否对它做运算：Activity、子 Workflow、外部 Update 的结果与 `ApplicationErrorDetail` 成为返回的 `err`，目标变量保持原值；Workflow 输入与 Signal 让 Run 失败；Update 参数让这个 Update 以 `DataConversionError` 失败。位数与指数上限不在解码时核对，超限的值可以原样传递。
 
 用到不透明值的 Workflow 生成 `wlang/program/v3` Program，要求 Worker 声明能力 `wlang-program-schema:wlang/program/v3`；其余 Workflow 仍是 v2。发布顺序见[升级](/operations/upgrades)。
+
+## 调用自己类型的方法
+
+自带 JSON 或文本编码的业务类型（金额、币种对、自定义 ID）缺省是不透明值。把它**声明**出来之后，Workflow 可以直接调用列出的方法与函数；它们是你写的 Go 代码，在执行 Workflow 的进程里运行。没有自带编码的结构体不需要声明：Workflow 本来就能读它的字段、调用它的方法。
+
+### 1. 声明包
+
+在 Server 的仓库里建一个只放声明的包，用 `@WorkflowType` 标注类型别名（或这个包里定义的类型）：
+
+```go
+package workflowtypes
+
+import "example.com/shop/money"
+
+// @WorkflowType(methods="Add,Sub,Equal", funcs="FromCents")
+type Amount = money.Amount
+```
+
+`go tool tenuto-workflow-gen generate ./workflowtypes` 为它写出 `wl_gen.go`，里面只有一个函数：
+
+```go
+func Types() []workflowtype.Type {
+	return []workflowtype.Type{
+		workflowtype.New[Amount](
+			workflowtype.Methods{"Add": Amount.Add, "Equal": Amount.Equal, "Sub": Amount.Sub},
+			workflowtype.Funcs{"FromCents": money.FromCents},
+		),
+	}
+}
+```
+
+同一个包不能同时有 `@Workflow` 或 `@Activity`。
+
+### 2. Server 与 Worker 登记
+
+```go
+err := app.Run(ctx, cfg, app.WithTypes(workflowtypes.Types()...))
+```
+
+自己运行的 Workflow Worker 用 `worker.Options{WorkflowTypes: workflowtypes.Types()}` 登记同一组声明。
+
+### 3. 生成 Workflow
+
+```bash
+go tool tenuto-workflow-gen generate -types ../server/workflowtypes ./flows
+```
+
+`-types` 指向声明包目录，可以重复。生成器在声明包自己的模块里编译并运行 `Types()`，取得类型与签名；业务模块里同名类型的方法签名与它不一致时生成失败，并列出两边的签名。
+
+```go
+func Checkout(ctx workflow.Context, in CheckoutInput) (CheckoutResult, error) {
+	total := in.Price.Add(money.FromCents(30))
+	...
+}
+```
+
+### 规则
+
+| 项目 | 要求 |
+| --- | --- |
+| 类型 | 导出、非泛型、非接口的具名类型，有自己的编码与解码方法（`MarshalJSON`/`UnmarshalJSON` 或 Text 一对），零值能编码再解回。`time.Time`、`decimal.Decimal`、`big.Int` 是内置的，不用声明 |
+| 方法与函数 | 方法是值接收者；不能是可变参数，至少有一个结果 |
+| 参数与结果 | `bool`、`string`、整数及以它们为底层的具名类型，声明过的类型与它的指针，`decimal.Decimal`、`*big.Int`，最后一个 `error`。浮点数不支持 |
+| 没列出的方法 | 生成时报错，列出可用的名字。同一模块里没列出的**普通函数**照旧按[其他包的函数](#其他包的函数)翻译 |
+
+进入 Workflow 的每一份这种类型的 JSON 都先用类型自己的解码方法核对：Activity 结果不合格时 `Get` 返回错误，Workflow 输入不合格时 Run 失败。
+
+方法和函数的结果必须只由参数决定：Workflow 会重放，读时钟、读全局变量、发请求的方法要放在 Activity 里。下面几点由声明方负责：
+
+- 声明的类型没有内置数值类型那样的位数上限。包装 decimal 的类型在自己的解码里限制长度和指数，否则 `1e30000000` 这样的输入会长时间占住 Worker。
+- 方法不能改接收者里共享的 slice、map 或指针指向的数据：同一个值可能原样传给下一次调用，改动会在重放时表现不同。
+- 指针参数指向副本：函数经指针做的修改不会回到 Workflow 的变量，改过的值要作为结果返回。
+- 修改已发布方法的计算结果，等同于修改已在运行的 Workflow 的代码。改变签名时新生成的 Program 要求新的声明，先升级全部 Server 与 Worker 再发布。
+- 经 `SideEffect` 的值和 Activity 结果一样经过 JSON。
+- 声明包与它引用的代码要能编译到浏览器（`GOOS=js`），Console 的 Trace 用[自己编译的 `replay.wasm`](/console/#自己编译-replay-wasm)执行它们；里面的内容对打开 Console 的人可见，不放密钥。
+
+Program 记录用到的类型与签名，执行它的进程缺少任何一个时：注册被拒绝，任务留给登记齐全的 Worker，Query 与重放报出缺少的签名。没有登记时，已有这种 Workflow 产物的 Server 启动失败。
 
 ## 并发用 SDK 原语
 
