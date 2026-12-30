@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/donutnomad/tenuto v0.0.0
-	github.com/donutnomad/wlang v0.0.0-20261229084652-16e4669b8cbc
+	github.com/donutnomad/wlang v0.0.0-20261230095439-4a399f49b200
 )
 
 require (

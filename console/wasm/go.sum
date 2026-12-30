@@ -1,5 +1,5 @@
-github.com/donutnomad/wlang v0.0.0-20261229084652-16e4669b8cbc h1:19fU/9Ztne2crQY0kz0WNOdOBexToxrWXDBV7QF9wwQ=
-github.com/donutnomad/wlang v0.0.0-20261229084652-16e4669b8cbc/go.mod h1:cs/Weujie2pos89isR5NS1JWt60ghVzlPiV0YdvkY7g=
+github.com/donutnomad/wlang v0.0.0-20261230095439-4a399f49b200 h1:V0vSljQ1/hHzYKSfM1/n4VqrwKQ/mY0mSCrAONVu5Bs=
+github.com/donutnomad/wlang v0.0.0-20261230095439-4a399f49b200/go.mod h1:cs/Weujie2pos89isR5NS1JWt60ghVzlPiV0YdvkY7g=
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
 github.com/google/uuid v1.6.0 h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=
