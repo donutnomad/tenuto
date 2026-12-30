@@ -543,7 +543,10 @@ func TestDueScannerDoesNotRearmItemsWaitingForATriggerSlot(t *testing.T) {
 
 	providers, collect := newMetricProbe(t)
 	counter := &timerReadCounter{ExecutionManager: mgr, reads: map[string]int{}}
-	scanner := assembleServerWithClock(counter, newTestTaskQueue(), newTestTaskQueue(), clk, WithTelemetry(providers))
+	// assembleServerWithClock 装配完就扫描一轮，槽位还空着时事项会直接触发；这里不带它的扫描，先占满槽位。
+	deps := assembleServerDeps(counter, newTestTaskQueue(), QueueActivityRouter{Queue: newTestTaskQueue()})
+	deps.Clock = clk
+	scanner := NewServer(deps, WithTelemetry(providers))
 	t.Cleanup(scanner.Stop)
 	for range dueFireConcurrency {
 		scanner.dueFireSlots <- struct{}{}
