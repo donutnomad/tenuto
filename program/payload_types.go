@@ -295,6 +295,7 @@ func PayloadTypes(wf *WorkflowConfig) (PayloadTypeSet, error) {
 		return PayloadTypeSet{}, fmt.Errorf("encode program: %w", err)
 	}
 	var statements any
+	//lint:allow jsonnumber Program 里的整数常量是字符串，不丢精度
 	if err := json.Unmarshal(raw, &statements); err != nil {
 		return PayloadTypeSet{}, fmt.Errorf("decode program: %w", err)
 	}

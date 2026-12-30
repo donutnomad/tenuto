@@ -213,6 +213,7 @@ func (api *runtimeWorkflowAPI) mseEquals(equals any, old, newVal any) bool {
 		oldNorm = decoded.Go()
 	} else {
 		oldPtr := reflect.New(reflect.TypeOf(newVal)).Interface()
+		//lint:allow jsonnumber 目标是新值的具体类型
 		if err := json.Unmarshal(blob, oldPtr); err != nil {
 			return false // 归一失败视为不等（保守，产新 marker）
 		}

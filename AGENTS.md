@@ -54,5 +54,36 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 
 ## 验证
 
-- 先运行统一生成命令并检查生成差异，再执行受影响包的测试与 `go vet ./...`。
+- 推送前运行 `make lint`（约 20 秒），全部为 `ok` 后再推送。它与 CI 的 Lint 步骤是同一条命令：`gofmt`、三个模块的 `go mod tidy` 与 `go vet`、重新生成后的差异、文档链接、提交说明，以及下面的规则。
+- 改动过的包运行 `go test`；全量测试由 CI 与后台运行承担。
+- 推送后确认 CI 变绿，红了立即修。
 - 按变更涉及的接口和行为选择验证范围。检查通过后，继续交付可审阅的代码和文档。
+
+## 反复出现的错误
+
+这些错误在提交历史里至少修过一次。「检查」列写明由谁发现：`make lint` 的规则名、测试名，或「人工」。
+
+新发现一类错误时，在同一次提交里完成三件事：修好现有的全部同类代码；在 `cmd/tenuto-lint` 加规则，或加一个修复前失败的测试；在下表加一行。规则的例外写 `//lint:allow <规则名> <理由>`，提交的例外在说明末尾写 `Lint-Skip: <规则名> <理由>`。
+
+| 错误 | 出处 | 正确做法 | 检查 |
+| --- | --- | --- | --- |
+| 依赖或测试的 import 变了，`console/wasm`、`examples/shop` 的 `go.mod` / `go.sum` 没有跟上（CI 因此失败 15 次） | 3dbc3d99、71513b1a、b60f8d93 | 三个模块一起 `go mod tidy` | `go mod tidy` |
+| `compiler/sdkgen` 等 WASM 依赖的包，测试引入了 Server | b60f8d93 | 用到 Server 与真实 Worker 的测试放在 `sdk/worker` | `console/wasm 依赖的包不引入 Server` |
+| 没有格式化就提交 | 1a0ac7be、23655809 | `gofmt -w` | `gofmt` |
+| gsql 的 `Find` 丢掉数据库错误 | c0a2d39f、adc10b10 | `infradb.Find` | `gsqlfind` |
+| 超过 2^53 的整数经 `any` 或 JavaScript 的 `number` 丢精度 | 9f74239d、e9d89f35、71513b1a、3aa5789d | Go 用 `internal/jsonvalue`，Console 用 `lib/json.ts` | `jsonnumber`、`Console 读取 JSON 保留大整数` |
+| 事务闭包重放时，外层变量留着上一次尝试的值 | 76c598ed | 闭包开头先重置写到外层的变量 | `txreplay` |
+| 依据锁外读到的 Run 或记录写库 | e5d92177、deae5d06 | 在事务里持锁重新读取 | `TestEngineWritePathsReadRunInTransaction` |
+| 取锁顺序不一致；范围删除锁住间隙，并发时死锁 | 48c4e1e8、a56e5fd6、fd3345d8 | 先 Run 的 state 行、后其余行；先读出主键，再按主键逐行删除 | `LockTracker`（测试中违反即失败）；MySQL 并发测试 |
+| 到期时间比 `DATETIME(3)` 列更精确，写入后提前或延后判定 | e5d92177、76c598ed、3a2f06f2 | 写入前用 `execution.DueTime` 截到毫秒 | `TestDueColumnsTruncateSubMillisecondDeadlines`；新的时间列人工核对 |
+| 新表没有写排序规则；改了已发布的迁移 | b726a3d9、b2fb0446 | `COLLATE=utf8mb4_0900_bin`；已发布的迁移保持原样，另加新迁移 | `建表的排序规则`、`TestMigrationChecksumsAreStable` |
+| 生成器把同一段源码改写两次，拼出错误的代码 | 8f8e3d42、2620758c | 外层替换前用 `rewriter.take` 取走已排好的内层改写 | 重叠的改写让生成报错（`applySourceEdits`） |
+| 生成器接受了运行时才会失败的写法 | 80d0acd6、47a226b3、9b551d36、2620758c | 生成时拒绝，报 `file:line` 与替代写法 | 每种写法一个用例，例如 `TestMultiParamRejections`；新写法人工核对 |
+| Workflow 代码的求值结果与 Go 不同 | c6da152f、7b0a59a7、9cb2856e、879b8bc5 | 同一份源码与原生 Go 对比 | `internal/bizprobe` 的语料库与矩阵 |
+| 改动让已在运行的 Run 重放失败 | 6630ed22、6abbc6b9 | 已发布版本的命令顺序保持不变；必须改变时写进 `docs/operations/upgrades.md` | `testdata/replay` 的录制；新的场景人工核对 |
+| 凭时间先后、终止原因或 current Run 猜测是不是同一次操作 | 447673dd、23b8ba83、4d6ac616 | 把操作的 ID 写进记录，按 ID 比对 | 外部 Update 的模型测试；人工 |
+| 远程调用没有期限，对端失联时占住资源 | 7961e443、3aa5789d、12b43b13 | 每次尝试单独设期限，期限短于整个窗口 | 人工 |
+| 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe | 等条件成立，等待上限 30 秒以上；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`；等待上限人工核对 |
+| 文档写了代码里没有的 API | 704dcf45、eff988c2 | 改名或删除时搜索 `docs/` | `文档里的 SDK 标识符存在` |
+| 修复没有测试，新功能没有文档与 skill | 9b0862d3 | 在同一次提交里补齐 | `提交`（`fix-test`、`feat-docs`） |
+| 提交说明用了中文 | 2026-12-14 之前的多数提交 | 用英文，类型前缀取 `fix`、`feat`、`docs`、`test` 等 | `提交`（`english`） |

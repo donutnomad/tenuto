@@ -19,8 +19,10 @@ var errConnectionLost = errors.New("connection lost while reading rows")
 // brokenRowsConnector 的每个查询返回 goodRows 行 run_id 之后读取失败，模拟读结果集时连接中断。
 type brokenRowsConnector struct{ goodRows int }
 
-func (c brokenRowsConnector) Connect(context.Context) (driver.Conn, error) { return brokenRowsConn(c), nil }
-func (c brokenRowsConnector) Driver() driver.Driver                        { return nil }
+func (c brokenRowsConnector) Connect(context.Context) (driver.Conn, error) {
+	return brokenRowsConn(c), nil
+}
+func (c brokenRowsConnector) Driver() driver.Driver { return nil }
 
 type brokenRowsConn brokenRowsConnector
 
@@ -43,7 +45,6 @@ func (r *brokenRows) Next(dest []driver.Value) error {
 	dest[0] = "run-1"
 	return nil
 }
-
 
 func openBrokenRowsDB(t *testing.T, goodRows int) *gorm.DB {
 	t.Helper()

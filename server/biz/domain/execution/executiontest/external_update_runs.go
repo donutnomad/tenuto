@@ -16,7 +16,7 @@ func ExternalUpdateRunContract(t *testing.T, newManager func(t *testing.T) execu
 		t.Helper()
 		var recorded []string
 		inTx(t, manager, func(tx execution.ExecutionTx) error {
-			recorded = recorded[:0]
+			recorded = nil
 			for _, runID := range runIDs {
 				got, inserted, err := tx.InsertExternalUpdateRun(requestID, runID)
 				if err != nil {

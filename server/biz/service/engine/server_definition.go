@@ -74,7 +74,9 @@ func (s *Server) PurgeExpiredActivityWorkerVersions() (int64, error) {
 		pinned[target] = true
 	}
 	return s.workerVersions.DeleteExpiredActivityWorkerVersions(s.clock.Now().Add(-expiredWorkerVersionRetention),
-		func(namespace, identity string) bool { return pinned[execution.TargetWorker{Namespace: namespace, Identity: identity}] })
+		func(namespace, identity string) bool {
+			return pinned[execution.TargetWorker{Namespace: namespace, Identity: identity}]
+		})
 }
 
 // DeregisterActivityWorkerVersionInNamespace 注销一个 Activity Worker：它的路由立刻退出选路。

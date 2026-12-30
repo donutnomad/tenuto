@@ -18,7 +18,6 @@ import (
 // 此前按 50ms 起翻倍到 1s 的轮询要到约 2.55s 才再读一次，晚约 950ms。
 // 两种结束方：Client 连接的 Server 本身，与共用同一存储的另一个 Server 副本（读取间隔 100ms）。
 func TestGetReturnsPromptlyAfterRunCloses(t *testing.T) {
-	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	other := assembly.NewServer(assembly.Options{
@@ -65,7 +64,6 @@ func TestGetReturnsPromptlyAfterRunCloses(t *testing.T) {
 
 // wait-closed 的 wire 语义：等待到期时 Run 仍在运行应答 204 且没有响应体；Run 不存在时 404。
 func TestWaitClosedWireSemantics(t *testing.T) {
-	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	run := env.execute("waiting", "wait-closed-wire")

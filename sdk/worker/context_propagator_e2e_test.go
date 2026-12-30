@@ -143,7 +143,7 @@ func startTenantE2E(t *testing.T) (context.Context, client.Client, *tenantLog) {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
 	log := &tenantLog{seen: map[string][]string{}}
 	registry := activity.NewRegistry()

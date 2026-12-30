@@ -224,6 +224,7 @@ func assignAny(out any, v any) error {
 	if err != nil {
 		return err
 	}
+	//lint:allow jsonnumber 首次执行与重放都经同一次 JSON 往返，见上面的说明
 	return json.Unmarshal(blob, out)
 }
 

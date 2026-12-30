@@ -25,6 +25,7 @@ func anyToMap(v any) map[string]any {
 		return map[string]any{"value": v}
 	}
 	var out map[string]any
+	//lint:allow jsonnumber Workflow 代码里 any 的数字与 encoding/json 一样是 float64
 	if err := json.Unmarshal(data, &out); err != nil {
 		return map[string]any{"value": v}
 	}

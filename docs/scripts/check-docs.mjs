@@ -8,7 +8,7 @@ const errors = []
 
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    if (["node_modules", ".vitepress", "internal", "examples", "skills"].includes(entry.name)) {
+    if (["node_modules", ".vitepress", "internal", "examples", "skills", "reviews"].includes(entry.name)) {
       return []
     }
     const fullPath = path.join(directory, entry.name)

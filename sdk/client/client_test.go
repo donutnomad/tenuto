@@ -422,7 +422,6 @@ func TestUpdateWithStartWorkflow(t *testing.T) {
 
 // Get 在 ctx 到期时立即返回 ctx 的错误。
 func TestGetHonoursContext(t *testing.T) {
-	t.Parallel()
 	env := newTestEnv(t, true)
 	env.register("waiting", waitingSrc)
 	run := env.execute("waiting", "ctx-1")

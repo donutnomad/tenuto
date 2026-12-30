@@ -179,6 +179,7 @@ func (e *Error) decodeDetail(index int, target any) error {
 	if err != nil {
 		return err
 	}
+	//lint:allow jsonnumber 与 Payload.Decode 相同：any 的数字是 float64
 	return json.Unmarshal(raw, target)
 }
 

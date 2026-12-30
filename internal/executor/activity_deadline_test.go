@@ -51,7 +51,6 @@ func waitCtx(t *testing.T, hb bool) *activity.Registry {
 // Activity 的 ctx 截止在 StartToClose 与 ScheduleToClose 中先到的一个；截止后 Activity 按 ctx 返回时 Worker 不上报，
 // 由 Server 的超时计时决定这次 attempt（对标 Temporal Go SDK），槽位随 Activity 返回释放。
 func TestRunActivityTaskEndsAtAttemptDeadline(t *testing.T) {
-	t.Parallel()
 	for name, task := range map[string]protocol.Task{
 		"schedule to close only":         {ScheduleToCloseTimeout: 200 * time.Millisecond},
 		"schedule to close before start": {ScheduleToCloseTimeout: 200 * time.Millisecond, StartToCloseTimeout: time.Hour},
@@ -95,7 +94,6 @@ func TestRunActivityTaskKeepsRunningWhenHeartbeatGets4xx(t *testing.T) {
 
 // Server 明确答复 Run 不存在：结果没有接收方，Activity 的 ctx 立即取消、不上报。
 func TestRunActivityTaskAbandonsAttemptWhenRunNotFound(t *testing.T) {
-	t.Parallel()
 	runtime := &runNotFoundRuntime{}
 	begin := time.Now()
 	outcome, _, reportErr := RunActivityTask(context.Background(),

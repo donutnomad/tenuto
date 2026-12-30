@@ -114,6 +114,7 @@ func (p Payload) Decode(target any) error {
 	if len(p.Data) == 0 {
 		return InvalidRequestf("payload data is empty")
 	}
+	//lint:allow jsonnumber Workflow 代码里 any 的数字与 encoding/json 一样是 float64；Client 用自己的解码器
 	if err := json.Unmarshal(p.Data, target); err != nil {
 		return InvalidRequestf("decode JSON payload: %w", err)
 	}

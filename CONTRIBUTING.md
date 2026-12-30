@@ -32,7 +32,8 @@ pnpm --dir docs install
 | `make vet` | `go vet ./...` |
 | `make test` | `go test -timeout 30m ./...` and the Console unit tests |
 | `make tidy-check` | Fails when `go mod tidy` would change `go.mod` or `go.sum` in the root module, `console/wasm` or `examples/shop` |
-| `make check` | `tidy-check`, `generate`, fails on any resulting diff, then `vet` and `test` |
+| `make lint` | The checks to run before every push, about 20 seconds: formatting, `tidy-check` and `vet` for all three modules, generated files, docs links, commit messages, and the rules in `cmd/tenuto-lint` for mistakes made before (listed in `AGENTS.md`). CI runs the same command |
+| `make check` | `lint`, then `test` |
 | `make dev` | Starts the server, the demo worker/seeder and the Console (`pnpm dev` builds the WASM module first) |
 | `make dev-backend` | Starts only the server and the demo worker/seeder in the background |
 | `make dev-server` | Runs the server in the foreground with the memory backend |

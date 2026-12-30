@@ -341,6 +341,7 @@ func (api *runtimeWorkflowAPI) ApplicationErrorDetail(err error, index int, out 
 	}
 	// 解码到独立临时目标，成功后再写回 out：解码失败时 out 保持原值，不留下部分字段。
 	decoded := reflect.New(target.Elem().Type())
+	//lint:allow jsonnumber 目标是调用方给出的具体类型；其中 any 的数字与 encoding/json 一样是 float64
 	if err := json.Unmarshal(payload.Data, decoded.Interface()); err != nil {
 		return fmt.Errorf("decode application error detail %d: %w", index, err)
 	}

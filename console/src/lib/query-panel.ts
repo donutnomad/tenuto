@@ -69,7 +69,7 @@ export function discoverQueryNames(programJSON: string | unknown): string[] {
   let root: unknown = programJSON
   if (typeof programJSON === "string") {
     try {
-      root = JSON.parse(programJSON)
+      root = parseJSON(programJSON)
     } catch {
       return [BUILT_IN_QUERY_NAME]
     }

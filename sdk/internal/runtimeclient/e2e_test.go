@@ -315,7 +315,7 @@ func workflowTaskContext(t testing.TB, ctx context.Context, server *engine.Serve
 		_, err = execution.StartWorkflowTask(tx, execution.WorkflowTaskStart{
 			RunID: runID, TreeID: branch.TreeID, BranchID: branch.BranchID, ScheduledEventID: scheduledEventID,
 			ExecutionGeneration: state.ExecutionGeneration,
-			ProgramVersion: run.WorkflowConfigVersion, Now: time.Now(),
+			ProgramVersion:      run.WorkflowConfigVersion, Now: time.Now(),
 		})
 		return err
 	}); err != nil {

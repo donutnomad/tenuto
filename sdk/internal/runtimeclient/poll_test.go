@@ -267,6 +267,7 @@ func TestReportsArriveInTime(t *testing.T) {
 							if err := test.send(t.Context(), client); err != nil {
 								t.Error(err)
 							}
+							//lint:allow paralleltime synctest 的虚拟时钟不受机器快慢影响
 							if took := time.Since(began); took >= test.window {
 								t.Errorf("arrived after %s, want within %s", took, test.window)
 							}

@@ -285,6 +285,7 @@ type translationEnvelope struct {
 // 折叠后程序不再引用 time 包，import 表里的 time 一并去掉。
 func foldTranslation(translated *go2wlang.Result, level capability.Level) (translationEnvelope, []byte, error) {
 	var raw map[string]any
+	//lint:allow jsonnumber Program 里的整数常量是字符串，不丢精度
 	if err := json.Unmarshal(translated.JSON, &raw); err != nil {
 		return translationEnvelope{}, nil, err
 	}

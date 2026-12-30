@@ -12,6 +12,7 @@ export default defineConfig({
   srcExclude: [
     "2026-*.md",
     "internal/**",
+    "reviews/**",
     "skills/**",
     "**/RESULTS.md",
   ],

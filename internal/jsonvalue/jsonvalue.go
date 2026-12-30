@@ -173,6 +173,7 @@ func normalizeNumber(value json.Number) (any, error) {
 
 func requireEOF(decoder *json.Decoder) error {
 	var extra any
+	//lint:allow jsonnumber 只判断后面还有没有内容，不用这个值
 	if err := decoder.Decode(&extra); err != io.EOF {
 		if err == nil {
 			return fmt.Errorf("multiple JSON values")

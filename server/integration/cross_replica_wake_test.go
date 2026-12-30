@@ -45,7 +45,6 @@ func W(ctx workflow.Context, input map[string]any) (map[string]any, error) {
 // 等待 Run 结束的调用都在 B 提交之后很快返回，不等 Update 的 20s 软超时。TENUTO_TEST_MYSQL=1 时走 GORM 存储
 // （两个 Store 实例连同一个库），否则两个 Server 共用内存存储。
 func TestCrossReplicaUpdateAndCloseWake(t *testing.T) {
-	t.Parallel()
 	stores := newReopenableWorkflowStores(t)
 	tokens, err := dispatch.NewTaskTokenCodec([]byte("cross-replica-wake-secret-0123456789"))
 	if err != nil {

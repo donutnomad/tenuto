@@ -21,29 +21,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Each check below runs even after an earlier one failed, so one CI run reports every problem.
-      - name: Check go.mod of every module
-        run: make tidy-check
-      - name: Generate
-        if: ${{ !cancelled() }}
-        run: go generate ./...
-      - name: Check generated files are committed
-        if: ${{ !cancelled() }}
-        run: git diff --exit-code
-      - name: Vet
-        if: ${{ !cancelled() }}
-        run: go vet ./...
-      # examples/shop is a separate module (replace => ../..), outside ./...
-      - name: Example module (examples/shop)
-        if: ${{ !cancelled() }}
-        working-directory: examples/shop
+      # The command developers run before pushing. It reports every problem in one run.
+      - name: Lint
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          go generate ./...
-          git diff --exit-code .
-          go vet ./...
+          # A force push or a new branch has no earlier commit to compare with.
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="$AFTER^"
+          make lint LINT_FLAGS="-commits $BEFORE..$AFTER"
       # Runs on the in-memory backend; tests gated by TENUTO_TEST_MYSQL skip here
       # and run in the mysql job.
       - name: Test

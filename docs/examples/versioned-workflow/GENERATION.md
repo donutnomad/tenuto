@@ -122,8 +122,7 @@ workflowWorker.Start(ctx)      // 先登记定义，再开始 poll
 if err := workflowWorker.WaitReady(ctx); err != nil { return err }
 ```
 
-- 定义经 Worker 所用 Client（`client.Dial`）的连接登记到它的 Namespace；不需要额外的
-  `registration.Register` / `Publish` 调用，SDK 不 import server。
+- 定义经 Worker 所用 Client（`client.Dial`）的连接登记到它的 Namespace，由 `Start` 完成。
 - `Start` 在启动 poll 之前同步登记；登记失败不启动 poll，错误由 `WaitReady` 返回。
 - Activity Worker 与 Workflow 定义的上线顺序不作要求：登记期查不到 Activity 路由时记 warning。
   Run 走到无路由的 Activity 时，Workflow Task 按 1s→60s 退避重试并显示为 Blocked，Worker 上线后自动继续。

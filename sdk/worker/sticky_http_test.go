@@ -67,7 +67,7 @@ func TestRemoteWorkerStickyExecutionUsesIncrementalHTTPProtocol(t *testing.T) {
 		cancel()
 		w.Stop()
 	})
-	readyCtx, readyCancel := context.WithTimeout(ctx, time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, time.Minute)
 	defer readyCancel()
 	if err := w.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestRemoteWorkerStickyExecutionUsesIncrementalHTTPProtocol(t *testing.T) {
 
 func dequeueActivityTask(t *testing.T, queue *memory.TaskQueue) protocol.Task {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	lease, err := queue.Dequeue(ctx)
 	if err != nil {

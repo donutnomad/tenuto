@@ -1,0 +1,412 @@
+package main
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"reflect"
+	"strings"
+	"time"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ast/astutil"
+)
+
+// analyzers 是需要类型信息的规则，由 go vet -vettool 逐包运行。每条规则对应一类改过又重犯的错误，
+// 来历与正确写法见 AGENTS.md「反复出现的错误」。
+//
+// 确有理由的例外在那一行或上一行写 //lint:allow <规则名> <理由>；没有理由的不生效。
+var analyzers = []*analysis.Analyzer{gsqlFindAnalyzer, jsonNumberAnalyzer, txReplayAnalyzer, parallelTimeAnalyzer}
+
+var gsqlFindAnalyzer = &analysis.Analyzer{
+	Name: "gsqlfind",
+	Doc:  "gsql 的 Find 在没有读到行时丢掉数据库错误，列表查询用 infradb.Find",
+	Run: func(pass *analysis.Pass) (any, error) {
+		inspectCalls(pass, func(call *ast.CallExpr) {
+			if fn := calledMethod(pass, call); fn != nil && fn.Name() == "Find" && fn.Pkg().Path() == "github.com/donutnomad/gsql" {
+				report(pass, call.Pos(), "gsql 的 Find 在没有读到行时丢掉数据库错误；改用 infradb.Find(db, query)")
+			}
+		})
+		return nil, nil
+	},
+}
+
+var jsonNumberAnalyzer = &analysis.Analyzer{
+	Name: "jsonnumber",
+	Doc:  "encoding/json 把 any 里的整数解成 float64，超过 2^53 丢精度",
+	Run: func(pass *analysis.Pass) (any, error) {
+		// 示例与集群压测工具不处理用户的载荷。
+		if path := pass.Pkg.Path(); strings.Contains(path, "/docs/") || strings.Contains(path, "/cmd/tenuto-cluster") {
+			return nil, nil
+		}
+		for _, file := range pass.Files {
+			if isTestFile(pass, file) {
+				continue
+			}
+			for _, decl := range file.Decls {
+				useNumber := false
+				ast.Inspect(decl, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok && isJSONFunc(pass, call, "UseNumber") {
+						useNumber = true
+					}
+					return true
+				})
+				ast.Inspect(decl, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					var target ast.Expr
+					switch {
+					case isJSONFunc(pass, call, "Unmarshal"):
+						target = call.Args[1]
+					case isJSONFunc(pass, call, "Decode") && !useNumber:
+						target = call.Args[0]
+					default:
+						return true
+					}
+					if path, lossy := untypedPart(pass.TypesInfo.TypeOf(target), nil); lossy {
+						report(pass, call.Pos(), "解码目标%s 是 any，超过 2^53 的整数会丢精度；改用 internal/jsonvalue 的 Unmarshal / Decode", path)
+					}
+					return true
+				})
+			}
+		}
+		return nil, nil
+	},
+}
+
+// untypedPart 找出 JSON 会以 any 解码的位置，path 是到它的字段路径。自带 UnmarshalJSON 的类型自己负责解码；
+// WLangProgram 的整数常量是字符串，不丢精度。
+func untypedPart(typ types.Type, seen []types.Type) (path string, found bool) {
+	for _, previous := range seen {
+		if types.Identical(previous, typ) {
+			return "", false
+		}
+	}
+	seen = append(seen, typ)
+	if named, ok := typ.(*types.Named); ok && named.Obj().Name() == "WLangProgram" {
+		return "", false
+	}
+	if method, _, _ := types.LookupFieldOrMethod(typ, true, nil, "UnmarshalJSON"); method != nil {
+		if _, isInterface := typ.Underlying().(*types.Interface); !isInterface {
+			return "", false
+		}
+	}
+	switch t := typ.Underlying().(type) {
+	case *types.Interface:
+		_, isParam := typ.(*types.TypeParam)
+		return "", t.Empty() && !isParam
+	case *types.Pointer:
+		return untypedPart(t.Elem(), seen)
+	case *types.Slice:
+		return untypedPart(t.Elem(), seen)
+	case *types.Array:
+		return untypedPart(t.Elem(), seen)
+	case *types.Map:
+		return untypedPart(t.Elem(), seen)
+	case *types.Struct:
+		for i := range t.NumFields() {
+			field := t.Field(i)
+			if !field.Exported() && !field.Embedded() || reflect.StructTag(t.Tag(i)).Get("json") == "-" {
+				continue
+			}
+			if inner, ok := untypedPart(field.Type(), seen); ok {
+				return "的字段 " + field.Name() + strings.Replace(inner, "的字段 ", ".", 1), true
+			}
+		}
+	}
+	return "", false
+}
+
+// replayedCallers 是会把闭包整体再执行一次的函数：死锁重放，或 current Run 换了之后重试 lease。
+var replayedCallers = map[string]bool{"RunInTx": true, "runInTx": true, "inTx": true, "withWorkflowLease": true}
+
+var txReplayAnalyzer = &analysis.Analyzer{
+	Name: "txreplay",
+	Doc:  "事务闭包在死锁后整体重放，写到外层的变量要在闭包开头重置",
+	Run: func(pass *analysis.Pass) (any, error) {
+		inspectCalls(pass, func(call *ast.CallExpr) {
+			if len(call.Args) == 0 || !replayedCallers[calleeName(call)] {
+				return
+			}
+			if closure, ok := call.Args[len(call.Args)-1].(*ast.FuncLit); ok {
+				checkReplayedClosure(pass, closure)
+			}
+		})
+		return nil, nil
+	},
+}
+
+// checkReplayedClosure 逐条看闭包的顶层语句：外层变量的第一次写入必须无条件执行，并且排在任何 return nil 之前。
+// 否则重放走了另一条分支时，变量留着上一次尝试的值。
+func checkReplayedClosure(pass *analysis.Pass, closure *ast.FuncLit) {
+	reset, reported := map[types.Object]bool{}, map[types.Object]bool{}
+	mayReturn := false
+	flag := func(object types.Object, pos token.Pos) {
+		if !reset[object] && !reported[object] {
+			reported[object] = true
+			report(pass, pos, "%s 在外层声明，闭包重放时会留着上一次尝试的值；在闭包开头先重置它", object.Name())
+		}
+	}
+	outer := func(expr ast.Expr) (object types.Object, whole bool) {
+		whole = true
+		for {
+			switch x := expr.(type) {
+			case *ast.ParenExpr:
+				expr = x.X
+				continue
+			case *ast.SelectorExpr:
+				if _, isStruct := pass.TypesInfo.TypeOf(x.X).Underlying().(*types.Struct); !isStruct {
+					return nil, false
+				}
+				expr, whole = x.X, false
+				continue
+			case *ast.Ident:
+				variable, ok := pass.TypesInfo.Uses[x].(*types.Var)
+				if !ok || variable.Pkg() != pass.Pkg || variable.Parent() == pass.Pkg.Scope() || closure.Pos() <= variable.Pos() && variable.Pos() < closure.End() {
+					return nil, false
+				}
+				return variable, whole
+			}
+			return nil, false
+		}
+	}
+	// assign 处理一条无条件执行的语句。
+	assign := func(stmt ast.Stmt) {
+		assignment, ok := stmt.(*ast.AssignStmt)
+		if !ok {
+			return
+		}
+		for _, left := range assignment.Lhs {
+			object, whole := outer(left)
+			if object == nil {
+				continue
+			}
+			readsItself := assignment.Tok != token.ASSIGN
+			for _, right := range assignment.Rhs {
+				readsItself = readsItself || mentions(pass, right, object)
+			}
+			if whole && !readsItself && !mayReturn {
+				reset[object] = true
+			}
+			flag(object, left.Pos())
+		}
+	}
+	for _, stmt := range closure.Body.List {
+		assign(stmt)
+		skip := stmt
+		if branch, ok := stmt.(*ast.IfStmt); ok && branch.Init != nil {
+			assign(branch.Init)
+			skip = branch.Init
+		}
+		ast.Inspect(stmt, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.AssignStmt:
+				if x == skip {
+					return true
+				}
+				for _, left := range x.Lhs {
+					if object, _ := outer(left); object != nil {
+						flag(object, left.Pos())
+					}
+				}
+			case *ast.IncDecStmt:
+				if object, _ := outer(x.X); object != nil {
+					flag(object, x.Pos())
+				}
+			}
+			return true
+		})
+		mayReturn = mayReturn || returnsNil(stmt)
+	}
+}
+
+func mentions(pass *analysis.Pass, node ast.Node, object types.Object) bool {
+	found := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		if ident, ok := n.(*ast.Ident); ok && pass.TypesInfo.Uses[ident] == object {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// returnsNil 报告 stmt 里（不含嵌套的函数）有没有 return ..., nil。
+func returnsNil(stmt ast.Stmt) bool {
+	found := false
+	ast.Inspect(stmt, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			if len(x.Results) > 0 {
+				ident, ok := x.Results[len(x.Results)-1].(*ast.Ident)
+				found = found || ok && ident.Name == "nil"
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// slowLimit 以上的时间上限只用来发现卡死，与别的测试抢 CPU 也到不了。
+const slowLimit = 10 * time.Second
+
+var parallelTimeAnalyzer = &analysis.Analyzer{
+	Name: "paralleltime",
+	Doc:  "断言耗时上限的测试与别的测试并行时，机器忙就会失败",
+	Run: func(pass *analysis.Pass) (any, error) {
+		for _, file := range pass.Files {
+			if !isTestFile(pass, file) {
+				continue
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				var body *ast.BlockStmt
+				switch fn := n.(type) {
+				case *ast.FuncDecl:
+					body = fn.Body
+				case *ast.FuncLit:
+					body = fn.Body
+				}
+				if body == nil || !callsParallel(pass, body) {
+					return true
+				}
+				checkTimeLimits(pass, body)
+				return false
+			})
+		}
+		return nil, nil
+	},
+}
+
+func callsParallel(pass *analysis.Pass, body *ast.BlockStmt) bool {
+	for _, stmt := range body.List {
+		if expr, ok := stmt.(*ast.ExprStmt); ok {
+			if call, ok := expr.X.(*ast.CallExpr); ok {
+				if fn := calledMethod(pass, call); fn != nil && fn.Name() == "Parallel" && fn.Pkg().Path() == "testing" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func checkTimeLimits(pass *analysis.Pass, body *ast.BlockStmt) {
+	elapsed := map[types.Object]bool{}
+	isSince := func(expr ast.Expr) bool {
+		if ident, ok := expr.(*ast.Ident); ok {
+			return elapsed[pass.TypesInfo.Uses[ident]]
+		}
+		call, ok := expr.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		fn, ok := pass.TypesInfo.Uses[calleeIdent(call)].(*types.Func)
+		return ok && fn.FullName() == "time.Since"
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			if x.Tok == token.DEFINE && len(x.Lhs) == 1 && len(x.Rhs) == 1 && isSince(x.Rhs[0]) {
+				elapsed[pass.TypesInfo.Defs[x.Lhs[0].(*ast.Ident)]] = true
+			}
+		case *ast.BinaryExpr:
+			if x.Op != token.GTR && x.Op != token.GEQ || !isSince(x.X) {
+				return true
+			}
+			if limit := pass.TypesInfo.Types[x.Y].Value; limit != nil {
+				if value, ok := constant.Int64Val(constant.ToInt(limit)); ok && time.Duration(value) >= slowLimit {
+					return true
+				}
+			}
+			report(pass, x.Pos(), "并行的测试断言耗时上限，机器忙时会失败；去掉 t.Parallel()，或把上限放到 %s 以上", slowLimit)
+		}
+		return true
+	})
+}
+
+func inspectCalls(pass *analysis.Pass, visit func(*ast.CallExpr)) {
+	for _, file := range pass.Files {
+		if isTestFile(pass, file) {
+			continue
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				visit(call)
+			}
+			return true
+		})
+	}
+}
+
+func isTestFile(pass *analysis.Pass, file *ast.File) bool {
+	return strings.HasSuffix(pass.Fset.Position(file.Package).Filename, "_test.go")
+}
+
+func calleeIdent(call *ast.CallExpr) *ast.Ident {
+	switch fun := astutil.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		return fun
+	case *ast.SelectorExpr:
+		return fun.Sel
+	}
+	return nil
+}
+
+func calleeName(call *ast.CallExpr) string {
+	if ident := calleeIdent(call); ident != nil {
+		return ident.Name
+	}
+	return ""
+}
+
+func calledMethod(pass *analysis.Pass, call *ast.CallExpr) *types.Func {
+	selector, ok := astutil.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok || pass.TypesInfo.Selections[selector] == nil {
+		return nil
+	}
+	fn, ok := pass.TypesInfo.Selections[selector].Obj().(*types.Func)
+	if !ok || fn.Pkg() == nil {
+		return nil
+	}
+	return fn
+}
+
+func isJSONFunc(pass *analysis.Pass, call *ast.CallExpr, name string) bool {
+	ident := calleeIdent(call)
+	if ident == nil || ident.Name != name {
+		return false
+	}
+	fn, ok := pass.TypesInfo.Uses[ident].(*types.Func)
+	return ok && fn.Pkg() != nil && fn.Pkg().Path() == "encoding/json"
+}
+
+// report 报告一处违反；那一行或上一行写了带理由的 //lint:allow 时跳过。
+func report(pass *analysis.Pass, pos token.Pos, format string, args ...any) {
+	position := pass.Fset.Position(pos)
+	for _, file := range pass.Files {
+		if file.FileStart > pos || pos > file.FileEnd {
+			continue
+		}
+		for _, group := range file.Comments {
+			for _, comment := range group.List {
+				line := pass.Fset.Position(comment.Pos()).Line
+				if (line == position.Line || line == position.Line-1) && allows(comment.Text, pass.Analyzer.Name) {
+					return
+				}
+			}
+		}
+	}
+	pass.Reportf(pos, format, args...)
+}
+
+// allows 报告一段注释是不是放行 rule 并写了理由。
+func allows(text, rule string) bool {
+	_, directive, ok := strings.Cut(text, "lint:allow ")
+	name, reason, _ := strings.Cut(directive, " ")
+	return ok && name == rule && strings.TrimSpace(reason) != ""
+}

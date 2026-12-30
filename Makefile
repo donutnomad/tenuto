@@ -17,7 +17,7 @@ CONSOLE_DEV_ENV ?=
 # 仅供本地 demo 使用的 task token 签名密钥。
 DEV_TASK_TOKEN_SECRET ?= insecure-local-dev-task-token-secret
 
-.PHONY: generate vet test tidy-check check dev dev-console dev-docs build-docs check-docs preview-docs dev-backend dev-server dev-demo start-dev-backend migrate run-server build-server build-demo build-example stop wasm
+.PHONY: generate vet test tidy-check lint check dev dev-console dev-docs build-docs check-docs preview-docs dev-backend dev-server dev-demo start-dev-backend migrate run-server build-server build-demo build-example stop wasm
 
 # 统一代码生成：唯一的 //go:generate 入口在 server/cmd/tenuto-server/main.go，从根目录递归扫描。
 generate:
@@ -38,11 +38,13 @@ GO_MODULES := . console/wasm examples/shop
 tidy-check:
 	@failed=0; for module in $(GO_MODULES); do echo "go mod tidy -diff ($$module)"; (cd $$module && $(GO_ENV) go mod tidy -diff) || failed=1; done; exit $$failed
 
-# 提交前检查：各模块 go.mod 一致、生成产物与工作区一致（无 diff），再 vet 和测试。
-check: tidy-check generate
-	git diff --exit-code
-	$(MAKE) vet
-	$(MAKE) test
+# 推送前检查，与 CI 相同，约 20 秒：格式、三个模块的依赖与 vet、生成产物、文档链接、反复出现过的错误（见 AGENTS.md）。
+# LINT_FLAGS="-commits A..B" 指定要检查的提交，缺省是 origin/main 之后的提交。
+lint:
+	$(GO_ENV) go run ./cmd/tenuto-lint $(LINT_FLAGS)
+
+# 推送前检查加全部测试。
+check: lint test
 
 # Start Tenuto Console.
 dev-console:

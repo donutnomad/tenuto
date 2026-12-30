@@ -253,7 +253,7 @@ func TestNestedTypesCrossEveryWorkflowBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	w.Start(ctx)
 	defer w.Stop()

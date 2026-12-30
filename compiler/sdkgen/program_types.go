@@ -18,6 +18,7 @@ import (
 //     collectionDescriptors）。
 func normalizeProgramTypes(translated *go2wlang.Result, extraTypes map[string]programpkg.WLangTypeDescriptor, v2 bool) (map[string]programpkg.WLangTypeDescriptor, error) {
 	var raw map[string]any
+	//lint:allow jsonnumber Program 里的整数常量是字符串，不丢精度
 	if err := json.Unmarshal(translated.JSON, &raw); err != nil {
 		return nil, err
 	}

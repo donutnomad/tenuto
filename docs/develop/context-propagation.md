@@ -8,7 +8,7 @@ status: Preview
 
 <FeatureStatus status="Preview" />
 
-启动 Workflow 的进程与执行 Activity 的进程不同，`context.Context` 里的值不会自己过去。`client.ContextPropagator` 在启动时把指定的值取出来，随 Run 保存，再放回每个 Activity 的 `ctx`，对应 Temporal Go SDK 的 `workflow.ContextPropagator`。
+启动 Workflow 的进程与执行 Activity 的进程不同，`context.Context` 里的值不会自己过去。`client.ContextPropagator` 在启动时把指定的值取出来，随 Run 保存，再放回每个 Activity 的 `ctx`，对应 Temporal Go SDK 的 `ContextPropagator`。
 
 它适合租户、操作人、请求 ID 这类每个 Activity 都要用、又不属于某一步业务输入的值。业务数据仍然放进输入。
 
