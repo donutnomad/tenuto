@@ -119,6 +119,24 @@ var hostSymbols = map[string]any{
 	"workflow.ErrorTypeUnknownUpdate":                   workflow.ErrorTypeUnknownUpdate,
 }
 
+// returnDecodeErrors 让 Activity、子 Workflow 与外部 Update 的坏结果、解不开的错误 detail 成为调用返回的 error。
+// Signal 的 Future 不在其中：解不开的 Signal 让 Run 失败。
+func returnDecodeErrors(reg *wlregistry.Registry) error {
+	if err := reg.ReturnJSONCheckErrors("workflow", "ApplicationErrorDetail"); err != nil {
+		return err
+	}
+	for _, future := range []any{ActivityFuture{}, ChildWorkflowFuture{}, ExternalWorkflowFuture{}} {
+		rt := reflect.TypeOf(future)
+		// 每个类型在 SDK 型名与 auto host 型名下各绑定了一份方法，见 hostTypeBindings。
+		for _, name := range []string{"workflow." + rt.Name(), types.AutoHostTypeName(rt)} {
+			if err := reg.ReturnJSONCheckErrors(name, "Get"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // executeWLang 在 main 协程上执行 Workflow 的 WLang 程序，记录 body 的返回值。
 func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 	if err := wf.Program.ValidateArtifact(); err != nil {
@@ -131,6 +149,10 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 	}
 	reg := wflang.DefaultRegistry()
 	if err := reg.BindDescriptorsAt(level, program.Types); err != nil {
+		return err
+	}
+	// 核对对每个列出内置数值类型的 Program 生效，不看它调不调用方法，否则同一份 History 在两个 Worker 上会走不同分支。
+	if err := boundtypes.BindChecks(reg); err != nil {
 		return err
 	}
 	// 只有 v3 Program 能调用内置数值类型，其余 Program 不为绑定付出代价。
@@ -153,6 +175,9 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		if err != nil {
 			return err
 		}
+	}
+	if err := returnDecodeErrors(reg); err != nil {
+		return err
 	}
 	for symbol, value := range hostSymbols {
 		if err := reg.BindSymbol(symbol, value); err != nil {
@@ -249,7 +274,7 @@ func (e *WorkflowExecutor) executeWLang(wf *programpkg.WorkflowConfig) error {
 		if ret != nil {
 			e.setWorkflowReturnError(api.registryEncoder(), ret)
 		}
-	case map[string]any, *types.Record, json.RawMessage:
+	case map[string]any, *types.Record, types.JSON:
 		out, err := RecordToMap(level, reg, ret)
 		if err != nil {
 			return err

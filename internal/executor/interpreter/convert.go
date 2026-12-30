@@ -68,7 +68,7 @@ func RecordToMap(level capability.Level, reg *wlregistry.Registry, v any) (map[s
 		return object, nil
 	}
 	// 整个值是自带编码的类型时，null 与 nil 指针结果相同；其他非 object 的写法不能换一个形状发出去。
-	if _, opaque := v.(json.RawMessage); opaque {
+	if _, opaque := v.(types.JSON); opaque {
 		if out == nil {
 			return nil, nil
 		}
@@ -90,7 +90,7 @@ func containsRecord(v any) bool {
 func needsRegistry(v any) bool {
 	return containsValue(v, func(value any) bool {
 		switch value.(type) {
-		case *types.Record, json.RawMessage:
+		case *types.Record, types.JSON:
 			return true
 		}
 		return false

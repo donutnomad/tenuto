@@ -357,7 +357,9 @@ Workflow 与 Activity 的输入、结果在线上是 JSON 对象。自带 `Marsh
 
 `big.Int` 的 `Add`、`Sub`、`Mul`、`Neg` 会改接收者，接收者写成 `new(big.Int)`：`sum = new(big.Int).Add(sum, x)`。清单之外的方法与函数（`Div`、`NewFromFloat`）生成期报错，放进 Activity。
 
-单个数值最多 10,000 位有效数字，指数在 ±10,000 以内。超出上限、nil 操作数与无法解析的文本让 Workflow Task 以 `workflow_panic` 失败：Run 保持 `running`，修正代码后继续。
+单个数值最多 10,000 位有效数字，指数在 ±10,000 以内。超出上限与 nil 操作数让 Workflow Task 以 `workflow_panic` 失败：Run 保持 `running`，修正代码后继续。
+
+写法不对的值（例如 `"abc"` 当作 decimal、`"12"` 当作 big.Int）在解码时就报错，不论 Workflow 是否对它做运算：Activity、子 Workflow、外部 Update 的结果与 `ApplicationErrorDetail` 成为返回的 `err`，目标变量保持原值；Workflow 输入与 Signal 让 Run 失败；Update 参数让这个 Update 以 `DataConversionError` 失败。位数与指数上限不在解码时核对，超限的值可以原样传递。
 
 用到不透明值的 Workflow 生成 `wlang/program/v3` Program，要求 Worker 声明能力 `wlang-program-schema:wlang/program/v3`；其余 Workflow 仍是 v2。发布顺序见[升级](/operations/upgrades)。
 

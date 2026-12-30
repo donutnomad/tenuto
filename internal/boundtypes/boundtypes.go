@@ -6,8 +6,10 @@ package boundtypes
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -144,6 +146,54 @@ func Types() []Type {
 		})
 	}
 	return out
+}
+
+// BindChecks 给内置类型登记解码时的核对：只看写法，不看上限，超限的值可以原样传递，调用方法时才拒绝。
+func BindChecks(reg *registry.Registry) error {
+	if err := reg.BindJSONCheck(decimalID, checkDecimal); err != nil {
+		return err
+	}
+	return reg.BindJSONCheck(bigID, checkBig)
+}
+
+// longDecimal 是超长 decimal 文本的写法。
+var longDecimal = regexp.MustCompile(`^"?[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?"?$`)
+
+// checkDecimal 接受 decimal.Decimal.UnmarshalJSON 能读的写法。超长文本只扫描不解析：解析耗时超线性增长，
+// 位数超限的值在运算时拒绝。
+func checkDecimal(raw json.RawMessage) error {
+	if len(raw) > maxTextLength {
+		if !longDecimal.Match(raw) {
+			return errors.New(broken("decimal.Decimal", raw))
+		}
+		return nil
+	}
+	var x decimal.Decimal
+	if err := x.UnmarshalJSON(raw); err != nil {
+		return errors.New(broken("decimal.Decimal", raw))
+	}
+	return nil
+}
+
+// checkBig 接受 big.Int.UnmarshalJSON 能读的写法：十进制整数或 null。自己扫描是为了超长文本也只走一遍。
+func checkBig(raw json.RawMessage) error {
+	text := string(raw)
+	if text == "null" {
+		return nil
+	}
+	if len(text) <= maxDigits {
+		if err := new(big.Int).UnmarshalJSON(raw); err != nil {
+			return errors.New(broken("big.Int", raw))
+		}
+		return nil
+	}
+	if text[0] == '-' {
+		text = text[1:]
+	}
+	if strings.Trim(text, "0123456789") != "" {
+		return errors.New(broken("big.Int", raw))
+	}
+	return nil
 }
 
 // Bind 把 Types 里列出的宿主包绑进 reg。

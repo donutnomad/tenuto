@@ -273,6 +273,11 @@ func (h channelHandle) Receive(ctx workflowContext, out any) bool {
 // map 共享同一份）；目标是 map[string]any 时结构体换成对应的 map、标量包成 {"value": v}；其余目标（结构体经
 // map 代理、数值宽度不同）按 JSON 编解码赋值。
 func (h channelHandle) store(out any, v any) {
+	// 目标类型含 json 值：原样交给变量，编码会丢掉持有的 Go 值，没有 JSON 写法的值还会失败。
+	if slot, ok := out.(*types.OutTarget); ok {
+		slot.Move(v)
+		return
+	}
 	target := reflect.ValueOf(out)
 	if out == nil || target.Kind() != reflect.Pointer || target.IsNil() {
 		return

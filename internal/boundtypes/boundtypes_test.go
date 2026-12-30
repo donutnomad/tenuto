@@ -504,3 +504,31 @@ func BenchmarkWorstCase(b *testing.B) {
 		})
 	}
 }
+
+// 解码时只核对写法：超限的值能原样传递，坏写法在进入 Workflow 时就失败。
+func TestBindChecks(t *testing.T) {
+	long := strings.Repeat("9", maxDigits+100)
+	for name, tc := range map[string]struct {
+		check func(json.RawMessage) error
+		good  []string
+		bad   []string
+	}{
+		"decimal": {checkDecimal, []string{`"1.5"`, `2`, `null`, `"1e30000000"`, `"` + long + `"`, long}, []string{`"abc"`, `true`, `{}`, `"` + long + `x"`}},
+		"big":     {checkBig, []string{`12`, `-12`, `null`, long, "-" + long}, []string{`"12"`, `1.5`, `true`, `{}`, long + ".5", long + "e1"}},
+	} {
+		for _, raw := range tc.good {
+			if err := tc.check(json.RawMessage(raw)); err != nil {
+				t.Errorf("%s %.40s: %v", name, raw, err)
+			}
+		}
+		for _, raw := range tc.bad {
+			if tc.check(json.RawMessage(raw)) == nil {
+				t.Errorf("%s %.40s: accepted", name, raw)
+			}
+		}
+	}
+	reg := registry.New()
+	if err := BindChecks(reg); err != nil {
+		t.Fatal(err)
+	}
+}

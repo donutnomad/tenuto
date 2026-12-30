@@ -56,6 +56,10 @@ func (api *runtimeWorkflowAPI) IsNil(v types.Value) bool {
 	if v.Go() == nil {
 		return true
 	}
+	// 没赋值的 json 值与 nil 相同。
+	if j, ok := v.Go().(types.JSON); ok {
+		return !j.IsSet()
+	}
 	switch value := reflect.ValueOf(v.Go()); value.Kind() {
 	case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Func, reflect.Interface, reflect.Chan:
 		return value.IsNil()

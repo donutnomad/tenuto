@@ -192,7 +192,8 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - 结构体 `error` 类型的字面量、`var e E` / `var p *E`、非空 `make` 生成期报错（改用 `workflow.NewApplicationError`）；该类型同时是某个 struct 字段的类型时可用。
 - 未赋值：`decimal.Decimal` → `"0"`，`big.Int` → `0`，nil 指针 → `null`，slice / map 里的 nil 接口 → `null`，其他结构体字段省略，其他 slice / map 元素运行时报 `never set`。
 - 可直接调用的运算：`decimal.Decimal` 的 `Add` `Sub` `Mul` `Neg` `Cmp` `Compare` `Equal` `GreaterThan(OrEqual)` `LessThan(OrEqual)` `Sign` `IsZero` `IsPositive` `IsNegative` `String`，`decimal.NewFromInt` / `NewFromString` / `RequireFromString` / `Zero`；`big.Int` 的 `Add` `Sub` `Mul` `Neg`（接收者写 `new(big.Int)`）`Cmp` `Sign` `String`，`big.NewInt`。其余（`Div`、`NewFromFloat`）生成期报错。
-- 上限 10,000 位有效数字、指数 ±10,000。超限、nil 操作数、坏文本 → Workflow Task 以 `workflow_panic` 失败，Run 保持 `running`，改代码后继续。
+- 上限 10,000 位有效数字、指数 ±10,000。超限、nil 操作数 → Workflow Task 以 `workflow_panic` 失败，Run 保持 `running`，改代码后继续。
+- 写法错误的值在解码时报错（超限不算，仍可原样传递）：Activity / 子 Workflow / 外部 Update 结果与 `ApplicationErrorDetail` → 返回 `err`，变量保持原值；Workflow 输入、Signal → Run 失败；Update 参数 → Update `DataConversionError`。
 - 用到它们的 Program 是 `wlang/program/v3`（能力 `wlang-program-schema:wlang/program/v3`）：先升级全部 Server，再升级 Worker，再发布；之后不能回滚到旧 Server。
 
 ## SDK 调用的形态约束
