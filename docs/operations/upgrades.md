@@ -23,7 +23,7 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 ## 发布链
 
-从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它升级到 v1.2.8，再到 v1.2.9；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它依次升级到 v1.2.8、v1.2.9、v1.2.10；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9、v1.2.9 与 v1.2.10 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
 
 | 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
 | --- | --- | --- | --- | --- |
@@ -43,7 +43,8 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 | 13 | v1.2.2 | 外部 Update 的去重记录 | `0008_external_update_runs` | [v1.2.2](#v1-2-2-迁移-0008-external-update-runs) |
 | 14 | v1.2.3 到 v1.2.7（当前生产版本） | 外部操作、Channel 与生成器的修复；v1.2.7 只改 SQL 日志的去向 | 无 | 各版本小节 |
 | 15 | v1.2.8 | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
-| 16 | v1.2.9（最新） | 启动方 `ctx` 里的值带到每个 Activity；声明类型、自带编码的类型与精确数字；一个包多个 Workflow、调用其他包的函数；生成器拒绝运行时会停住的写法 | `0010_run_header` | [v1.2.9](#v1-2-9-迁移-0010-run-header) |
+| 16 | v1.2.9 | 启动方 `ctx` 里的值带到每个 Activity；声明类型、自带编码的类型与精确数字；一个包多个 Workflow、调用其他包的函数；生成器拒绝运行时会停住的写法 | `0010_run_header` | [v1.2.9](#v1-2-9-迁移-0010-run-header) |
+| 17 | v1.2.10（最新） | 发布前的重放检查；Workflow 测试工具包 | 无 | [v1.2.10](#v1-2-10-无迁移) |
 
 `43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链直接到 v1.0.0：`6b840c0c` 与 v1.0.0 之间的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到 v1.0.0，滚动期间新旧副本互相兼容。
 
@@ -460,6 +461,13 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - Workflow 里结构体 `error` 类型的字面量与变量在生成期报错；这些写法之前生成成功、运行时以 `type ... not registered` 失败。
 - 生成器新增一批拒绝，都是之前能生成、运行时让 Run 停住或结果与 Go 不同的写法（见[生成期拒绝的语法](/develop/go-subset#生成期拒绝的语法)）：值是 `time.Time` 的 map、`WaitGroup` 与 `Selector` 作函数参数、函数类型位置上的 `nil`、名为 `Context` 的数据类型、点导入等。已登记的 Workflow 不受影响，重新生成时按报错改写。其中一条也会拒绝碰巧正确的代码：闭包捕获三段式 `for` 里被原地修改的结构体循环变量，在循环体开头复制一份即可。
 - `time.Duration` 可以放进 slice、map 与 `any`：`[]time.Duration{...}`、`map[string]time.Duration{...}` 之前让 Run 停住；`v.(time.Duration)` 与 `case time.Duration` 之前在多数 Program 里不成立，重新生成后按 `int64` 判断（差异 GD-2）。
+
+### v1.2.10（无迁移）
+
+逐个替换 Server 与 Worker，先后顺序不限，可以与 v1.2.9 混跑，也可以回滚到 v1.2.9。Server 的缺省行为、存储格式与 Workflow 的执行结果都与 v1.2.9 相同，已生成的 Workflow 无需重新生成。
+
+- 新增命令 [`tenuto-replay`](/operations/replay-check) 与 `worker.NewReplayer`：发布前用新代码或新版 Tenuto 重放运行中的 Run，列出会停住、结束或暂停的 Run。命令只读 Server，可以连接 v1.2.7 及以上的 Server，所以从 v1.2.7 升级之前就能用它检查。
+- 新增包 [`sdk/tenutotest`](/develop/test-kit)：在 `go test` 里运行 Workflow，等待时间自动快进。
 
 ## Capability 握手
 
