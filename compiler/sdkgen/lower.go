@@ -605,15 +605,19 @@ func foldProgram(node any, timeAliases, typeAliases map[string]bool, duration st
 		if _, isLiteral := value["literal"]; isLiteral && len(value) == 1 {
 			return value
 		}
-		// make 与 new 的类型名写成字符串字面量。类型断言的目标保持原样：已经能运行的 Program 靠它决定分支。
-		for _, op := range []string{"arr.make", "ptr.new"} {
-			if args, ok := value[op].([]any); ok && len(value) == 1 && len(args) > 0 {
-				node, _ := args[0].(map[string]any)
-				if literal, ok := node["literal"].(map[string]any); ok {
-					if name, ok := literal["value"].(string); ok {
-						literal["value"] = foldTypeName(name, typeAliases, duration)
-					}
-				}
+		// 这些操作的类型名写成字符串字面量，make 与 new 在第一个实参，类型断言在最后一个。断言的目标不换时，
+		// any 里的时长（int64）断言不成立。
+		for op, item := range value {
+			args, _ := item.([]any)
+			if len(value) != 1 || len(args) == 0 {
+				break
+			}
+			fold := func(name string) string { return foldTypeName(name, typeAliases, duration) }
+			switch op {
+			case "arr.make", "ptr.new":
+				typeNameLiteral(args[0], fold)
+			case "type.assert", "type.assert.ok", "type.is":
+				typeNameLiteral(args[len(args)-1], fold)
 			}
 		}
 		for key, item := range value {

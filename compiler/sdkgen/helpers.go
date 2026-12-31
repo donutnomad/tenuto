@@ -79,6 +79,9 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 		if err := rejectLoopStructCapture(fset, info, fn); err != nil {
 			return nil, err
 		}
+		if err := rejectReceiveIntoNilFunc(fset, info, fn); err != nil {
+			return nil, err
+		}
 		allowed, markers := map[ast.Node]bool{}, map[ast.Node]bool{}
 		var walkErr error
 		ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -255,6 +258,43 @@ func rejectNilFuncs(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl) e
 	if signature, ok := info.TypeOf(fn.Name).(*gotypes.Signature); ok {
 		walk(fn.Body, signature.Results())
 	}
+	return err
+}
+
+// rejectReceiveIntoNilFunc 拒绝把 Channel 的值接收到没有初始值的函数变量：运行时按变量当前的值确定类型，nil 函数
+// 没有类型，Run 停住。
+func rejectReceiveIntoNilFunc(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl) error {
+	unset := map[gotypes.Object]bool{}
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if spec, ok := node.(*ast.ValueSpec); ok && len(spec.Values) == 0 {
+			for _, name := range spec.Names {
+				if object := info.Defs[name]; object != nil {
+					_, unset[object] = object.Type().Underlying().(*gotypes.Signature)
+				}
+			}
+		}
+		return true
+	})
+	var err error
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || err != nil || !isSDKCall(info, call.Fun) {
+			return err == nil
+		}
+		if callee := calledFunc(info, ast.Unparen(unwrapTypeArgs(call.Fun))); !strings.HasPrefix(callee.Name(), "Receive") {
+			return true
+		}
+		for _, arg := range call.Args {
+			address, ok := ast.Unparen(arg).(*ast.UnaryExpr)
+			if !ok || address.Op != token.AND {
+				continue
+			}
+			if target, ok := ast.Unparen(address.X).(*ast.Ident); ok && unset[info.Uses[target]] {
+				err = fmt.Errorf("%s: 函数变量 %s 没有初始值，不能接收 Channel 的值；声明时先给它一个函数", fset.Position(arg.Pos()), target.Name)
+			}
+		}
+		return err == nil
+	})
 	return err
 }
 

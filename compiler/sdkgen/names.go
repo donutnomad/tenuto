@@ -62,6 +62,7 @@ func checkProgramNames(sources workflowSources, checked *gotypes.Package, workfl
 		}
 		return nil
 	}
+	packages := registry.PackageNames()
 	described := map[string]bool{}
 	for _, descriptor := range workflow.Program.Types {
 		described[descriptor.LanguageName] = true
@@ -212,6 +213,11 @@ func checkProgramNames(sources workflowSources, checked *gotypes.Package, workfl
 			checkVar(x.Name)
 		case *wlast.Out:
 			checkVar(x.Name)
+		case *wlast.Pkg:
+			// 按目录生成时，内置数值类型与声明类型的宿主包写成完整的 import 路径；不带目录时没有绑定，只剩包名。
+			if packages[x.Name] == nil && !isHostName(x.Name) && !strings.Contains(x.Name, "/") {
+				fail(x.Name, fmt.Sprintf("Workflow 程序里没有包 %s：GenerateFromSource 要在 Options.Dir 里给出包目录", x.Name))
+			}
 		case *wlast.Symbol:
 			// 带 "/" 的是内置数值类型与声明类型的宿主函数。
 			if _, ok := workflow.Activities[x.Name]; !ok && !isHostName(x.Name) && !strings.Contains(x.Name, "/") {

@@ -264,8 +264,8 @@ if review.Approved {
 - 条件表达式、闭包或带函数调用的操作数里的 `x.(T).Field`：先写 `v := x.(T)`，再用 `v.Field`。
 - 读写包级变量、点导入。
 - 名为 `Context` 的数据类型（任何包）：Workflow 程序把它当作 context，换一个类型名。
-- 具名的函数类型（`type Step func() error`）作变量、参数、返回值或容器元素：直接写 `func() error`。`uintptr`、`complex64`、`complex128` 类型的变量：换成整数或浮点类型。
-- 函数类型的位置上直接写 `nil`（实参、返回值、`append` 的元素、slice 元素赋值）：先声明 `var skip func() error`，再传 `skip`。
+- 具名的函数类型（`type Step func() error`）作参数、返回值、容器元素或没有初始值的变量：直接写 `func() error`。`uintptr`、`complex64`、`complex128` 类型的变量：换成整数或浮点类型。
+- 函数类型的位置上直接写 `nil`（实参、返回值、`append` 的元素、slice 元素赋值）：先声明 `var skip func() error`，再传 `skip`。Channel 的 `Receive` 接收到没有初始值的函数变量：声明时先给它一个函数。
 - 运行时造不出的类型：值是 `time.Time`、Future 或 SDK 选项类型的 map（`map[string]time.Time`、`map[string]workflow.SignalFuture`），键是 `bool`、浮点或 `any` 的 map 字面量。值改用 `UnixMilli()` 的 `int64`、slice 或自己的结构体。
 - 指向 slice、map、`time.Time` 或 `any` 的指针变量（`var p *[]int`），`new(time.Time)`；v1 里指向基础类型的指针变量（`var p *int`，v2 可以用）：改用值，或指向自己结构体的指针。
 - `workflow.WaitGroup`、`workflow.Selector`、`workflow.SideEffectFuture` 作函数或闭包的参数、返回值，或放进 slice、map、指针：让闭包直接捕获外层的变量。`var wg workflow.WaitGroup` 之后再赋值也一样，写成 `wg := workflow.NewWaitGroup(ctx)`。
@@ -354,7 +354,7 @@ Workflow 与 Activity 的输入、结果在线上是 JSON 对象。自带 `Marsh
 | nil 指针 | `null` |
 | slice 或 map 里的 nil 接口 | `null` |
 | 其他类型的结构体字段 | 省略该字段 |
-| 其他类型的 slice、map 元素 | 运行时报错，错误写明位置（`never set`） |
+| 其他类型的 slice、map 元素，以及直接发送到 Channel、作 `SideEffect` 结果的值 | 运行时报错，错误写明位置（`never set`）：先赋值，或放进结构体字段 |
 
 ### decimal 与 big.Int 的运算
 
@@ -518,7 +518,7 @@ Workflow 协程由解释器按 History 协作式调度。原生并发语法在�
 | 编号 | 写法 | Go | 解释器 | 改写 |
 | --- | --- | --- | --- | --- |
 | GD-1 | `var x any = int64(3)`、来自 `int64` 字段的 `any`，与 `3` 或装着 `int` 的 `any` 比较 | `false`（动态类型不同） | `true`（`int` 与 `int64` 是同一个类型） | 先断言 `n, ok := x.(int64)` 再比较 |
-| GD-2 | 具名基础类型放进 `any`：`var x any = Status("a")` | `x == "a"` 为 `false`，`x.(string)` 不成立；`var y any = "a"` 时 `y.(Status)` 不成立 | `x == "a"` 为 `true`，`x.(string)` 与 `x.(Status)` 都成立；反过来 `y == Status("a")` 为 `true`、`y.(Status)` 成立 | 先断言成具名类型再比较 |
+| GD-2 | 具名基础类型（包括 `time.Duration`）放进 `any`：`var x any = Status("a")` | `x == "a"` 为 `false`，`x.(string)` 不成立；`var y any = "a"` 时 `y.(Status)` 不成立 | `x == "a"` 为 `true`，`x.(string)` 与 `x.(Status)` 都成立；反过来 `y == Status("a")` 为 `true`、`y.(Status)` 成立 | 先断言成具名类型再比较 |
 | GD-3 | 具名 slice / map 放进 `any`：`var x any = Tags{"a"}` | `x.([]string)` 不成立；`var y any = []string{"a"}` 时 `y.(Tags)` 不成立 | `x.([]string)` 与 `x.(Tags)` 都成立；反过来 `y.(Tags)` 成立 | 断言成具名类型 |
 | GD-4 | 类型化的 slice、map 存进 `map[string]any`、`[]any` 后取出：`m := map[string]any{"items": []Order{...}}; m["items"].([]Order)`（也包括 `[]string`、`map[string]int`、`map[string]Order`） | 断言回它自己的类型成立，type switch 命中它自己的 `case`；断言成 `[]any`、`map[string]any` 不成立 | 断言回它自己的类型不成立（非 comma-ok 形式 panic，`workflow_panic`，Run Blocked），type switch 不命中它自己的 `case`；容器里只保留元素值，断言成 `[]any`、`map[string]any` 的结果取决于值：元素是结构体的 slice、map 与 nil 的 `map[string]int` 成立（`case []any`、`case map[string]any` 同样命中），元素是基础类型的非 nil slice、map 不成立 | 不经 `any` 容器传递：存进具体类型的变量、结构体字段或 `map[string][]Order`。结构体与指向结构体的指针放进容器后可以断言回自己的类型 |
 | GD-5 | 指向基础类型、具名基础类型、slice、map 的指针相互比较（`*int`、`*Status`、`*[]T`，以及从 `map[string]*int` 取出的值） | 按地址 | 按指向的内容：内容相同的两个对象相等 | 改用值字段，或改用指向 struct 的指针（解引用这类指针见 GD-7） |

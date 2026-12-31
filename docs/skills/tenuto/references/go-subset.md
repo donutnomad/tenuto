@@ -175,8 +175,8 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - 条件表达式、闭包或带函数调用的操作数里的 `x.(T).Field`：先 `v := x.(T)`，再用 `v.Field`。
 - 读写包级变量、点导入。
 - 名为 `Context` 的数据类型（任何包）：换一个类型名。
-- 具名函数类型作变量、参数、返回值、容器元素：直接写 `func() error`。`uintptr`、`complex64/128` 变量：换整数或浮点类型。
-- 函数类型位置直接写 `nil`（实参、返回值、`append` 元素、slice 元素赋值）：先 `var skip func() error`，再传 `skip`。
+- 具名函数类型作参数、返回值、容器元素、没有初始值的变量：直接写 `func() error`。`uintptr`、`complex64/128` 变量：换整数或浮点类型。
+- 函数类型位置直接写 `nil`（实参、返回值、`append` 元素、slice 元素赋值）：先 `var skip func() error`，再传 `skip`。Channel `Receive` 到没有初始值的函数变量：声明时先给它一个函数。
 - `map[string]time.Time`、`map[string]workflow.SignalFuture`、值为 SDK 选项类型的 map，键是 `bool`/浮点/`any` 的 map 字面量：值改用 `UnixMilli()` 的 `int64`、slice 或结构体。
 - `var p *[]int`、`var p *time.Time`、`var p *any`、`new(time.Time)`，v1 里的 `var p *int`（v2 可用）：改用值或结构体指针。
 - `workflow.WaitGroup`、`Selector`、`SideEffectFuture` 作函数/闭包的参数、返回值或放进容器、指针：让闭包直接捕获。不能 `var wg workflow.WaitGroup` 后赋值，写 `wg := workflow.NewWaitGroup(ctx)`。

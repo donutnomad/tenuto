@@ -648,6 +648,9 @@ func (w workflowTime) Format(layout string) string { return w.t.UTC().Format(lay
 // MarshalJSON 让时间值放进 Activity 输入、workflow 输出等载荷时编码成 RFC 3339 字符串。
 func (w workflowTime) MarshalJSON() ([]byte, error) { return w.t.MarshalJSON() }
 
+// UnmarshalJSON 让 SideEffect 记录的时间能读回 time.Time 变量。
+func (w *workflowTime) UnmarshalJSON(data []byte) error { return w.t.UnmarshalJSON(data) }
+
 func (w workflowTime) String() string { return w.t.UTC().Format(time.RFC3339Nano) }
 
 // ExecuteChildWorkflow 的 args 是可选的 workflow.ChildWorkflowOptions；父关闭策略原样放进命令，由服务端校验。

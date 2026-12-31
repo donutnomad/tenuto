@@ -80,6 +80,7 @@ func TestUnresolvableNamesAreRejected(t *testing.T) {
 		{"nil function result", "g := func() (func() error, error) { return nil, nil }; f, err := g(); _, _ = f, err", "先声明 var f func() error"},
 		{"nil function appended", "fs := []func(){}; fs = append(fs, nil); _ = len(fs)", "先声明 var f func()"},
 		{"nil function element", "fs := []func(){func() {}}; fs[0] = nil; _ = len(fs)", "先声明 var f func()"},
+		{"receive into a nil function", "ch := workflow.NewBufferedChannel(ctx, 1); ch.Send(ctx, func() int { return 3 }); var f func() int; ch.Receive(ctx, &f); _ = f()", "函数变量 f 没有初始值"},
 		{"captured struct loop variable", "for p := (Plain{}); p.N < 3; p.N++ { f := func() int { return p.N }; _ = f }", "原地修改的结构体循环变量 p"},
 		{"deferred struct loop variable", "for p := (Plain{}); p.N < 3; p.N++ { defer func() { _ = p.N }() }", "原地修改的结构体循环变量 p"},
 	} {
@@ -295,6 +296,67 @@ func pointerOf() *int { return nil }
 		}
 		if trace := strings.Join(driveShared(t, result.Workflow), "\n"); !strings.Contains(trace, `{"a":[3,3600,2,1,1,0,true,7,true]}`) {
 			t.Errorf("%s: %s", lang, trace)
+		}
+	}
+}
+
+// 源码写错（SDK 的函数没有类型参数）时，检查 SDK 调用的规则不能崩溃。
+func TestTypeArgumentsOnSDKCallDoNotCrash(t *testing.T) {
+	source := flowEntry("", "\terr := workflow.SetQueryHandler[int](ctx, \"n\", func() (int, error) { return 1, nil })\n\treturn in, err\n")
+	_, _ = generateNames(source, program.WLangLanguageV2)
+}
+
+// 不带目录生成时没有内置数值类型的绑定：decimal 的函数在 Worker 上找不到，Run 停住。
+func TestUnboundPackageIsRejected(t *testing.T) {
+	source := flowEntry("\t\"github.com/shopspring/decimal\"\n", "\td := decimal.NewFromInt(3)\n\treturn map[string]any{\"a\": d}, nil\n")
+	if _, err := generateNames(source, program.WLangLanguageV2); err == nil || !strings.Contains(err.Error(), "workflow.go:14:7: Workflow 程序里没有包 decimal") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// 时长放进 any 后按 int64 断言，与其他具名基础类型相同（docs/develop/go-subset.md 的 GD-2），不取决于程序里有没有登记别的类型。
+func TestDurationAssertions(t *testing.T) {
+	const body = `	var one, many any = time.Second, []time.Duration{time.Second}
+	d, ok := one.(time.Duration)
+	list, listed := many.([]time.Duration)
+	kinds := []any{}
+	for _, v := range []any{one, "x"} {
+		switch v.(type) {
+		case time.Duration:
+			kinds = append(kinds, "duration")
+		default:
+			kinds = append(kinds, "other")
+		}
+	}
+	if err := workflow.Sleep(ctx, 0*one.(time.Duration)); err != nil {
+		return nil, err
+	}
+	return map[string]any{"a": []any{ok, int64(d / time.Millisecond), listed, len(list)}, "kinds": kinds}, nil
+`
+	for name, types := range map[string]string{"alone": "", "with a struct": "\ntype config struct{ Delay time.Duration }\n\nfunc delay() time.Duration { return config{Delay: 1}.Delay }\n"} {
+		for _, lang := range []string{program.WLangLanguageV1, program.WLangLanguageV2} {
+			if got, want := runNames(t, flowEntry("", body)+types, lang), `{"a":[true,1000,true,1],"kinds":["duration","other"]}`; got != want {
+				t.Errorf("%s %s: got %s, want %s", name, lang, got, want)
+			}
+		}
+	}
+}
+
+// SideEffect 与 Channel 可以传时间。
+func TestTimeThroughSideEffectAndChannel(t *testing.T) {
+	const body = `	now := workflow.Now(ctx).Add(90 * time.Second)
+	var recorded, received time.Time
+	if err := workflow.SideEffect(ctx, func(ctx workflow.Context) any { return now }).Get(ctx, &recorded); err != nil {
+		return nil, err
+	}
+	ch := workflow.NewBufferedChannel(ctx, 1)
+	ch.Send(ctx, now)
+	ch.Receive(ctx, &received)
+	return map[string]any{"a": []any{recorded.Equal(now), received.Equal(now), recorded.Sub(workflow.Now(ctx)) == 90*time.Second}}, nil
+`
+	for _, lang := range []string{program.WLangLanguageV1, program.WLangLanguageV2} {
+		if got, want := runNames(t, flowEntry("", body), lang), `{"a":[true,true,true]}`; got != want {
+			t.Errorf("%s: got %s, want %s", lang, got, want)
 		}
 	}
 }

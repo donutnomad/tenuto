@@ -457,6 +457,8 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 只实现了 `UnmarshalJSON` / `UnmarshalText`（没有对应编码方法）的具名类型，wire 指纹从按结构计算改为 `json` 标量。新 Server 对照契约时，任一侧是 `json` 的位置不判定，已登记的 Workflow 与升级后的 Worker 照常配合；全部 Server 升级之后再升级用到这种类型的 Worker，旧 Server 会以 `contract mismatch` 拒绝它领取。
 - 新功能[声明类型](/develop/go-subset#调用自己类型的方法)：Workflow 调用业务类型的方法。顺序是：升级全部 Server 并在 `app.Run` 里传 `app.WithTypes(...)`，升级全部 Workflow Worker 并设置 `worker.Options.WorkflowTypes`，最后发布调用这些方法的 Workflow。少登记类型的 Server 拒绝注册这样的 Workflow，artifacts 目录里已有它的 Server 启动失败；少登记的 Worker 领不到它的任务，其他 Workflow 照常执行。增加方法或改签名按同样顺序。
 - Workflow 里结构体 `error` 类型的字面量与变量在生成期报错；这些写法之前生成成功、运行时以 `type ... not registered` 失败。
+- 生成器新增一批拒绝，都是之前能生成、运行时让 Run 停住或结果与 Go 不同的写法（见[生成期拒绝的语法](/develop/go-subset#生成期拒绝的语法)）：值是 `time.Time` 的 map、`WaitGroup` 与 `Selector` 作函数参数、函数类型位置上的 `nil`、名为 `Context` 的数据类型、点导入等。已登记的 Workflow 不受影响，重新生成时按报错改写。其中一条也会拒绝碰巧正确的代码：闭包捕获三段式 `for` 里被原地修改的结构体循环变量，在循环体开头复制一份即可。
+- `time.Duration` 可以放进 slice、map 与 `any`：`[]time.Duration{...}`、`map[string]time.Duration{...}` 之前让 Run 停住；`v.(time.Duration)` 与 `case time.Duration` 之前在多数 Program 里不成立，重新生成后按 `int64` 判断（差异 GD-2）。
 
 ## Capability 握手
 
