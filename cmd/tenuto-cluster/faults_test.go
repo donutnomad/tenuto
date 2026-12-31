@@ -154,7 +154,7 @@ func TestInjectorNetworkFaults(t *testing.T) {
 		select {
 		case end := <-endedCh:
 			ended = append(ended, end)
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatalf("faults did not end: %+v", ended)
 		}
 	}

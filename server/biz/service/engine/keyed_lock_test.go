@@ -58,7 +58,7 @@ func TestKeyedLock_SameKeySerial(t *testing.T) {
 	release1() // 释放后第二个应迅速拿到。
 	select {
 	case <-acquired:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("second Lock did not acquire after release")
 	}
 
@@ -93,7 +93,7 @@ func TestKeyedLock_DifferentKeysConcurrent(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("lock B blocked by unrelated key A")
 	}
 
@@ -284,7 +284,7 @@ func TestKeyedLock_ReleaseIdempotent(t *testing.T) {
 	r1()
 	select {
 	case <-got:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("second Lock never acquired")
 	}
 }

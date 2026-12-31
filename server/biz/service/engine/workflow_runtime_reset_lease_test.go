@@ -75,7 +75,7 @@ func TestResetWorkflow_HoldsKeyedLock_BlocksConcurrentSignal(t *testing.T) {
 		if e != nil {
 			t.Fatalf("signal after lock release failed: %v", e)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("signal did not complete after lock release (deadlock?)")
 	}
 
@@ -130,7 +130,7 @@ func TestResetWorkflow_ConcurrentSignal_FollowsNewCurrent(t *testing.T) {
 	// 全程不得死锁（-timeout 短能暴露重入死锁）。
 	select {
 	case <-resetDone:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("reset did not complete (deadlock? reentrant keyed lock?)")
 	}
 	if resetErr != nil {
@@ -140,7 +140,7 @@ func TestResetWorkflow_ConcurrentSignal_FollowsNewCurrent(t *testing.T) {
 	var sigErr error
 	select {
 	case sigErr = <-sigDone:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("signal did not complete (deadlock?)")
 	}
 

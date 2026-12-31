@@ -51,7 +51,7 @@ func TestWorkerStickyExecutionRetainsSessionAndConsumesDelta(t *testing.T) {
 		cancel()
 		worker.Stop()
 	})
-	readyCtx, readyCancel := context.WithTimeout(ctx, time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestStickyExecutionFallsBackToAnotherWorkerAfterOwnerStops(t *testing.T) {
 func dequeueActivityTask(t *testing.T, queue *memory.TaskQueue) protocol.Task {
 	t.Helper()
 	// 10s: 全量 go test 时包级并行会放大调度延迟，3s 在慢机上会偶发超时。
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	lease, err := queue.Dequeue(ctx)
 	if err != nil {
@@ -171,7 +171,7 @@ func completeActivityTask(t *testing.T, server *engine.Server, task protocol.Tas
 
 func waitForRunStatus(t *testing.T, server *engine.Server, runID string, expected history.Status) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		status, err := server.GetRunStatus(runID)
 		if err == nil && status == expected {
@@ -185,7 +185,7 @@ func waitForRunStatus(t *testing.T, server *engine.Server, runID string, expecte
 
 func waitForCacheEntries(t *testing.T, cache *executor.ExecutionCache, expected int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if cache.Snapshot().Entries == expected {
 			return
@@ -197,7 +197,7 @@ func waitForCacheEntries(t *testing.T, cache *executor.ExecutionCache, expected 
 
 func waitForStickyOwner(t *testing.T, mgr *memory.ExecutionManager, runID, owner string) sticky.Session {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		session, _, err := mgr.GetStickySession(runID)
 		if err == nil && session.WorkerIdentity == owner {
@@ -239,7 +239,7 @@ func TestStickySessionAcceptsChangeVersionUpsertInCommittedTail(t *testing.T) {
 		cancel()
 		worker.Stop()
 	})
-	readyCtx, readyCancel := context.WithTimeout(ctx, time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)

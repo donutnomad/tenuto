@@ -147,7 +147,7 @@ func (h *goWorkerHarness) events(runID string) []historypkg.Event {
 
 func (h *goWorkerHarness) output(runID string) map[string]any {
 	h.t.Helper()
-	waitForServerRunStatusWithHistory(h.t, h.server, runID, historypkg.StatusCompleted, 20*time.Second)
+	waitForServerRunStatusWithHistory(h.t, h.server, runID, historypkg.StatusCompleted, 30*time.Second)
 	for _, e := range h.events(runID) {
 		if e.WorkflowCompleted != nil {
 			return e.WorkflowCompleted.Output

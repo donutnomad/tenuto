@@ -152,7 +152,7 @@ func get(t *testing.T, run client.WorkflowRun, valuePtr any) error {
 // eventually 每 10ms 检查一次 cond，5s 内不成立时失败。
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

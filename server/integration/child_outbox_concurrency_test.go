@@ -124,7 +124,7 @@ func TestChildOutboxRacesCloseCancelAndScan(t *testing.T) {
 
 		// 子 Run 还没有关闭（它的关闭提交输给了父关闭策略之外的竞争者）时收尾关闭，让终态断言成立；已终态的 Run 提交失败。
 		var lastCloseErr error
-		deadline := time.Now().Add(15 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for {
 			child, err := stores.Executions.Get(childRunID)
 			if err != nil {

@@ -162,7 +162,7 @@ func TestInjectedMembershipStoreDrivesServiceDiscovery(t *testing.T) {
 	monitor.Start()
 	defer monitor.Stop()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := monitor.WaitUntilInitialized(ctx); err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestInjectedMembershipStoreReceivesEmbeddedRegistration(t *testing.T) {
 	monitor.Start()
 	defer monitor.Stop()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := monitor.WaitUntilInitialized(ctx); err != nil {
 		t.Fatal(err)

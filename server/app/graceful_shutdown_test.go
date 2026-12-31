@@ -37,7 +37,7 @@ func TestGracefulShutdownCompletesInFlightWritesAndEndsLongPolls(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- app.run(ctx, context.Background()) }()
 	url := "http://" + address
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if response, err := http.Get(url + "/health/ready"); err == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {

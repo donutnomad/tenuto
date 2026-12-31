@@ -90,8 +90,8 @@ func TestDueScanTriggersRaceBusinessTransactions(t *testing.T) {
 		})
 	}
 	senders.Wait()
-	waitForServerEventCount(t, first, runID, historypkg.EventTimerFired, 1, 10*time.Second)
-	waitForServerEventCount(t, first, runID, historypkg.EventActivityTimedOut, 1, 10*time.Second)
+	waitForServerEventCount(t, first, runID, historypkg.EventTimerFired, 1, 30*time.Second)
+	waitForServerEventCount(t, first, runID, historypkg.EventActivityTimedOut, 1, 30*time.Second)
 	// 再扫一会儿：已生效的事项不再读出，重复触发不写入。
 	time.Sleep(200 * time.Millisecond)
 	close(stop)
@@ -202,7 +202,7 @@ func TestDueScanWorkflowTaskTimeoutRacesSignals(t *testing.T) {
 		})
 	}
 	senders.Wait()
-	waitForServerEventCount(t, first, runID, historypkg.EventWorkflowTaskTimedOut, 1, 10*time.Second)
+	waitForServerEventCount(t, first, runID, historypkg.EventWorkflowTaskTimedOut, 1, 30*time.Second)
 	time.Sleep(200 * time.Millisecond)
 	close(stop)
 	scanners.Wait()

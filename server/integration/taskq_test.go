@@ -81,7 +81,7 @@ func TestEngineRunsThroughRealTaskQ(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -142,7 +142,7 @@ func TestSeparateWorkerRegistersActivitiesAndRunsThroughRealTaskQ(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -220,7 +220,7 @@ func TestTaskQAppWorkersConsumeRoutedActivityQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -289,7 +289,7 @@ func TestTaskQAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := calls
@@ -367,7 +367,7 @@ func GeneratedWorkflow(ctx workflow.Context, input map[string]any) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -412,7 +412,7 @@ func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerEventCount(t, firstServer, runID, historypkg.EventActivityAttemptFailed, 1, 5*time.Second)
+	waitForServerEventCount(t, firstServer, runID, historypkg.EventActivityAttemptFailed, 1, 30*time.Second)
 	firstWorker.Stop()
 	firstServer.Stop()
 
@@ -438,7 +438,7 @@ func TestTaskQRetryContinuesAfterServerWorkerRestart(t *testing.T) {
 	defer secondWorker.Stop()
 	defer secondServer.Stop()
 
-	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotAttempts := attempts
@@ -511,7 +511,7 @@ func TestTaskQScheduledActivityKeepsRetryPolicyAfterServerRestart(t *testing.T) 
 	defer worker.Stop()
 	defer secondServer.Stop()
 
-	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotAttempts := attempts
@@ -582,7 +582,7 @@ func TestTaskQRedeliversOpenWorkflowTaskWhoseEnqueueFailed(t *testing.T) {
 	defer worker.Stop()
 	defer secondServer.Stop()
 
-	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -675,7 +675,7 @@ func TestTaskQRedeliversOpenActivityWhoseEnqueueFailed(t *testing.T) {
 	defer worker.Stop()
 	defer secondServer.Stop()
 
-	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	gotCalls := append([]string(nil), calls...)
@@ -764,8 +764,8 @@ func TestTaskQCompensationContinuesAfterServerWorkerRestart(t *testing.T) {
 	defer worker.Stop()
 	defer secondServer.Stop()
 
-	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusFailed, 5*time.Second)
-	waitForServerEventCount(t, secondServer, runID, historypkg.EventActivityCompleted, 1, time.Second)
+	waitForServerRunStatus(t, secondServer, runID, historypkg.StatusFailed, 30*time.Second)
+	waitForServerEventCount(t, secondServer, runID, historypkg.EventActivityCompleted, 1, 30*time.Second)
 
 	callsMu.Lock()
 	gotReasons := append([]string(nil), refundReasons...)
@@ -1047,7 +1047,7 @@ func TestTaskQDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForServerEventCount(t, server, runID, historypkg.EventActivityScheduled, 1, 5*time.Second)
+	waitForServerEventCount(t, server, runID, historypkg.EventActivityScheduled, 1, 30*time.Second)
 	time.Sleep(200 * time.Millisecond)
 
 	history, err := server.GetEvents(runID)
@@ -1059,7 +1059,7 @@ func TestTaskQDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
 	}
 
 	close(release)
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 }
 
 func TestTaskQWorkflowTaskTimeoutRequeuesAndCompletesWithNewWorker(t *testing.T) {

@@ -87,7 +87,7 @@ func TestStoppedHTTPWorkerDoesNotSwallowNextActivityTask(t *testing.T) {
 		w.Start(context.Background())
 		select {
 		case <-router.entered:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("worker 没有开始长轮询")
 		}
 		task := protocol.Task{Type: protocol.TaskTypeActivity, RunID: fmt.Sprintf("run-%d", i), ScheduledEventID: 1, TaskQueue: "q"}
@@ -97,7 +97,7 @@ func TestStoppedHTTPWorkerDoesNotSwallowNextActivityTask(t *testing.T) {
 		if err := <-enqueued; err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		lease, err := activities.PollActivityTask(protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "worker-b"}), "q")
 		cancel()
 		<-router.entered

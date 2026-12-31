@@ -237,7 +237,7 @@ func TestRegisterActivitiesReportsContracts(t *testing.T) {
 // 返回 WorkflowRun.Get 的结果与这次 Run 的历史。
 func runOrder(t *testing.T, scenarioValue string) (error, []historypkg.Event) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 
 	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: memory.NewActivityQueueRouter(16)})

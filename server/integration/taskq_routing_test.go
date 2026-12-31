@@ -91,7 +91,7 @@ func TestRealTaskQActivityWorkersOfAnyBuildServeTheQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	got := append([]string(nil), calls...)
@@ -151,7 +151,7 @@ func TestRealTaskQStickyWorkflowTasksStayWithOwner(t *testing.T) {
 		t.Fatalf("other worker cache = %+v", snapshot)
 	}
 	completeRealActivity(t, server, activityQueue, second)
-	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 30*time.Second)
 }
 
 func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
@@ -181,7 +181,7 @@ func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
 	owner.Stop()
 
 	completeRealActivity(t, server, activityQueue, first)
-	keyedTask := waitForPersistedKeyedTask(t, h, "workflow-tasks", 3*time.Second)
+	keyedTask := waitForPersistedKeyedTask(t, h, "workflow-tasks", 30*time.Second)
 	// 下一个 WFT 投给已停止的 owner-worker，sticky schedule-to-start 从它调度时起算。
 	session, state, err := workflowStore.Executions.GetStickySession(runID)
 	if err != nil {
@@ -218,8 +218,8 @@ func TestRealTaskQStickyWorkflowFallsBackAfterOwnerStops(t *testing.T) {
 	}
 	waitForRealStickyOwner(t, workflowStore, runID, "takeover-worker")
 	completeRealActivity(t, server, activityQueue, second)
-	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 5*time.Second)
-	waitForPersistedTaskCount(t, h, "workflow-tasks", 0, 10*time.Second)
+	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 30*time.Second)
+	waitForPersistedTaskCount(t, h, "workflow-tasks", 0, 30*time.Second)
 	queueInfo, err := h.store.GetQueue(context.Background(), "workflow-tasks", keyedTask.PartitionID)
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func newRoutingExecutionCache(t *testing.T) *executor.ExecutionCache {
 
 func waitForWorkerReady(t *testing.T, worker *worker.Worker) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := worker.WaitReady(ctx); err != nil {
 		t.Fatal(err)
@@ -327,7 +327,7 @@ func waitForWorkerReady(t *testing.T, worker *worker.Worker) {
 
 func dequeueRealActivity(t *testing.T, queue *taskq.ActivityQueueRouter) protocol.TaskLease {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -360,7 +360,7 @@ func completeRealActivity(t *testing.T, server *engine.Server, queue *taskq.Acti
 
 func waitForRealStickyOwner(t *testing.T, store *persistence.Store, runID, owner string) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		session, _, err := store.Executions.GetStickySession(runID)
 		if err == nil && session.WorkerIdentity == owner {
@@ -387,7 +387,7 @@ func waitForCacheAdmissions(t *testing.T, cache *executor.ExecutionCache, admiss
 
 func waitForCacheSnapshot(t *testing.T, cache *executor.ExecutionCache, ready func(protocol.ExecutionCacheSnapshot) bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if ready(cache.Snapshot()) {
 			return

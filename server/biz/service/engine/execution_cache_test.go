@@ -75,7 +75,7 @@ func TestExecutionCacheAcquirePinsAndSerializesEntry(t *testing.T) {
 	select {
 	case second := <-acquired:
 		second.Release()
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("second acquire did not resume")
 	}
 	if session.closed.Load() != 0 {
@@ -209,7 +209,7 @@ func TestExecutionCacheCloseDoesNotHoldGlobalLockDuringSessionClose(t *testing.T
 	}()
 	select {
 	case <-snapshotDone:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("global lock remained held during session close")
 	}
 	close(closeRelease)

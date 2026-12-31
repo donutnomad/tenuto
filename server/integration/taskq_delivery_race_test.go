@@ -118,6 +118,7 @@ func describeUndeliveredTaskQTasks(t *testing.T, h *taskQHarness, queueName stri
 		DispatchedAt *time.Time
 	}
 	var dispatched, visible []string
+	//lint:allow testwait 测试已经失败，两秒只用来收集诊断信息
 	for settle := time.Now().Add(2 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		var rows []taskRow
 		if err := h.store.DB().Raw("SELECT task_id, data, attempt, dispatched_at FROM taskq_tasks WHERE queue_name = ? ORDER BY task_id", queueName).Scan(&rows).Error; err != nil {

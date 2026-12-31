@@ -164,7 +164,7 @@ func TestTimerKeyedLock_WorkflowTimeout_NoReentrantDeadlock(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("handleWorkflowTimeout deadlocked (reentrant keyed lock?)")
 	}
 
@@ -221,7 +221,7 @@ func TestTimerKeyedLock_RunTimeout_WithRetry_NoReentrantDeadlock(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("handleRunTimeout deadlocked on retry path (reentrant keyed lock?)")
 	}
 

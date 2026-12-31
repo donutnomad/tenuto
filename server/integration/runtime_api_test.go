@@ -89,7 +89,7 @@ func TestAppWorkerReportsActivityResultThroughRuntimeHTTPAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	getCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	getCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := run.Get(getCtx, nil); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestAppWorkerReportsActivityFailureThroughRuntimeHTTPAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusFailed, 5*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusFailed, 30*time.Second)
 
 	history, err := server.GetEvents(runID)
 	if err != nil {

@@ -75,7 +75,7 @@ func TestAppWorkersOnlyConsumeTheirActivityQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 5*time.Second)
+	waitForServerRunStatus(t, server, runID, history.StatusCompleted, 30*time.Second)
 
 	mu.Lock()
 	got := append([]string(nil), calls...)

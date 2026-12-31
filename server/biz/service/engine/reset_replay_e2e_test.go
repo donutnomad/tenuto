@@ -39,7 +39,7 @@ func TestResetReplaysSelectedTaskPreservingPriorActivity(t *testing.T) {
 			worker := worker.NewWorkflowWorker(server, worker.WorkerOptions{Identity: "workflow"})
 			worker.Start(ctx)
 			defer worker.Stop()
-			ready, cancelReady := context.WithTimeout(ctx, time.Second)
+			ready, cancelReady := context.WithTimeout(ctx, 30*time.Second)
 			defer cancelReady()
 			if err := worker.WaitReady(ready); err != nil {
 				t.Fatal(err)
@@ -51,7 +51,7 @@ func TestResetReplaysSelectedTaskPreservingPriorActivity(t *testing.T) {
 			poll := func() protocol.Task {
 				t.Helper()
 				workerCtx := protocol.WithWorkerInfo(protocol.WithNamespace(ctx, "default"), protocol.WorkerInfo{Namespace: "default", Identity: "B", BuildID: "v1"})
-				pollCtx, cancelPoll := context.WithTimeout(workerCtx, 3*time.Second)
+				pollCtx, cancelPoll := context.WithTimeout(workerCtx, 30*time.Second)
 				defer cancelPoll()
 				lease, err := server.PollActivityTask(pollCtx, "q")
 				if err != nil {

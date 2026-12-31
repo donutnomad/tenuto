@@ -77,7 +77,7 @@ func TestExternalWorkflowAcrossServers(t *testing.T) {
 	}
 	racers.Wait()
 	entityRunID := ""
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for entityRunID == "" && time.Now().Before(deadline) {
 		if runID, err := mgr.GetCurrentRunID(protocol.DefaultNamespace, "ext-int-entity-1"); err == nil {
 			if events, err := mgr.GetEvents(runID); err == nil && countEvents(events, historypkg.EventWorkflowUpdateAccepted) > 0 {
@@ -127,7 +127,7 @@ func TestExternalWorkflowAcrossServers(t *testing.T) {
 	if got := countEvents(events, historypkg.EventWorkflowUpdateAccepted); got != 1 {
 		t.Fatalf("entity accepted %d updates, want 1", got)
 	}
-	deadline = time.Now().Add(10 * time.Second)
+	deadline = time.Now().Add(30 * time.Second)
 	for {
 		rows, err := mgr.ListDueRunTasks(time.Date(9000, 1, 1, 0, 0, 0, 0, time.UTC), 10000)
 		if err != nil {
@@ -161,7 +161,7 @@ func countEvents(events []historypkg.Event, typ historypkg.EventType) int {
 
 func waitEvents(t *testing.T, mgr execution.ExecutionManager, runID string, typ historypkg.EventType, want int) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		events, err := mgr.GetEvents(runID)
 		if err != nil {

@@ -117,7 +117,7 @@ func TestCrossReplicaUpdateAndCloseWake(t *testing.T) {
 		if lag := got.at.Sub(finishedAt); lag > time.Second {
 			t.Fatalf("WaitRunClosed returned %v after the update that closed the run", lag)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("WaitRunClosed on replica A did not return after replica B closed the run")
 	}
 }

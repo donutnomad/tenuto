@@ -159,7 +159,7 @@ func (f *staleCacheFixture) events() []history.Event {
 // waitFor 等到 History 满足 done。
 func (f *staleCacheFixture) waitFor(what string, done func([]history.Event) bool) []history.Event {
 	f.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		events := f.events()
 		if done(events) {
@@ -344,7 +344,7 @@ func TestStaleExecutionCacheRejectsForeignWorkflowTaskThatDoesNotReplay(t *testi
 	f.fallBack()
 	pollCtx, cancel := context.WithTimeout(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
 		Identity: "worker-b", BuildID: "build-1", WorkflowCapabilities: program.CurrentWLangCapabilities(),
-	}), 5*time.Second)
+	}), 30*time.Second)
 	defer cancel()
 	lease, err := f.server.PollWorkflowTask(pollCtx)
 	if err != nil {

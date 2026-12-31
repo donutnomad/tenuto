@@ -57,7 +57,7 @@ func TestShutdownWorkerEndsInFlightPollsOfTheSession(t *testing.T) {
 			if !errors.Is(err, protocol.ErrTaskPollTimeout) {
 				t.Fatalf("在途长轮询应以 204 结束，得到 %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("shutdown-worker 之后长轮询没有结束")
 		}
 	}

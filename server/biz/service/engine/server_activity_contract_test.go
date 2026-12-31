@@ -368,7 +368,7 @@ func TestActivityQueueWithoutConsumerVersusMissingActivityType(t *testing.T) {
 		t.Fatal(err)
 	}
 	workerCtx := protocol.WithWorkerInfo(protocol.WithNamespace(ctx, protocol.DefaultNamespace), protocol.WorkerInfo{Namespace: protocol.DefaultNamespace, Identity: "inventory-worker", BuildID: "inv@v1"})
-	leaseCtx, leaseCancel := context.WithTimeout(workerCtx, time.Second)
+	leaseCtx, leaseCancel := context.WithTimeout(workerCtx, 30*time.Second)
 	defer leaseCancel()
 	lease, err := server.PollActivityTask(leaseCtx, "inventory")
 	if err != nil {

@@ -17,7 +17,7 @@ import (
 // 来历与正确写法见 AGENTS.md「反复出现的错误」。
 //
 // 确有理由的例外在那一行或上一行写 //lint:allow <规则名> <理由>；没有理由的不生效。
-var analyzers = []*analysis.Analyzer{gsqlFindAnalyzer, jsonNumberAnalyzer, txReplayAnalyzer, parallelTimeAnalyzer, freePortAnalyzer}
+var analyzers = []*analysis.Analyzer{gsqlFindAnalyzer, jsonNumberAnalyzer, txReplayAnalyzer, parallelTimeAnalyzer, freePortAnalyzer, testWaitAnalyzer}
 
 var gsqlFindAnalyzer = &analysis.Analyzer{
 	Name: "gsqlfind",
@@ -387,6 +387,164 @@ func checkReleasedPorts(pass *analysis.Pass, body *ast.BlockStmt) {
 		}
 		return true
 	})
+}
+
+// waitLimit 是测试等待条件成立的最短上限：条件成立就继续，放宽上限不增加耗时。
+const waitLimit = 30 * time.Second
+
+var testWaitAnalyzer = &analysis.Analyzer{
+	Name: "testwait",
+	Doc:  "测试等待应当成立的条件，上限只有几秒时，机器忙就会失败",
+	Run: func(pass *analysis.Pass) (any, error) {
+		for _, file := range pass.Files {
+			if isTestFile(pass, file) {
+				checkWaitLimits(pass, file)
+			}
+		}
+		return nil, nil
+	},
+}
+
+// checkWaitLimits 报告四种写法里不足 waitLimit 的常量时长：
+//   - deadline := time.Now().Add(d)，再与 time.Now() 比较；
+//   - select 的 <-time.After(d) 分支让测试失败；
+//   - waitForX(..., d)；
+//   - context.WithTimeout(ctx, d) 之后第一次使用它的调用出错时让测试失败。
+func checkWaitLimits(pass *analysis.Pass, file *ast.File) {
+	calls := func(expr ast.Expr, name string) *ast.CallExpr {
+		call, ok := expr.(*ast.CallExpr)
+		if !ok || calleeIdent(call) == nil {
+			return nil
+		}
+		if fn, ok := pass.TypesInfo.Uses[calleeIdent(call)].(*types.Func); !ok || fn.FullName() != name {
+			return nil
+		}
+		return call
+	}
+	check := func(limit ast.Expr) {
+		if value := pass.TypesInfo.Types[limit].Value; value != nil {
+			if d, ok := constant.Int64Val(constant.ToInt(value)); ok && time.Duration(d) < waitLimit {
+				report(pass, limit.Pos(), "等待应当成立的条件只给 %s，机器忙时会失败；上限写 %s 以上", time.Duration(d), waitLimit)
+			}
+		}
+	}
+	// limits 是保存期限的变量：time.Now().Add(d) 与 time.After(d) 的 d。
+	limits := map[types.Object]ast.Expr{}
+	limitOf := func(expr ast.Expr) ast.Expr {
+		if ident, ok := expr.(*ast.Ident); ok {
+			return limits[pass.TypesInfo.Uses[ident]]
+		}
+		if call := calls(expr, "time.After"); call != nil {
+			return call.Args[0]
+		}
+		return nil
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+				return true
+			}
+			ident, ok := x.Lhs[0].(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if call := calls(x.Rhs[0], "(time.Time).Add"); call != nil && calls(call.Fun.(*ast.SelectorExpr).X, "time.Now") != nil {
+				limits[pass.TypesInfo.ObjectOf(ident)] = call.Args[0]
+			} else if call := calls(x.Rhs[0], "time.After"); call != nil {
+				limits[pass.TypesInfo.ObjectOf(ident)] = call.Args[0]
+			}
+		case *ast.CallExpr:
+			for _, name := range []string{"(time.Time).Before", "(time.Time).After"} {
+				if call := calls(x, name); call != nil && calls(call.Fun.(*ast.SelectorExpr).X, "time.Now") != nil {
+					if limit := limitOf(call.Args[0]); limit != nil {
+						check(limit)
+					}
+				}
+			}
+			if name := strings.ToLower(calleeName(x)); strings.HasPrefix(name, "wait") && name != "wait" {
+				for _, arg := range x.Args {
+					if typ := pass.TypesInfo.TypeOf(arg); typ != nil && typ.String() == "time.Duration" {
+						check(arg)
+					}
+				}
+			}
+		case *ast.CommClause:
+			if expr, ok := x.Comm.(*ast.ExprStmt); ok && failsTest(x.Body) {
+				if receive, ok := expr.X.(*ast.UnaryExpr); ok && receive.Op == token.ARROW {
+					if limit := limitOf(receive.X); limit != nil {
+						check(limit)
+					}
+				}
+			}
+		case *ast.BlockStmt:
+			for i, stmt := range x.List {
+				assign, ok := stmt.(*ast.AssignStmt)
+				if !ok || len(assign.Rhs) != 1 || len(assign.Lhs) != 2 {
+					continue
+				}
+				call := calls(assign.Rhs[0], "context.WithTimeout")
+				if ctx, ok := assign.Lhs[0].(*ast.Ident); ok && call != nil && mustSucceed(pass, x.List[i+1:], pass.TypesInfo.ObjectOf(ctx)) {
+					check(call.Args[1])
+				}
+			}
+		}
+		return true
+	})
+}
+
+// mustSucceed 报告 stmts 里第一次使用 ctx 的调用是不是出错就让测试失败。
+func mustSucceed(pass *analysis.Pass, stmts []ast.Stmt, ctx types.Object) bool {
+	for i, stmt := range stmts {
+		if !usesObject(pass, stmt, ctx) {
+			continue
+		}
+		check, ok := stmt.(*ast.IfStmt)
+		for _, next := range stmts[i+1:] {
+			if ok {
+				break
+			}
+			check, ok = next.(*ast.IfStmt)
+		}
+		if !ok || !failsTest(check.Body.List) {
+			return false
+		}
+		failed := false
+		ast.Inspect(check.Cond, func(n ast.Node) bool {
+			if x, ok := n.(*ast.BinaryExpr); ok && x.Op == token.NEQ && types.ExprString(x.Y) == "nil" {
+				failed = true
+			}
+			return true
+		})
+		return failed
+	}
+	return false
+}
+
+func usesObject(pass *analysis.Pass, node ast.Node, object types.Object) (found bool) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		if ident, ok := n.(*ast.Ident); ok && pass.TypesInfo.Uses[ident] == object {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// failsTest 报告语句里有没有直接让测试失败的调用。
+func failsTest(stmts []ast.Stmt) (found bool) {
+	for _, stmt := range stmts {
+		ast.Inspect(stmt, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				switch calleeName(call) {
+				case "Fatal", "Fatalf", "Error", "Errorf", "FailNow":
+					found = true
+				}
+			}
+			return !found
+		})
+	}
+	return found
 }
 
 func inspectCalls(pass *analysis.Pass, visit func(*ast.CallExpr)) {

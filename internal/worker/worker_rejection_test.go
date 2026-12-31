@@ -99,7 +99,7 @@ func TestRejectedResultIsReportedAsNonRetryableFailure(t *testing.T) {
 	t.Parallel()
 	runtime := &rejectingRuntime{rejectComplete: true}
 	startRejectingActivityWorker(t, runtime)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		runtime.mu.Lock()
 		failures := append([]protocol.Failure(nil), runtime.failures...)

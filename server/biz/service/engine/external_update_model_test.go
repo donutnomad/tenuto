@@ -222,7 +222,7 @@ func (m *externalUpdateModel) callerUWS(shared bool) {
 			op.initiated = event.ID
 		}
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var bound string
 	for {
 		state, err := m.mgr.GetWorkflowExecutionState(callerRunID)
@@ -394,7 +394,7 @@ func (m *externalUpdateModel) callerSignal(race bool) {
 		return nil
 	}
 	var result *history.Event
-	for deadline := time.Now().Add(5 * time.Second); result == nil; result = signalled() {
+	for deadline := time.Now().Add(30 * time.Second); result == nil; result = signalled() {
 		if time.Now().After(deadline) {
 			m.fail("signaller %s has no result", callerRunID)
 		}
@@ -738,7 +738,7 @@ func (m *externalUpdateModel) heldOp(signal bool) {
 	}
 	m.race.held.Store(true)
 	completeWFTWithCommands(m.t, m.srv, m.mgr, callerRunID, command)
-	for deadline := time.Now().Add(5 * time.Second); m.race.held.Load(); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); m.race.held.Load(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			m.fail("the fast path of held%d never ran", len(m.held))
 		}

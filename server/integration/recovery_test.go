@@ -48,7 +48,7 @@ func TestWorkflowTaskReplaysAfterEngineRestartFromPersistedConfig(t *testing.T) 
 	recovered.Start(ctx)
 	defer recovered.Stop()
 
-	waitForRunStatus(t, recovered, ctx, runID, historypkg.StatusCompleted, 2*time.Second)
+	waitForRunStatus(t, recovered, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 }
 
 func TestActivityWorkerRouteRestoresAfterWorkflowAppRestart(t *testing.T) {
@@ -105,7 +105,7 @@ func TestActivityWorkerRouteRestoresAfterWorkflowAppRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 恢复后的路由目录仍确定队列；任务不绑定 build，订阅这个队列的 Worker 能领。
-	pollCtx, cancel := context.WithTimeout(protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "custodian-worker-1", BuildID: "custodian@v1"}), 5*time.Second)
+	pollCtx, cancel := context.WithTimeout(protocol.WithWorkerInfo(ctx, protocol.WorkerInfo{Identity: "custodian-worker-1", BuildID: "custodian@v1"}), 30*time.Second)
 	defer cancel()
 	lease, err := activityTasks.Dequeue(pollCtx, "custodian")
 	if err != nil {
@@ -147,7 +147,7 @@ func TestRetryContinuesAfterEngineRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForEventCount(t, first, ctx, runID, historypkg.EventActivityAttemptFailed, 1, 2*time.Second)
+	waitForEventCount(t, first, ctx, runID, historypkg.EventActivityAttemptFailed, 1, 30*time.Second)
 	first.Stop()
 
 	time.Sleep(300 * time.Millisecond)
@@ -163,7 +163,7 @@ func TestRetryContinuesAfterEngineRestart(t *testing.T) {
 	recovered.Start(ctx)
 	defer recovered.Stop()
 
-	waitForRunStatus(t, recovered, ctx, runID, historypkg.StatusCompleted, 2*time.Second)
+	waitForRunStatus(t, recovered, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	mu.Lock()
 	gotAttempts := attempts
@@ -215,8 +215,8 @@ func TestScheduleToStartTimeoutRecoversAfterServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, 30*time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, 30*time.Second)
 }
 
 func TestHeartbeatTimeoutRecoversAfterServerRestart(t *testing.T) {
@@ -271,8 +271,8 @@ func TestHeartbeatTimeoutRecoversAfterServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, 30*time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, 30*time.Second)
 }
 
 func TestStartToCloseTimeoutRecoversAfterServerRestart(t *testing.T) {
@@ -323,8 +323,8 @@ func TestStartToCloseTimeoutRecoversAfterServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, time.Second)
-	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityTimedOut, 1, 30*time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventActivityFailed, 1, 30*time.Second)
 }
 
 func TestWorkflowExecutionTimeoutRecoversAfterServerRestart(t *testing.T) {
@@ -359,8 +359,8 @@ func TestWorkflowExecutionTimeoutRecoversAfterServerRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForServerRunStatus(t, recovered, runID, historypkg.StatusFailed, time.Second)
-	waitForServerEventCount(t, recovered, runID, historypkg.EventWorkflowFailed, 1, time.Second)
+	waitForServerRunStatus(t, recovered, runID, historypkg.StatusFailed, 30*time.Second)
+	waitForServerEventCount(t, recovered, runID, historypkg.EventWorkflowFailed, 1, 30*time.Second)
 }
 
 func TestConcurrentServersDeduplicateScheduleCommandByStore(t *testing.T) {

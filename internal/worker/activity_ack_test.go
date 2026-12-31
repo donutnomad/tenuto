@@ -33,7 +33,7 @@ func TestActivityRunsWhileItsAckIsBlocked(t *testing.T) {
 	w := worker.NewActivityWorkerWithQueue(queue, runtime, registry, worker.WorkerOptions{GracefulStopTimeout: 5 * time.Second})
 	w.Start(t.Context())
 	queue.leases <- activityLease()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if completed, _, _ := runtime.counts(); completed == 1 {
 			break

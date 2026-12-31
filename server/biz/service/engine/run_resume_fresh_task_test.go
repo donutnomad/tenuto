@@ -60,7 +60,7 @@ func TestSetPolicyAutoUpgradeResumesPausedRunOnLatestProgram(t *testing.T) {
 	completeByTypeWithOutput(t, server, activities, "example.c", map[string]any{"amount": 42})
 	completeByType(t, server, activities, "example.d")
 	completeByType(t, server, activities, "example.e")
-	waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 20*time.Second)
+	waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	run, err := mgr.Get(runID)
 	if err != nil {

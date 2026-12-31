@@ -72,7 +72,7 @@ func pollWorkflowTaskAs(t *testing.T, server *Server, identity string) protocol.
 	ctx, cancel := context.WithTimeout(protocol.WithWorkerInfo(context.Background(), protocol.WorkerInfo{
 		Identity: identity, BuildID: "build-1", WorkflowTaskTimeout: testWorkflowTaskTimeout,
 		WorkflowCapabilities: program.CurrentWLangCapabilities(),
-	}), 5*time.Second)
+	}), 30*time.Second)
 	defer cancel()
 	lease, err := server.PollWorkflowTask(capableWorkerContext(ctx))
 	if err != nil {

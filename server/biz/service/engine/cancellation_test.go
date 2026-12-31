@@ -185,7 +185,7 @@ func TestCancelRequestedActivityOutcomes(t *testing.T) {
 			h.decide(runID, cancelCharge())
 			tc.finish(h, runID, task)
 
-			deadline := time.Now().Add(2 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for !h.state(runID, scheduledID).IsTerminal() && time.Now().Before(deadline) {
 				time.Sleep(5 * time.Millisecond)
 			}

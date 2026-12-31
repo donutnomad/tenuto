@@ -95,6 +95,7 @@ func TestContinueAsNewCommitsUnderSignalAndUpdateStorm(t *testing.T) {
 
 	outcomes := map[string]int{}
 	var failures []string
+	//lint:allow testwait 持续施压十秒
 	deadline := time.Now().Add(10 * time.Second)
 	for i := 0; time.Now().Before(deadline); i++ {
 		var r protocol.WorkflowUpdateResult

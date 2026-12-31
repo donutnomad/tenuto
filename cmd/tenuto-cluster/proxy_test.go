@@ -224,7 +224,7 @@ func TestBalancerHealthCheck(t *testing.T) {
 	if !lb.available(0) {
 		t.Fatal("a backend just enabled is unavailable")
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for lb.available(0) {
 		if time.Now().After(deadline) {
 			t.Fatal("a backend failing its health check stays available")

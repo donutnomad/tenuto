@@ -707,7 +707,7 @@ func TestDueScannerFiresTimersWhileEnqueueStalls(t *testing.T) {
 	t.Cleanup(scanner.Stop)
 	armDue(t, scanner)
 
-	deadline := time.Now().Add(4 * dispatchTimeout)
+	deadline := time.Now().Add(30 * time.Second)
 	for _, runID := range runs {
 		for countEngineEvents(mustEvents(t, mgr, runID), historypkg.EventTimerFired) != 1 {
 			if time.Now().After(deadline) {

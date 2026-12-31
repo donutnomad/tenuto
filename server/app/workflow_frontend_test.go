@@ -61,7 +61,7 @@ func TestStartupWaitsForStoppedMemberToLeave(t *testing.T) {
 	}
 
 	time.AfterFunc(300*time.Millisecond, func() { store.SetMembers(member(alive.Addr().String())) })
-	ctx, cancel = context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel = context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	client, err := a.openWorkflowFrontend(ctx, dial)
 	if err != nil {

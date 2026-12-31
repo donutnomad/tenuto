@@ -134,7 +134,7 @@ func TestResetUnstartedActivityScheduleToCloseRestartsAtReset(t *testing.T) {
 	clk.Advance(time.Minute - time.Millisecond)
 	requireEventCount(t, mgr, newRunID, history.EventActivityFailed, 0)
 	clk.Advance(time.Millisecond)
-	waitForEngineEventCount(t, mgr, newRunID, history.EventActivityFailed, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, newRunID, history.EventActivityFailed, 1, 30*time.Second)
 }
 
 func TestResetFailsStartedActivity(t *testing.T) {
@@ -205,10 +205,10 @@ func TestResetKeepsTimerDeadlines(t *testing.T) {
 
 	// short 在旧 Run 里分叉点之后触发；reset 时它在新 Run 里已过期。
 	clk.Advance(30 * time.Second)
-	waitForEngineEventCount(t, mgr, runID, history.EventTimerFired, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, runID, history.EventTimerFired, 1, 30*time.Second)
 	newRunID := resetLastWorkflowTask(t, server, runID)
 
-	waitForEngineEventCount(t, mgr, newRunID, history.EventTimerFired, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, newRunID, history.EventTimerFired, 1, 30*time.Second)
 	fired := firedTimerIDs(t, mgr, newRunID)
 	if len(fired) != 1 || fired[0] != "short" {
 		t.Fatalf("fired timers right after reset = %v, want [short]", fired)
@@ -219,7 +219,7 @@ func TestResetKeepsTimerDeadlines(t *testing.T) {
 		t.Fatalf("long timer fired before its original deadline: %v", fired)
 	}
 	advanceTo(clk, start.Add(2*time.Minute))
-	waitForEngineEventCount(t, mgr, newRunID, history.EventTimerFired, 2, 5*time.Second)
+	waitForEngineEventCount(t, mgr, newRunID, history.EventTimerFired, 2, 30*time.Second)
 }
 
 func firedTimerIDs(t *testing.T, mgr execution.ExecutionManager, runID string) []string {
@@ -306,7 +306,7 @@ func TestResetOfResetBeforeChildClosedIsRejected(t *testing.T) {
 	if err := srv.completeWorkflow(childRunID, nil); err != nil {
 		t.Fatal(err)
 	}
-	waitForEngineEventCount(t, mgr, runA, history.EventChildWorkflowCompleted, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, runA, history.EventChildWorkflowCompleted, 1, 30*time.Second)
 	closeOpenWorkflowTask(t, srv, runA)
 
 	runB := resetLastWorkflowTask(t, srv, runA)

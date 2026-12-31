@@ -141,7 +141,7 @@ func TestEmbeddedMatchingRoutesThroughMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := fe.Enqueue(ctx, []byte("payload")); err != nil {
 		t.Fatalf("enqueue through embedded matching: %v", err)
@@ -174,7 +174,7 @@ func TestEmbeddedMatchingRoutesThroughMembership(t *testing.T) {
 
 func waitForMembershipRecord(t *testing.T, db *gormio.DB) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		var count int64
 		if err := db.Table("taskq_membership_members").Count(&count).Error; err == nil && count > 0 {
@@ -282,7 +282,7 @@ func TestRunStopsWhenEmbeddedMatchingExits(t *testing.T) {
 	go app.matching.Stop()
 	select {
 	case <-exited:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("matchingExited never fired after the gRPC server stopped")
 	}
 }

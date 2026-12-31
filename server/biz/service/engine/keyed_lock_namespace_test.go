@@ -31,7 +31,7 @@ func TestWorkflowLockKey_DifferentNamespacesDoNotBlock(t *testing.T) {
 
 	// 持有 tenant-a/order-1 期间，tenant-b/order-1 必须能立刻拿到锁。
 	// 用带超时的 ctx：若两者错误地共用一把锁，这里会等到超时并返回 ctx.Err()。
-	acquireCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	acquireCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	releaseB, err := k.Lock(acquireCtx, workflowLockKey("tenant-b", "order-1"))
 	if err != nil {
@@ -82,7 +82,7 @@ func TestWorkflowLockKey_SameNamespaceStillMutuallyExclusive(t *testing.T) {
 	releaseFirst()
 	select {
 	case <-acquired:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("second lock did not acquire after release (deadlock?)")
 	}
 }

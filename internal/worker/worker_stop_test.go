@@ -138,7 +138,7 @@ func startActivityWorker(t *testing.T, graceful time.Duration, fn protocol.Activ
 	queue.leases <- activityLease()
 	select {
 	case <-started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("activity did not start")
 	}
 	return w, queue, runtime
@@ -211,7 +211,7 @@ func TestErrWorkerStoppingOutsideStopIsAFailure(t *testing.T) {
 	w, _, runtime := startActivityWorker(t, 5*time.Second, func(context.Context, map[string]any) (map[string]any, error) {
 		return nil, activity.ErrWorkerStopping
 	})
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if _, failed, _ := runtime.counts(); failed == 1 {
 			break
@@ -329,7 +329,7 @@ func startWorkflowWorker(t *testing.T, graceful time.Duration) (*worker.Worker, 
 	api.leases <- protocol.TaskLease{Task: protocol.Task{Type: protocol.TaskTypeWorkflow, RunID: "run-stop", ScheduledEventID: 2}}
 	select {
 	case <-api.reading:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("workflow task did not start")
 	}
 	return w, api
@@ -393,7 +393,7 @@ func TestStopProcessesWorkflowTaskPolledAfterStopBegan(t *testing.T) {
 	}()
 	select {
 	case <-api.reading:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("停止之后领到的 Workflow Task 没有被处理")
 	}
 	close(api.release)

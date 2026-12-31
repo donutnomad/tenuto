@@ -84,7 +84,7 @@ func TestStickyDeliveryOfOpenWorkflowTaskSurvivesStickyClear(t *testing.T) {
 	}
 	clearStickyForTest(t, mgr, runID)
 
-	ctx, cancel := context.WithTimeout(stickyWorkerContext("worker-a"), 2*time.Second)
+	ctx, cancel := context.WithTimeout(stickyWorkerContext("worker-a"), 30*time.Second)
 	defer cancel()
 	lease, err := srv.PollWorkflowTask(ctx)
 	if err != nil {
@@ -307,7 +307,7 @@ func TestStickyClearedBetweenPrepareAndStartStillStarts(t *testing.T) {
 	}
 	mgr.armed.Store(true)
 
-	ctx, cancel := context.WithTimeout(stickyWorkerContext("worker-a"), 2*time.Second)
+	ctx, cancel := context.WithTimeout(stickyWorkerContext("worker-a"), 30*time.Second)
 	defer cancel()
 	lease, err := srv.PollWorkflowTask(ctx)
 	if err != nil {
@@ -405,7 +405,7 @@ func TestPollDeadlineAfterDequeueStillRequeuesDelivery(t *testing.T) {
 	if _, err := srv.PollWorkflowTask(ctx); err == nil {
 		t.Fatal("poll returned a lease after its context ended")
 	}
-	takeCtx, takeCancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	takeCtx, takeCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer takeCancel()
 	lease, err := workflowTasks.TaskQueue.DequeueForWorker(takeCtx, "worker-a")
 	if err != nil || lease.Task.RunID != runID || lease.Task.ScheduledEventID != state.OpenWorkflowTaskEventID {

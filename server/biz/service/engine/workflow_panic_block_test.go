@@ -71,7 +71,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 			}
 			completeActivityTask(t, server, dequeueActivityTask(t, activityTasks), map[string]any{"ok": true})
 
-			deadline := time.Now().Add(5 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for {
 				events, err := server.GetEvents(runID)
 				if err != nil {
@@ -98,7 +98,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 					return
 				}
 				if time.Now().After(deadline) {
-					t.Fatalf("no workflow_panic WorkflowTaskFailed within 5s; events: %+v", events)
+					t.Fatalf("no workflow_panic WorkflowTaskFailed within 30s; events: %+v", events)
 				}
 				time.Sleep(20 * time.Millisecond)
 			}

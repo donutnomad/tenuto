@@ -35,7 +35,7 @@ func scheduleFailureMatrixActivity(t *testing.T, srv *Server, mgr execution.Exec
 // awaitHistoryEvent 等到历史出现匹配事件，返回当前完整历史。
 func awaitHistoryEvent(t *testing.T, mgr execution.ExecutionManager, runID string, match func(historypkg.Event) bool) []historypkg.Event {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		events, err := mgr.GetEvents(runID)
 		if err != nil {
@@ -47,7 +47,7 @@ func awaitHistoryEvent(t *testing.T, mgr execution.ExecutionManager, runID strin
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("expected event did not appear for run %s within 5s, history = %+v", runID, events)
+			t.Fatalf("expected event did not appear for run %s within 30s, history = %+v", runID, events)
 		}
 		time.Sleep(2 * time.Millisecond)
 	}

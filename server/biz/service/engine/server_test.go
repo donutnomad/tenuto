@@ -949,8 +949,8 @@ func TestServerScheduleTimerCommandFiresAndSchedulesWorkflowTask(t *testing.T) {
 		t.Fatalf("expected one TimerScheduled event, got history %+v", history)
 	}
 
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventTimerFired, 1, 100*time.Millisecond)
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 100*time.Millisecond)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventTimerFired, 1, 30*time.Second)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 30*time.Second)
 }
 
 func TestServerRecordMarkerCommandSchedulesNextWorkflowTask(t *testing.T) {
@@ -1577,8 +1577,8 @@ func TestServerRecoverRunFiresExpiredTimerFromHistory(t *testing.T) {
 	}
 	armDue(t, recoveredServer)
 
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventTimerFired, 1, 100*time.Millisecond)
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 100*time.Millisecond)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventTimerFired, 1, 30*time.Second)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 30*time.Second)
 }
 
 func TestServerFailWorkflowCancelsOpenActivityTimers(t *testing.T) {
@@ -1776,7 +1776,7 @@ func TestServerRecoverRunAppliesExpiredWorkflowTimeoutBeforeQueueRecovery(t *tes
 	}
 
 	armDue(t, server)
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowFailed, 1, time.Second)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowFailed, 1, 30*time.Second)
 	if len(workflowTasks.tasks) != 0 {
 		t.Fatalf("expected expired deadline to skip workflow task recovery, got %d", len(workflowTasks.tasks))
 	}

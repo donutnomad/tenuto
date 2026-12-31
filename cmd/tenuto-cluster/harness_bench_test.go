@@ -207,7 +207,7 @@ func startHarnessServer(b *testing.B, options ...app.RunOption) string {
 		<-stopped
 	})
 	url := "http://" + address
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		response, err := http.Get(url + "/health/ready")
 		if err == nil {

@@ -22,7 +22,7 @@ func TestActivityTargetWaitsForItsWorker(t *testing.T) {
 		t.Fatalf("worker B took target A: %v", err)
 	}
 	a := protocol.WithWorkerRoutingInfo(protocol.WithNamespace(context.Background(), "ns"), protocol.WorkerRoutingInfo{Identity: "A"})
-	ctxA, cancelA := context.WithTimeout(a, time.Second)
+	ctxA, cancelA := context.WithTimeout(a, 30*time.Second)
 	defer cancelA()
 	lease, err := router.Dequeue(ctxA, "queue")
 	if err != nil {

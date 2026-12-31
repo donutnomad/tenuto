@@ -223,7 +223,7 @@ func TestRetentionGCHoldsWorkflowLockDuringDeletion(t *testing.T) {
 	}
 
 	// 删除结束后锁必须已释放，否则该 workflowID 被永久锁死。
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	release, err := locker.LockWorkflow(ctx, "default", "wf-lock")
 	if err != nil {

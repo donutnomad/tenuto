@@ -114,7 +114,7 @@ func (h *cancelE2E) waitStarted() {
 	h.t.Helper()
 	select {
 	case <-h.started:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		h.t.Fatal("blocking activity never started")
 	}
 }
@@ -183,7 +183,7 @@ func TestCancelE2E_CleanupThenReturn(t *testing.T) {
 			runID := h.start("cleanup-flow", map[string]any{})
 			h.waitStarted()
 			h.cancel(runID)
-			waitForServerRunStatus(t, h.server, runID, tc.status, 10*time.Second)
+			waitForServerRunStatus(t, h.server, runID, tc.status, 30*time.Second)
 			if h.cleaned.Load() != 1 {
 				t.Fatalf("cleanup ran %d times, want 1", h.cleaned.Load())
 			}
@@ -219,12 +219,12 @@ func W(ctx workflow.Context, input map[string]any) error {
 }
 `)
 	runID := h.start("ignore-flow", map[string]any{})
-	waitForServerEventCount(t, h.server, runID, historypkg.EventTimerScheduled, 1, 5*time.Second)
+	waitForServerEventCount(t, h.server, runID, historypkg.EventTimerScheduled, 1, 30*time.Second)
 	h.cancel(runID)
 	if status, err := h.server.GetRunStatus(runID); err != nil || status != historypkg.StatusRunning {
 		t.Fatalf("status after cancel request = %s err=%v, want running", status, err)
 	}
-	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 30*time.Second)
 	events := h.events(runID)
 	if eventIndex(events, historypkg.EventActivityCancelRequested) >= 0 || eventIndex(events, historypkg.EventTimerCancelled) >= 0 {
 		t.Fatalf("disconnected work was cancelled: %+v", events)
@@ -260,7 +260,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 }
 `)
 	runID := h.start("scope-flow", map[string]any{})
-	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 30*time.Second)
 	events := h.events(runID)
 	if eventIndex(events, historypkg.EventActivityCancelled) < 0 || eventIndex(events, historypkg.EventActivityCompleted) < 0 {
 		t.Fatalf("history = %+v, want one activity completed and the other cancelled", events)
@@ -291,7 +291,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 		runID := h.start("wait-flow", map[string]any{"linger": true})
 		h.waitStarted()
 		h.cancel(runID)
-		waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 10*time.Second)
+		waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 30*time.Second)
 		events := h.events(runID)
 		cancelled, closed := eventIndex(events, historypkg.EventActivityCancelled), eventIndex(events, historypkg.EventWorkflowCancelled)
 		if cancelled < 0 || closed < cancelled {
@@ -307,7 +307,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 		runID := h.start("nowait-flow", map[string]any{"linger": true})
 		h.waitStarted()
 		h.cancel(runID)
-		waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 10*time.Second)
+		waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 30*time.Second)
 		events := h.events(runID)
 		if cancelled := eventIndex(events, historypkg.EventActivityCancelled); cancelled >= 0 && cancelled < eventIndex(events, historypkg.EventWorkflowCancelled) {
 			t.Fatalf("history = %+v, want the workflow to close without waiting for the activity", events)
@@ -345,7 +345,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 	runID := h.start("queued-flow", map[string]any{})
 	h.waitStarted()
 	h.cancel(runID)
-	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 10*time.Second)
+	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 30*time.Second)
 	events := h.events(runID)
 	if n := countEvent(events, historypkg.EventActivityCancelled); n != 2 {
 		t.Fatalf("ActivityCancelled count = %d, want 2 in %+v", n, events)
@@ -401,7 +401,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 				parentID := h.start("parent-flow", map[string]any{})
 				h.waitStarted()
 				h.cancel(parentID)
-				waitForServerRunStatus(t, h.server, parentID, historypkg.StatusCancelled, 10*time.Second)
+				waitForServerRunStatus(t, h.server, parentID, historypkg.StatusCancelled, 30*time.Second)
 
 				parentEvents := h.events(parentID)
 				requested := eventIndex(parentEvents, historypkg.EventChildWorkflowCancelRequested)
@@ -414,7 +414,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 					t.Fatalf("parent history = %+v, want the parent to wait for ChildWorkflowCancelled", parentEvents)
 				}
 				// 子 Workflow 自己处理取消；不等子 Workflow 的父 Run 关闭时，Terminate 策略可能先终止它。
-				deadline := time.Now().Add(10 * time.Second)
+				deadline := time.Now().Add(30 * time.Second)
 				for {
 					status, err := h.server.GetRunStatus(childRunID)
 					if err != nil {

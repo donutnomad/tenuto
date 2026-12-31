@@ -87,7 +87,7 @@ func TestWorkflowIDConflictThenTerminalReuse(t *testing.T) {
 	if err := server.TerminateWorkflow(context.Background(), "", "", run1, "catalogue"); err != nil {
 		t.Fatal(err)
 	}
-	waitForRunStatusWithinTest(t, mgr, run1, history.StatusTerminated, 2*time.Second)
+	waitForRunStatusWithinTest(t, mgr, run1, history.StatusTerminated, 30*time.Second)
 
 	run2, err := startedRunID(server.StartWorkflow(ctx, "", wf.Type, wf.Type, "", nil))
 	if err != nil {
@@ -136,12 +136,12 @@ func TestRunTimeoutRetryCreatesRunWithInheritedLineage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run1 := waitForRunStatusWithinTest(t, mgr, run1ID, history.StatusFailed, 3*time.Second)
+	run1 := waitForRunStatusWithinTest(t, mgr, run1ID, history.StatusFailed, 30*time.Second)
 	if run1.DeadlineAt == nil {
 		t.Fatal("execution deadline must be set")
 	}
 
-	run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, wf.Type, run1ID, 3*time.Second)
+	run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, wf.Type, run1ID, 30*time.Second)
 	if run2.Attempt != 2 {
 		t.Fatalf("retry attempt = %d, want 2", run2.Attempt)
 	}
@@ -165,7 +165,7 @@ func TestRunTimeoutRetryCreatesRunWithInheritedLineage(t *testing.T) {
 	}
 
 	// MaxAttempts=2：第二次超时不再派生新 Run。
-	run2 = waitForRunStatusWithinTest(t, mgr, run2.ID, history.StatusFailed, 3*time.Second)
+	run2 = waitForRunStatusWithinTest(t, mgr, run2.ID, history.StatusFailed, 30*time.Second)
 	final, err := mgr.GetCurrentRunID(protocol.DefaultNamespace, wf.Type)
 	if err != nil || final != run2.ID {
 		t.Fatalf("current run after max attempts = %q (err %v), want %q", final, err, run2.ID)
@@ -230,7 +230,7 @@ func TestContinueAsNewUsesActiveLatestAndInheritsLineage(t *testing.T) {
 	}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, refA.WorkflowType, run1ID, 3*time.Second)
+	run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, refA.WorkflowType, run1ID, 30*time.Second)
 	if run2.WorkflowConfigVersion != refB.Version {
 		t.Fatalf("continue-as-new content = %q, want active latest %q", run2.WorkflowConfigVersion, refB.Version)
 	}
@@ -295,7 +295,7 @@ func TestContinueAsNewVersionSelectionMatrix(t *testing.T) {
 			}}, ""); err != nil {
 				t.Fatal(err)
 			}
-			run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, refA.WorkflowType, run1ID, 3*time.Second)
+			run2 := waitForNewCurrentRun(t, mgr, protocol.DefaultNamespace, refA.WorkflowType, run1ID, 30*time.Second)
 			if run2.WorkflowConfigVersion != refB.Version {
 				t.Fatalf("CAN content = %q, want active latest %q (policy %s)", run2.WorkflowConfigVersion, refB.Version, policy)
 			}
@@ -344,7 +344,7 @@ func TestRunTimeoutFinalFailureRetryState(t *testing.T) {
 		t.Fatalf("status before the run timeout = %s, want running", status)
 	}
 	clk.Advance(time.Millisecond)
-	waitForRunStatusWithinTest(t, mgr, runID, history.StatusFailed, 3*time.Second)
+	waitForRunStatusWithinTest(t, mgr, runID, history.StatusFailed, 30*time.Second)
 	events, err := mgr.GetEvents(runID)
 	if err != nil {
 		t.Fatal(err)

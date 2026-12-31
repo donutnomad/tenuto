@@ -70,7 +70,7 @@ func TestUpdateFailsWhenRunCloses(t *testing.T) {
 			var got polled
 			select {
 			case got = <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("long-polling caller was not woken by the run close")
 			}
 			if got.err != nil {
@@ -104,7 +104,7 @@ func TestUpdateFailsWhenRunCloses(t *testing.T) {
 // waitForAcceptedUpdate 等到 updateID 的 WorkflowUpdateAccepted 落库，返回之后调度的 WFT。
 func waitForAcceptedUpdate(t *testing.T, mgr execution.ExecutionManager, runID, updateID string) int64 {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		events, err := mgr.GetEvents(runID)
 		if err != nil {

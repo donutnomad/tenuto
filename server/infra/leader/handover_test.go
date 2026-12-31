@@ -31,7 +31,7 @@ func TestStoppedLeaderReleasesLock(t *testing.T) {
 	}
 	select {
 	case <-first.started:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("replica a never became leader")
 	}
 	a.Stop()

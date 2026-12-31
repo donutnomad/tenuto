@@ -81,7 +81,7 @@ func testRunningActivityIsNotRedelivered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 15*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	if got := entered.Load(); got != 1 {
 		t.Fatalf("activity body entered %d times, want 1", got)
@@ -114,7 +114,7 @@ func testRestartDoesNotDuplicateQueuedTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForPersistedTaskCount(t, h, "workflow-tasks", 1, 5*time.Second)
+	waitForPersistedTaskCount(t, h, "workflow-tasks", 1, 30*time.Second)
 	first.Stop()
 
 	// 重启时 Workflow Task 仍在队列里。
@@ -142,7 +142,7 @@ func testRestartDoesNotDuplicateQueuedTasks(t *testing.T) {
 	}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	waitForActivityRowCount(t, h, 1, 5*time.Second)
+	waitForActivityRowCount(t, h, 1, 30*time.Second)
 	second.Stop()
 
 	third := newLeaseTestServer(t, h, store)
@@ -166,7 +166,7 @@ func testRestartDoesNotDuplicateQueuedTasks(t *testing.T) {
 	worker := assembly.NewWorker(third, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 2})
 	worker.Start(ctx)
 	defer worker.Stop()
-	waitForServerRunStatus(t, third, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForServerRunStatus(t, third, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	callsMu.Lock()
 	defer callsMu.Unlock()
@@ -238,7 +238,7 @@ func testVanishedWorkerAttemptRetries(t *testing.T) {
 	worker := assembly.NewWorker(server, registry, worker.WorkerOptions{WorkflowConcurrency: 1, ActivityConcurrency: 2})
 	worker.Start(ctx)
 	defer worker.Stop()
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 15*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	attemptsMu.Lock()
 	defer attemptsMu.Unlock()
@@ -254,10 +254,10 @@ func testVanishedWorkerAttemptRetries(t *testing.T) {
 	}
 }
 
-// dequeueDefaultActivity 从默认 task queue 领取一个 Activity 任务；空轮询时继续，5 秒内领不到时失败。
+// dequeueDefaultActivity 从默认 task queue 领取一个 Activity 任务；空轮询时继续，30 秒内领不到时失败。
 func dequeueDefaultActivity(t *testing.T, router *taskq.ActivityQueueRouter) protocol.TaskLease {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		lease, err := router.Dequeue(ctx, protocol.DefaultActivityTaskQueue)
@@ -266,7 +266,7 @@ func dequeueDefaultActivity(t *testing.T, router *taskq.ActivityQueueRouter) pro
 			return lease
 		}
 	}
-	t.Fatal("no activity task within 5s")
+	t.Fatal("no activity task within 30s")
 	return protocol.TaskLease{}
 }
 

@@ -109,7 +109,7 @@ func TestWaiterRetriesAfterEntityClosed(t *testing.T) {
 func TestReleaserFailsWithoutEntity(t *testing.T) {
 	t.Parallel()
 	c := startServer(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "release-nobody"}, releaser.ReleaserWorkflow.Type(), releaser.Input{EntityID: "slot-missing", Result: "x"})
 	if err != nil {

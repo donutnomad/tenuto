@@ -96,7 +96,7 @@ func (c *replayServerControl) StartWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.worker.Start(ctx)
-	readyCtx, readyCancel := context.WithTimeout(context.Background(), time.Second)
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer readyCancel()
 	if err := c.worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func (c *replayServerControl) StopWorker() {
 // 与生产路由限制一致。
 func dequeueActivityForRun(t *testing.T, queue dispatch.ActivityTaskQueueRouter, runID, activityType string) protocol.Task {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		ctx, cancel := context.WithTimeout(
 			protocol.WithWorkerRoutingInfo(protocol.WithNamespace(context.Background(), protocol.DefaultNamespace), protocol.WorkerRoutingInfo{
@@ -143,7 +143,7 @@ func dequeueActivityForRun(t *testing.T, queue dispatch.ActivityTaskQueueRouter,
 		}
 		return lease.Task
 	}
-	t.Fatalf("no %s task for run %s within 10s", activityType, runID)
+	t.Fatalf("no %s task for run %s within 30s", activityType, runID)
 	return protocol.Task{}
 }
 
@@ -221,7 +221,7 @@ func TestBoundaryResetReusesPrefixUnderLatestContent(t *testing.T) {
 			for _, activityType := range steps {
 				completeActivityForRun(t, server, activities, newRunID, activityType)
 			}
-			waitForRunStatusWithin(t, server, newRunID, history.StatusCompleted, 20*time.Second)
+			waitForRunStatusWithin(t, server, newRunID, history.StatusCompleted, 30*time.Second)
 
 			wantVersion := refB.Version
 			if tc.wantAfter == "A" {
@@ -382,7 +382,7 @@ func TestAutoUpgradeTargetConflictThenManualRecovery(t *testing.T) {
 	completeActivityForRun(t, server, activities, runID, "activities.Step3")
 	completeActivityForRun(t, server, activities, runID, "activities.Step4")
 	completeActivityForRun(t, server, activities, runID, "activities.Step5")
-	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 20*time.Second)
+	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 30*time.Second)
 	assertRunVersion(t, mgr, runID, refB.Version, refA.Version, "recovered run")
 }
 
@@ -406,7 +406,7 @@ func waitForNewCurrentRunForTest(t *testing.T, mgr *memory.ExecutionManager, nam
 
 func waitForRunConfigError(t *testing.T, mgr *memory.ExecutionManager, runID string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		run, err := mgr.Get(runID)
 		if err == nil && run.ConfigError != "" {

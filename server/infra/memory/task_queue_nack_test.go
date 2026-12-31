@@ -11,7 +11,7 @@ import (
 // Nack 重投队列出队时保存的任务：调用方交回的 lease.Task 被改过（Worker 交回的载荷没有签名）也不影响下一次投递；
 // 已确认或已退回的租约再退回什么也不做。
 func TestTaskQueueNackRedeliversTheDequeuedTask(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	queue := NewTaskQueue(4)
 	original := protocol.Task{Type: protocol.TaskTypeActivity, RunID: "run-1", ScheduledEventID: 5, Input: map[string]any{"amount": int64(10)}}
@@ -54,7 +54,7 @@ func TestTaskQueueNackRedeliversTheDequeuedTask(t *testing.T) {
 
 // 没有 Ack 或 Nack 的租约副本到期后在下一次出队时清理；到期后的 Nack 不再重投。
 func TestTaskQueueDropsExpiredLeases(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	now := time.Unix(1000, 0)
 	queue := NewTaskQueue(4)

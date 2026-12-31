@@ -95,7 +95,7 @@ func TestResetActivity_RedispatchAfterReset(t *testing.T) {
 	}
 
 	// Step 2: Worker 领取 attempt=1 的任务（Dequeue），此时 dispatch{attempt:1}=Dispatched
-	deqCtx, deqCancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	deqCtx, deqCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer deqCancel()
 	lease1, err := actQueue.Dequeue(deqCtx, "default")
 	if err != nil {
@@ -143,7 +143,7 @@ func TestResetActivity_RedispatchAfterReset(t *testing.T) {
 	}
 
 	// Step 6: Worker 领取 attempt=2 的任务
-	deqCtx2, deqCancel2 := context.WithTimeout(ctx, 500*time.Millisecond)
+	deqCtx2, deqCancel2 := context.WithTimeout(ctx, 30*time.Second)
 	defer deqCancel2()
 	lease2, err := actQueue.Dequeue(deqCtx2, "default")
 	if err != nil {
@@ -187,7 +187,7 @@ func TestResetActivity_RedispatchAfterReset(t *testing.T) {
 	t.Logf("after ResetActivity: attempt=%d (correct)", attemptAfterReset)
 
 	// Step 10: 任务重新入队，worker 从 actQueue Dequeue 到 attempt=1 的任务
-	deqCtx3, deqCancel3 := context.WithTimeout(ctx, 500*time.Millisecond)
+	deqCtx3, deqCancel3 := context.WithTimeout(ctx, 30*time.Second)
 	defer deqCancel3()
 	lease3, err := actQueue.Dequeue(deqCtx3, "default")
 	if err != nil {

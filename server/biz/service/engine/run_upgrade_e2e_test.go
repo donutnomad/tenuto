@@ -220,7 +220,7 @@ func newUpgradeReplayServer(t *testing.T) (*engine.Server, *memory.ExecutionMana
 		cancel()
 		worker.Stop()
 	})
-	readyCtx, readyCancel := context.WithTimeout(ctx, time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -460,7 +460,7 @@ func mgrEvents(t *testing.T, mgr *memory.ExecutionManager, runID string) []histo
 
 func waitForWorkflowTaskFailures(t *testing.T, mgr *memory.ExecutionManager, runID string, want int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		events, err := mgr.GetEvents(runID)
 		if err == nil && countEventType(events, "WorkflowTaskFailed") >= want {

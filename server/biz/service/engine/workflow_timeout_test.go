@@ -121,7 +121,7 @@ func TestRunTimeoutResetsOnContinueAsNew(t *testing.T) {
 		t.Fatalf("run2 status at run1's deadline = %s, want running", status)
 	}
 	clk.Advance(20 * time.Second)
-	waitForRunStatusWithinTest(t, mgr, run2ID, history.StatusFailed, 3*time.Second)
+	waitForRunStatusWithinTest(t, mgr, run2ID, history.StatusFailed, 30*time.Second)
 }
 
 // failedTimeoutType 返回 run 的 WorkflowFailed 事件记录的超时类型。
@@ -167,7 +167,7 @@ func TestRunTimeoutTriggersFailure(t *testing.T) {
 		t.Fatalf("status before the run timeout = %s, want running", status)
 	}
 	clk.Advance(time.Millisecond)
-	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 3*time.Second)
+	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 30*time.Second)
 	if got := failedTimeoutType(t, mgr, runID); got != TimeoutTypeRun {
 		t.Fatalf("expected TimeoutType=%q, got %q", TimeoutTypeRun, got)
 	}
@@ -197,7 +197,7 @@ func TestBothTimeoutsRunTimeoutWins(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Advance(time.Minute)
-	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 3*time.Second)
+	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 30*time.Second)
 	if got := failedTimeoutType(t, mgr, runID); got != TimeoutTypeRun {
 		t.Fatalf("expected run timeout to win, got TimeoutType=%q", got)
 	}
@@ -223,7 +223,7 @@ func TestExecutionTimeoutTriggersFailure(t *testing.T) {
 		t.Fatalf("status before the execution timeout = %s, want running", status)
 	}
 	clk.Advance(time.Millisecond)
-	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 3*time.Second)
+	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 30*time.Second)
 	if got := failedTimeoutType(t, mgr, runID); got != TimeoutTypeExecution {
 		t.Fatalf("expected TimeoutType=%q, got %q", TimeoutTypeExecution, got)
 	}

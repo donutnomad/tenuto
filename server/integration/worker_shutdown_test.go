@@ -115,7 +115,7 @@ func waitSignal(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
@@ -190,7 +190,7 @@ func TestStoppedWorkerReleasesActivityToAnotherWorker(t *testing.T) {
 				executions <- execution{info: info, heartbeat: activity.GetLastHeartbeatDetails(ctx)}
 				return map[string]any{"done": true}, nil
 			})
-			waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 5*time.Second)
+			waitForServerRunStatus(t, h.server, runID, historypkg.StatusCompleted, 30*time.Second)
 			got := <-executions
 			second, heartbeat := got.info, got.heartbeat
 
@@ -233,7 +233,7 @@ func TestHeartbeatingActivityEndsAsCancelledWithoutFailure(t *testing.T) {
 	if err := h.server.CancelWorkflow(context.Background(), "", "", runID, "test"); err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 5*time.Second)
+	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 30*time.Second)
 	waitSignal(t, returned, "the cancelled activity to return")
 	h.workflow.Stop()
 
@@ -259,10 +259,10 @@ func TestNonHeartbeatingActivityIsNotCancelledAndItsLateResultIsIgnored(t *testi
 	if err := h.server.CancelWorkflow(context.Background(), "", "", runID, "test"); err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 5*time.Second)
+	waitForServerRunStatus(t, h.server, runID, historypkg.StatusCancelled, 30*time.Second)
 	close(unblock)
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if _, completed, _ := h.runtime.counts(); completed == 1 {
 			break

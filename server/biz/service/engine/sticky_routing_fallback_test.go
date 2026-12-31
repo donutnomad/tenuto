@@ -229,7 +229,7 @@ func TestStickyFallbackLeavesStartedWorkflowTaskAlone(t *testing.T) {
 	t.Parallel()
 	queue := memory.NewTaskQueue(16)
 	f := newStickyFallbackFixture(t, queue)
-	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 2*time.Second)
+	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 30*time.Second)
 	defer cancel()
 	lease, err := f.srv.PollWorkflowTask(ctx)
 	if err != nil || lease.Task.ScheduledEventID != f.scheduledEventID || lease.Task.WorkflowTaskRoute != protocol.WorkflowTaskRouteSticky {
@@ -258,7 +258,7 @@ func TestStickyFallbackThenLateClaimStartsOnce(t *testing.T) {
 			if session := f.session(t); session.WorkerIdentity != "" {
 				t.Fatalf("sticky session not cleared at its deadline: %+v", session)
 			}
-			ctx, cancel := context.WithTimeout(stickyWorkerContext(first), 2*time.Second)
+			ctx, cancel := context.WithTimeout(stickyWorkerContext(first), 30*time.Second)
 			lease, err := f.srv.PollWorkflowTask(ctx)
 			cancel()
 			if err != nil || lease.Task.ScheduledEventID != f.scheduledEventID || lease.Task.WorkflowTaskRoute != protocol.WorkflowTaskRouteNormal {
@@ -293,7 +293,7 @@ func TestStickyFallbackRacesLateClaim(t *testing.T) {
 		var lease protocol.TaskLease
 		var pollErr error
 		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 2*time.Second)
+			ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 30*time.Second)
 			defer cancel()
 			lease, pollErr = f.srv.PollWorkflowTask(ctx)
 		})
@@ -374,7 +374,7 @@ func TestStickyFallbackClaimedWorkflowTaskOpensNoLockedTx(t *testing.T) {
 	f := newStickyFallbackFixture(t, queue)
 	counting := &fallbackTxCountingManager{ExecutionManager: f.mgr}
 	f.srv.mgr = counting
-	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 2*time.Second)
+	ctx, cancel := context.WithTimeout(stickyWorkerContext("owner-worker"), 30*time.Second)
 	defer cancel()
 	if _, err := f.srv.PollWorkflowTask(ctx); err != nil {
 		t.Fatal(err)

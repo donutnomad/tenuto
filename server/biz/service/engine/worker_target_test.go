@@ -143,7 +143,7 @@ func TestFirstTargetDelivery(t *testing.T) {
 	}
 	cancel()
 	b := protocol.WithWorkerInfo(protocol.WithNamespace(context.Background(), "default"), protocol.WorkerInfo{Namespace: "default", Identity: "B", BuildID: "v1"})
-	ctxB, cancelB := context.WithTimeout(b, time.Second)
+	ctxB, cancelB := context.WithTimeout(b, 30*time.Second)
 	defer cancelB()
 	lease, err := server.PollActivityTask(ctxB, "payments")
 	if err != nil {

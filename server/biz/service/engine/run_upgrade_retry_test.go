@@ -70,7 +70,7 @@ func TestRecoverFailedAutoUpgradeAttemptRetriesLatest(t *testing.T) {
 	if _, err := server.armDueItems(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	waitForEngineEventCount(t, mgr, run.ID, history.EventWorkflowTaskScheduled, 2, time.Second)
+	waitForEngineEventCount(t, mgr, run.ID, history.EventWorkflowTaskScheduled, 2, 30*time.Second)
 
 	recovered, err := mgr.Get(run.ID)
 	if err != nil {

@@ -59,7 +59,7 @@ func TestScheduleSkipAfterRetentionOfTheFirstGeneration(t *testing.T) {
 	if _, err := h.server.SignalWorkflow(ctx, "", workflowID, "", "go", "", map[string]any{}); err != nil {
 		t.Fatal(err)
 	}
-	h.waitRunStatus(t, first, history.StatusContinuedAsNew, 10*time.Second)
+	h.waitRunStatus(t, first, history.StatusContinuedAsNew, 30*time.Second)
 	expireDeletionTasks(t, h.db(t))
 	h.gc.RunOnce(ctx)
 	if n := gcCountRows(t, h.db(t), "tenuto_runs", "id = ?", first); n != 0 {

@@ -10,7 +10,7 @@ import (
 
 // Worker 交回的租约只带寻址字段：Nack 之后重投的是出队时的任务，输入与 header 都在，仍按目标 Worker 路由。
 func TestActivityQueueRouterNackRedeliversTheDequeuedTask(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	router := NewActivityQueueRouter(4)
 	as := func(identity string) context.Context {

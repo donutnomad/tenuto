@@ -171,7 +171,7 @@ func TestScheduleDriverTask_CtxCancelStopsTick(t *testing.T) {
 	select {
 	case <-done:
 		// 正常退出
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Start() did not return after ctx cancel")
 	}
 }

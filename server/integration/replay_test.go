@@ -47,7 +47,7 @@ func TestDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForEventCount(t, eng, ctx, runID, historypkg.EventActivityScheduled, 1, 3*time.Second)
+	waitForEventCount(t, eng, ctx, runID, historypkg.EventActivityScheduled, 1, 30*time.Second)
 
 	scheduled, err := eng.GetEvents(ctx, runID)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestDuplicateWorkflowTaskDoesNotDoubleScheduleActivity(t *testing.T) {
 	}
 
 	close(release)
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 3*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 }
 
 func waitForEventCount(t *testing.T, eng *assembly.Engine, ctx context.Context, runID string, typ historypkg.EventType, want int, timeout time.Duration) {

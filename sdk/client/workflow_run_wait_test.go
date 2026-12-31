@@ -55,7 +55,7 @@ func TestGetReturnsPromptlyAfterRunCloses(t *testing.T) {
 				if latency := time.Since(closedAt); latency > 400*time.Millisecond {
 					t.Fatalf("Get returned %v after the run closed", latency)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("Get did not return after the run closed")
 			}
 		})

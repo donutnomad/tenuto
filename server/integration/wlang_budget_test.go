@@ -75,7 +75,7 @@ func TestWLangBudgetBlocksRunAndEngineKeepsRunning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitForEventCount(t, eng, ctx, runID, historypkg.EventWorkflowTaskFailed, 1, 10*time.Second)
+		waitForEventCount(t, eng, ctx, runID, historypkg.EventWorkflowTaskFailed, 1, 30*time.Second)
 		events, err := eng.GetEvents(ctx, runID)
 		if err != nil {
 			t.Fatal(err)
@@ -113,7 +113,7 @@ func TestWLangBudgetBlocksRunAndEngineKeepsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 10*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 }
 
 // sizeLimitWorkflow 生成以 body 为函数体的 Workflow，body 可以使用 fmt 与 strings。

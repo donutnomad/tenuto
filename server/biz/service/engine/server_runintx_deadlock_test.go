@@ -97,7 +97,7 @@ func TestServerHandleActivityCompletedNoDeadlockUnderSingleConn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HandleActivityCompleted returned error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("HandleActivityCompleted deadlocked under MaxOpenConns(1): RunInTx closure called runBranchInfo (non-tx Get) while holding the only connection")
 	}
 
@@ -154,7 +154,7 @@ func TestServerHandleActivityFailedNoDeadlockUnderSingleConn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HandleActivityFailed returned error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("HandleActivityFailed deadlocked under MaxOpenConns(1): RunInTx closure called runBranchInfo (non-tx Get) while holding the only connection")
 	}
 }

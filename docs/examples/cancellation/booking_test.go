@@ -70,7 +70,7 @@ func TestBookTripReleasesSeatWhenCancelled(t *testing.T) {
 	w.Start(context.Background())
 	defer w.Stop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "trip-t-1"}, "book-trip", map[string]any{"trip": "t-1"})
 	if err != nil {
@@ -120,7 +120,7 @@ func count(t *testing.T, c client.Client, run client.WorkflowRun, typ historypkg
 
 func waitFor(t *testing.T, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !done() {
 		if time.Now().After(deadline) {
 			t.Fatal("condition not reached")

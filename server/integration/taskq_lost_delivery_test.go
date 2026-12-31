@@ -51,7 +51,7 @@ func newLostDeliveryFixture(t *testing.T, workflowID string) *lostDeliveryFixtur
 	if err != nil {
 		t.Fatal(err)
 	}
-	pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	pollCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	lease, err := queue.Dequeue(pollCtx)
 	if err != nil {
@@ -177,7 +177,7 @@ func TestRealTaskQStaleDeliveryIsAcknowledgedOnce(t *testing.T) {
 	if _, err := f.poll(t, "worker-a", time.Second); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("poll returned the stale delivery: err = %v", err)
 	}
-	waitForPersistedTaskCount(t, f.h, "workflow-tasks", 0, 10*time.Second)
+	waitForPersistedTaskCount(t, f.h, "workflow-tasks", 0, 30*time.Second)
 	if started := f.workflowTaskStarted(t); started != 0 {
 		t.Fatalf("WorkflowTaskStarted events = %d, want 0", started)
 	}

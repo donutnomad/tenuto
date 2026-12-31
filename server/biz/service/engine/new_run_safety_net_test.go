@@ -54,7 +54,7 @@ func TestCronRun_InitiatorAttemptFirstRunIDSearchAttributes(t *testing.T) {
 // waitRetryRun 等待 oldRunID 失败后创建的 retry 新 run。
 func waitRetryRun(t *testing.T, mgr execution.ExecutionManager, workflowID, oldRunID string) *execution.Run {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		runs, _ := runsByStatus(mgr, history.StatusRunning)
 		for _, r := range runs {
@@ -208,7 +208,7 @@ func TestRetryRun_ContinuedRunIDSet(t *testing.T) {
 	}
 
 	var newRun *execution.Run
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		runs, _ := runsByStatus(mgr, history.StatusRunning)
 		for _, r := range runs {

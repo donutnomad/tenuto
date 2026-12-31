@@ -76,7 +76,7 @@ func TestBinaryRegisters(t *testing.T) {
 		if err != nil {
 			t.Fatalf("worker 退出: %v\n%s", err, logs.String())
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("worker 没有在 SIGTERM 后退出\n%s", logs.String())
 	}
 	if !strings.Contains(logs.String(), "workflow definition registered") {

@@ -124,13 +124,13 @@ func runMemoryServer(t *testing.T, overrides map[string]string, options ...RunOp
 			if err != nil {
 				t.Errorf("Run: %v", err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("Run did not stop")
 		}
 	})
 
 	url := "http://" + address
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		response, err := http.Get(url + "/health/ready")
 		if err == nil {
@@ -212,7 +212,7 @@ func registerWorkflow(t *testing.T, url string, workflow *program.WorkflowConfig
 
 func waitRunCompleted(t *testing.T, run client.WorkflowRun) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	if err := run.Get(ctx, nil); err != nil {
 		t.Fatalf("run %s: %v", run.GetRunID(), err)

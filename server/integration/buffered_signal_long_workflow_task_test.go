@@ -139,7 +139,7 @@ func TestLongWorkflowTaskBuffersSignals(t *testing.T) {
 
 	// 第一个 Workflow Task 完成之后（Query handler 已注册）拦住下一个：Signal A 写入 History 并调度它，它 started
 	// 之后、完成之前到达的 Signal B 进缓冲区，应答 0；History 与 Query 都看不到 B。
-	waitFor(t, 10*time.Second, func() bool {
+	waitFor(t, 30*time.Second, func() bool {
 		q, err := server.QueryWorkflow(ctx, protocol.DefaultNamespace, wfID, runID, "count", nil)
 		return err == nil && !q.QueryRejected
 	}, "the first workflow task to complete")
@@ -153,7 +153,7 @@ func TestLongWorkflowTaskBuffersSignals(t *testing.T) {
 	}
 	select {
 	case <-slow.entered:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the workflow task for signal A never reached completion")
 	}
 	idB, err := server.SignalWorkflow(ctx, "", wfID, "", "tick", "sig-b", map[string]any{"v": 1})
@@ -193,14 +193,14 @@ func TestLongWorkflowTaskBuffersSignals(t *testing.T) {
 		}
 		completedCh <- r
 	}()
-	waitFor(t, 10*time.Second, func() bool {
+	waitFor(t, 30*time.Second, func() bool {
 		state, err := server.GetWorkflowExecutionState(runID)
 		return err == nil && state.BufferedEventCount == 3
 	}, "the second update to be buffered")
 	slow.gate.Store(false)
 	slow.proceed <- struct{}{}
 	// 这个 Workflow Task 完成时 B 写入 History，下一个 Workflow Task 处理它之后 Query 看到 A 与 B。
-	waitFor(t, 10*time.Second, func() bool { return count() == 2 }, "query to see signals A and B")
+	waitFor(t, 30*time.Second, func() bool { return count() == 2 }, "query to see signals A and B")
 	var completed protocol.WorkflowUpdateResult
 	select {
 	case completed = <-completedCh:

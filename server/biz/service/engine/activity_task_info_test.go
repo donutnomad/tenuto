@@ -41,7 +41,7 @@ func TestActivityTaskCarriesWorkflowIdentityAndTimes(t *testing.T) {
 	}}, ""); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(protocol.WithWorkerInfo(protocol.WithNamespace(context.Background(), "default"), protocol.WorkerInfo{Namespace: "default", Identity: "A", BuildID: "v1"}), time.Second)
+	ctx, cancel := context.WithTimeout(protocol.WithWorkerInfo(protocol.WithNamespace(context.Background(), "default"), protocol.WorkerInfo{Namespace: "default", Identity: "A", BuildID: "v1"}), 30*time.Second)
 	defer cancel()
 	lease, err := server.PollActivityTask(ctx, "payments")
 	if err != nil {

@@ -79,7 +79,7 @@ func TestEngineRestartFiresTimerFromDueScan(t *testing.T) {
 		t.Fatal("timer fired before its deadline")
 	}
 	clk.Advance(time.Second)
-	waitUntil := time.Now().Add(3 * time.Second)
+	waitUntil := time.Now().Add(30 * time.Second)
 	for !timerFired() {
 		if time.Now().After(waitUntil) {
 			t.Fatal("timer never fired from the due scan after an Engine restart")

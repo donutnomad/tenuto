@@ -30,7 +30,7 @@ func TestActivityWorkerRegistersVersionOnStart(t *testing.T) {
 	defer worker.Stop()
 
 	worker.Start(ctx)
-	readyCtx, readyCancel := context.WithTimeout(context.Background(), time.Second)
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestActivityWorkerWaitReadyReturnsAfterRegistrationRetry(t *testing.T) {
 	defer worker.Stop()
 
 	worker.Start(ctx)
-	readyCtx, readyCancel := context.WithTimeout(context.Background(), time.Second)
+	readyCtx, readyCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func receiveRegisteredWorkerVersion(t *testing.T, spy *activityWorkerVersionRegi
 	select {
 	case worker := <-spy.registered:
 		return worker
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("expected activity worker version registration")
 		return protocol.ActivityWorkerVersion{}
 	}
@@ -164,7 +164,7 @@ func receiveWorkerVersionHeartbeat(t *testing.T, spy *activityWorkerVersionRegis
 	select {
 	case heartbeat := <-spy.heartbeats:
 		return heartbeat
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("expected activity worker version heartbeat")
 		return workerVersionHeartbeat{}
 	}

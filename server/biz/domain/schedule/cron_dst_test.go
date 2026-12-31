@@ -24,7 +24,7 @@ func TestCronNextRunAt_DailyAcrossFallBackReturns(t *testing.T) {
 	case next := <-done:
 		require.NotNil(t, next)
 		assert.True(t, time.Date(2026, 11, 1, 9, 0, 0, 0, newYork).Equal(*next), "next = %v", next.In(newYork))
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("CronNextRunAt did not return across the DST fall-back")
 	}
 }

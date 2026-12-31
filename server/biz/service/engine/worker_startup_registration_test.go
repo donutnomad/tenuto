@@ -119,12 +119,12 @@ func TestWorkerRegisterBeforePoll(t *testing.T) {
 	worker.Start(context.Background())
 	defer worker.Stop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := worker.WaitReady(ctx); err != nil {
 		t.Fatalf("WaitReady: %v", err)
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		registered, polls, early := api.snapshot()
 		if polls > 0 {
@@ -219,12 +219,12 @@ func TestActivityWorkerRegistersDefinitionsBeforePoll(t *testing.T) {
 	worker.Start(context.Background())
 	defer worker.Stop()
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := worker.WaitReady(ctx); err != nil {
 		t.Fatalf("WaitReady: %v", err)
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		calls := registrar.snapshot()
 		definition, poll := slices.Index(calls, "definition"), slices.Index(calls, "poll")

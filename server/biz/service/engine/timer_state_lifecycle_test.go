@@ -110,7 +110,7 @@ func TestRecoverDurableTimersFromState(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 已过期 timer 重建后立即 fire（startDurableTimer 的 remaining<=0 路径 → go handleTimerFired）。
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if s, _, _ := mgr.GetTimerState(runID, schedID); s != nil && s.Status == execution.TimerStatusEnums.Fired {
 			return // 成功：recovery 从 state 重建并 fire，不依赖历史

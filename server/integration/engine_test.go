@@ -54,7 +54,7 @@ func TestEngineRunsLinearWorkflowWithScheduledEventIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 3*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	history, err := eng.GetEvents(ctx, runID)
 	if err != nil {

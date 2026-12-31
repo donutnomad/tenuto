@@ -79,9 +79,6 @@ func TestActivityRetryFails_WithCancelledContext(t *testing.T) {
 		t.Fatalf("HandleActivityFailed returned error: %v", err)
 	}
 
-	// 等待 retryDelay（50ms）+ buffer，让 time.AfterFunc 触发
-	time.Sleep(200 * time.Millisecond)
-
 	// 验证：activityAttemptFailed 事件必须存在（说明重试流程被触发）
 	history, err := mgr.GetEvents(run.ID)
 	if err != nil {
@@ -93,7 +90,7 @@ func TestActivityRetryFails_WithCancelledContext(t *testing.T) {
 	}
 
 	// 关键断言：验证 attempt 2 是否被成功入队到 MemoryActivityQueueRouter
-	dequeueCtx, dequeueCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	dequeueCtx, dequeueCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer dequeueCancel()
 	lease, err := actQueue.Dequeue(dequeueCtx, "default")
 	if err != nil {
@@ -164,9 +161,7 @@ func TestActivityRetrySucceeds_WithValidContext(t *testing.T) {
 		t.Fatalf("HandleActivityFailed returned error: %v", err)
 	}
 
-	time.Sleep(200 * time.Millisecond)
-
-	dequeueCtx, dequeueCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	dequeueCtx, dequeueCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer dequeueCancel()
 	lease, err := actQueue.Dequeue(dequeueCtx, "default")
 	if err != nil {

@@ -181,5 +181,5 @@ func TestRecoveryReschedulesRunningRunWithoutOpenWFT(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 3*time.Second)
+	waitForEngineEventCount(t, mgr, run.ID, historypkg.EventWorkflowTaskScheduled, 2, 30*time.Second)
 }

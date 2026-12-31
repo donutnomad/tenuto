@@ -91,7 +91,7 @@ func TestScheduler_RunBatch_ReclaimsParkedGoroutine_NoLeak(t *testing.T) {
 	})
 	runWithTimeout(t, 2*time.Second, func() { runAndReclaim(s) })
 
-	if n := waitGoroutines(baseline, 2*time.Second); n > baseline {
+	if n := waitGoroutines(baseline, 30*time.Second); n > baseline {
 		t.Fatalf("park 协程未回收：baseline=%d, after=%d（泄漏）", baseline, n)
 	}
 }
@@ -128,7 +128,7 @@ func TestScheduler_RunBatch_MultipleParkedReclaimed_NoLeak(t *testing.T) {
 	if got := atomic.LoadInt32(&deferCount); got != 5 {
 		t.Fatalf("5 个 park 协程应全部回收并跑 defer，got %d", got)
 	}
-	if n := waitGoroutines(baseline, 2*time.Second); n > baseline {
+	if n := waitGoroutines(baseline, 30*time.Second); n > baseline {
 		t.Fatalf("park 协程未全部回收：baseline=%d, after=%d", baseline, n)
 	}
 }
@@ -154,7 +154,7 @@ func TestScheduler_ReclaimNeverResumedCoroutine_NoDeadlock(t *testing.T) {
 	if got := atomic.LoadInt32(&fnStarted); got != 0 {
 		t.Fatalf("从未 resume 的协程 fn 不应开始跑（fnStarted 应为 0），got %d", got)
 	}
-	if n := waitGoroutines(baseline, 2*time.Second); n > baseline {
+	if n := waitGoroutines(baseline, 30*time.Second); n > baseline {
 		t.Fatalf("从未 resume 的协程未回收：baseline=%d, after=%d", baseline, n)
 	}
 }

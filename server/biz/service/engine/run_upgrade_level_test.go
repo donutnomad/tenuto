@@ -174,7 +174,7 @@ func TestContinueAsNewRunUsesLatestSemanticsLevel(t *testing.T) {
 	if old.WorkflowConfigVersion != refV1.Version {
 		t.Fatalf("old run version = %q, want v1 %q", old.WorkflowConfigVersion, refV1.Version)
 	}
-	next := waitForNewCurrentRunForTest(t, mgr, "default", workflowID, runID, 5*time.Second)
+	next := waitForNewCurrentRunForTest(t, mgr, "default", workflowID, runID, 30*time.Second)
 	if next.WorkflowConfigVersion != refV2.Version {
 		t.Fatalf("continued run version = %q, want v2 %q", next.WorkflowConfigVersion, refV2.Version)
 	}

@@ -33,7 +33,7 @@ func TestWorkerStopDeregistersActivityRoutes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	w.Start(ctx)
-	readyCtx, readyCancel := context.WithTimeout(ctx, 5*time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := w.WaitReady(readyCtx); err != nil {
 		t.Fatalf("WaitReady: %v", err)

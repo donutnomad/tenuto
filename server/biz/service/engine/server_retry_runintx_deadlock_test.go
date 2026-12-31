@@ -66,13 +66,13 @@ func TestServerStartRetryRunNoDeadlockUnderSingleConn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HandleWorkflowTaskCompleted returned error: %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("startRetryRun deadlocked under MaxOpenConns(1): RunInTx closure read workflow config via the non-tx handle while holding the only connection")
 	}
 
 	// 断言 retry 真的发生了（否则测试会变成恒真：不走 retry 自然也不死锁）。
 	var run2 *execution.Run
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		listed, _ := store.Executions.List(execution.StoreListFilter{Statuses: []historypkg.Status{historypkg.StatusRunning}})
 		runs := listed.Runs

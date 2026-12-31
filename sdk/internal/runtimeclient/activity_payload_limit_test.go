@@ -99,7 +99,7 @@ func startPayloadActivity(t *testing.T, activityType string, input map[string]an
 // waitActivityClosed 等到 Activity 的 History 里出现完成或失败事件。
 func waitActivityClosed(t *testing.T, server *engine.Server, runID string) historypkg.Event {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		events, err := server.GetEvents(runID)
 		if err != nil {
@@ -112,7 +112,7 @@ func waitActivityClosed(t *testing.T, server *engine.Server, runID string) histo
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("activity did not close within 10s")
+	t.Fatal("activity did not close within 30s")
 	return historypkg.Event{}
 }
 

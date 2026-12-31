@@ -173,7 +173,7 @@ func W(ctx workflow.Context, input map[string]any) error {
 				if !got.rejected || !strings.Contains(got.message, "query handler") {
 					t.Fatalf("rejected=%v message=%q, want a query handler rejection", got.rejected, got.message)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("EvaluateQuery did not return: the blocking call ended the caller goroutine")
 			}
 		})

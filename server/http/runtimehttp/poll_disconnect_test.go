@@ -80,7 +80,7 @@ func TestWorkflowTaskPolledAfterDisconnectIsReturnedAtOnce(t *testing.T) {
 	}
 	select {
 	case <-runtime.acked:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("断开之后领到的 Workflow Task 没有交还")
 	}
 
@@ -140,7 +140,7 @@ func TestActivityTaskPolledAfterDisconnectIsNackedAtOnce(t *testing.T) {
 		if lease.Token != "lease-1" {
 			t.Fatalf("退回的租约 = %+v", lease)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("断开之后出队的 Activity 租约没有退回")
 	}
 }

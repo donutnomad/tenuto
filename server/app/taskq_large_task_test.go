@@ -44,12 +44,12 @@ func TestTaskQRedeliversActivityRetryLargerThanDefaultGRPCLimit(t *testing.T) {
 			if err != nil {
 				t.Errorf("Run: %v", err)
 			}
-		case <-time.After(20 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("Run did not stop")
 		}
 	})
 	url := "http://" + address
-	for deadline := time.Now().Add(20 * time.Second); ; {
+	for deadline := time.Now().Add(30 * time.Second); ; {
 		response, err := http.Get(url + "/health/ready")
 		if err == nil {
 			_ = response.Body.Close()

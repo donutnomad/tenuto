@@ -235,7 +235,7 @@ func TestTriggerScheduleReturnsRunWithoutReadingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.inject(runtimeapi.WorkflowRuntimeGetRunPath, droppedConnection, droppedConnection, droppedConnection)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	run, err := handle.Trigger(ctx)
 	if err != nil {

@@ -328,7 +328,7 @@ func TestCompletedActivityContractChangesOnReplay(t *testing.T) {
 				t.Fatalf("B decoded old c result as %s, want the JSON number 42", amount)
 			}
 
-			waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 20*time.Second)
+			waitForRunStatusWithin(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 			run, err := mgr.Get(runID)
 			if err != nil {
 				t.Fatal(err)
@@ -539,7 +539,7 @@ func TestPendingActivityContractWindow(t *testing.T) {
 		registerContractWorkerReporting(t, controlled.Server, false, true)
 		completeContractActivity(t, controlled.Server, controlled.Activities, "example.d")
 		completeContractActivity(t, controlled.Server, controlled.Activities, "example.e")
-		waitForRunStatusWithin(t, controlled.Server, runID, historypkg.StatusCompleted, 20*time.Second)
+		waitForRunStatusWithin(t, controlled.Server, runID, historypkg.StatusCompleted, 30*time.Second)
 		assertRunVersion(t, controlled.Mgr, runID, refB.Version, refA.Version, "completed next-wft run")
 	})
 }
@@ -593,7 +593,7 @@ func registerContractWorkerReporting(t *testing.T, server *engine.Server, cNote,
 
 func waitForRunConfigErrorForTest(t *testing.T, mgr *memory.ExecutionManager, runID string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		run, err := mgr.Get(runID)
 		if err == nil && run.ConfigError != "" {

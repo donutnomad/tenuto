@@ -405,7 +405,7 @@ func TestUpgradeMatrix1(t *testing.T) {
 				for _, activityType := range tc.rest {
 					completeByType(t, server, activities, activityType)
 				}
-				waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 20*time.Second)
+				waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 30*time.Second)
 				wantVersion := refC.Version
 				if tc.wantCurrent == "A" {
 					wantVersion = refA.Version
@@ -415,7 +415,7 @@ func TestUpgradeMatrix1(t *testing.T) {
 				for _, activityType := range tc.rest {
 					completeByType(t, server, activities, activityType)
 				}
-				waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 20*time.Second)
+				waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 30*time.Second)
 				wantVersion := refB.Version
 				if tc.wantCurrent == "A" {
 					wantVersion = refA.Version
@@ -448,7 +448,7 @@ func TestUpgradeMatrix2(t *testing.T) {
 	for _, activityType := range linearSteps {
 		completeByType(t, server, activities, activityType)
 	}
-	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 10*time.Second)
+	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 30*time.Second)
 	eventsBefore := len(mgrEvents(t, mgr, runID))
 
 	refB := registerGeneratedWorkflowNamed(t, server, workflowID, upgradeSourceAppendE, execution.RunPolicyAutoUpgrade, "B")
@@ -480,7 +480,7 @@ func TestUpgradeMatrix3(t *testing.T) {
 	for _, activityType := range []string{"activities.Step1", "activities.Step2", "activities.Step5", "activities.Step4"} {
 		completeByType(t, server, activities, activityType)
 	}
-	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 10*time.Second)
+	waitForRunStatusWithin(t, server, runID, history.StatusCompleted, 30*time.Second)
 
 	history := mgrEvents(t, mgr, runID)
 	if got := countScheduledType(history, "activities.Step3"); got != 0 {
@@ -497,7 +497,7 @@ func TestUpgradeMatrix3(t *testing.T) {
 
 func waitForScheduledType(t *testing.T, mgr *memory.ExecutionManager, runID, activityType string, want int) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		events, err := mgr.GetEvents(runID)
 		if err == nil && countScheduledType(events, activityType) >= want {
@@ -506,7 +506,7 @@ func waitForScheduledType(t *testing.T, mgr *memory.ExecutionManager, runID, act
 		time.Sleep(5 * time.Millisecond)
 	}
 	events, _ := mgr.GetEvents(runID)
-	t.Fatalf("%s was not scheduled %d time(s) within 10s (got %d)", activityType, want, countScheduledType(events, activityType))
+	t.Fatalf("%s was not scheduled %d time(s) within 30s (got %d)", activityType, want, countScheduledType(events, activityType))
 }
 
 func completeStarted(t *testing.T, server *engine.Server, task *protocol.Task) {

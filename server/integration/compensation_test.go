@@ -55,7 +55,7 @@ func TestCompensationRunsBeforeWorkflowFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusFailed, 3*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusFailed, 30*time.Second)
 
 	mu.Lock()
 	gotCalls := append([]string(nil), calls...)

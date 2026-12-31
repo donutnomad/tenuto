@@ -88,7 +88,7 @@ func TestRemoteWorkerStickyExecutionUsesIncrementalHTTPProtocol(t *testing.T) {
 		t.Fatalf("remote sticky cache snapshot = %+v", snapshot)
 	}
 	completeActivityTask(t, server, second, map[string]any{"second": "done"})
-	getCtx, getCancel := context.WithTimeout(ctx, 10*time.Second)
+	getCtx, getCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer getCancel()
 	if err := run.Get(getCtx, nil); err != nil {
 		t.Fatal(err)

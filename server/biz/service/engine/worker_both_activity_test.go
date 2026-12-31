@@ -71,7 +71,7 @@ func TestWorkerBothRoleActivityBeforeEnroll(t *testing.T) {
 	worker.Start(ctx)
 	defer worker.Stop()
 
-	readyCtx, readyCancel := context.WithTimeout(ctx, 5*time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := worker.WaitReady(readyCtx); err != nil {
 		t.Fatalf("WaitReady: %v", err)
@@ -166,14 +166,14 @@ func TestStale(t *testing.T) {
 	})
 	replayWorker.Start(ctx)
 	defer replayWorker.Stop()
-	readyCtx, readyCancel := context.WithTimeout(ctx, 5*time.Second)
+	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	if err := replayWorker.WaitReady(readyCtx); err != nil {
 		t.Fatalf("同内容重启不应因 Activity 路由过期失败: %v", err)
 	}
 	select {
 	case <-polled:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("同内容重启后没有开始 poll")
 	}
 	active, err := server.activeWorkflowRefInNamespace(namespace, "startup-greeting")

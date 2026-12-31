@@ -355,7 +355,7 @@ func TestUpdateWorkflow_WaitCompleted_TimeoutReturnsAcceptedStage(t *testing.T) 
 		returned <- updateReturn{result, err}
 	}()
 	// 时钟停住时等待不会结束：Run 没有变化，软超时也没到期。
-	waitForEngineEventCount(t, env.server.mgr, env.run.ID, history.EventWorkflowUpdateAccepted, 1, 3*time.Second)
+	waitForEngineEventCount(t, env.server.mgr, env.run.ID, history.EventWorkflowUpdateAccepted, 1, 30*time.Second)
 	select {
 	case got := <-returned:
 		t.Fatalf("update returned before its soft timeout: %+v err=%v", got.result, got.err)
@@ -406,7 +406,7 @@ func TestUpdateWorkflow_ReleasesInFlightSlotBeforeWaiting(t *testing.T) {
 		if accepted != 1 {
 			t.Fatalf("slot released with %d UpdateAccepted events, want the update written first", accepted)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("update did not release its in-flight slot before waiting")
 	}
 	select {
@@ -465,7 +465,7 @@ func TestUpdateWaiter_DeadlockRegression(t *testing.T) {
 // 推进可能早于排定，因此重复推进，直到它返回。
 func advanceUntilReturned[T any](t *testing.T, clk *clocktest.Fake, step time.Duration, returned <-chan T) T {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(30 * time.Second)
 	for {
 		clk.Advance(step)
 		select {

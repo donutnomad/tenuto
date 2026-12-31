@@ -152,7 +152,7 @@ func (h *gcHarness) runToCompletion(t *testing.T, ctx context.Context, workflowI
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.waitRunStatus(t, runID, history.StatusCompleted, 10*time.Second)
+	h.waitRunStatus(t, runID, history.StatusCompleted, 30*time.Second)
 	return runID
 }
 
@@ -325,7 +325,7 @@ func TestGCEndToEndAllTerminalStatesEnqueueDeletionTask(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.waitRunStatus(t, runID, history.StatusFailed, 10*time.Second)
+		h.waitRunStatus(t, runID, history.StatusFailed, 30*time.Second)
 		closed = append(closed, closedRun{"Failed", runID, history.StatusFailed})
 	}
 
@@ -341,11 +341,11 @@ func TestGCEndToEndAllTerminalStatesEnqueueDeletionTask(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.waitRunStatus(t, runID, history.StatusRunning, 10*time.Second)
+		h.waitRunStatus(t, runID, history.StatusRunning, 30*time.Second)
 		if err := h.server.TerminateWorkflow(context.Background(), "", "", runID, "gc-e2e"); err != nil {
 			t.Fatalf("terminate: %v", err)
 		}
-		h.waitRunStatus(t, runID, history.StatusTerminated, 10*time.Second)
+		h.waitRunStatus(t, runID, history.StatusTerminated, 30*time.Second)
 		closed = append(closed, closedRun{"Terminated", runID, history.StatusTerminated})
 	}
 
@@ -378,13 +378,13 @@ func TestGCEndToEndAllTerminalStatesEnqueueDeletionTask(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.waitRunStatus(t, runID, history.StatusRunning, 10*time.Second)
+		h.waitRunStatus(t, runID, history.StatusRunning, 30*time.Second)
 		if err := h.server.CancelWorkflow(context.Background(), "", "", runID, "gc-e2e"); err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
 		// 取消请求已落库，放活动返回 → 下一个 workflow task 会看到该事件并收敛。
 		close(cancelRequested)
-		h.waitRunStatus(t, runID, history.StatusCancelled, 20*time.Second)
+		h.waitRunStatus(t, runID, history.StatusCancelled, 30*time.Second)
 		closed = append(closed, closedRun{"Cancelled", runID, history.StatusCancelled})
 	}
 
@@ -456,7 +456,7 @@ func RollingWorkflow(ctx workflow.Context, input map[string]any) error {
 		t.Fatalf("start continue-as-new workflow: %v", err)
 	}
 	// 老代必须收敛到 ContinuedAsNew —— 这正是本用例要覆盖的终态。
-	h.waitRunStatus(t, runID, history.StatusContinuedAsNew, 15*time.Second)
+	h.waitRunStatus(t, runID, history.StatusContinuedAsNew, 30*time.Second)
 	return runID
 }
 
@@ -505,7 +505,7 @@ func TestGCEndToEndCloseAndEnqueueAreAtomic(t *testing.T) {
 		runIDs = append(runIDs, runID)
 	}
 
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	pending := make(map[string]bool, runs)
 	for _, id := range runIDs {
 		pending[id] = true
@@ -585,7 +585,7 @@ func TestGCEndToEndResetSharedTreeSurvivesUntilAllRunsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.waitRunStatus(t, baseRunID, history.StatusCompleted, 10*time.Second)
+	h.waitRunStatus(t, baseRunID, history.StatusCompleted, 30*time.Second)
 
 	db := h.db(t)
 	sharedTree := treeIDOf(t, db, baseRunID)
@@ -649,7 +649,7 @@ func TestGCEndToEndResetSharedTreeSurvivesUntilAllRunsTerminal(t *testing.T) {
 
 	// 新 run 也关闭 → 整树才可回收。
 	releaseHold()
-	h.waitRunStatus(t, resetRunID, history.StatusCompleted, 15*time.Second)
+	h.waitRunStatus(t, resetRunID, history.StatusCompleted, 30*time.Second)
 	expireDeletionTasks(t, db)
 	h.gc.RunOnce(ctx)
 

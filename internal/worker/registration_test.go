@@ -85,7 +85,7 @@ func TestActivityWorkerVersionRegistryRegistersAgainWhenHeartbeatFindsNoRegistra
 	}
 	select {
 	case <-registry.reregistered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("worker did not register again after the heartbeat found no registration")
 	}
 	cancel()

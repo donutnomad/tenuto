@@ -115,7 +115,7 @@ func TestResetActivity_PendingActivityResetsToAttempt1(t *testing.T) {
 	}
 
 	// 断言 3：activity 任务重新入队（attempt=1），从 MemoryActivityQueueRouter Dequeue 验证
-	dequeueCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	dequeueCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	lease, err := actQueue.Dequeue(dequeueCtx, "default")
 	if err != nil {

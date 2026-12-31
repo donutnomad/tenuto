@@ -61,7 +61,7 @@ func TestDueScanArmsRunDeadlineOfIdleRunAfterRestart(t *testing.T) {
 		t.Fatalf("status before the deadline = %s, want running", status)
 	}
 	clk.Advance(time.Millisecond)
-	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 3*time.Second)
+	waitForEngineEventCount(t, mgr, runID, history.EventWorkflowFailed, 1, 30*time.Second)
 	if got := failedTimeoutType(t, mgr, runID); got != TimeoutTypeExecution {
 		t.Fatalf("TimeoutType = %q, want %q", got, TimeoutTypeExecution)
 	}

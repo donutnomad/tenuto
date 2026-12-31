@@ -72,7 +72,7 @@ func TestWorkflowPublishedBeforeActivityWorker(t *testing.T) {
 				cancel()
 				worker.Stop()
 			})
-			readyCtx, readyCancel := context.WithTimeout(ctx, 10*time.Second)
+			readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 			defer readyCancel()
 			if err := worker.WaitReady(readyCtx); err != nil {
 				t.Fatal(err)

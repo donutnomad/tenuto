@@ -260,7 +260,7 @@ func TestPinnedRunActivityWaitsForCompatibleBuildUntilScheduleToStart(t *testing
 		t.Fatalf("v2 began the pinned run's activity: %+v", result)
 	}
 	h.clk.Advance(10 * time.Second)
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		state := h.state(runID, task.ScheduledEventID)
 		if state.IsTerminal() {
@@ -314,7 +314,7 @@ func TestScheduleWithoutOnlineWorkerStartsScheduleToStart(t *testing.T) {
 	runID := h.startRun("offline-timeout", execution.RunPolicyAutoUpgrade, "payments", "v1", historypkg.Command{TaskQueue: "payments", ScheduleToStartTimeout: 10 * time.Second})
 
 	h.clk.Advance(10 * time.Second)
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		events, err := h.mgr.GetEvents(runID)
 		if err != nil {

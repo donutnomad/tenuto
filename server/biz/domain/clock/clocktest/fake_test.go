@@ -80,7 +80,7 @@ func TestNonPositiveDelayRunsImmediately(t *testing.T) {
 	clk.AfterFunc(0, func() { close(done) })
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("a due timer did not run without Advance")
 	}
 	if !clk.Now().Equal(start) {

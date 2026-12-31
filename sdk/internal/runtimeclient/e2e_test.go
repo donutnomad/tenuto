@@ -235,7 +235,7 @@ func TestWorkflowTaskRuntimeHTTPClientCompletesWorkflowWithTaskToken(t *testing.
 	if err := client.AckWorkflowTask(ctx, lease); err != nil {
 		t.Fatal(err)
 	}
-	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 3*time.Second)
+	waitForServerRunStatus(t, server, runID, historypkg.StatusCompleted, 30*time.Second)
 }
 
 type m = map[string]any

@@ -58,7 +58,7 @@ func scheduleChargeCommand() []history.Command {
 
 func waitForQueuedActivity(t *testing.T, queue *testTaskQueue, match func(protocol.Task) bool) protocol.Task {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		for _, lease := range queue.snapshot() {
 			if match(lease.Task) {
@@ -67,7 +67,7 @@ func waitForQueuedActivity(t *testing.T, queue *testTaskQueue, match func(protoc
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("no matching activity task queued within 5s (queued %d)", len(queue.snapshot()))
+	t.Fatalf("no matching activity task queued within 30s (queued %d)", len(queue.snapshot()))
 	return protocol.Task{}
 }
 

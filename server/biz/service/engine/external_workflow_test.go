@@ -48,7 +48,7 @@ func updateWithStartCommand(externalID, workflowID, workflowType, updateName, up
 // externalResult 等 runID 的 History 出现一条 typ 的结果事件并返回它；结果事件恰好一条。
 func externalResult(t *testing.T, mgr execution.EventStore, runID string, typ history.EventType) history.Event {
 	t.Helper()
-	waitForEngineEventCount(t, mgr, runID, typ, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, runID, typ, 1, 30*time.Second)
 	events, err := mgr.GetEvents(runID)
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func pendingUpdateIDs(t *testing.T, mgr execution.EventStore, runID string) []st
 // waitAcceptedUpdate 等 workflowID 的 current Run 上接受 updateID，返回 Run ID。
 func waitAcceptedUpdate(t *testing.T, mgr *memory.ExecutionManager, workflowID, updateID string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		if runID, err := mgr.GetCurrentRunID(protocol.DefaultNamespace, workflowID); err == nil {
 			for _, id := range pendingUpdateIDs(t, mgr, runID) {
@@ -138,7 +138,7 @@ func TestSignalExternalWorkflowDelivers(t *testing.T) {
 	if got := result.ExternalWorkflowSignaled; got.ExternalID != "#ext1" || got.RunID != targetRunID {
 		t.Fatalf("signaled event = %+v", got)
 	}
-	waitForEngineEventCount(t, mgr, targetRunID, history.EventWorkflowSignaled, 1, time.Second)
+	waitForEngineEventCount(t, mgr, targetRunID, history.EventWorkflowSignaled, 1, 30*time.Second)
 	if openWorkflowTaskForTest(t, mgr, callerRunID) == 0 {
 		t.Fatal("caller has no workflow task after the result")
 	}
@@ -314,7 +314,7 @@ func TestUpdateWithStartWorkflowFailures(t *testing.T) {
 	completeTargetUpdate(t, srv, mgr, targetRunID, "acquire", "fail-id", &protocol.UpdateOutcome{
 		Failure: &protocol.Failure{Message: "no slot", Type: "NoSlot", NonRetryable: true},
 	})
-	waitForEngineEventCount(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted, 3, 5*time.Second)
+	waitForEngineEventCount(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted, 3, 30*time.Second)
 	events, _ := mgr.GetEvents(callerRunID)
 	failures := map[string]string{}
 	for _, event := range events {
@@ -430,7 +430,7 @@ func TestUpdateWithStartWorkflowTargetClosedBeforeCompletion(t *testing.T) {
 // waitExternalTargetBound 等调用方 Run 上唯一一次外部 Workflow 操作在 execution state 里绑定 targetRunID。
 func waitExternalTargetBound(t *testing.T, mgr execution.ExecutionManager, callerRunID, targetRunID string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		state, err := mgr.GetWorkflowExecutionState(callerRunID)
 		if err != nil {
@@ -499,7 +499,7 @@ func TestSignalExternalWorkflowRetryAfterTargetClosed(t *testing.T) {
 
 	mgr.failOn(history.EventExternalWorkflowSignaled)
 	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
-	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 30*time.Second)
 	waitExternalTargetBound(t, mgr, callerRunID, run1)
 	if err := srv.completeWorkflow(run1, nil); err != nil {
 		t.Fatal(err)
@@ -587,7 +587,7 @@ func TestSignalExternalWorkflowRebindsWhenTargetClosesBeforeDelivery(t *testing.
 	if run2ID == "" || run2ID == run1 || got.RunID != run2ID {
 		t.Fatalf("signaled event = %+v, want run2 %q (run1 %s)", got, run2ID, run1)
 	}
-	waitForEngineEventCount(t, mgr, run2ID, history.EventWorkflowSignaled, 1, time.Second)
+	waitForEngineEventCount(t, mgr, run2ID, history.EventWorkflowSignaled, 1, 30*time.Second)
 	events, _ := mgr.GetEvents(callerRunID)
 	if countEngineEvents(events, history.EventSignalExternalWorkflowFailed) != 0 {
 		t.Fatal("signal reported as failed although run2 is running")
@@ -633,7 +633,7 @@ func TestSignalExternalWorkflowConcurrentExecutorsDeliverOnce(t *testing.T) {
 
 	mgr.failOn(history.EventExternalWorkflowSignaled)
 	completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
-	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 5*time.Second)
+	waitForEngineEventCount(t, mgr, run1, history.EventWorkflowSignaled, 1, 30*time.Second)
 	waitExternalTargetBound(t, mgr, callerRunID, run1)
 	if err := srv.completeWorkflow(run1, nil); err != nil {
 		t.Fatal(err)
@@ -808,7 +808,7 @@ func TestUpdateWithStartWorkflowPausedExecutorExecutesOnce(t *testing.T) {
 
 	result := externalResult(t, mgr, callerRunID, history.EventExternalWorkflowUpdateCompleted).ExternalWorkflowUpdateCompleted
 	// 另一个副本的等待 goroutine 可能在 hook 返回之前写回结果（run1 终止时）：等 hook 做完再检查 run2。
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for run2.Load() == nil && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
@@ -939,7 +939,7 @@ func TestSignalExternalWorkflowStaleExecutorAfterDelivery(t *testing.T) {
 					}
 					run2.Store(startReconcileTestRun(t, srv, target))
 				})
-				deadline := time.Now().Add(5 * time.Second)
+				deadline := time.Now().Add(30 * time.Second)
 				for run2.Load() == nil && time.Now().Before(deadline) {
 					time.Sleep(time.Millisecond)
 				}
@@ -948,7 +948,7 @@ func TestSignalExternalWorkflowStaleExecutorAfterDelivery(t *testing.T) {
 				callerRunID = startReconcileTestRun(t, srv, &program.WorkflowConfig{Type: target.Type + "-caller", Program: programtest.Noop()})
 				completeWFTWithCommands(t, srv, mgr, callerRunID, signalExternalCommand("#ext1", target.Type, "", "go"))
 			}
-			waitForEngineEventCount(t, mgr, delivered, history.EventWorkflowSignaled, 1, 5*time.Second)
+			waitForEngineEventCount(t, mgr, delivered, history.EventWorkflowSignaled, 1, 30*time.Second)
 			waitExternalTargetBound(t, mgr, callerRunID, delivered)
 			if err := srv.completeWorkflow(delivered, nil); err != nil {
 				t.Fatal(err)
@@ -1091,7 +1091,7 @@ func TestUpdateWithStartWorkflowSharedUpdateIDOnReplacedRun(t *testing.T) {
 	mgr.armed.Store(true)
 	completeWFTWithCommands(t, srv, mgr, callerRunID, updateWithStartCommand("#ext1", entityID, entityType, "acquire", "shared-id"))
 	initiated, _ := initiatedExternalEvent(t, store, callerRunID)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	var accepted []string
 	for time.Now().Before(deadline) {
 		if id, _ := run2.Load().(string); id != "" {

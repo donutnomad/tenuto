@@ -56,7 +56,7 @@ func TestRetryAttemptFailureDoesNotStopReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 3*time.Second)
+	waitForRunStatus(t, eng, ctx, runID, historypkg.StatusCompleted, 30*time.Second)
 
 	mu.Lock()
 	gotAttempts := attempts

@@ -619,7 +619,7 @@ func TestWatchRegeneratesAfterSaveDuringGeneration(t *testing.T) {
 			if got != want {
 				t.Fatalf("第 %d 次生成编号为 %d", want, got)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatalf("等不到第 %d 次生成：生成期间的保存被吞掉", want)
 		}
 	}
