@@ -255,6 +255,8 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
 
+v1.2.9 带迁移 `0010_run_header`（两张表各加一列可空列；先 `tenuto-server migrate`，再依次升级全部 Server、全部 Worker、使用 Client 的服务）。启用 `ContextPropagator`、发布用到声明类型或自带编码类型的 Workflow、发送超过 64 位的整数，都在这之后。细节见 `docs/operations/upgrades.md` 的 v1.2.9 一节。
+
 v1.2.8 带迁移 `0009_schedule_last_workflow_id`（`tenuto_schedules` 加列并回填，秒级以下；先 `tenuto-server migrate` 再滚动替换，可与 v1.2.7 混跑、可回滚，`SKIP` 不重叠的保证在全部副本升级后成立）。几项修复改变重放结果、没有兼容开关：(a) 同一个 Workflow Task 里 `cancel()` 一个显式 `ActivityID` 的 Activity 再用同一个 ID 调度，旧版本重放时卡住过；(b) `cancel()` 后另一条协程在 `Selector` 上等被取消的 Future；(c) Activity / 子 Workflow / 外部操作结果与取消请求同一个 Workflow Task、用 `Selector` 同时等它与 `ctx.Done()`；(d) Update 返回值里带 `omitempty` 的指针 / `any` 零值或空 slice、空 map；(e) 载荷的 JSON 键与字段名只有大小写不同（之前取零值，现在匹配）；(f) Workflow 里构造的应用错误带编码不了的 detail（之前变成 `DataConversionError`，现在保留 `Type`）。命中的未结束 Run 重放报非确定性错误：它们要等下一个事件触发 Workflow Task 才显示 Blocked，升级后持续监控。让它们在旧版本跑完再升级，新旧 Workflow Worker 不混跑（内嵌部署一次性替换全部副本）；已停住的用 Reset 到 `first_workflow_task`（Activity 等会重新执行，须幂等）或终止后重新启动。对外行为变化与处理动作见 `docs/operations/upgrades.md`「v1.2.8」。
 
 开启 `WORKFLOW_RETENTION` 之前已经关闭的 Run 不会被回收。TaskQ 单条消息上限 16 MiB，外置 matching 要配置相同的 gRPC 收发上限；Activity 失败上报超过 4 MiB 或 detail 不能编码成 JSON 时，去掉 details 与 cause 后上报（保留 `Type`、`NonRetryable`）。

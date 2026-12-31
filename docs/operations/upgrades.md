@@ -23,7 +23,7 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 ## 发布链
 
-从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它直接升级到 v1.2.8；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它升级到 v1.2.8，再到 v1.2.9；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
 
 | 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
 | --- | --- | --- | --- | --- |
@@ -42,7 +42,8 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 | 12 | v1.1.0、v1.2.0、v1.2.1 | 强类型子 Workflow；外部 Workflow 操作 | 无 | [外部 Workflow 操作](#外部-workflow-操作-v1-2-0-无迁移)、[v1.2.1](#v1-2-1-无迁移) |
 | 13 | v1.2.2 | 外部 Update 的去重记录 | `0008_external_update_runs` | [v1.2.2](#v1-2-2-迁移-0008-external-update-runs) |
 | 14 | v1.2.3 到 v1.2.7（当前生产版本） | 外部操作、Channel 与生成器的修复；v1.2.7 只改 SQL 日志的去向 | 无 | 各版本小节 |
-| 15 | v1.2.8（最新） | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
+| 15 | v1.2.8 | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
+| 16 | v1.2.9（最新） | 启动方 `ctx` 里的值带到每个 Activity；声明类型、自带编码的类型与精确数字；一个包多个 Workflow、调用其他包的函数；生成器拒绝运行时会停住的写法 | `0010_run_header` | [v1.2.9](#v1-2-9-迁移-0010-run-header) |
 
 `43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链直接到 v1.0.0：`6b840c0c` 与 v1.0.0 之间的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到 v1.0.0，滚动期间新旧副本互相兼容。
 
@@ -436,7 +437,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 - 等待定时器、Signal、子 Workflow、Channel 或 Selector 的运行中 Run，Trace 右上角显示 `completed`。现在显示 `running`，并写明每条执行线在等什么。
 - Console 连不上 Server 时提示的是构建期地址。现在显示运行时配置的地址，构建 Console 不再需要 Server 地址。
 
-### 下一个版本（迁移 `0010_run_header`）
+### v1.2.9（迁移 `0010_run_header`）
 
 先执行 `tenuto-server migrate`，再升级全部 Server，然后升级 Activity Worker，最后让启动 Workflow 的服务登记 [`ContextPropagator`](/develop/context-propagation)。不登记时行为不变。
 

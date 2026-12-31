@@ -104,4 +104,4 @@ func Charge(ctx context.Context, in ChargeInput) (ChargeOutput, error) {
 
 Baggage 随链路追踪传播，只在请求带有效 span 时保存，经过其他调用方的 Signal 或 Continue-As-New 之后不保证还在。业务需要的值用 `ContextPropagator`，不依赖是否开启追踪。
 
-升级顺序见[升级说明](/operations/upgrades#下一个版本-迁移-0010-run-header)。
+升级顺序见[升级说明](/operations/upgrades#v1-2-9-迁移-0010-run-header)。
