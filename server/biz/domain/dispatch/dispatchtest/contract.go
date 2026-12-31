@@ -3,6 +3,7 @@
 package dispatchtest
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"sort"
@@ -20,6 +21,7 @@ func RunWorkerVersionRepositoryContract(t *testing.T, newRepo func(t *testing.T)
 	t.Run("RoutesCarryOnlyTheirOwnContract", func(t *testing.T) { testRoutesCarryOwnContract(t, newRepo(t)) })
 	t.Run("RoutesExpandByTypeAndQueue", func(t *testing.T) { testRoutesExpand(t, newRepo(t)) })
 	t.Run("UpsertRejectsWorkerWithoutActivityTypes", func(t *testing.T) { testUpsertRejectsEmptyWorker(t, newRepo(t)) })
+	t.Run("UpsertHandlesManyAndRepeatedTypes", func(t *testing.T) { testUpsertManyRoutes(t, newRepo(t)) })
 	t.Run("UpsertRemovesStaleRoutes", func(t *testing.T) { testUpsertRemovesStaleRoutes(t, newRepo(t)) })
 	t.Run("HeartbeatRenewsEveryRouteOfTheWorker", func(t *testing.T) { testHeartbeatRenews(t, newRepo(t)) })
 	t.Run("HeartbeatRejectsUnregisteredWorkerAndInvalidTTL", func(t *testing.T) { testHeartbeatRejects(t, newRepo(t)) })
@@ -214,6 +216,25 @@ func testUpsertRejectsEmptyWorker(t *testing.T, repo dispatch.WorkerVersionRepos
 	if routes := activeRoutes(t, repo, now, ""); len(routes) != 0 {
 		t.Fatalf("rejected upserts left routes: %+v", routes)
 	}
+}
+
+// 几千个 Activity 的 Worker 一次登记成功；上报里重复的 Activity 类型与 task queue 各只有一条路由。
+// 之后减少类型时，多出的路由全部移除。
+func testUpsertManyRoutes(t *testing.T, repo dispatch.WorkerVersionRepository) {
+	now := registrationTime()
+	worker := protocol.ActivityWorkerVersion{Identity: "worker-a", BuildID: "build-1", TaskQueues: []string{"q1", "q2", "q1"}}
+	for i := range 1500 {
+		activityType := fmt.Sprintf("activity-%04d", i)
+		worker.ActivityTypes = append(worker.ActivityTypes, activityType, activityType)
+	}
+	mustUpsert(t, repo, protocol.DefaultNamespace, worker, now, time.Hour)
+	mustUpsert(t, repo, protocol.DefaultNamespace, worker, now, time.Hour)
+	if routes := activeRoutes(t, repo, now, "worker-a"); len(routes) != 3000 {
+		t.Fatalf("listed %d routes, want 3000", len(routes))
+	}
+	worker.ActivityTypes = []string{"activity-0007"}
+	mustUpsert(t, repo, protocol.DefaultNamespace, worker, now, time.Hour)
+	assertRouteNames(t, activeRoutes(t, repo, now, "worker-a"), "activity-0007@q1", "activity-0007@q2")
 }
 
 func testUpsertRemovesStaleRoutes(t *testing.T, repo dispatch.WorkerVersionRepository) {

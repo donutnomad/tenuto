@@ -189,7 +189,8 @@ func (w *Worker) Start(ctx context.Context) {
 	// 同时携带 Workflow 定义时，先同步上报自身 Activity 能力：定义登记期的
 	// Activity 路由校验要能看到本 worker 刚声明的 ActivityType/Queue。
 	// 不携带定义时保持原有行为：版本注册失败在后台重试，不阻塞 Start。
-	if len(w.options.Workflows) > 0 && w.hasActivityVersionToRegister() {
+	registered := len(w.options.Workflows) > 0 && w.hasActivityVersionToRegister()
+	if registered {
 		if err := w.options.ActivityWorkerVersionRegistry.RegisterActivityWorkerVersion(ctx, NewActivityWorkerVersion(w.options, w.activities)); err != nil {
 			w.markReady(fmt.Errorf("register activity worker version: %w", err))
 			return
@@ -199,7 +200,7 @@ func (w *Worker) Start(ctx context.Context) {
 		w.markReady(err)
 		return
 	}
-	if !w.startActivityWorkerVersionRegistry(ctx) {
+	if !w.startActivityWorkerVersionRegistry(ctx, registered) {
 		w.markReady(nil)
 	}
 	if (w.options.Role == WorkerRoleBoth || w.options.Role == WorkerRoleWorkflow) && w.workflowAPI != nil {
@@ -283,14 +284,14 @@ func (w *Worker) workflowRegistrar() (registration.Registrar, error) {
 		w.options.Role, w.workflowAPI, w.options.ActivityWorkerVersionRegistry)
 }
 
-func (w *Worker) startActivityWorkerVersionRegistry(ctx context.Context) bool {
+func (w *Worker) startActivityWorkerVersionRegistry(ctx context.Context, registered bool) bool {
 	if !w.hasActivityVersionToRegister() {
 		return false
 	}
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
-		w.runActivityWorkerVersionRegistry(ctx)
+		w.runActivityWorkerVersionRegistry(ctx, registered)
 	}()
 	return true
 }
@@ -301,13 +302,13 @@ func (w *Worker) hasActivityVersionToRegister() bool {
 		len(w.activities.Types()) > 0
 }
 
-func (w *Worker) runActivityWorkerVersionRegistry(ctx context.Context) {
+func (w *Worker) runActivityWorkerVersionRegistry(ctx context.Context, registered bool) {
 	worker := NewActivityWorkerVersion(w.options, w.activities)
 	interval := WorkerVersionHeartbeatInterval(
 		w.options.ActivityWorkerVersionHeartbeatInterval,
 		w.options.ActivityWorkerVersionHeartbeatTTL,
 	)
-	RunActivityWorkerVersionRegistry(ctx, w.logger, worker, w.options.ActivityWorkerVersionRegistry, interval, w.markReady)
+	RunActivityWorkerVersionRegistry(ctx, w.logger, worker, w.options.ActivityWorkerVersionRegistry, interval, registered, w.markReady)
 }
 
 func (w *Worker) markReady(err error) {

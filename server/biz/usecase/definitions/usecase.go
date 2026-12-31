@@ -126,15 +126,12 @@ func (u *UseCase) RegisterWorkflowJSON(ctx context.Context, namespace string, wo
 // EnrollWorkflowInNamespace 登记启动期产物：新内容首次出现时激活，旧内容重复出现时
 // 保持 active；active 尚未建立时激活已登记内容。
 //
-// 校验在写入前完成，校验失败时 active 保持不变。Activity 路由校验只在本次会产生激活时执行：
-// 已存在内容 + 已有 active 的重复登记只做静态校验后幂等返回，旧 binary 重启在
-// Activity worker 离线（路由 TTL 过期）时照常完成。
+// 校验在写入前完成，校验失败时 active 保持不变。已存在内容 + 已有 active 的重复登记在静态校验与状态查询之后
+// 直接返回：旧 binary 重启在 Activity worker 离线（路由 TTL 过期）时照常完成，也不为每个定义重读整张路由表。
+// 配置内容与 active 行从不删除，查到之后结论一直成立。
 func (u *UseCase) EnrollWorkflowInNamespace(namespace string, workflow *programpkg.WorkflowConfig) (definition.WorkflowConfigRef, error) {
 	if workflow != nil && len(workflow.TargetWorkerIdentity) > maxTargetWorkerIdentityLength {
 		return definition.WorkflowConfigRef{}, protocol.InvalidRequestf("target_worker_identity exceeds 191 characters")
-	}
-	if err := u.routes.RefreshActivityRoutes(u.clock.Now()); err != nil {
-		return definition.WorkflowConfigRef{}, err
 	}
 	namespace = protocol.NormalizeNamespace(namespace)
 	if err := u.validate(namespace, workflow); err != nil {
@@ -144,16 +141,19 @@ func (u *UseCase) EnrollWorkflowInNamespace(namespace string, workflow *programp
 	if err != nil {
 		return definition.WorkflowConfigRef{}, err
 	}
-	activating, err := u.configs.WorkflowConfigEnrollStateInNamespace(namespace, definition.WorkflowConfigRef{
-		Namespace: namespace, WorkflowType: workflow.Type, Version: version,
-	})
+	stored := definition.WorkflowConfigRef{Namespace: namespace, WorkflowType: workflow.Type, Version: version}
+	activating, err := u.configs.WorkflowConfigEnrollStateInNamespace(namespace, stored)
 	if err != nil {
 		return definition.WorkflowConfigRef{}, err
 	}
-	if activating {
-		if err := u.routes.ValidateWorkflowConfigInNamespace(namespace, workflow); err != nil {
-			return definition.WorkflowConfigRef{}, err
-		}
+	if !activating {
+		return stored, nil
+	}
+	if err := u.routes.RefreshActivityRoutes(u.clock.Now()); err != nil {
+		return definition.WorkflowConfigRef{}, err
+	}
+	if err := u.routes.ValidateWorkflowConfigInNamespace(namespace, workflow); err != nil {
+		return definition.WorkflowConfigRef{}, err
 	}
 	ref, _, err := u.configs.EnrollWorkflowConfigInNamespace(namespace, workflow)
 	if err != nil {

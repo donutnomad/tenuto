@@ -1,8 +1,12 @@
 package dispatchrepo
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/donutnomad/gsql"
@@ -23,6 +27,10 @@ var _ dispatch.WorkerVersionRepository = (*Repository)(nil)
 func New(database infradb.DB) *Repository {
 	return &Repository{db: database}
 }
+
+// activityWorkerVersionBatchSize 是一条 INSERT 写入的路由行数上限：几千个 Activity 的 Worker 分成多条语句，
+// 每条都远小于 MySQL 的 max_allowed_packet。
+const activityWorkerVersionBatchSize = 100
 
 type activityWorkerVersionKey struct {
 	Namespace    string
@@ -52,6 +60,33 @@ func (s *Repository) UpsertActivityWorkerVersionInNamespace(namespace string, wo
 	}
 	if len(desired) == 0 {
 		return protocol.ActivityWorkerVersion{}, protocol.InvalidRequestf("activity worker version has no activity types")
+	}
+	// 按主键顺序写入（namespace、identity、build 全部相同）：两个事务写同一批主键时取锁顺序一致。
+	keys := slices.SortedFunc(maps.Keys(desired), func(a, b activityWorkerVersionKey) int {
+		return cmp.Or(strings.Compare(a.ActivityType, b.ActivityType), strings.Compare(a.TaskQueue, b.TaskQueue))
+	})
+	rows := make([]*ActivityWorkerVersionPO, 0, len(keys))
+	for _, key := range keys {
+		contractsJSON, err := json.Marshal(dispatch.ReportedContractsFor(worker.Contracts, key.ActivityType))
+		if err != nil {
+			return protocol.ActivityWorkerVersion{}, fmt.Errorf("marshal activity worker contracts: %w", err)
+		}
+		rows = append(rows, &ActivityWorkerVersionPO{
+			Namespace:       worker.Namespace,
+			ActivityType:    key.ActivityType,
+			App:             worker.App,
+			Identity:        worker.Identity,
+			BuildID:         worker.BuildID,
+			TaskQueue:       key.TaskQueue,
+			IsDefault:       worker.Default,
+			Weight:          worker.Weight,
+			HeartbeatTTL:    worker.HeartbeatTTL,
+			ContractsJSON:   contractsJSON,
+			LastHeartbeatAt: saved.LastHeartbeatAt,
+			ExpiresAt:       saved.ExpiresAt,
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		})
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		existing, err := infradb.Find(tx, gsql.From[ActivityWorkerVersionPO](ActivityWorkerVersionSchema).Where(
@@ -83,53 +118,29 @@ func (s *Repository) UpsertActivityWorkerVersionInNamespace(namespace string, wo
 				return err
 			}
 		}
-		for _, activityType := range worker.ActivityTypes {
-			if activityType == "" {
-				continue
-			}
-			contractsJSON, err := json.Marshal(dispatch.ReportedContractsFor(worker.Contracts, activityType))
-			if err != nil {
-				return fmt.Errorf("marshal activity worker contracts: %w", err)
-			}
-			for _, taskQueue := range taskQueues {
-				row := &ActivityWorkerVersionPO{
-					Namespace:       worker.Namespace,
-					ActivityType:    activityType,
-					App:             worker.App,
-					Identity:        worker.Identity,
-					BuildID:         worker.BuildID,
-					TaskQueue:       taskQueue,
-					IsDefault:       worker.Default,
-					Weight:          worker.Weight,
-					HeartbeatTTL:    worker.HeartbeatTTL,
-					ContractsJSON:   contractsJSON,
-					LastHeartbeatAt: saved.LastHeartbeatAt,
-					ExpiresAt:       saved.ExpiresAt,
-					CreatedAt:       now,
-					UpdatedAt:       now,
-				}
-				// 撞主键 (namespace, activity_type, identity, build_id, task_queue) 时改写路由属性与心跳时间。
-				if err := tx.Clauses(clause.OnConflict{
-					Columns: []clause.Column{
-						{Name: "namespace"},
-						{Name: "activity_type"},
-						{Name: "identity"},
-						{Name: "build_id"},
-						{Name: "task_queue"},
-					},
-					DoUpdates: clause.AssignmentColumns([]string{
-						"app",
-						"is_default",
-						"weight",
-						"heartbeat_ttl",
-						"contracts_json",
-						"last_heartbeat_at",
-						"expires_at",
-						"updated_at",
-					}),
-				}).Create(row).Error; err != nil {
-					return err
-				}
+		// 手动分批：CreateInBatches 在事务里用 savepoint，每批多两次往返。
+		for batch := range slices.Chunk(rows, activityWorkerVersionBatchSize) {
+			// 撞主键 (namespace, activity_type, identity, build_id, task_queue) 时改写路由属性与心跳时间。
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{
+					{Name: "namespace"},
+					{Name: "activity_type"},
+					{Name: "identity"},
+					{Name: "build_id"},
+					{Name: "task_queue"},
+				},
+				DoUpdates: clause.AssignmentColumns([]string{
+					"app",
+					"is_default",
+					"weight",
+					"heartbeat_ttl",
+					"contracts_json",
+					"last_heartbeat_at",
+					"expires_at",
+					"updated_at",
+				}),
+			}).Create(batch).Error; err != nil {
+				return err
 			}
 		}
 		return nil

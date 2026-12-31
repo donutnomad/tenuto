@@ -23,7 +23,7 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 ## 发布链
 
-从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它依次升级到 v1.2.8、v1.2.9、v1.2.11（v1.2.10 可以跳过）；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9、v1.2.9 与 v1.2.10 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它依次升级到 v1.2.8、v1.2.9、v1.2.12（v1.2.10 与 v1.2.11 可以跳过）；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9、v1.2.9 与 v1.2.10 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
 
 | 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
 | --- | --- | --- | --- | --- |
@@ -45,7 +45,8 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 | 15 | v1.2.8 | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
 | 16 | v1.2.9 | 启动方 `ctx` 里的值带到每个 Activity；声明类型、自带编码的类型与精确数字；一个包多个 Workflow、调用其他包的函数；生成器拒绝运行时会停住的写法 | `0010_run_header` | [v1.2.9](#v1-2-9-迁移-0010-run-header) |
 | 17 | v1.2.10 | 发布前的重放检查；Workflow 测试工具包 | 无 | [v1.2.10](#v1-2-10-无迁移) |
-| 18 | v1.2.11（最新） | 修复 Activity 很多的 Worker 登记 Workflow 很慢 | 无 | [v1.2.11](#v1-2-11-无迁移) |
+| 18 | v1.2.11 | 修复 Activity 很多的 Worker 登记 Workflow 很慢 | 无 | [v1.2.11](#v1-2-11-无迁移) |
+| 19 | v1.2.12（最新） | Worker 启动时的登记减少数据库往返 | 无 | [v1.2.12](#v1-2-12-无迁移) |
 
 `43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链直接到 v1.0.0：`6b840c0c` 与 v1.0.0 之间的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到 v1.0.0，滚动期间新旧副本互相兼容。
 
@@ -476,6 +477,14 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 - 修复：Activity 很多的 Worker 登记 Workflow 很慢，启动因此超时。`tenuto_activity_worker_versions` 按 Activity 类型与 Task Queue 展开，每行都存了这个 Worker 的全部契约，而每登记一个 Workflow 都要重读全部在线 Worker 的行。114 个 Activity、2 个队列的 Worker 有 228 行、20 MB，登记 39 个 Workflow 在本机 MySQL 上用 4.4 秒；现在每行只存自己的契约，同样的登记是 0.2 MB、0.2 秒。
 - 旧 Server 写下的行在 Worker 下一次登记（重启）时改写，在那之前照常可用，只是仍按旧的大小读取。
+
+### v1.2.12（无迁移）
+
+先升级 Server，它带来绝大部分效果；Worker 可以之后随自己的发布升级。可以与 v1.2.11 混跑，也可以回滚到 v1.2.11。
+
+- 修复：Worker 启动时的登记往返数据库太多，数据库每次往返约 10 毫秒时，114 个 Activity、2 个队列、39 个 Workflow 的 Worker 要 11 秒才就绪，超过调用方的启动期限。升级 Server 之后，内容没变的重启是 1.4 秒，首次启动约 4 秒。
+- Server：一次登记的 Activity 路由分批写入，每 100 行一条语句，之前每行一条；内容已经登记过的 Workflow 查到就返回，不再重读路由表、不再开写事务。
+- Worker：启动时只登记一次 Activity 路由，之后直接心跳续期。之前登记完 Workflow 会把同一批路由再登记一遍。
 
 ## Capability 握手
 

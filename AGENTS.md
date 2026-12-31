@@ -86,6 +86,7 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 | 凭时间先后、终止原因或 current Run 猜测是不是同一次操作 | 447673dd、23b8ba83、4d6ac616 | 把操作的 ID 写进记录，按 ID 比对 | 外部 Update 的模型测试；人工 |
 | 判断 Workflow Task 成功只看 Worker 一侧：Server 拒收命令（Activity 没有超时、子 Workflow Type 没登记）时 Worker 不报错 | 2026-12-31 审查 `tenuto-replay` 与 `sdk/tenutotest`，三位审查者各自查出 | 看 Server 的应答与 History 里的 `WorkflowTaskFailed` | `TestServerRefusal`、`TestReplayCheckServerRefusal`、`sdk/tenutotest/failure_test.go`；新的工具人工核对 |
 | 把一条登记展开成多行时，每行都存整份集合，数据量按个数的平方增长，读取方又整表重读 | 2026-12-31：114 个 Activity 的 Worker 有 20 MB 登记数据，登记 39 个 Workflow 超时 | 每行只存自己那一份 | `dispatchtest` 的 `RoutesCarryOnlyTheirOwnContract`；新的展开写入人工核对 |
+| 启动路径逐行写库，或把同一件事做两遍：往返次数随登记的个数增长，数据库每次往返 10 毫秒时就超过调用方的启动期限；本机数据库上测不出来 | 2026-12-31：114 个 Activity、39 个 Workflow 的 Worker 每次启动 655 条语句、12.9 秒 | 批量写入；内容没变时查到就返回；测试断言语句条数，不断言耗时 | `TestUpsertWritesRoutesInBatches`、`TestStartRegistersActivityRoutesOnce`；新的启动步骤人工核对 |
 | 远程调用没有期限，对端失联时占住资源 | 7961e443、3aa5789d、12b43b13 | 每次尝试单独设期限，期限短于整个窗口 | 人工 |
 | 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe、ad2b362d 的 CI | 等条件成立，等待上限 30 秒以上，整个用例共用的期限 1 分钟以上，不用固定的 `Sleep` 代替等待；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`、`testwait` |
 | 测试用真实时间与 cron 比较，跨过零点或整点时多触发一次 | 2026-12-31 00:00 UTC 的 CI（31a9e004） | 用例用 `clocktest.NewFake` 固定时间，到期点按这个时间计算 | `Schedule 的测试用固定时钟`；其他包人工核对 |

@@ -33,7 +33,7 @@ Workflow Task started 之后到达的事实进 Run 的缓冲区（`tenuto_buffer
 
 Sticky 回落进到期队列（N 无迁移，N+1 迁移 `0007_drop_legacy_sticky_dispatch`）：N+1 删除 `tenuto_execution_states.sticky_expires_at`、索引 `idx_wf_exec_states_sticky_fallback` 与表 `tenuto_task_dispatches`。只能与 N 混跑、只能回滚到 N；执行迁移前全部副本必须已是 N（N 之前的副本写 sticky 会话、整树删除时报 Unknown column / table），检查 SQL 见 `operations/upgrades.md`。
 
-发布链（`docs/operations/upgrades.md`「发布链」）：从 `b599b4f4` 依次经过 `ba3ceff5`（迁移 0003）→ `6445978e`（缓冲 N，迁移 0004）→ `59678bf7`（缓冲 N+1）→ `15d0502e`（定时队列 N，迁移 0005、0006）→ `39a92ab9`（sticky N）→ `794e6428`（子 Workflow 投递意图 N）→ `b519996a`（定时队列 N+1）→ `628c5504`（sticky N+1，迁移 0007）→ `8f88d2a4`（缓冲 N+2）→ `6b840c0c`（投递意图 N+1）→ v1.0.0 → v1.2.0 / v1.2.1 → v1.2.2（迁移 0008）→ v1.2.7（当前生产版本）→ v1.2.8（迁移 0009）→ v1.2.9（迁移 0010）→ v1.2.10 → v1.2.11，不能跳过中间的 N 版本；1.0 之前的每对相邻版本与 v1.2.7 到 v1.2.10 的每对相邻版本，升级与回滚都演练过。`6b840c0c` 与 v1.0.0 之间的合并点（`fc4e053a` 的 wflang v2、`73e674bb`、`47bcd177`）没有迁移与存储格式变化，从 `6b840c0c` 一步升到 v1.0.0；`43df7bec` 不能单独发布，`fc4e053a` 不再单独发布。`6b840c0c` 及更早的版本在注册时拒绝 `wflang/v2`：注册任何 v2 Program 之前全部 Server 与 Worker 要先升到 v1.0.0 或更高，注册之后回滚目标只能是带 v2 的版本。
+发布链（`docs/operations/upgrades.md`「发布链」）：从 `b599b4f4` 依次经过 `ba3ceff5`（迁移 0003）→ `6445978e`（缓冲 N，迁移 0004）→ `59678bf7`（缓冲 N+1）→ `15d0502e`（定时队列 N，迁移 0005、0006）→ `39a92ab9`（sticky N）→ `794e6428`（子 Workflow 投递意图 N）→ `b519996a`（定时队列 N+1）→ `628c5504`（sticky N+1，迁移 0007）→ `8f88d2a4`（缓冲 N+2）→ `6b840c0c`（投递意图 N+1）→ v1.0.0 → v1.2.0 / v1.2.1 → v1.2.2（迁移 0008）→ v1.2.7（当前生产版本）→ v1.2.8（迁移 0009）→ v1.2.9（迁移 0010）→ v1.2.10 → v1.2.11 → v1.2.12，不能跳过中间的 N 版本；1.0 之前的每对相邻版本与 v1.2.7 到 v1.2.10 的每对相邻版本，升级与回滚都演练过。`6b840c0c` 与 v1.0.0 之间的合并点（`fc4e053a` 的 wflang v2、`73e674bb`、`47bcd177`）没有迁移与存储格式变化，从 `6b840c0c` 一步升到 v1.0.0；`43df7bec` 不能单独发布，`fc4e053a` 不再单独发布。`6b840c0c` 及更早的版本在注册时拒绝 `wflang/v2`：注册任何 v2 Program 之前全部 Server 与 Worker 要先升到 v1.0.0 或更高，注册之后回滚目标只能是带 v2 的版本。
 
 错误原文与成因：
 
@@ -254,6 +254,8 @@ GOWORK=off go build -o bin/tenuto-cluster ./cmd/tenuto-cluster
 - sticky 不参与 Workflow Task 完成的 fence：本版本不再记 `workflow task sticky owner fence is stale`，`workflow task token generation fence is stale` 只在 Execution Generation 变化（reset、Activity reset）后出现。滚动升级期间上一版本副本校验本版本签发的 token，结果与升级前相同（本版本照旧维护 `sticky_generation` 与 `sticky_worker_identity`），这两条日志可能来自上一版本副本。升级后每个有 sticky 绑定的 Run 冷恢复一次（迁移 `0003` 不保留已有绑定）。
 
 参数、核对项与输出见文档 `operations/cluster-testing`。
+
+v1.2.12（无迁移，先升级 Server，它带来绝大部分效果）减少 Worker 启动时登记的数据库往返：路由分批写入、内容没变的 Workflow 查到就返回、Activity 路由只登记一次。数据库往返约 10 毫秒而 Worker 启动要十秒以上时升级到它。
 
 v1.2.11（无迁移，只需要升级 Server）修复 Activity 很多的 Worker 登记 Workflow 很慢：`tenuto_activity_worker_versions` 每行只存自己那个 Activity 的契约。Worker 启动时登记 Workflow 超时、这张表的 `contracts_json` 合计有几 MB 以上时，先升级 Server，再重启仍在运行的 Worker 让旧行改写。
 

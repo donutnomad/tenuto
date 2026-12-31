@@ -1,14 +1,19 @@
 package dispatchrepo
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func TestMain(m *testing.M) {
@@ -255,5 +260,61 @@ func TestDeleteExpiredActivityWorkerVersions(t *testing.T) {
 	}
 	if len(rows) != 6 {
 		t.Fatalf("remaining rows = %d, want 6", len(rows))
+	}
+}
+
+// statementLog 记录经它执行的每条 SQL，含事务里的 savepoint；BEGIN 与 COMMIT 不在内。
+type statementLog struct {
+	logger.Interface
+	statements []string
+}
+
+func (l *statementLog) Trace(_ context.Context, _ time.Time, statement func() (string, int64), _ error) {
+	sql, _ := statement()
+	l.statements = append(l.statements, sql)
+}
+
+// 一次登记的路由行分批写入：语句数随批数增长，不随 Activity 数增长。行按主键顺序排列，与上报顺序无关，
+// 两个事务写同一批主键时取锁顺序一致。
+func TestUpsertWritesRoutesInBatches(t *testing.T) {
+	log := &statementLog{Interface: logger.Discard}
+	db := mysqltest.NewDB(t)
+	repository := New(db.Session(&gorm.Session{Logger: log}))
+	worker := protocol.ActivityWorkerVersion{Identity: "worker-a", BuildID: "build-1", TaskQueues: []string{"q2", "q1"}}
+	for i := 114; i > 0; i-- {
+		worker.ActivityTypes = append(worker.ActivityTypes, fmt.Sprintf("activity-%03d", i))
+	}
+	for _, round := range []string{"first registration", "registration again"} {
+		log.statements = nil
+		if _, err := repository.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, worker, time.Now(), time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		var inserts []string
+		for _, sql := range log.statements {
+			if strings.HasPrefix(sql, "INSERT") {
+				inserts = append(inserts, sql)
+			}
+		}
+		// 228 行分 3 批，另有一条读取现有行。
+		if len(inserts) != 3 || len(log.statements) != 4 {
+			t.Fatalf("%s ran %d statements with %d inserts, want 4 with 3", round, len(log.statements), len(inserts))
+		}
+		all := strings.Join(inserts, "\n")
+		last := 0
+		for i := 1; i <= 114; i++ {
+			for _, queue := range []string{"q1", "q2"} {
+				name := fmt.Sprintf("'activity-%03d'", i)
+				at := strings.Index(all[last:], name)
+				if at < 0 {
+					t.Fatalf("%s: %s@%s is not written after the rows before it", round, name, queue)
+				}
+				at += last
+				end := at + strings.Index(all[at:], "')") + 1
+				if !strings.Contains(all[at:end], "'"+queue+"'") {
+					t.Fatalf("%s: row of %s does not carry queue %s next in key order", round, name, queue)
+				}
+				last = at + len(name)
+			}
+		}
 	}
 }

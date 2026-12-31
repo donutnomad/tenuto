@@ -280,36 +280,74 @@ func TestEnrollRouteFailureKeepsLatest(t *testing.T) {
 	}
 }
 
-// TestReplaySkipsRouteCheck 锁住启动可用性边界：已存在内容 + 已有 latest 的重复登记
-// 只做静态校验，不因 Activity 路由缺失失败；新内容仍需路由校验。
+// countingConfigs 统计 Enroll 的写入调用。
+type countingConfigs struct {
+	*memory.DefinitionRepository
+	enrolls int
+}
+
+func (c *countingConfigs) EnrollWorkflowConfigInNamespace(namespace string, wf *programpkg.WorkflowConfig) (definition.WorkflowConfigRef, bool, error) {
+	c.enrolls++
+	return c.DefinitionRepository.EnrollWorkflowConfigInNamespace(namespace, wf)
+}
+
+// TestReplaySkipsRouteCheck 锁住启动可用性与开销边界：已存在内容 + 已有 latest 的重复登记只做静态校验与状态查询，
+// 不读路由表、不写配置；新内容仍需刷新并校验路由。
 func TestReplaySkipsRouteCheck(t *testing.T) {
-	env := newEnv()
+	store := &countingConfigs{DefinitionRepository: memory.NewDefinitionRepository()}
+	routes := &fakeRoutes{}
+	usecase := definitions.NewUseCase(store, routes, &fakeWorkers{}, systemclock.Clock{}, nil)
 	content := &programpkg.WorkflowConfig{Type: "payments", Name: "A", Program: programtest.Noop()}
-	first, err := env.usecase.EnrollWorkflowInNamespace("tenant", content)
+	first, err := usecase.EnrollWorkflowInNamespace("tenant", content)
 	if err != nil {
 		t.Fatalf("首次登记: %v", err)
 	}
-	env.routes.validateErr = errors.New("route unavailable")
-	env.routes.calls = nil
-	replay, err := env.usecase.EnrollWorkflowInNamespace("tenant", content)
+	routes.refreshErr = errors.New("worker versions unavailable")
+	routes.validateErr = errors.New("route unavailable")
+	routes.calls, store.enrolls = nil, 0
+	replay, err := usecase.EnrollWorkflowInNamespace(" tenant ", content)
 	if err != nil {
-		t.Fatalf("同内容重复登记不应做路由校验: %v", err)
+		t.Fatalf("同内容重复登记不应读取路由: %v", err)
 	}
-	if replay.Version != first.Version {
-		t.Fatalf("重复登记版本 = %q, want %q", replay.Version, first.Version)
+	if replay != first {
+		t.Fatalf("重复登记 = %+v, want %+v", replay, first)
 	}
-	if got := strings.Join(env.routes.calls, ","); got != "refresh" {
-		t.Fatalf("重复登记的路由调用 = %q, want 只有 refresh", got)
+	if len(routes.calls) != 0 || store.enrolls != 0 {
+		t.Fatalf("重复登记的路由调用 = %v，写入 %d 次，want 都没有", routes.calls, store.enrolls)
 	}
-	if _, err := env.usecase.EnrollWorkflowInNamespace("tenant", &programpkg.WorkflowConfig{Type: "payments", Name: "B", Program: programtest.Noop()}); err == nil {
+	routes.refreshErr = nil
+	if _, err := usecase.EnrollWorkflowInNamespace("tenant", &programpkg.WorkflowConfig{Type: "payments", Name: "B", Program: programtest.Noop()}); err == nil {
 		t.Fatal("新内容应被路由校验拒绝")
 	}
-	active, err := env.store.LatestWorkflowConfigRefInNamespace("tenant", "payments")
+	if got := strings.Join(routes.calls, ","); got != "refresh,validate:tenant/payments" {
+		t.Fatalf("新内容的路由调用 = %q", got)
+	}
+	active, err := store.LatestWorkflowConfigRefInNamespace("tenant", "payments")
 	if err != nil {
 		t.Fatalf("读取 latest: %v", err)
 	}
 	if active.Version != first.Version {
 		t.Fatalf("latest = %q, want %q", active.Version, first.Version)
+	}
+}
+
+// 内容已登记而 active 还没有建立（只登记过内容版本）时，登记仍刷新并校验路由后激活。
+func TestEnrollStoredContentWithoutActiveValidatesRoutes(t *testing.T) {
+	env := newEnv()
+	content := &programpkg.WorkflowConfig{Type: "payments", Name: "A", Program: programtest.Noop()}
+	stored, err := env.usecase.RegisterWorkflowArtifactInNamespace("tenant", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := env.usecase.EnrollWorkflowInNamespace("tenant", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(env.routes.calls, ","); got != "refresh,validate:tenant/payments" {
+		t.Fatalf("route calls = %q", got)
+	}
+	if active, err := env.store.LatestWorkflowConfigRefInNamespace("tenant", "payments"); err != nil || active != stored || ref != stored {
+		t.Fatalf("active = %+v ref = %+v err=%v, want %+v", active, ref, err, stored)
 	}
 }
 
