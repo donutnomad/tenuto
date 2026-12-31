@@ -253,7 +253,7 @@ func (s *Server) deleteStaleRunTask(task *execution.RunTask) error {
 // （armDue）：窗口内的按截止时间触发，已过期的立即触发。每轮重读、同键替换，handler 改变了到期列（触发生效、心跳推后
 // Activity 超时、WFT 再次 started）之后下一轮按新值重挂或不再读出。返回挂上的事项数。
 func (s *Server) armDueItems(now time.Time) (int, error) {
-	items, err := s.mgr.ListDueItems(now.Add(dueScanLookahead), dueItemLimit)
+	items, err := s.mgr.ListDueItems(now.Add(s.dueWindow), dueItemLimit)
 	if err != nil {
 		return 0, err
 	}

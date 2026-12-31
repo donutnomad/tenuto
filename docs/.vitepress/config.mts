@@ -86,6 +86,7 @@ export default defineConfig({
           { text: "取消、超时与终止", link: "/develop/cancellation-timeouts" },
           { text: "Schedule 与定时启动", link: "/develop/scheduling" },
           { text: "Workflow 测试", link: "/develop/testing" },
+          { text: "Workflow 测试工具包", link: "/develop/test-kit" },
           { text: "消息交互总览", link: "/develop/signals-queries-updates" },
           { text: "Signal", link: "/develop/signals" },
           { text: "Query", link: "/develop/queries" },

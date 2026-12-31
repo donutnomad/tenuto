@@ -1,14 +1,10 @@
 package sagaflow_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"net"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	sagaflow "github.com/donutnomad/tenuto/docs/examples/saga-workflow"
 	historypkg "github.com/donutnomad/tenuto/protocol/history"
@@ -16,10 +12,7 @@ import (
 	"github.com/donutnomad/tenuto/sdk/apperror"
 	"github.com/donutnomad/tenuto/sdk/client"
 	"github.com/donutnomad/tenuto/sdk/registration"
-	"github.com/donutnomad/tenuto/sdk/worker"
-	"github.com/donutnomad/tenuto/server/app/assembly"
-	"github.com/donutnomad/tenuto/server/http/runtimehttp"
-	"github.com/donutnomad/tenuto/server/infra/memory"
+	"github.com/donutnomad/tenuto/sdk/tenutotest"
 )
 
 // scenario 描述一次真实解释器执行：入参、期望终态、Activity 调度顺序、终态错误/输出关键字。
@@ -233,66 +226,55 @@ func TestRegisterActivitiesReportsContracts(t *testing.T) {
 	}
 }
 
-// runOrder 启动内存后端的 Server，经 sdk/worker 登记生成的 Workflow 定义与 Activity，用 sdk/client 跑一次 Run，
-// 返回 WorkflowRun.Get 的结果与这次 Run 的历史。
-func runOrder(t *testing.T, scenarioValue string) (error, []historypkg.Event) {
+// options 是被测的定义与真实 Activity，与生产 Worker 登记的相同。
+func options(t *testing.T) tenutotest.Options {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	t.Cleanup(cancel)
-
-	server := assembly.NewServer(assembly.Options{Stores: assembly.Stores{Executions: memory.NewExecutionManager()}, WorkflowQueue: memory.NewTaskQueue(16), ActivityRouter: memory.NewActivityQueueRouter(16)})
-	serverCtx, stopServer := context.WithCancel(context.Background())
-	httpServer := httptest.NewUnstartedServer(runtimehttp.NewRuntimeHTTPHandler(server))
-	httpServer.Config.BaseContext = func(net.Listener) context.Context { return serverCtx }
-	httpServer.Start()
-	t.Cleanup(func() {
-		stopServer()
-		httpServer.Close()
-		server.Stop()
-	})
-
-	c, err := client.Dial(client.Options{HostPort: httpServer.URL, Namespace: "saga-test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(c.Close)
 	registry := wfsdk.NewRegistry()
 	if err := sagaflow.RegisterActivities(registry); err != nil {
 		t.Fatalf("RegisterActivities: %v", err)
 	}
-	w, err := worker.New(c, worker.Options{
-		Workflows:  []registration.Definition{sagaflow.WorkflowDefinition()},
-		Activities: registry,
-		Identity:   "saga-test-worker",
-		BuildID:    "saga-v1",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Start(ctx)
-	t.Cleanup(w.Stop)
-	if err := w.WaitReady(ctx); err != nil {
-		t.Fatalf("worker ready: %v", err)
-	}
+	return tenutotest.Options{Workflows: []registration.Definition{sagaflow.WorkflowDefinition()}, Activities: registry}
+}
 
-	run, err := c.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "order-o-1"}, sagaflow.SagaOrderWorkflow.Type(), sagaflow.OrderInput{
-		OrderID: "o-1", Amount: 1999, Scenario: scenarioValue,
-	})
-	if err != nil {
-		t.Fatalf("ExecuteWorkflow: %v", err)
-	}
-	var out sagaflow.OrderOutput
-	getErr := run.Get(ctx, &out)
-	var history []historypkg.Event
-	events := c.GetWorkflowHistory(ctx, run.GetID(), run.GetRunID())
-	for events.HasNext() {
-		event, err := events.Next()
+// runOrder 跑一次下单，返回 WorkflowRun.Get 的结果与这次 Run 的历史。
+func runOrder(t *testing.T, scenarioValue string) (getErr error, history []historypkg.Event) {
+	t.Helper()
+	tenutotest.Run(t, options(t), func(env *tenutotest.Env) {
+		run, err := env.Client().ExecuteWorkflow(env.Context(), client.StartWorkflowOptions{ID: "order-o-1"}, sagaflow.SagaOrderWorkflow.Type(), sagaflow.OrderInput{
+			OrderID: "o-1", Amount: 1999, Scenario: scenarioValue,
+		})
 		if err != nil {
-			t.Fatalf("history: %v", err)
+			t.Fatalf("ExecuteWorkflow: %v", err)
 		}
-		history = append(history, *event)
-	}
+		var out sagaflow.OrderOutput
+		getErr = run.Get(env.Context(), &out)
+		events := env.Client().GetWorkflowHistory(env.Context(), run.GetID(), run.GetRunID())
+		for events.HasNext() {
+			event, err := events.Next()
+			if err != nil {
+				t.Fatalf("history: %v", err)
+			}
+			history = append(history, *event)
+		}
+	})
 	return getErr, history
+}
+
+// TestSagaOrderRetriesCharge 把扣款换成替身：前两次临时失败，第三次成功。
+func TestSagaOrderRetriesCharge(t *testing.T) {
+	tenutotest.Run(t, options(t), func(env *tenutotest.Env) {
+		charge := env.OnActivity(sagaflow.ChargePayment).
+			ReturnOnce(sagaflow.ChargePaymentOutput{}, apperror.New("payment provider unavailable", "PaymentUnavailable")).
+			ReturnOnce(sagaflow.ChargePaymentOutput{}, apperror.New("payment provider unavailable", "PaymentUnavailable")).
+			Return(sagaflow.ChargePaymentOutput{Status: "charged", PaymentID: "p-1"}, nil)
+		var out sagaflow.OrderOutput
+		if err := env.RunWorkflow(sagaflow.SagaOrderWorkflow.Type(), sagaflow.OrderInput{OrderID: "o-1", Amount: 1999}, &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.PaymentID != "p-1" || len(charge.Inputs()) != 3 {
+			t.Fatalf("out = %+v, charge attempts = %d", out, len(charge.Inputs()))
+		}
+	})
 }
 
 func scheduledActivityTypes(history []historypkg.Event) []string {

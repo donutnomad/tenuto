@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/internal/jsonvalue"
+	"github.com/donutnomad/tenuto/internal/longpoll"
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
 
 	"github.com/donutnomad/tenuto/protocol"
@@ -246,6 +247,9 @@ func runtimeOK(err error) (runtimeapi.RuntimeOKResponse, error) {
 }
 
 func runtimePollContext(parent context.Context, timeoutMillis int64) (context.Context, context.CancelFunc) {
+	if wait, ok := longpoll.From(parent); ok {
+		return context.WithTimeout(parent, wait)
+	}
 	if timeoutMillis <= 0 {
 		return context.WithTimeout(parent, runtimeapi.DefaultRuntimePollTimeout)
 	}

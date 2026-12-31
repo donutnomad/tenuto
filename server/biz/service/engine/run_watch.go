@@ -37,6 +37,8 @@ type runWatch struct {
 	clock  clock.Clock
 	states func(runIDs []string) (map[string]*execution.WorkflowExecutionState, error)
 	logger *slog.Logger
+	// interval 缺省 runWatchPollInterval，见 WithRunWatchInterval。
+	interval time.Duration
 
 	mu   sync.Mutex
 	runs map[string]*watchedRun
@@ -55,7 +57,7 @@ type watchedRun struct {
 }
 
 func newRunWatch(clk clock.Clock, states func([]string) (map[string]*execution.WorkflowExecutionState, error), logger *slog.Logger) *runWatch {
-	return &runWatch{clock: clk, states: states, logger: logger, runs: make(map[string]*watchedRun)}
+	return &runWatch{clock: clk, states: states, logger: logger, interval: runWatchPollInterval, runs: make(map[string]*watchedRun)}
 }
 
 // wake 唤醒这个 Run 当前的全部等待者。
@@ -126,7 +128,7 @@ func (w *runWatch) Notify(runID string) {
 // armLocked 在有等待者且没有排定读取时排定下一次读取。调用方持有 w.mu。
 func (w *runWatch) armLocked() {
 	if w.timer == nil && !w.stopped && len(w.runs) > 0 {
-		w.timer = w.clock.AfterFunc(runWatchPollInterval, w.poll)
+		w.timer = w.clock.AfterFunc(w.interval, w.poll)
 	}
 }
 

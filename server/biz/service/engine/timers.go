@@ -212,10 +212,10 @@ func (s *Server) fireTimer(ref timerRef) {
 	}
 }
 
-// armNear 是提交副本的加速：deadline 落在扫描窗口（dueScanLookahead）之内时把 ref 挂到本进程，已过期的立即触发；更晚
+// armNear 是提交副本的加速：deadline 落在扫描窗口（Server.dueWindow）之内时把 ref 挂到本进程，已过期的立即触发；更晚
 // 的由扫描器在进入窗口时挂上。
 func (s *Server) armNear(ref timerRef, deadline time.Time) {
-	if deadline.Before(s.clock.Now().Add(dueScanLookahead)) {
+	if deadline.Before(s.clock.Now().Add(s.dueWindow)) {
 		s.timers.Arm(ref, deadline)
 	}
 }

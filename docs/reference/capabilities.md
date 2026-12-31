@@ -28,6 +28,7 @@ status: Stable
 | 代码版本 | Stable | `workflow.GetVersion` | change ID 是长期兼容契约 |
 | 确定性随机值 | Stable | `RandomUUID`、`RandomInt` | 首次值写入 Marker，重放读取同一结果 |
 | 协作式并发 | Stable | `Go`、`WaitGroup`、`Channel`、`Selector` | 声明顺序和 History 决定调度结果 |
+| Workflow 测试工具包 | Preview | `sdk/tenutotest` | 内存 Server 加快进时间；不覆盖 Schedule、批量操作与故障注入 |
 | Child Workflow | Stable | `ExecuteChildWorkflow` | 父子 Run 分别保存状态与 History |
 | Continue-As-New | Stable | `ContinueAsNew`、`GetInfo` | 新 Run 继承 Workflow ID 与 Search Attributes |
 | Workflow Reset | Preview | Runtime Reset API、Console | reset point 使用 Workflow Task 边界 |

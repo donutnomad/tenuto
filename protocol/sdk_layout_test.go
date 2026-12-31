@@ -19,6 +19,7 @@ var userFacingSDKPackages = []string{
 	"sdk/client",
 	"sdk/registration",
 	"sdk/replaywasm",
+	"sdk/tenutotest",
 	"sdk/worker",
 	"sdk/workflow",
 	"sdk/workflowtype",
@@ -55,11 +56,20 @@ func TestUserFacingSDKPackagesAreExactlyTheListedOnes(t *testing.T) {
 	}
 }
 
-// SDK 不链接服务端：sdk 的非测试代码不 import server/ 下的任何包。
+// SDK 不链接服务端：除测试工具包外，sdk 的非测试代码不 import server/ 下的任何包。
 func TestSDKDoesNotImportServer(t *testing.T) {
 	for _, imp := range internalImports(t, "sdk") {
-		if hasDirPrefix(imp.target, []string{"server"}) {
+		if hasDirPrefix(imp.target, []string{"server"}) && !hasDirPrefix(imp.pkg, []string{"sdk/tenutotest"}) {
 			t.Errorf("%s imports %s: sdk must not depend on the server", imp.file, imp.target)
+		}
+	}
+}
+
+// sdk/tenutotest 带着整个内存 Server，只给测试代码用：非测试代码引入它，应用二进制里就多出一套 Server。
+func TestOnlyTestsImportTenutotest(t *testing.T) {
+	for _, imp := range moduleImports(t, ".", false) {
+		if hasDirPrefix(imp.target, []string{"sdk/tenutotest"}) && !hasDirPrefix(imp.pkg, []string{"sdk/tenutotest"}) {
+			t.Errorf("%s imports %s: only test files may import sdk/tenutotest", imp.file, imp.target)
 		}
 	}
 }

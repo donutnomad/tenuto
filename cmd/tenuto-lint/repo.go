@@ -155,13 +155,13 @@ func checkWasmTestImports(r repo) ([]string, error) {
 	return slices.Compact(found), nil
 }
 
-var sdkIdentifier = regexp.MustCompile(`(^|[^\w./-])(client|workflow|activity|worker|registration|apperror|replaywasm|workflowtype)\.([A-Z]\w*)(\*?)`)
+var sdkIdentifier = regexp.MustCompile(`(^|[^\w./-])(client|workflow|activity|worker|registration|apperror|replaywasm|workflowtype|tenutotest)\.([A-Z]\w*)(\*?)`)
 
 // checkDocIdentifiers：文档与 skill 写的 client.X、workflow.X 等在对应的 SDK 包里存在（类型、函数、方法、常量或字段）。
 // 名字后面紧跟 * 时按前缀匹配。
 func checkDocIdentifiers(r repo) ([]string, error) {
 	exported := map[string]map[string]bool{}
-	for _, name := range []string{"client", "workflow", "activity", "worker", "registration", "apperror", "replaywasm", "workflowtype"} {
+	for _, name := range []string{"client", "workflow", "activity", "worker", "registration", "apperror", "replaywasm", "workflowtype", "tenutotest"} {
 		names, err := exportedNames(filepath.Join(r.root, "sdk", name))
 		if err != nil {
 			return nil, err

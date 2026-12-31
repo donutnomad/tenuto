@@ -37,6 +37,7 @@ func layerRules() map[string][]string {
 		"protocol/runtimeapi": {"protocol"},
 		"program":             {"protocol", "internal/jsonvalue", "internal/runtimectx", "program"},
 		"internal/jsonvalue":  {},
+		"internal/longpoll":   {},
 		"internal/runtimectx": {"protocol"},
 		// 生成器与解释器读同一张内置数值类型表；它只依赖 wlang。
 		"internal/boundtypes": {},
@@ -47,7 +48,9 @@ func layerRules() map[string][]string {
 		"sdk/apperror":        {"protocol", "internal/jsonvalue"},
 		"sdk/activity":        concat(innermost, []string{"sdk/workflow", "sdk/apperror", "sdk/activity"}),
 		"sdk/registration":    {},
-		"sdk/workflowtype":    {"internal/jsonvalue", "internal/boundtypes"},
+		// 测试工具包在进程内装配真实的 Server，是 sdk 里唯一依赖 server 的包；见 TestOnlyTestsImportTenutotest。
+		"sdk/tenutotest":   concat(innermost, sdkDefinitions, []string{"sdk/client", "sdk/worker", "sdk/internal/runtimeclient", "sdk/tenutotest", "internal/longpoll", "server"}),
+		"sdk/workflowtype": {"internal/jsonvalue", "internal/boundtypes"},
 		// 浏览器里的重放经解释器执行，不带 Worker 的连接。
 		"sdk/replaywasm":          concat(innermost, []string{"internal/executor", "sdk/workflowtype", "sdk/replaywasm"}),
 		"sdk/internal":            concat(innermost, []string{"sdk/internal"}),
@@ -58,8 +61,8 @@ func layerRules() map[string][]string {
 		"server/biz/view":         domain,
 		"server/biz/service":      concat(innermost, []string{"server/biz"}),
 		"server/infra":            concat(domain, []string{"server/infra"}),
-		"server/http":             concat(innermost, []string{"server/biz", "server/http", "sdk/apperror"}),
-		"server/http/runtimehttp": concat(innermost, []string{"server/biz", "server/http/runtimehttp", "sdk/apperror"}),
+		"server/http":             concat(innermost, []string{"server/biz", "server/http", "sdk/apperror", "internal/longpoll"}),
+		"server/http/runtimehttp": concat(innermost, []string{"server/biz", "server/http/runtimehttp", "sdk/apperror", "internal/longpoll"}),
 		// sdkgen 读取并生成 SDK 代码，compiler 因此依赖 sdk 的定义包。
 		"compiler": concat(innermost, sdkDefinitions, []string{"compiler", "internal/boundtypes"}),
 	}

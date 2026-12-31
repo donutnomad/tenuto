@@ -3,6 +3,7 @@ package runtimeclient
 import (
 	"encoding/json/v2"
 	"net/http"
+	"time"
 
 	"github.com/donutnomad/tenuto/internal/runtimectx"
 	tenutotel "github.com/donutnomad/tenuto/telemetry"
@@ -32,6 +33,14 @@ func NewConn(baseURL string, client *http.Client, namespace, identity string, op
 		WorkflowTasks: NewWorkflowTaskRuntimeHTTPClient(baseURL, client, options),
 		Activities:    NewActivityRuntimeHTTPClient(baseURL, client, options),
 	}
+}
+
+// SetLongPoll 让全部长轮询（领取任务、等 Run 结束）在客户端侧等待 wait，不受缺省值与上限约束。只给 sdk/tenutotest 用：
+// Server 侧要经 internal/longpoll 同时放宽，单改这里会让 Server 先到期。在发出请求之前调用。
+func (c *Conn) SetLongPoll(wait time.Duration) {
+	c.Workflow.longPoll = wait
+	c.WorkflowTasks.pollTimeout = wait
+	c.Activities.pollTimeout = wait
 }
 
 // ConnProvider 由 sdk/client 的 Client 实现，sdk/worker 经它取得连接。方法返回本包类型，

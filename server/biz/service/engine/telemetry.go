@@ -24,6 +24,26 @@ type serverOptions struct {
 	payloadSizeLimit int
 	// declaredCapabilities 是登记的声明类型对应的能力。
 	declaredCapabilities []string
+	// dueWindow 与 runWatchInterval 为零时取缺省值。
+	dueWindow        time.Duration
+	runWatchInterval time.Duration
+}
+
+// WithDueWindow 设定提交副本直接挂进程内定时器的窗口：到期时间在 window 之内的事项按时刻精确触发，更远的等
+// DueScanner 在到期前挂上。缺省是两个 DefaultDueScanInterval；窗口小于两个扫描间隔时，事项会晚至一个间隔才触发。
+// 每个挂上的事项占一个定时器，窗口很大只适合事项数量小的单进程（测试）。
+func WithDueWindow(window time.Duration) ServerOption {
+	return func(options *serverOptions) {
+		options.dueWindow = window
+	}
+}
+
+// WithRunWatchInterval 设定有等待者时读取被等待 Run 状态的间隔。本进程提交的变化立即唤醒等待者，这个间隔只决定
+// 其他副本提交的变化多久被看到，所以只有单副本可以调大。
+func WithRunWatchInterval(interval time.Duration) ServerOption {
+	return func(options *serverOptions) {
+		options.runWatchInterval = interval
+	}
 }
 
 // DefaultQueryConcurrency 是一个 Server 进程同时在本地重放 History 求值 Query 的默认上限。

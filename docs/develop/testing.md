@@ -20,6 +20,8 @@ Workflow 测试需要同时验证编排逻辑、事件历史、重试语义和�
 | 存储集成测试 | 验证事务、索引和恢复 | GORM/MySQL |
 | 端到端测试 | 验证 Server、TaskQ、Worker、Console | 完整环境 |
 
+测试单个 Workflow 的编排（计时器、重试、超时、Signal、Activity 结果）用[测试工具包](./test-kit.md) `sdk/tenutotest`：真实的内存 Server 与 Worker，时间自动快进，Activity 换成强类型替身。
+
 ## Replay 测试
 
 Replay 测试的输入是 Workflow Program 与 Event History，输出是下一批 Commands。测试应覆盖：

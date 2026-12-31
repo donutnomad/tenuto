@@ -28,6 +28,8 @@ type WorkflowRuntimeHTTPClient struct {
 	client    *http.Client
 	telemetry *clientTelemetry
 	retry     RetryPolicy
+	// longPoll 非零时取代请求给出的长轮询时长，见 Conn.SetLongPoll。
+	longPoll time.Duration
 }
 
 func NewWorkflowRuntimeHTTPClient(baseURL string, client *http.Client, options RuntimeHTTPClientOptions) *WorkflowRuntimeHTTPClient {
@@ -68,6 +70,9 @@ func (c *WorkflowRuntimeHTTPClient) GetRun(ctx context.Context, req runtimeapi.W
 func (c *WorkflowRuntimeHTTPClient) WaitRunClosed(ctx context.Context, req runtimeapi.WorkflowRuntimeWaitClosedRequest) (runtimeapi.WorkflowRuntimeWaitClosedResponse, error) {
 	var resp runtimeapi.WorkflowRuntimeWaitClosedResponse
 	wait := normalizeRuntimeHTTPClientOptions(RuntimeHTTPClientOptions{PollTimeout: time.Duration(req.TimeoutMillis) * time.Millisecond}).PollTimeout
+	if c.longPoll > 0 {
+		wait, req.TimeoutMillis = c.longPoll, c.longPoll.Milliseconds()
+	}
 	err := runtimePoll(ctx, wait, c.retry, c.client, c.baseURL, runtimeapi.WorkflowRuntimeWaitClosedPath, "workflow runtime api", nil, req, &resp)
 	if err == nil && resp.Run == nil {
 		err = fmt.Errorf("workflow runtime api: wait-closed returned no run")

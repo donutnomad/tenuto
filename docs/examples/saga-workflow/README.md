@@ -11,7 +11,7 @@
 | `types.go` | 手写源码：入参、输出与各 Activity 的 DTO |
 | `wl_gen.go` | 生成：`CallReserveInventory` 等调用桥、`RegisterActivities`、`WorkflowDefinition()`（embed `wl.gz`） |
 | `wl.gz` | 生成：可注册的配置（含程序与 Activity 契约），gzip 压缩的 JSON 数组 |
-| `sagaflow_test.go` | 真实 WLang 解释器的行为矩阵测试 |
+| `sagaflow_test.go` | 用 `sdk/tenutotest` 跑真实解释器的行为矩阵测试与 Activity 替身示例 |
 | `worker/main.go` | 真实双 Worker 启动顺序（Activity 先，Workflow 后） |
 
 Workflow、Activity 实现与 DTO 按职责分文件存放：生成器把 `CallX` 桥重写成 `workflow.ExecuteActivity(ctx, <marker>, ...)`，marker 是包级函数符号；同包其它文件里声明的 `@Activity` 实现同样被解析成符号（生成器的回归用例见 `sdkgen/testdata/splitpkg` 与 `sdkgen/crossfile_test.go`）。唯一限制是 marker 名不能在该 Workflow 函数体内被局部变量或函数值遮蔽——那种写法按 Go 语义就是变量引用，生成会报明确诊断。

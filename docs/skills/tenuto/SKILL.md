@@ -220,6 +220,7 @@ Tenuto 是 Go 实现的持久化 Workflow 引擎（模块 `github.com/donutnomad
 | 等待、当前时间、随机值、一次性求值 | `workflow.Sleep`、`Now`、`RandomUUID`、`RandomInt`、`SideEffect`、`MutableSideEffect` | `references/time-and-randomness.md` |
 | 拆子流程、强类型子 Workflow 桥、父关闭策略、控制 History 长度 | `ExecuteXxxChild`、`workflow.ExecuteChildWorkflow`、`ChildWorkflowOptions`、`ContinueAsNew`、`GetInfo` | `references/child-and-continue-as-new.md` |
 | 取消（交给 Workflow 代码）、取消后补偿、局部取消、终止、业务时限 | `CancelWorkflow`、`workflow.WithCancel`、`workflow.NewDisconnectedContext`、`workflow.IsCanceledError`、`WaitForCancellation`、`TerminateWorkflow`、Timer + `Await` | `references/cancellation-timeouts.md` |
+| 测试 Workflow：快进计时器与超时、Activity 换成替身 | `tenutotest.Run`、`env.OnActivity`、`env.OnActivityType`、`env.RunWorkflow` | `references/testing.md` |
 | 修改已上线的 Workflow / Activity | `workflow.GetVersion`、`policy`、`version`、BuildID | `references/versioning.md` |
 | 发布前找出会停住、结束或暂停的运行中 Run（新代码或新版 Tenuto） | `tenuto-replay`、`worker.NewReplayer` | `references/versioning.md#发布前验证` |
 | 配置与部署 Worker、优雅停止、启动 Server、MySQL schema 迁移（`tenuto-server migrate`）与改表流程 | `worker.New`、`worker.Options`、`Worker.Run` / `Stop`、`activity.NewRegistry` | `references/workers.md` |

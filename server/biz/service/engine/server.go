@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -33,6 +34,8 @@ const (
 
 // Server 负责事件落库、状态推进和任务调度。
 type Server struct {
+	// dueWindow 见 WithDueWindow。
+	dueWindow  time.Duration
 	clock      clock.Clock
 	mgr        execution.ExecutionManager // 唯一存储入口（内嵌 EventStore + RunStore + ActivityStateStore + RunInTx）
 	runtime    *execution.Runtime
@@ -171,6 +174,10 @@ func NewServer(deps ServerDeps, options ...ServerOption) *Server {
 		warnedAt: make(map[incompatibleKey]time.Time),
 	}
 	server.runWatch = newRunWatch(deps.Clock, mgr.ListWorkflowExecutionStates, server.logger)
+	if resolved.runWatchInterval > 0 {
+		server.runWatch.interval = resolved.runWatchInterval
+	}
+	server.dueWindow = cmp.Or(resolved.dueWindow, dueScanLookahead)
 	server.timers = newTimerSet(deps.Clock, server.fireTimer)
 	server.capabilities = append(program.CurrentWLangCapabilities(), resolved.declaredCapabilities...)
 	server.definitions = definitions.NewUseCase(deps.Configs, definitionRoutes{server}, deps.WorkerVersions, deps.Clock, server.capabilities)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"reflect"
+	"runtime"
 	"sort"
 	"time"
 
@@ -30,6 +31,7 @@ type registered struct {
 	fn       protocol.ActivityFunc
 	contract Contract
 	queue    string // 空表示登记时没有指定队列
+	source   string // 强类型登记时用户函数的符号名，其余为空
 }
 
 // NewRegistry 返回一个空的 Registry。
@@ -72,6 +74,38 @@ func (r *Registry) add(contract Contract, queue string, fn protocol.ActivityFunc
 	}
 	r.entries[contract.Type] = registered{fn: fn, contract: contract, queue: queue}
 	return nil
+}
+
+// RegisterContract 按现成的契约登记 wire 形状的实现，不从 Go 类型推导契约；queue 为空与 RegisterActivity 相同。
+// 给手里只有契约的调用方用（例如 sdk/tenutotest 为 Program 引用的 Activity 占位）。契约与实现实际收发的结构
+// 不一致时，Server 发现不了。
+func (r *Registry) RegisterContract(contract Contract, queue string, fn protocol.ActivityFunc) error {
+	return r.add(contract, queue, fn)
+}
+
+// TypesOf 返回以 fn 登记的 Activity Type，按名称排序。按函数的符号名比较，所以不同接收者的同一个方法值算同一个。
+// 经闭包登记的 Activity（生成代码对多参数与只返回 error 的方法这样做）与 Register、RegisterContract 登记的查不到。
+func (r *Registry) TypesOf(fn any) []string {
+	types := []string{}
+	name := funcName(fn)
+	for _, activityType := range r.Types() {
+		if name != "" && r.entries[activityType].source == name {
+			types = append(types, activityType)
+		}
+	}
+	return types
+}
+
+// funcName 返回函数值的符号名，fn 不是非 nil 函数时为空。
+func funcName(fn any) string {
+	value := reflect.ValueOf(fn)
+	if value.Kind() != reflect.Func || value.IsNil() {
+		return ""
+	}
+	if symbol := runtime.FuncForPC(value.Pointer()); symbol != nil {
+		return symbol.Name()
+	}
+	return ""
 }
 
 // Get 返回 activityType 的实现。
@@ -158,7 +192,7 @@ func RegisterActivityOnQueue[I, O any](reg *Registry, queue, activityType string
 	if fn == nil {
 		return fmt.Errorf("activity %q: implementation is nil", activityType)
 	}
-	return reg.add(contract, queue, func(ctx context.Context, input map[string]any) (map[string]any, error) {
+	err = reg.add(contract, queue, func(ctx context.Context, input map[string]any) (map[string]any, error) {
 		var in I
 		if err := mapToStruct(input, &in, runtimectx.JSONUnmarshalersFrom(ctx)); err != nil {
 			return nil, err
@@ -169,6 +203,13 @@ func RegisterActivityOnQueue[I, O any](reg *Registry, queue, activityType string
 		}
 		return outputObject(activityType, &out)
 	})
+	if err != nil {
+		return err
+	}
+	entry := reg.entries[activityType]
+	entry.source = funcName(fn)
+	reg.entries[activityType] = entry
+	return nil
 }
 
 // outputObject 编码 Activity 结果。自带编码的类型写出的不是 JSON object 时，重试得到同样的结果，所以不重试。

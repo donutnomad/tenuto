@@ -33,7 +33,7 @@ func activityRunTasks(t *testing.T, mgr execution.ExecutionManager, runID string
 	return rows
 }
 
-// 退避在本地 timer 窗口（runTaskLocalTimerWindow）之内：快路径挂 timer，到期由提交副本投递并记一次投递，不等扫描。
+// 退避在本地 timer 窗口（Server.dueWindow）之内：快路径挂 timer，到期由提交副本投递并记一次投递，不等扫描。
 func TestActivityTaskIntentShortRetryUsesLocalTimer(t *testing.T) {
 	t.Parallel()
 	const backoff = time.Second

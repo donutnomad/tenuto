@@ -467,10 +467,6 @@ func capturingIntents(fn func(execution.ExecutionTx) error) (wrapped func(execut
 		}
 }
 
-// runTaskLocalTimerWindow 是快路径给延迟的投递意图挂本地 timer 的窗口：fire_at 在这之内的由提交副本按时投递，更远的
-// 留给扫描器（DueScanner）在 fire_at 之后的一轮投递。两倍扫描间隔，与设计 D12 的扫描窗口相同。
-const runTaskLocalTimerWindow = 2 * DefaultDueScanInterval
-
 // deliverRunTasks 是投递意图的快路径：事务提交后立即投递本事务写入的意图。WFT 意图直接投递；Activity 意图按
 // state 重建任务后投递，重试退避未到期的延迟行见 deliverActivityTask。投递之后记一次投递（RecordRunTaskDelivery），
 // 行一直留到领取它的事务删除；没有被领取时由扫描器在补投等待到期后再投。
@@ -526,7 +522,7 @@ func (s *Server) settleRunTaskDelivery(seen *execution.RunTask, err error) {
 // 后投递。seen 是写入这行的事务里的快照。
 //
 //   - attempt 已开始、已结束，或已被更新的 attempt / stamp 取代（与 seen 不同）：什么也不做，新的那行由写它的事务投递；
-//   - 重试退避未到期（延迟行）：NextAttemptAt 在 runTaskLocalTimerWindow 之内时挂本地 timer（timerActivityTask）到期再走
+//   - 重试退避未到期（延迟行）：NextAttemptAt 在扫描窗口（Server.dueWindow）之内时挂本地 timer（timerActivityTask）到期再走
 //     这里，更远的留给扫描器；进程重启丢掉的 timer 同样由扫描器在 fire_at 之后投递；
 //   - 否则立即投递。
 func (s *Server) deliverActivityTask(ctx context.Context, seen *execution.RunTask) {
@@ -541,7 +537,7 @@ func (s *Server) deliverActivityTask(ctx context.Context, seen *execution.RunTas
 	}
 	now := s.clock.Now()
 	if st.RetryBackoffPending(now) {
-		if st.NextAttemptAt.Sub(now) <= runTaskLocalTimerWindow {
+		if st.NextAttemptAt.Sub(now) <= s.dueWindow {
 			s.timers.ArmFunc(activityTimerRef(timerActivityTask, seen.RunID, seen.ScheduledEventID), *st.NextAttemptAt, func() {
 				s.deliverActivityTask(context.Background(), seen)
 			})

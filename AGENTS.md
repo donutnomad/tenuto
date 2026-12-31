@@ -84,6 +84,7 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 | 协程里用 `defer` 改状态：回收停着的协程时也会执行，Query 看到的状态因此不对 | 9a3343bd | 在正常返回的路径上改，或让记录在回收时保留 | `TestAllHandlersFinishedInQuery`；新的状态人工核对 |
 | 改动让已在运行的 Run 重放失败 | 6630ed22、6abbc6b9 | 已发布版本的命令顺序保持不变；必须改变时写进 `docs/operations/upgrades.md` | `testdata/replay` 的录制；新的场景人工核对 |
 | 凭时间先后、终止原因或 current Run 猜测是不是同一次操作 | 447673dd、23b8ba83、4d6ac616 | 把操作的 ID 写进记录，按 ID 比对 | 外部 Update 的模型测试；人工 |
+| 判断 Workflow Task 成功只看 Worker 一侧：Server 拒收命令（Activity 没有超时、子 Workflow Type 没登记）时 Worker 不报错 | 2026-12-31 审查 `tenuto-replay` 与 `sdk/tenutotest`，三位审查者各自查出 | 看 Server 的应答与 History 里的 `WorkflowTaskFailed` | `TestServerRefusal`、`TestReplayCheckServerRefusal`、`sdk/tenutotest/failure_test.go`；新的工具人工核对 |
 | 远程调用没有期限，对端失联时占住资源 | 7961e443、3aa5789d、12b43b13 | 每次尝试单独设期限，期限短于整个窗口 | 人工 |
 | 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe | 等条件成立，等待上限 30 秒以上，不用固定的 `Sleep` 代替等待；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`、`testwait` |
 | 测试用真实时间与 cron 比较，跨过零点或整点时多触发一次 | 2026-12-31 00:00 UTC 的 CI（31a9e004） | 用例用 `clocktest.NewFake` 固定时间，到期点按这个时间计算 | `Schedule 的测试用固定时钟`；其他包人工核对 |
