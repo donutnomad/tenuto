@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol/history"
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	"github.com/donutnomad/tenuto/server/biz/usecase/schedules"
 	"github.com/donutnomad/tenuto/server/infra/memory"
-	"github.com/donutnomad/tenuto/server/infra/systemclock"
 )
 
 // ============================================
@@ -119,9 +119,13 @@ func (f *fakeFirer) WorkflowRunStatus(_, workflowID string) (history.Status, err
 	return f.CurrentRunStatus(runID)
 }
 
-// newTestUseCase 用 firer 持有的仓储与 firer 本身装配被测用例。
+// testNow 是测试里的当前时间。用真实时间时，“现在减一分钟”与现在之间可能隔着 cron 的下一个到期点（零点、整分），
+// 到期扫描多触发一次，测试在那一刻失败。
+var testNow = time.Date(2026, 11, 10, 9, 0, 30, 0, time.UTC)
+
+// newTestUseCase 用 firer 持有的仓储与 firer 本身装配被测用例，时间停在 testNow。
 func newTestUseCase(firer *fakeFirer) *schedules.UseCase {
-	return schedules.NewUseCase(firer.store, firer, systemclock.Clock{}, slog.New(slog.DiscardHandler))
+	return schedules.NewUseCase(firer.store, firer, clocktest.NewFake(testNow), slog.New(slog.DiscardHandler))
 }
 
 func (f *fakeFirer) startCallCount() int {
@@ -141,8 +145,8 @@ func newTestSchedule(id, workflowType, cron, overlapPolicy string, nextRunAt *ti
 		OverlapPolicy:  overlapPolicy,
 		CatchupWindow:  schedule.DefaultCatchupWindow,
 		NextRunAt:      nextRunAt,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		CreatedAt:      testNow,
+		UpdatedAt:      testNow,
 	}
 }
 
@@ -179,7 +183,7 @@ func TestScheduleDriverTask_DueScheduleTriggered(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(store)
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-1", "wf-1", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	sch.Header = map[string]string{"tenant": "acme"}
 	if err := store.CreateSchedule(sch); err != nil {
@@ -215,7 +219,7 @@ func TestScheduleDriverTask_DueScheduleTriggered(t *testing.T) {
 	if got.NextRunAt == nil {
 		t.Fatal("expected NextRunAt to be set after trigger")
 	}
-	if !got.NextRunAt.After(time.Now().Add(-1 * time.Second)) {
+	if !got.NextRunAt.After(testNow) {
 		t.Fatalf("expected NextRunAt in future, got %v", *got.NextRunAt)
 	}
 }
@@ -226,7 +230,7 @@ func TestScheduleDriverTask_NotDueNotTriggered(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(store)
 
-	future := time.Now().Add(10 * time.Minute)
+	future := testNow.Add(10 * time.Minute)
 	sch := newTestSchedule("sch-future", "wf-future", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &future)
 	if err := store.CreateSchedule(sch); err != nil {
 		t.Fatal(err)
@@ -249,7 +253,7 @@ func TestScheduleDriverTask_PausedNotTriggered(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(store)
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-paused", "wf-paused", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	sch.Paused = true
 	if err := store.CreateSchedule(sch); err != nil {
@@ -275,7 +279,7 @@ func TestScheduleDriverTask_CatchupWindowExceeded(t *testing.T) {
 	firer := newFakeFirer(store)
 
 	// 超过 catchup 窗口 (1h)；每年一次的 cron，下一个到期点在未来。
-	veryPast := time.Now().Add(-2 * time.Hour)
+	veryPast := testNow.Add(-2 * time.Hour)
 	sch := newTestSchedule("sch-catchup", "wf-catchup", "0 0 1 1 *", string(schedule.OverlapPolicyEnums.AllowAll), &veryPast)
 	sch.CatchupWindow = time.Hour
 	if err := store.CreateSchedule(sch); err != nil {
@@ -301,7 +305,7 @@ func TestScheduleDriverTask_CatchupWindowExceeded(t *testing.T) {
 	if got.NextRunAt == nil {
 		t.Fatal("expected NextRunAt to be recalculated after catchup skip")
 	}
-	if !got.NextRunAt.After(time.Now().Add(-1 * time.Second)) {
+	if !got.NextRunAt.After(testNow) {
 		t.Fatalf("expected NextRunAt in future after catchup, got %v", *got.NextRunAt)
 	}
 	if got.MissedCatchupWindow != 1 {
@@ -314,7 +318,7 @@ func TestScheduleDriverTask_CASFailRecordsTheStartOnce(t *testing.T) {
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(newCASFailStore(store))
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-cas", "wf-cas", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	if err := store.CreateSchedule(sch); err != nil {
 		t.Fatal(err)
@@ -340,7 +344,7 @@ func TestScheduleDriverTask_SKIP_RunningDoesNotTrigger(t *testing.T) {
 	firer := newFakeFirer(store)
 	firer.runStatuses["run-wf-skip"] = history.StatusRunning
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-skip", "wf-skip", "* * * * *", string(schedule.OverlapPolicyEnums.Skip), &past)
 	sch.LastRunID = "run-wf-skip"
 	if err := store.CreateSchedule(sch); err != nil {
@@ -365,7 +369,7 @@ func TestScheduleDriverTask_SKIP_CompletedTriggers(t *testing.T) {
 	firer := newFakeFirer(store)
 	firer.runStatuses["run-wf-completed"] = history.StatusCompleted
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-completed", "wf-completed", "* * * * *", string(schedule.OverlapPolicyEnums.Skip), &past)
 	sch.LastRunID = "run-wf-completed"
 	if err := store.CreateSchedule(sch); err != nil {
@@ -390,7 +394,7 @@ func TestScheduleDriverTask_SKIP_NotFoundTriggers(t *testing.T) {
 	firer := newFakeFirer(store)
 	firer.runStatusNotFound = true
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-notfound", "wf-notfound", "* * * * *", string(schedule.OverlapPolicyEnums.Skip), &past)
 	sch.LastRunID = "run-old"
 	if err := store.CreateSchedule(sch); err != nil {
@@ -415,7 +419,7 @@ func TestScheduleDriverTask_ALLOW_ALL_Triggers(t *testing.T) {
 	firer := newFakeFirer(store)
 	firer.runStatuses["run-last"] = history.StatusRunning // running 但不阻塞 ALLOW_ALL
 
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	sch := newTestSchedule("sch-allow", "wf-allow", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	sch.LastRunID = "run-last"
 	if err := store.CreateSchedule(sch); err != nil {
@@ -440,7 +444,7 @@ func TestScheduleDriverTask_CtxCancelInLoop(t *testing.T) {
 	firer := newFakeFirer(store)
 
 	// 添加多个到期 schedule，确保循环有机会检查 ctx
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	for i := range 3 {
 		sch := newTestSchedule(
 			"sch-loop-"+string(rune('a'+i)),

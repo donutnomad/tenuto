@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/server/app/assembly"
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	"github.com/donutnomad/tenuto/server/infra/memory"
@@ -39,8 +41,9 @@ func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 到期的 schedule：NextRunAt 是不晚于现在的整点（与 cron 对齐），下一个到期点在未来，driver tick 只触发这一次
-	past := time.Now().Truncate(time.Hour)
+	// 用例的时间固定在到期点之后一分钟：用真实时间时，跨过整点会多触发一次。
+	due := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
+	now := due.Add(time.Minute)
 	sch := &schedule.Schedule{
 		ID:             "sch-auto",
 		Namespace:      protocol.DefaultNamespace,
@@ -49,22 +52,22 @@ func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
 		Timezone:       "UTC",
 		OverlapPolicy:  string(schedule.OverlapPolicyEnums.AllowAll),
 		CatchupWindow:  schedule.DefaultCatchupWindow,
-		NextRunAt:      &past,
-		CreatedAt:      time.Now(),
-		UpdatedAt:      time.Now(),
+		NextRunAt:      &due,
+		CreatedAt:      due,
+		UpdatedAt:      due,
 	}
 	if err := stores.Schedules.CreateSchedule(sch); err != nil {
 		t.Fatal(err)
 	}
 
 	// 启动 driver task（schedule.Firer 由 Server 实现），用真实 tick 循环
-	task := schedules.NewDriverTask(server.ScheduleUseCase())
+	task := schedules.NewDriverTask(schedules.NewUseCase(stores.Schedules, server, clocktest.NewFake(now), slog.New(slog.DiscardHandler)))
 	driverCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() { _ = task.Start(driverCtx) }()
 
-	// 轮询等待 schedule 被自动触发：tick interval 为 1s，给足 5s
-	deadline := time.Now().Add(5 * time.Second)
+	// 轮询等待 schedule 被自动触发：tick interval 为 1s，上限 30s 只在机器很慢时用到。
+	deadline := time.Now().Add(30 * time.Second)
 	var triggered *schedule.Schedule
 	for time.Now().Before(deadline) {
 		got, err := stores.Schedules.GetSchedule(protocol.DefaultNamespace, "sch-auto")
@@ -72,7 +75,7 @@ func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
 			t.Fatal(err)
 		}
 		// 启动记录随启动提交，next_run_at 随后推进：两者都到位再检查。
-		if got.LastRunID != "" && got.NextRunAt != nil && got.NextRunAt.After(time.Now()) {
+		if got.LastRunID != "" && got.NextRunAt != nil && got.NextRunAt.After(now) {
 			triggered = got
 			break
 		}
@@ -81,14 +84,13 @@ func TestScheduleDriverAutoTriggersDueSchedule(t *testing.T) {
 	cancel()
 
 	if triggered == nil {
-		t.Fatal("schedule was not auto-triggered by driver within 5s")
+		t.Fatal("schedule was not auto-triggered by driver within 30s")
 	}
 	if triggered.RunCount != 1 {
 		t.Errorf("RunCount: want 1, got %d", triggered.RunCount)
 	}
-	// NextRunAt 应已被推进到未来
-	if triggered.NextRunAt == nil || !triggered.NextRunAt.After(time.Now()) {
-		t.Errorf("NextRunAt should be advanced to future, got %v", triggered.NextRunAt)
+	if want := due.Add(time.Hour); !triggered.NextRunAt.Equal(want) {
+		t.Errorf("NextRunAt = %v, want %v", triggered.NextRunAt, want)
 	}
 	// 触发的 run 确实存在于 store，且标记 Initiator=Cron
 	firedRun, err := stores.Executions.Get(triggered.LastRunID)

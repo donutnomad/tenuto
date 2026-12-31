@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/donutnomad/tenuto/server/biz/domain/clock/clocktest"
 	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 	"github.com/donutnomad/tenuto/server/biz/domain/schedule"
 	"github.com/donutnomad/tenuto/server/biz/usecase/schedules"
 	"github.com/donutnomad/tenuto/server/infra/memory"
-	"github.com/donutnomad/tenuto/server/infra/systemclock"
 )
 
 // ============================================
@@ -205,7 +205,8 @@ func TestGetSchedule_AfterCreate(t *testing.T) {
 
 func TestUpdateSchedule_CronChange(t *testing.T) {
 	// Happy Path: 更新 cron 表达式后，nextRunAt 应重新计算
-	uc := newTestUseCase(newFakeFirer(memory.NewScheduleRepository()))
+	firer, clk := newFakeFirer(memory.NewScheduleRepository()), clocktest.NewFake(testNow)
+	uc := schedules.NewUseCase(firer.store, firer, clk, slog.New(slog.DiscardHandler))
 
 	created, err := uc.Create(schedules.CreateRequest{
 		WorkflowType:   "wf-update",
@@ -220,6 +221,7 @@ func TestUpdateSchedule_CronChange(t *testing.T) {
 		t.Fatal("expected initial next_run_at to be set")
 	}
 
+	clk.Advance(time.Minute)
 	newCron := "30 12 * * *"
 	updated, err := uc.Update("default", created.ID, schedules.UpdateRequest{
 		CronExpression: &newCron,
@@ -231,11 +233,11 @@ func TestUpdateSchedule_CronChange(t *testing.T) {
 	if updated.CronExpression != "30 12 * * *" {
 		t.Fatalf("expected cron_expression='30 12 * * *', got %s", updated.CronExpression)
 	}
-	if updated.NextRunAt == nil {
-		t.Fatal("expected next_run_at to be recalculated after cron change")
+	if want := time.Date(2026, 11, 10, 12, 30, 0, 0, time.UTC); updated.NextRunAt == nil || !updated.NextRunAt.Equal(want) {
+		t.Fatalf("next_run_at after the cron change = %v, want %v", updated.NextRunAt, want)
 	}
-	if updated.UpdatedAt.Before(created.UpdatedAt) || updated.UpdatedAt.Equal(created.UpdatedAt) {
-		t.Fatal("expected updated_at to be after original")
+	if want := testNow.Add(time.Minute); !updated.UpdatedAt.Equal(want) {
+		t.Fatalf("updated_at = %v, want %v", updated.UpdatedAt, want)
 	}
 }
 
@@ -856,12 +858,12 @@ func TestTrigger_StartFailure(t *testing.T) {
 // 启动 Run 时 NextRunAt 仍是这次到期点：启动之后、推进之前进程退出时这次触发不会丢失。
 func TestFireDue_StartsBeforeAdvancingNextRunAt(t *testing.T) {
 	store := memory.NewScheduleRepository()
-	due := time.Now().Add(-1 * time.Minute).Truncate(time.Millisecond)
+	due := testNow.Add(-1 * time.Minute).Truncate(time.Millisecond)
 	if err := store.CreateSchedule(newTestSchedule("sch-order", "wf-order", "0 0 * * *", "ALLOW_ALL", &due)); err != nil {
 		t.Fatal(err)
 	}
 	firer := &nextRunAtObservingFirer{fakeFirer: newFakeFirer(store), store: store, scheduleID: "sch-order"}
-	schedules.NewUseCase(store, firer, systemclock.Clock{}, slog.New(slog.DiscardHandler)).FireDue(context.Background())
+	schedules.NewUseCase(store, firer, clocktest.NewFake(testNow), slog.New(slog.DiscardHandler)).FireDue(context.Background())
 
 	if firer.observed == nil || !firer.observed.Equal(due) {
 		t.Fatalf("next_run_at when the run started = %v, want the due time %v", firer.observed, due)
@@ -871,7 +873,7 @@ func TestFireDue_StartsBeforeAdvancingNextRunAt(t *testing.T) {
 // 推进 NextRunAt 失败（模拟启动后、推进前进程退出）：下一轮扫描以同一个 Workflow ID 再次启动，Run 只记录一次。启动记录随启动写入。
 func TestFireDue_RetriesTheSameFireTimeWhenAdvanceFails(t *testing.T) {
 	store := memory.NewScheduleRepository()
-	due := time.Now().Add(-1 * time.Minute).Truncate(time.Millisecond)
+	due := testNow.Add(-1 * time.Minute).Truncate(time.Millisecond)
 	if err := store.CreateSchedule(newTestSchedule("sch-crash", "wf-crash", "0 0 * * *", "ALLOW_ALL", &due)); err != nil {
 		t.Fatal(err)
 	}
@@ -894,7 +896,7 @@ func TestFireDue_RetriesTheSameFireTimeWhenAdvanceFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.RunCount != 1 || got.NextRunAt == nil || !got.NextRunAt.After(time.Now()) {
+	if got.RunCount != 1 || got.NextRunAt == nil || !got.NextRunAt.After(testNow) {
 		t.Fatalf("after the retry: run_count=%d next_run_at=%v, want 1 and a future time", got.RunCount, got.NextRunAt)
 	}
 	firer.mu.Lock()
@@ -938,7 +940,7 @@ func TestFireDue_RecordsRun(t *testing.T) {
 	// Happy Path: 自动触发后记录 LastRunAt、LastRunID 与 RunCount
 	store := memory.NewScheduleRepository()
 	firer := newFakeFirer(store)
-	past := time.Now().Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
+	past := testNow.Truncate(time.Minute) // 与 cron 对齐，下一个到期点在未来
 	if err := store.CreateSchedule(newTestSchedule("sch-record", "wf-record", "* * * * *", "ALLOW_ALL", &past)); err != nil {
 		t.Fatal(err)
 	}

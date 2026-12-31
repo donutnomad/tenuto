@@ -39,6 +39,11 @@ func TestRepoRules(t *testing.T) {
 			"console/src/a.tsx":         "  JSON.parse(text)\nconst v = JSON.parse(text)\nawait response.json()\nx = JSON.parse(t) // lint:allow consolejson 只有短字段\n",
 			"console/src/lib/a.test.ts": "const v = JSON.parse(text)\n",
 		}, []string{"console/src/a.tsx:2: ", "console/src/a.tsx:3: "}},
+		"schedule test clock": {checkScheduleTestClock, map[string]string{
+			"server/biz/usecase/schedules/a_test.go": "due := testNow.Add(-time.Minute)\ndue := time.Now().Add(-time.Minute)\nNewUseCase(store, firer, systemclock.Clock{})\n",
+			"server/biz/usecase/schedules/a.go":      "now := time.Now()\n",
+			"server/integration/a_test.go":           "deadline := time.Now()\n",
+		}, []string{"server/biz/usecase/schedules/a_test.go:2: ", "server/biz/usecase/schedules/a_test.go:3: "}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

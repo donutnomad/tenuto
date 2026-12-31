@@ -26,7 +26,7 @@ func TestStartLocalDriver_DueScheduleAutoTriggered(t *testing.T) {
 	firer := newFakeFirer(store)
 
 	// 已到期的 schedule
-	past := time.Now().Add(-1 * time.Minute)
+	past := testNow.Add(-1 * time.Minute)
 	sch := newTestSchedule("sch-local", "wf-local", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	if err := store.CreateSchedule(sch); err != nil {
 		t.Fatal(err)
@@ -36,9 +36,8 @@ func TestStartLocalDriver_DueScheduleAutoTriggered(t *testing.T) {
 	driver := schedules.StartLocalDriver(schedules.NewDriverTask(newTestUseCase(firer)))
 	defer driver.Stop()
 
-	// 最多等 3 秒（tick interval=1s），schedule 应被自动触发
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
+	// tick interval 为 1s；上限 30 秒只在机器很慢时用到。
+	for range 300 {
 		if firer.startCallCount() >= 1 {
 			break
 		}
@@ -46,7 +45,7 @@ func TestStartLocalDriver_DueScheduleAutoTriggered(t *testing.T) {
 	}
 
 	if firer.startCallCount() == 0 {
-		t.Fatal("StartLocalDriver: due schedule was not auto-triggered within 3 seconds")
+		t.Fatal("StartLocalDriver: due schedule was not auto-triggered within 30 seconds")
 	}
 	t.Logf("StartLocalDriver: triggered after LocalDriver started, startCalls=%d", firer.startCallCount())
 }
@@ -64,7 +63,7 @@ func TestStartLocalDriver_StopStopsTick(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	// 停止后添加到期 schedule，不应被触发
-	past := time.Now().Add(-1 * time.Minute)
+	past := testNow.Add(-1 * time.Minute)
 	sch := newTestSchedule("sch-after-stop", "wf-after-stop", "* * * * *", string(schedule.OverlapPolicyEnums.AllowAll), &past)
 	if err := store.CreateSchedule(sch); err != nil {
 		t.Fatal(err)

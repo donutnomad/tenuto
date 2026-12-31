@@ -36,6 +36,7 @@ var repoRules = []struct {
 	{"console/wasm 依赖的包不引入 Server", checkWasmTestImports},
 	{"文档里的 SDK 标识符存在", checkDocIdentifiers},
 	{"Console 读取 JSON 保留大整数", checkConsoleJSON},
+	{"Schedule 的测试用固定时钟", checkScheduleTestClock},
 }
 
 func (r repo) read(name string) (string, error) {
@@ -89,6 +90,18 @@ func checkGenerateDirectives(r repo) ([]string, error) {
 	}, func(_, line string) string {
 		if strings.HasPrefix(line, "//go:generate ") {
 			return "go:generate 指令只放在 server/cmd/tenuto-server/main.go"
+		}
+		return ""
+	})
+}
+
+// checkScheduleTestClock 拒绝 Schedule 用例的测试读真实时间：到期点与现在之间隔着零点或整分时会多触发一次。
+func checkScheduleTestClock(r repo) ([]string, error) {
+	return r.eachLine(func(name string) bool {
+		return strings.HasPrefix(name, "server/biz/usecase/schedules/") && strings.HasSuffix(name, "_test.go")
+	}, func(_, line string) string {
+		if strings.Contains(line, "time.Now()") || strings.Contains(line, "systemclock.") {
+			return "Schedule 的测试用固定时钟 testNow 与 clocktest.NewFake：真实时间跨过 cron 的到期点时测试失败"
 		}
 		return ""
 	})
