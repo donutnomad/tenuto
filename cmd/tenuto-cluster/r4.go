@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload"
+	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/protocol/runtimeapi"
@@ -280,7 +281,7 @@ func checkOneRun(ctx context.Context, c client.Client, db *sql.DB, configs map[s
 		problems = append(problems, fmt.Sprintf("closing event is %s but status is %s", last.EventType(), info.Status))
 	}
 	if config := configs[info.WorkflowType]; config != nil && (last.WorkflowCompleted != nil || last.WorkflowFailed != nil) {
-		if err := replayHistory(config, events); err != nil {
+		if err := (interpreter.Host{}).ReplayHistory(ctx, config, events); err != nil {
 			problems = append(problems, "replay: "+err.Error())
 		}
 	}

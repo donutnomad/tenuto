@@ -81,6 +81,22 @@ func (c *WorkflowRuntimeHTTPClient) GetEventPage(ctx context.Context, req runtim
 	return page, err
 }
 
+// GetConfig 读取 req 指的 Run 在 ProgramVersion 这一版的 Program；Server 没有这份内容时返回 404 的 *StatusError。
+func (c *WorkflowRuntimeHTTPClient) GetConfig(ctx context.Context, req runtimeapi.WorkflowRuntimeRunRequest) (*program.WorkflowConfig, error) {
+	var config program.WorkflowConfig
+	if err := c.post(ctx, runtimeapi.WorkflowRuntimeGetConfigPath, req, &config); err != nil {
+		return nil, err
+	}
+	return &config, nil
+}
+
+// ListConfigs 返回 namespace 里每个 Workflow Type 的 latest 版本。
+func (c *WorkflowRuntimeHTTPClient) ListConfigs(ctx context.Context, namespace string) (runtimeapi.WorkflowConfigListResult, error) {
+	var result runtimeapi.WorkflowConfigListResult
+	err := c.post(ctx, runtimeapi.WorkflowRuntimeListConfigsPath, runtimeapi.WorkflowRuntimeListConfigsRequest{Namespace: namespace}, &result)
+	return result, err
+}
+
 func (c *WorkflowRuntimeHTTPClient) ListRuns(ctx context.Context, filter runtimeapi.RunListFilter) (runtimeapi.RunListResult, error) {
 	var result runtimeapi.RunListResult
 	err := c.post(ctx, runtimeapi.WorkflowRuntimeListRunsPath, runtimeapi.WorkflowRuntimeListRunsRequest{Filter: filter}, &result)
@@ -254,13 +270,9 @@ func (c *WorkflowRuntimeHTTPClient) RegisterWorkflowJSON(ctx context.Context, na
 }
 
 func registerWorkflowJSON(ctx context.Context, namespace string, workflowJSON []byte, post func(ctx context.Context, path string, req any, resp any) error) (string, error) {
-	var workflow program.WorkflowConfig
-	if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
-		return "", fmt.Errorf("decode workflow artifact: %w", err)
-	}
-	data, err := json.Marshal(workflow)
+	data, err := EncodeWorkflowArtifact(workflowJSON)
 	if err != nil {
-		return "", fmt.Errorf("encode workflow artifact: %w", err)
+		return "", err
 	}
 	request := runtimeapi.WorkflowRuntimeRegisterRequest{Namespace: namespace, Workflow: data, ActivateIfNew: true}
 	var ref runtimeapi.WorkflowConfigRef
@@ -268,6 +280,20 @@ func registerWorkflowJSON(ctx context.Context, namespace string, workflowJSON []
 		return "", err
 	}
 	return ref.Version, nil
+}
+
+// EncodeWorkflowArtifact 返回登记 workflowJSON 时发给 Server 的内容。内容版本按它计算，直接对产物原文计算可能得到
+// 另一个版本。
+func EncodeWorkflowArtifact(workflowJSON []byte) ([]byte, error) {
+	var workflow program.WorkflowConfig
+	if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
+		return nil, fmt.Errorf("decode workflow artifact: %w", err)
+	}
+	data, err := json.Marshal(workflow)
+	if err != nil {
+		return nil, fmt.Errorf("encode workflow artifact: %w", err)
+	}
+	return data, nil
 }
 
 // post 发送调用，瞬时错误按 retry 重试。重发会再执行一次的端点（runtimeapi.IsIdempotent 为 false）只在请求确定

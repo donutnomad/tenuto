@@ -129,6 +129,10 @@ type WorkflowExecutor struct {
 	// mainReturned 表示 main 协程已正常返回（程序 body 执行完）。Workflow 在这一刻结束：
 	// emitConvergedCommand 据此产出终态命令，仍在运行的 workflow.Go 协程与 update handler 被放弃。
 	mainReturned bool
+	// returnedTask 与 returnedEventID 是 main 在重放已提交批时返回的那个 Workflow Task（从 1 起）与它的完成事件；
+	// 零值表示没有。只有重放检查读它。
+	returnedTask    int
+	returnedEventID int64
 	// blocked 表示最近一轮调度里仍有协程在等待外部事件；挂起原语 park 前置位，
 	// 命中条件时经 progressed 清除。
 	blocked               bool
@@ -438,18 +442,26 @@ func (e *WorkflowExecutor) restore(committed [][]history.Event) error {
 		if err := e.executionError(); err != nil {
 			return err
 		}
-		var historyCommands []history.Event
-		for _, event := range batch {
-			if executor.IsCommandEvent(event) {
-				historyCommands = append(historyCommands, event)
-			}
-		}
-		if err := executor.MatchReplayWithHistory(e.replayCommands[e.replayBatchStart:], historyCommands); err != nil {
+		if err := executor.MatchReplayWithHistory(e.replayCommands[e.replayBatchStart:], commandEvents(batch)); err != nil {
 			return executor.NewNonDeterministicError(fmt.Sprintf("%s in Workflow Task %d (completed at event %d)",
 				err.Error(), index+1, batchCompletedEventID(batch)))
 		}
+		if e.mainReturned && e.returnedTask == 0 {
+			e.returnedTask, e.returnedEventID = index+1, batchCompletedEventID(batch)
+		}
 	}
 	return nil
+}
+
+// commandEvents 返回批里由 Workflow Task 的决策写下的事件。
+func commandEvents(batch []history.Event) []history.Event {
+	var events []history.Event
+	for _, event := range batch {
+		if executor.IsCommandEvent(event) {
+			events = append(events, event)
+		}
+	}
+	return events
 }
 
 // batchCompletedEventID 返回已提交批的 WorkflowTaskCompleted 事件 ID。

@@ -131,7 +131,7 @@ func (s *Server) payloadConflict(run *execution.Run, version string, compat payl
 	if err != nil {
 		return nil, err
 	}
-	return execution.PayloadConflictError(version, compat.incompatibilities, events), nil
+	return program.PayloadConflictError(version, compat.incompatibilities, events), nil
 }
 
 // payloadCompatKey 是一对内容版本；内容按版本不可变，结果可以一直复用。

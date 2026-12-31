@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload"
+	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/client"
 	"github.com/donutnomad/tenuto/sdk/worker"
@@ -136,7 +137,7 @@ func TestWorkloadOnMemoryServer(t *testing.T) {
 			break
 		}
 	}
-	if err := replayHistory(progs.steps, mutated); err == nil || !strings.Contains(err.Error(), "nondeterministic") {
+	if err := (interpreter.Host{}).ReplayHistory(ctx, progs.steps, mutated); err == nil || !strings.Contains(err.Error(), "nondeterministic") {
 		t.Fatalf("replay of a changed history = %v, want a nondeterministic error", err)
 	}
 	if timing := historyTimings(events); timing.completion <= 0 || len(timing.workflowTasks) == 0 || len(timing.activities) != 3 {

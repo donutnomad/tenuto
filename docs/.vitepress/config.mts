@@ -135,6 +135,7 @@ export default defineConfig({
           { text: "容量规划与限制", link: "/operations/capacity-limits" },
           { text: "可观测性", link: "/operations/observability" },
           { text: "Server 与 Worker 升级", link: "/operations/upgrades" },
+          { text: "发布前的重放检查", link: "/operations/replay-check" },
           { text: "预生产测试与故障演练", link: "/operations/pre-production-testing" },
           { text: "多副本故障注入与压测", link: "/operations/cluster-testing" },
           { text: "备份、恢复与灾难演练", link: "/operations/backup-recovery" },

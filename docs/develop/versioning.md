@@ -150,9 +150,10 @@ result, err := c.ListWorkflow(ctx, client.ListWorkflowOptions{
 
 1. 新代码加入 `GetVersion`，同时保留旧分支；或者把 Workflow 声明为 `pinned`。
 2. 运行统一生成，用旧 History 样本执行 Replay 测试。
-3. 部署新 Worker。先升级全部 Server，再升级独立部署的 Workflow Worker。
-4. 观察 Blocked Run、Workflow Task failure 和 Sticky fallback。
-5. 等待存量 Run 越过变更点或完成，再提高 `minSupported` 收敛旧分支。
+3. 对要发布的环境执行[重放检查](/operations/replay-check)，全部 `ok` 后继续。
+4. 部署新 Worker。先升级全部 Server，再升级独立部署的 Workflow Worker。
+5. 观察 Blocked Run、Workflow Task failure 和 Sticky fallback。
+6. 等待存量 Run 越过变更点或完成，再提高 `minSupported` 收敛旧分支。
 
 ## 需要版本保护的变化
 

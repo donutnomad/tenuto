@@ -366,7 +366,7 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 处理办法：
 
-- **升级前**：按源码找出命中上表的 Workflow，让它们运行中的 Run 在旧版本上结束后再升级。Tenuto 没有对存量 History 做命令比对的现成命令，Query 与 Console Trace 的重放不做这项比对。
+- **升级前**：按源码找出命中上表的 Workflow，让它们运行中的 Run 在旧版本上结束后再升级。用[重放检查](/operations/replay-check#升级-tenuto-版本)确认哪些 Run 会停住；Query 与 Console Trace 的重放不做命令比对。
 - **新旧 Worker 不混跑**：滚动升级期间同一个 Run 的 Workflow Task 会在两种 Worker 之间切换，新启动的 Run 也可能命中。先停掉全部旧 Workflow Worker 再启动新的（内嵌部署是一次性替换全部 Server 副本），或在低峰一次性替换。停机期间 Workflow Task 留在队列里。
 - **已经停住的 Run**：用 [Reset](/operations/reset) 回到第一个 Workflow Task，或终止后重新启动。
 

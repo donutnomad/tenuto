@@ -1,4 +1,4 @@
-package execution_test
+package program_test
 
 import (
 	"reflect"
@@ -8,7 +8,6 @@ import (
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol"
 	"github.com/donutnomad/tenuto/protocol/history"
-	"github.com/donutnomad/tenuto/server/biz/domain/execution"
 )
 
 // RecordedPayloadPositions 列出 History 里之后还会被 Program 解码的载荷位置：关闭的 Activity 只留结果，
@@ -30,7 +29,7 @@ func TestRecordedPayloadPositions(t *testing.T) {
 		{ID: 12, MarkerRecorded: &history.MarkerRecordedEvent{MarkerName: "MutableSideEffect", MarkerID: "feature_flag_2"}},
 		{ID: 13, MarkerRecorded: &history.MarkerRecordedEvent{MarkerName: "GetVersion", MarkerID: "change"}},
 	}
-	got := execution.RecordedPayloadPositions(events)
+	got := program.RecordedPayloadPositions(events)
 	want := map[program.PayloadPosition]bool{
 		{Kind: program.PayloadWorkflowInput}:                                    true,
 		{Kind: program.PayloadSignal, Name: "approve"}:                          true,
@@ -61,7 +60,7 @@ func TestPayloadConflictError(t *testing.T) {
 		},
 	}
 	approved := []history.Event{{ID: 1, WorkflowSignaled: &history.WorkflowSignaledEvent{Name: "approve"}}}
-	err := execution.PayloadConflictError("v2", incompatibilities, approved)
+	err := program.PayloadConflictError("v2", incompatibilities, approved)
 	if err == nil {
 		t.Fatal("conflict on a recorded signal was not reported")
 	}
@@ -77,10 +76,10 @@ func TestPayloadConflictError(t *testing.T) {
 	if strings.Contains(err.Error(), "cancel") {
 		t.Fatalf("error %q reports a signal that is not in history", err)
 	}
-	if err := execution.PayloadConflictError("v2", incompatibilities, nil); err != nil {
+	if err := program.PayloadConflictError("v2", incompatibilities, nil); err != nil {
 		t.Fatalf("conflict without recorded payloads: %v", err)
 	}
-	if err := execution.PayloadConflictError("v2", nil, approved); err != nil {
+	if err := program.PayloadConflictError("v2", nil, approved); err != nil {
 		t.Fatalf("no incompatibilities: %v", err)
 	}
 }
@@ -97,21 +96,21 @@ func TestPayloadConflictErrorReportsUnresolvedSites(t *testing.T) {
 	started := history.Event{ID: 1, WorkflowStarted: &history.WorkflowStartedEvent{}}
 	approved := history.Event{ID: 2, WorkflowSignaled: &history.WorkflowSignaledEvent{Name: "approve"}}
 
-	err := execution.PayloadConflictError("v2", []program.PayloadIncompatibility{signal}, []history.Event{started, approved})
+	err := program.PayloadConflictError("v2", []program.PayloadIncompatibility{signal}, []history.Event{started, approved})
 	want := "auto upgrade to v2 refused: the payload check cannot prove that payloads recorded in history stay readable: " +
 		"candidate program: a signal with a non-constant name decoded into order.Approval at program[3].expr.Get (the signal name is not a constant); signal types differ between the two versions; set policy pinned"
 	if err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("error = %v, want prefix %q", err, want)
 	}
-	if err := execution.PayloadConflictError("v2", []program.PayloadIncompatibility{signal}, []history.Event{started}); err != nil {
+	if err := program.PayloadConflictError("v2", []program.PayloadIncompatibility{signal}, []history.Event{started}); err != nil {
 		t.Fatalf("no signal in history: %v", err)
 	}
 	named := unresolved(program.PayloadPosition{Kind: program.PayloadSignal, Name: "cancel"})
-	if err := execution.PayloadConflictError("v2", []program.PayloadIncompatibility{named}, []history.Event{started, approved}); err != nil {
+	if err := program.PayloadConflictError("v2", []program.PayloadIncompatibility{named}, []history.Event{started, approved}); err != nil {
 		t.Fatalf("only another signal in history: %v", err)
 	}
 	unknown := unresolved(program.PayloadPosition{})
-	if err := execution.PayloadConflictError("v2", []program.PayloadIncompatibility{unknown}, []history.Event{started}); err == nil {
+	if err := program.PayloadConflictError("v2", []program.PayloadIncompatibility{unknown}, []history.Event{started}); err == nil {
 		t.Fatal("a site of unknown kind was not reported")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload"
+	"github.com/donutnomad/tenuto/internal/executor/interpreter"
 	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol/history"
 	"github.com/donutnomad/tenuto/sdk/client"
@@ -113,7 +114,7 @@ func verifyOrder(ctx context.Context, c client.Client, progs programs, workflowI
 	if description.Status != client.WorkflowExecutionStatusCompleted {
 		return check
 	}
-	if err := replayHistory(progs.order, events); err != nil {
+	if err := (interpreter.Host{}).ReplayHistory(ctx, progs.order, events); err != nil {
 		fail("replay: %v", err)
 	}
 	var out orderOutput
@@ -163,7 +164,7 @@ func verifyChild(ctx context.Context, c client.Client, progs programs, parentRun
 	for activityID, attempt := range childFacts.CompletedAttempts {
 		completed[activityKey{RunID: child.ChildRunID, ActivityID: activityID}] = attempt
 	}
-	if err := replayHistory(progs.steps, childEvents); err != nil {
+	if err := (interpreter.Host{}).ReplayHistory(ctx, progs.steps, childEvents); err != nil {
 		fail("child %s replay: %v", child.ChildID, err)
 	}
 	if childFacts.Closing.WorkflowCompleted == nil {
@@ -192,7 +193,7 @@ func verifySteps(ctx context.Context, c client.Client, progs programs, workflowI
 	}
 	facts := extractFacts(events)
 	checkActivities(fail, "", facts, params.Steps)
-	if err := replayHistory(progs.steps, events); err != nil {
+	if err := (interpreter.Host{}).ReplayHistory(ctx, progs.steps, events); err != nil {
 		fail("replay: %v", err)
 	}
 	var out stepsOutput

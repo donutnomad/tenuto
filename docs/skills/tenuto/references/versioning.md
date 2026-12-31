@@ -274,6 +274,11 @@ auto upgrade to <version> failed at workflow task <N>: non_deterministic_error: 
 
 ## 发布前验证
 
+- 对要发布的环境执行重放检查（只读）：`go run github.com/donutnomad/tenuto/cmd/tenuto-replay -url <server> ./workflows/...`。换 Tenuto 版本时先改 `go.mod`，不带目录执行。`TENUTO_AUTH_TOKEN` 传 token，其余参数 `-namespace`、`-type`、`-publish`、`-concurrency`（缺省 8）、`-json`。
+- 结果：`ok`；`blocked`（Workflow Task 一直失败，用 `GetVersion` 保护或设 `pinned`；`reason` 以 `already blocked: ` 开头时是 Server 现在就拒收命令且发布不换版，按 cause 改定义或 Server 配置）；`ended`（Run 在下一步结束且无法挽回：载荷解不进新类型而失败，或新代码在已走过的 Workflow Task 里就返回、跳过原来的等待；`reason` 区分，用 `GetVersion` 或 `pinned` 处理）；`paused`（`ConfigError`）；`unchecked`（声明类型、固定目标 Worker 且会换版本、读取失败、Server 拒收过命令且会换版本或原因是 `activity_route_unavailable`，按不通过处理）。退出码 0 全部 ok，1 有其他结果，2 参数或连接错误。
+- Server 上已有这份定义且它不是 latest 时（回滚），启动 Worker 不改变 latest，检查按 latest 并给出 note；要用 `generate -url ... -publish` 发布时加 `-publish`。
+- 声明类型用 Go 写法：`worker.NewReplayer(worker.ReplayerOptions{Workflows, WorkflowTypes})`，`CheckRunning(ctx, c, worker.CheckRunningOptions{WorkflowType, Concurrency, Publish})` 返回 `*worker.ReplayReport`（`OK()`、打印即报告）；测试里用 `ReplayHistory(ctx, workflowType, events)`：代码在 Run 还继续着的 Workflow Task 就返回时报错；已结束的 History 还要关闭方式一致，并比较完成结果、continue-as-new 的类型与入参。
+- 范围：检查开始后启动的 Run 不覆盖；`ok` 覆盖已有 History 加下一步，没有走到的代码不覆盖；未处理事件引起的返回算 `ok`；下一步的命令不按 Server 的规则校验（没有超时的 Activity、没有人登记的子 Workflow Type 仍报 `ok`）。
 - 用旧 Program 产生的 History 重放新 Program：`docs/examples/versioned-workflow/` 里有测试样板。
 - 回滚方向同样验证：新 History 重放旧 Program。
 - 对照 `SKILL.md` 的「升级决策」表确认每类 Run 的预期。

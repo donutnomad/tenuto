@@ -148,7 +148,7 @@ type UpgradeCandidate struct {
 	// LevelSkipped 非空表示候选内容与 Run 当前内容的语义级别不同：AutoUpgrade 不跨语义级别，按 Pinned 对待，
 	// 本次沿用当前版本；值是原因，供日志与测试。运行中的 Run 不原地跨级别，与策略来源无关。
 	LevelSkipped string
-	// PayloadConflict 是 History 里已有的载荷在候选内容的类型下读不回原值（见 PayloadConflictError）。
+	// PayloadConflict 是 History 里已有的载荷在候选内容的类型下读不回原值（见 program.PayloadConflictError）。
 	PayloadConflict error
 	// PayloadCheckErr 表示载荷兼容无法判定（当前内容或 History 读不到）。
 	PayloadCheckErr error

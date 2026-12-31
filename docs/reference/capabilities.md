@@ -62,6 +62,7 @@ status: Stable
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
 | History 快照分页 | Stable | Token 绑定 Run、branch 与快照上界 |
+| [发布前的重放检查](/operations/replay-check) | Preview | `tenuto-replay`、`worker.NewReplayer`：找出发布后会停住、结束或暂停的运行中 Run |
 | Namespace、Worker、Task Queue 列表 | Stable | Console 与运维 API 的资源视图 |
 | Search Attributes | Preview | 当前字段为字符串 map，过滤由 Runtime 完成 |
 | Blocked State | Preview | 展示确定性错误和当前等待点 |

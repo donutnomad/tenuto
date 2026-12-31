@@ -12,9 +12,6 @@ import (
 	"time"
 
 	"github.com/donutnomad/tenuto/cmd/tenuto-cluster/workload"
-	"github.com/donutnomad/tenuto/internal/executor"
-	"github.com/donutnomad/tenuto/internal/executor/interpreter"
-	"github.com/donutnomad/tenuto/program"
 	"github.com/donutnomad/tenuto/protocol/history"
 )
 
@@ -306,60 +303,6 @@ func extractFacts(events []history.Event) historyFacts {
 		}
 	}
 	return facts
-}
-
-// replayHistory 用 Worker 的解释器从头重放一个已关闭 Run 的 History：最后一个 Workflow Task 之前的批次
-// 由解释器逐批与 History 对照（不一致时报非确定性错误），最后一个 Workflow Task 产出的命令再与它之后的
-// 命令事件和关闭事件对照。
-func replayHistory(config *program.WorkflowConfig, events []history.Event) error {
-	last := -1
-	for i, event := range events {
-		if event.WorkflowTaskCompleted != nil {
-			last = i
-		}
-	}
-	if last < 0 {
-		return fmt.Errorf("history has no completed workflow task")
-	}
-	commands, err := interpreter.NewWorkflowExecutor(config, events[:last]).Execute()
-	if err != nil {
-		return err
-	}
-	var terminal *history.Command
-	var rest []history.Command
-	for i := range commands {
-		switch commands[i].Type {
-		case history.CmdCompleteWorkflow, history.CmdFailWorkflow, history.CmdCancelWorkflow, history.CmdContinueAsNew:
-			terminal = &commands[i]
-		default:
-			rest = append(rest, commands[i])
-		}
-	}
-	if err := executor.MatchReplayWithHistory(rest, events[last+1:]); err != nil {
-		return err
-	}
-	closing := events[len(events)-1]
-	switch {
-	case closing.WorkflowCompleted != nil:
-		if terminal == nil || terminal.Type != history.CmdCompleteWorkflow {
-			return fmt.Errorf("history closes with WorkflowCompleted, replay produced %s", describeTerminal(terminal))
-		}
-		if !sameJSON(terminal.Output, closing.WorkflowCompleted.Output) {
-			return fmt.Errorf("replayed output %s differs from WorkflowCompleted output %s", compactJSON(terminal.Output), compactJSON(closing.WorkflowCompleted.Output))
-		}
-	case closing.WorkflowFailed != nil:
-		if terminal == nil || terminal.Type != history.CmdFailWorkflow {
-			return fmt.Errorf("history closes with WorkflowFailed, replay produced %s", describeTerminal(terminal))
-		}
-	}
-	return nil
-}
-
-func describeTerminal(command *history.Command) string {
-	if command == nil {
-		return "no closing command"
-	}
-	return string(command.Type)
 }
 
 // sameJSON 比较两个值的 JSON 形态（数字统一为 float64）。
