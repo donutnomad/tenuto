@@ -60,6 +60,7 @@ func (s *WorkerVersionRepository) UpsertActivityWorkerVersionInNamespace(namespa
 			row := saved
 			row.TaskQueues = []string{taskQueue}
 			row.ActivityTypes = []string{activityType}
+			row.Contracts = dispatch.ReportedContractsFor(worker.Contracts, activityType)
 			s.workers[activityWorkerVersionKey(row.Namespace, activityType, row.Identity, row.BuildID, taskQueue)] = row
 		}
 	}

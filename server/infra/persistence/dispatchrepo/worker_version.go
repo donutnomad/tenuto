@@ -53,11 +53,7 @@ func (s *Repository) UpsertActivityWorkerVersionInNamespace(namespace string, wo
 	if len(desired) == 0 {
 		return protocol.ActivityWorkerVersion{}, protocol.InvalidRequestf("activity worker version has no activity types")
 	}
-	contractsJSON, err := json.Marshal(worker.Contracts)
-	if err != nil {
-		return protocol.ActivityWorkerVersion{}, fmt.Errorf("marshal activity worker contracts: %w", err)
-	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		existing, err := infradb.Find(tx, gsql.From[ActivityWorkerVersionPO](ActivityWorkerVersionSchema).Where(
 			ActivityWorkerVersionSchema.Namespace.Eq(worker.Namespace),
 			ActivityWorkerVersionSchema.Identity.Eq(worker.Identity),
@@ -90,6 +86,10 @@ func (s *Repository) UpsertActivityWorkerVersionInNamespace(namespace string, wo
 		for _, activityType := range worker.ActivityTypes {
 			if activityType == "" {
 				continue
+			}
+			contractsJSON, err := json.Marshal(dispatch.ReportedContractsFor(worker.Contracts, activityType))
+			if err != nil {
+				return fmt.Errorf("marshal activity worker contracts: %w", err)
 			}
 			for _, taskQueue := range taskQueues {
 				row := &ActivityWorkerVersionPO{

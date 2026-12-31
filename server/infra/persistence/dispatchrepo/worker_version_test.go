@@ -1,11 +1,13 @@
 package dispatchrepo
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/donutnomad/tenuto/protocol"
+	"github.com/donutnomad/tenuto/server/biz/domain/dispatch"
 	"github.com/donutnomad/tenuto/server/infra/persistence/mysqltest"
 )
 
@@ -66,6 +68,55 @@ func TestContractsRoundTrip(t *testing.T) {
 	}
 	if len(legacy.Contracts) != 0 {
 		t.Fatalf("legacy worker contracts = %+v, want empty", legacy.Contracts)
+	}
+}
+
+// v1.2.10 及以前登记的行存着 worker 的全部契约：升级 Server 之后照常按类型取用，worker 再次登记时改写成只存自己的。
+func TestRowsWithEveryContractAreRewrittenOnRegistration(t *testing.T) {
+	repository := newTestRepository(t)
+	now := time.Now()
+	worker := protocol.ActivityWorkerVersion{
+		Identity: "worker-a", BuildID: "build-1", TaskQueues: []string{"q1"}, ActivityTypes: []string{"charge", "refund"},
+		Contracts: []protocol.ActivityContract{{Type: "charge", Input: "charge-in"}, {Type: "refund", Input: "refund-in"}},
+	}
+	register := func() {
+		t.Helper()
+		if _, err := repository.UpsertActivityWorkerVersionInNamespace(protocol.DefaultNamespace, worker, now, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func() map[string][]protocol.ActivityContract {
+		t.Helper()
+		routes, err := repository.ListActiveActivityWorkerVersions(now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contracts := map[string][]protocol.ActivityContract{}
+		for _, route := range routes {
+			activityType := route.ActivityTypes[0]
+			contracts[activityType] = route.Contracts
+			own := dispatch.ReportedContractsFor(route.Contracts, activityType)
+			if len(own) != 1 || own[0].Input != activityType+"-in" {
+				t.Fatalf("contract of %s = %+v", activityType, own)
+			}
+		}
+		return contracts
+	}
+
+	register()
+	every, err := json.Marshal(worker.Contracts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.db.Model(&ActivityWorkerVersionPO{}).Where("identity = ?", "worker-a").Update("contracts_json", every).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rows := stored(); len(rows["charge"]) != 2 || len(rows["refund"]) != 2 {
+		t.Fatalf("rows = %+v, want every contract on each row", rows)
+	}
+	register()
+	if rows := stored(); len(rows["charge"]) != 1 || len(rows["refund"]) != 1 {
+		t.Fatalf("rows after registering again = %+v, want one contract on each row", rows)
 	}
 }
 

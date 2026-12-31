@@ -176,7 +176,7 @@ func CheckClaimingWorkerContract(wf *program.WorkflowConfig, registrations []pro
 	route := ActivityRoute{Namespace: namespace, Identity: identity, Type: activityType, TaskQueue: taskQueue, BuildID: buildID}
 	for _, worker := range registrations {
 		if worker.BuildID == buildID && slices.Contains(worker.ActivityTypes, activityType) {
-			route.Contracts = reportedContractsFor(worker.Contracts, activityType)
+			route.Contracts = ReportedContractsFor(worker.Contracts, activityType)
 			break
 		}
 	}

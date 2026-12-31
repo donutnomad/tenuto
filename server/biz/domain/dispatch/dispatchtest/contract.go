@@ -17,6 +17,7 @@ import (
 // RunWorkerVersionRepositoryContract 对 newRepo 返回的实现运行 Worker 版本仓储契约；每个子测试拿到一个空仓储。
 func RunWorkerVersionRepositoryContract(t *testing.T, newRepo func(t *testing.T) dispatch.WorkerVersionRepository) {
 	t.Run("ContractsRoundTrip", func(t *testing.T) { testContractsRoundTrip(t, newRepo(t)) })
+	t.Run("RoutesCarryOnlyTheirOwnContract", func(t *testing.T) { testRoutesCarryOwnContract(t, newRepo(t)) })
 	t.Run("RoutesExpandByTypeAndQueue", func(t *testing.T) { testRoutesExpand(t, newRepo(t)) })
 	t.Run("UpsertRejectsWorkerWithoutActivityTypes", func(t *testing.T) { testUpsertRejectsEmptyWorker(t, newRepo(t)) })
 	t.Run("UpsertRemovesStaleRoutes", func(t *testing.T) { testUpsertRemovesStaleRoutes(t, newRepo(t)) })
@@ -150,6 +151,31 @@ func testContractsRoundTrip(t *testing.T, repo dispatch.WorkerVersionRepository)
 	legacy := activeRoutes(t, repo, now.Add(time.Minute), "legacy-worker")
 	if len(legacy) != 1 || len(legacy[0].Contracts) != 0 {
 		t.Fatalf("legacy worker routes = %+v, want one route with empty contracts", legacy)
+	}
+}
+
+// 每条路由只带自己那个 Activity 类型的契约。带上全部契约时，114 个 Activity、2 个队列的 Worker 有 20 MB 登记数据，
+// 每登记一个 Workflow 都要重读一遍，几十个 Workflow 的 Worker 启动超时。
+func testRoutesCarryOwnContract(t *testing.T, repo dispatch.WorkerVersionRepository) {
+	now := registrationTime()
+	mustUpsert(t, repo, protocol.DefaultNamespace, protocol.ActivityWorkerVersion{
+		Identity: "worker-a", BuildID: "build-1", TaskQueues: []string{"q1", "q2"},
+		ActivityTypes: []string{"capture", "charge", "refund"},
+		Contracts:     []protocol.ActivityContract{{Type: "charge", Input: "charge-in"}, {Type: "capture", Input: "capture-in"}},
+	}, now, time.Hour)
+	routes := activeRoutes(t, repo, now, "worker-a")
+	if len(routes) != 6 {
+		t.Fatalf("listed %d routes, want 6", len(routes))
+	}
+	want := map[string][]protocol.ActivityContract{
+		"capture": {{Type: "capture", Input: "capture-in"}},
+		"charge":  {{Type: "charge", Input: "charge-in"}},
+	}
+	for _, route := range routes {
+		activityType := route.ActivityTypes[0]
+		if !reflect.DeepEqual(route.Contracts, want[activityType]) {
+			t.Errorf("route %s@%s carries contracts %+v, want %+v", activityType, route.TaskQueues[0], route.Contracts, want[activityType])
+		}
 	}
 }
 

@@ -15,7 +15,8 @@ type ActivityWorkerVersionPO struct {
 	IsDefault    bool   `gorm:"column:is_default"`
 	Weight       int    `gorm:"column:weight"`
 	HeartbeatTTL string `gorm:"column:heartbeat_ttl"`
-	// ContractsJSON 保存 worker 上报的 Activity 契约元数据，跨服务重启保留。
+	// ContractsJSON 是 worker 为这一行的 ActivityType 上报的契约，跨服务重启保留。v1.2.10 及以前登记的行存着这个
+	// worker 的全部契约，所以仍是数组，读取方按类型取用。
 	ContractsJSON   []byte    `gorm:"column:contracts_json"`
 	LastHeartbeatAt time.Time `gorm:"column:last_heartbeat_at"`
 	ExpiresAt       time.Time `gorm:"column:expires_at"`

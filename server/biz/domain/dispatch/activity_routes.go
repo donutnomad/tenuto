@@ -88,7 +88,7 @@ func (c *ActivityRouteCatalog) RegisterActivityWorkerVersion(worker protocol.Act
 		if activityType == "" {
 			continue
 		}
-		typeContracts := reportedContractsFor(worker.Contracts, activityType)
+		typeContracts := ReportedContractsFor(worker.Contracts, activityType)
 		for _, taskQueue := range taskQueues {
 			c.registerRouteLocked(ActivityRoute{
 				Namespace: namespace,
@@ -110,7 +110,10 @@ func (c *ActivityRouteCatalog) RegisterActivityWorkerVersion(worker protocol.Act
 	return nil
 }
 
-func reportedContractsFor(contracts []protocol.ActivityContract, activityType string) []protocol.ActivityContract {
+// ReportedContractsFor 从 Worker 上报的全部契约里取出 activityType 的那一份，没有时返回 nil。仓储按 Activity 类型与
+// task queue 展开登记，每行只能存这一份：每行都存全部契约时，数据量按 Activity 个数的平方增长，而路由目录每次
+// 重建都读全部行。
+func ReportedContractsFor(contracts []protocol.ActivityContract, activityType string) []protocol.ActivityContract {
 	for _, contract := range contracts {
 		if contract.Type == activityType {
 			return []protocol.ActivityContract{contract}

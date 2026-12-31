@@ -23,7 +23,7 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 
 ## 发布链
 
-从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它依次升级到 v1.2.8、v1.2.9、v1.2.10；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9、v1.2.9 与 v1.2.10 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
+从 `b599b4f4` 到最新版本经过下面的发布点，v1.0.0 之前的发布点是 `main` 上的合并提交，之后是版本 tag。当前生产版本是 v1.2.7，从它依次升级到 v1.2.8、v1.2.9、v1.2.11（v1.2.10 可以跳过）；更早的部署从自己所在的一行开始，逐个经过链上的版本。1.0 之前相邻两个版本之间的升级与回滚、v1.2.7 与 v1.2.8、v1.2.8 与 v1.2.9、v1.2.9 与 v1.2.10 之间的升级与回滚各做过一次带流量的演练（`tenuto-cluster upgrade`，见[生产就绪](/operations/production-readiness#故障注入与升级)）。每个版本的混跑约束、迁移前检查与回滚目标在各特性小节的 N / N+1 表里，下表按顺序列出它们的位置。
 
 | 顺序 | 版本 | 内容 | 迁移 | 对应小节 |
 | --- | --- | --- | --- | --- |
@@ -44,7 +44,8 @@ Tenuto 升级同时涉及 Server schema、Runtime 协议、Worker capability、W
 | 14 | v1.2.3 到 v1.2.7（当前生产版本） | 外部操作、Channel 与生成器的修复；v1.2.7 只改 SQL 日志的去向 | 无 | 各版本小节 |
 | 15 | v1.2.8 | 重放、Schedule、SDK 与生成器的修复 | `0009_schedule_last_workflow_id` | [v1.2.8](#v1-2-8-迁移-0009-schedule-last-workflow-id) |
 | 16 | v1.2.9 | 启动方 `ctx` 里的值带到每个 Activity；声明类型、自带编码的类型与精确数字；一个包多个 Workflow、调用其他包的函数；生成器拒绝运行时会停住的写法 | `0010_run_header` | [v1.2.9](#v1-2-9-迁移-0010-run-header) |
-| 17 | v1.2.10（最新） | 发布前的重放检查；Workflow 测试工具包 | 无 | [v1.2.10](#v1-2-10-无迁移) |
+| 17 | v1.2.10 | 发布前的重放检查；Workflow 测试工具包 | 无 | [v1.2.10](#v1-2-10-无迁移) |
+| 18 | v1.2.11（最新） | 修复 Activity 很多的 Worker 登记 Workflow 很慢 | 无 | [v1.2.11](#v1-2-11-无迁移) |
 
 `43df7bec`（v2 解释器接入）不能单独发布：它接受 `wflang/v2` 的 Program，但解释器缺少 v2 的 `coll.nil` 语义，v2 Program 在它上面的行为与 `fc4e053a` 之后的版本不同。`fc4e053a`（v2 的生成器与 Program 校验）也不再单独发布，发布链直接到 v1.0.0：`6b840c0c` 与 v1.0.0 之间的合并点没有迁移，也没有存储格式的变化，从 `6b840c0c` 可以一步升到 v1.0.0，滚动期间新旧副本互相兼容。
 
@@ -468,6 +469,13 @@ SELECT COUNT(*), MAX(updated_at) FROM tenuto_task_dispatches;
 
 - 新增命令 [`tenuto-replay`](/operations/replay-check) 与 `worker.NewReplayer`：发布前用新代码或新版 Tenuto 重放运行中的 Run，列出会停住、结束或暂停的 Run。命令只读 Server，可以连接 v1.2.7 及以上的 Server，所以从 v1.2.7 升级之前就能用它检查。
 - 新增包 [`sdk/tenutotest`](/develop/test-kit)：在 `go test` 里运行 Workflow，等待时间自动快进。
+
+### v1.2.11（无迁移）
+
+只需要升级 Server，可以与 v1.2.10 混跑，也可以回滚到 v1.2.10。
+
+- 修复：Activity 很多的 Worker 登记 Workflow 很慢，启动因此超时。`tenuto_activity_worker_versions` 按 Activity 类型与 Task Queue 展开，每行都存了这个 Worker 的全部契约，而每登记一个 Workflow 都要重读全部在线 Worker 的行。114 个 Activity、2 个队列的 Worker 有 228 行、20 MB，登记 39 个 Workflow 在本机 MySQL 上用 4.4 秒；现在每行只存自己的契约，同样的登记是 0.2 MB、0.2 秒。
+- 旧 Server 写下的行在 Worker 下一次登记（重启）时改写，在那之前照常可用，只是仍按旧的大小读取。
 
 ## Capability 握手
 
