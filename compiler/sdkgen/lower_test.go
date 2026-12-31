@@ -379,9 +379,8 @@ func TestLowerTypedNilAndPointerComparison(t *testing.T) {
 	var m map[string]int
 	m = nil
 	var p, q *Out
-	var i, j *int
-	var xs1, xs2 *[]int
-	same := p == q && i != j && xs1 == xs2
+	differ := func(i, j *int, xs1, xs2 *[]int) bool { return i != j && xs1 == xs2 }
+	same := p == q && differ(new(int), new(int), nil, nil)
 	if p == nil || xs == nil {
 		return Out{Sum: len(m)}, nil
 	}

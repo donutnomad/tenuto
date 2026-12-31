@@ -180,6 +180,7 @@ func TestErrorStructValues(t *testing.T) {
 		for body, want := range map[string]string{
 			"h := H{E: E{Code: 3}}\nreturn map[string]any{\"n\": h}, nil\n":            `{"n":{"E":{"Code":3}}}`,
 			"var es []E\nreturn map[string]any{\"n\": len(es)}, nil\n":                 `{"n":0}`,
+			"es := []E{}\nreturn map[string]any{\"n\": len(es)}, nil\n":                `{"n":0}`,
 			"var h H\nh.E = E{Code: 4}\nreturn map[string]any{\"n\": h.E.Code}, nil\n": `{"n":4}`,
 		} {
 			result, err := generate(lang, body)

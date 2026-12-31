@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	gotypes "go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,7 +183,7 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 	// 没有导入 sdk/workflow 的源码按默认包名扫描。
 	wfAlias := cmp.Or(workflowImportAlias(file), "workflow")
 
-	envelope, programJSON, err := foldTranslation(translated, level)
+	envelope, programJSON, err := foldTranslation(translated, timeImportNames(sources.files), level)
 	if err != nil {
 		return Result{}, err
 	}
@@ -264,6 +265,9 @@ func generateWithExtraTypes(sources workflowSources, opts Options, extraTypes ma
 		Name:       opts.Name,
 		Program:    artifact,
 		Activities: programActivities(envelope.Program),
+	}
+	if err := checkProgramNames(sources, checked, workflow); err != nil {
+		return Result{}, err
 	}
 	return Result{Workflow: workflow, ProgramJSON: programJSON}, nil
 }
@@ -352,7 +356,7 @@ type translationEnvelope struct {
 
 // foldTranslation 对翻译产物做编译期折叠（见 foldProgram），并返回折叠后的 JSON。
 // 折叠后程序不再引用 time 包，import 表里的 time 一并去掉。
-func foldTranslation(translated *go2wlang.Result, level capability.Level) (translationEnvelope, []byte, error) {
+func foldTranslation(translated *go2wlang.Result, typeAliases map[string]bool, level capability.Level) (translationEnvelope, []byte, error) {
 	var raw map[string]any
 	//lint:allow jsonnumber Program 里的整数常量是字符串，不丢精度
 	if err := json.Unmarshal(translated.JSON, &raw); err != nil {
@@ -370,12 +374,13 @@ func foldTranslation(translated *go2wlang.Result, level capability.Level) (trans
 	if len(translated.Imports) == 0 {
 		timeAliases["time"] = true
 	}
+	maps.Copy(typeAliases, timeAliases)
 	duration := "int64"
 	if _, named := translated.Types["time.Duration"]; named {
 		duration = "time.Duration"
 	}
 	program, _ := raw["program"].([]any)
-	envelope.Program, _ = foldProgram(program, timeAliases, duration, level).([]any)
+	envelope.Program, _ = foldProgram(program, timeAliases, typeAliases, duration, level).([]any)
 	raw["program"] = envelope.Program
 	imports, _ := raw["imports"].([]any)
 	kept := make([]any, 0, len(imports))

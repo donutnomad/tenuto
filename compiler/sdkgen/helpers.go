@@ -73,6 +73,12 @@ func workflowHelpers(pkg loadedPackage, filename, funcName string, activityImpls
 		if err := rejectFixedArrays(fset, info, fn); err != nil {
 			return nil, err
 		}
+		if err := rejectNilFuncs(fset, info, fn); err != nil {
+			return nil, err
+		}
+		if err := rejectLoopStructCapture(fset, info, fn); err != nil {
+			return nil, err
+		}
 		allowed, markers := map[ast.Node]bool{}, map[ast.Node]bool{}
 		var walkErr error
 		ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -184,6 +190,187 @@ func isWorkflowVariable(info *gotypes.Info, expr ast.Expr) bool {
 func workflowVariableError(pos token.Position, expr ast.Expr) error {
 	name := gotypes.ExprString(expr)
 	return fmt.Errorf("%s: Workflow 定义变量 %s 只能用在普通 Go 代码里；Workflow 里启动子 Workflow 用生成的桥 ExecuteXxxChild，其他地方用生成的常量 XxxWorkflowType 或字符串", pos, name)
+}
+
+// rejectNilFuncs 拒绝直接写在函数类型位置上的 nil（实参、返回值、append 的元素、slice 元素赋值）：运行时核对函数类型，
+// nil 字面量通不过，Run 停住；函数变量的零值可以传。
+func rejectNilFuncs(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl) error {
+	var err error
+	check := func(expr ast.Expr, target gotypes.Type) {
+		if target == nil || err != nil || !info.Types[expr].IsNil() {
+			return
+		}
+		if _, isFunc := target.Underlying().(*gotypes.Signature); isFunc {
+			err = fmt.Errorf("%s: 这里的 nil 是函数类型，Workflow 程序不能直接写；先声明 var f %s，再用 f", fset.Position(expr.Pos()), gotypes.TypeString(target, (*gotypes.Package).Name))
+		}
+	}
+	sliceElem := func(typ gotypes.Type) gotypes.Type {
+		if typ == nil {
+			return nil
+		}
+		if slice, ok := typ.Underlying().(*gotypes.Slice); ok {
+			return slice.Elem()
+		}
+		return nil
+	}
+	var walk func(node ast.Node, results *gotypes.Tuple)
+	walk = func(node ast.Node, results *gotypes.Tuple) {
+		ast.Inspect(node, func(node ast.Node) bool {
+			switch x := node.(type) {
+			case *ast.FuncLit:
+				if signature, ok := info.TypeOf(x).(*gotypes.Signature); ok {
+					walk(x.Body, signature.Results())
+				}
+				return false
+			case *ast.ReturnStmt:
+				if results != nil && len(x.Results) == results.Len() {
+					for i, expr := range x.Results {
+						check(expr, results.At(i).Type())
+					}
+				}
+			case *ast.AssignStmt:
+				for i, lhs := range x.Lhs {
+					if index, ok := lhs.(*ast.IndexExpr); ok && len(x.Rhs) == len(x.Lhs) {
+						check(x.Rhs[i], sliceElem(info.TypeOf(index.X)))
+					}
+				}
+			case *ast.CallExpr:
+				if ident, ok := ast.Unparen(x.Fun).(*ast.Ident); ok && info.Uses[ident] == gotypes.Universe.Lookup("append") {
+					for _, expr := range x.Args[1:] {
+						check(expr, sliceElem(info.TypeOf(x.Args[0])))
+					}
+					return true
+				}
+				signature, ok := info.TypeOf(x.Fun).(*gotypes.Signature)
+				if !ok || !info.Types[x.Fun].IsValue() || signature.Variadic() || signature.Params().Len() != len(x.Args) || isSDKCall(info, x.Fun) {
+					return true
+				}
+				for i, expr := range x.Args {
+					check(expr, signature.Params().At(i).Type())
+				}
+			}
+			return true
+		})
+	}
+	if signature, ok := info.TypeOf(fn.Name).(*gotypes.Signature); ok {
+		walk(fn.Body, signature.Results())
+	}
+	return err
+}
+
+// isSDKCall 判断被调用的是不是 SDK 的函数或方法：它们是宿主函数，不核对实参的函数类型。
+func isSDKCall(info *gotypes.Info, callee ast.Expr) bool {
+	fn := calledFunc(info, ast.Unparen(unwrapTypeArgs(callee)))
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == workflowSDKPath
+}
+
+// rejectLoopStructCapture 拒绝闭包捕获三段式 for 里被原地修改的结构体循环变量：Go 每轮复制一个新变量，Workflow
+// 程序里各轮的变量指向同一个结构体，闭包会读到别的轮次写入的值，结果与 Go 不同而且没有报错。原地修改指给字段
+// 赋值、取地址与调用指针方法；整体赋值的变量不受影响。就地调用的闭包与 SideEffect 的闭包在本轮执行，读到的值正确。
+func rejectLoopStructCapture(fset *token.FileSet, info *gotypes.Info, fn *ast.FuncDecl) error {
+	var err error
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		loop, ok := node.(*ast.ForStmt)
+		if !ok || err != nil {
+			return err == nil
+		}
+		init, ok := loop.Init.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		variables := map[gotypes.Object]bool{}
+		for _, expr := range init.Lhs {
+			if ident, ok := expr.(*ast.Ident); ok && info.Defs[ident] != nil {
+				if _, isStruct := info.Defs[ident].Type().Underlying().(*gotypes.Struct); isStruct {
+					variables[info.Defs[ident]] = false
+				}
+			}
+		}
+		if len(variables) == 0 {
+			return true
+		}
+		// mutated 标记 expr 所在的结构体变量被原地修改。
+		mutated := func(expr ast.Expr) {
+			for {
+				switch x := ast.Unparen(expr).(type) {
+				case *ast.SelectorExpr:
+					expr = x.X
+				case *ast.IndexExpr:
+					expr = x.X
+				case *ast.Ident:
+					if _, ok := variables[info.Uses[x]]; ok {
+						variables[info.Uses[x]] = true
+					}
+					return
+				default:
+					return
+				}
+			}
+		}
+		write := func(expr ast.Expr) {
+			if _, whole := ast.Unparen(expr).(*ast.Ident); !whole {
+				mutated(expr)
+			}
+		}
+		ast.Inspect(loop, func(node ast.Node) bool {
+			switch x := node.(type) {
+			case *ast.AssignStmt:
+				for _, lhs := range x.Lhs {
+					write(lhs)
+				}
+			case *ast.IncDecStmt:
+				write(x.X)
+			case *ast.UnaryExpr:
+				if x.Op == token.AND {
+					mutated(x.X)
+				}
+			case *ast.SelectorExpr:
+				if selection := info.Selections[x]; selection != nil && selection.Kind() == gotypes.MethodVal {
+					if _, pointer := selection.Obj().(*gotypes.Func).Signature().Recv().Type().(*gotypes.Pointer); pointer {
+						mutated(x.X)
+					}
+				}
+			}
+			return true
+		})
+		immediate := map[*ast.FuncLit]bool{}
+		ast.Inspect(loop.Body, func(node ast.Node) bool {
+			switch x := node.(type) {
+			case *ast.DeferStmt:
+				// defer func(){...}() 在函数返回时才执行。
+				if literal, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
+					immediate[literal] = false
+				}
+			case *ast.CallExpr:
+				if literal, ok := ast.Unparen(x.Fun).(*ast.FuncLit); ok {
+					if _, seen := immediate[literal]; !seen {
+						immediate[literal] = true
+					}
+				}
+				if isWorkflowFunc(info, x.Fun, "SideEffect") || isWorkflowFunc(info, x.Fun, "MutableSideEffect") {
+					for _, arg := range x.Args {
+						if literal, ok := ast.Unparen(arg).(*ast.FuncLit); ok {
+							immediate[literal] = true
+						}
+					}
+				}
+			case *ast.FuncLit:
+				if immediate[x] {
+					return true
+				}
+				ast.Inspect(x.Body, func(node ast.Node) bool {
+					if ident, ok := node.(*ast.Ident); ok && err == nil && variables[info.Uses[ident]] {
+						err = fmt.Errorf("%s: 闭包不能捕获循环里原地修改的结构体循环变量 %s：Workflow 程序里各轮共用一个结构体；在循环体开头复制一份（current := %s），闭包里用副本", fset.Position(ident.Pos()), ident.Name, ident.Name)
+					}
+					return err == nil
+				})
+				return false
+			}
+			return err == nil
+		})
+		return err == nil
+	})
+	return err
 }
 
 // rejectForeignUse 拒绝程序里不存在的其他包符号：变量、不是直接调用的函数，以及本模块其他包的方法（能搬动的值

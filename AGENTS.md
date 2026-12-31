@@ -78,7 +78,7 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 | 到期时间比 `DATETIME(3)` 列更精确，写入后提前或延后判定 | e5d92177、76c598ed、3a2f06f2 | 写入前用 `execution.DueTime` 截到毫秒 | `TestDueColumnsTruncateSubMillisecondDeadlines`；新的时间列人工核对 |
 | 新表没有写排序规则；改了已发布的迁移 | b726a3d9、b2fb0446 | `COLLATE=utf8mb4_0900_bin`；已发布的迁移保持原样，另加新迁移 | `建表的排序规则`、`TestMigrationChecksumsAreStable` |
 | 生成器把同一段源码改写两次，拼出错误的代码 | 8f8e3d42、2620758c | 外层替换前用 `rewriter.take` 取走已排好的内层改写 | 重叠的改写让生成报错（`applySourceEdits`） |
-| 生成器接受了运行时才会失败的写法 | 80d0acd6、47a226b3、9b551d36、2620758c | 生成时拒绝，报 `file:line` 与替代写法 | 每种写法一个用例，例如 `TestMultiParamRejections`；新写法人工核对 |
+| 生成器接受了运行时才会失败的写法 | 80d0acd6、47a226b3、9b551d36、2620758c | 生成时拒绝，报 `file:line` 与替代写法 | 每种写法一个用例，例如 `TestMultiParamRejections`、`TestUnresolvableNamesAreRejected`；新写法人工核对 |
 | 生成结果取决于生成顺序：翻译时读到别的包过期或缺失的生成文件，报 undefined 或留下旧值 | 2026-12-30 的 Workflow Type 常量 | 翻译之前先更新引用到的包的生成文件；用例只生成引用方 | `TestImportedWorkflowTypeConstant` |
 | Workflow 代码的求值结果与 Go 不同 | c6da152f、7b0a59a7、9cb2856e、879b8bc5 | 同一份源码与原生 Go 对比 | `internal/bizprobe` 的语料库与矩阵；桥的实参：`TestBridgeContextIsEvaluatedOnce` |
 | 协程里用 `defer` 改状态：回收停着的协程时也会执行，Query 看到的状态因此不对 | 9a3343bd | 在正常返回的路径上改，或让记录在回收时保留 | `TestAllHandlersFinishedInQuery`；新的状态人工核对 |

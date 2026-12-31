@@ -232,6 +232,7 @@ if review.Approved {
 - `error` 可以作 slice 元素与 map 的值（`[]error`、`map[string]error`），元素可以是 nil。
 - map 的值可以是 slice、map 或函数：`handlers := map[string]func(int) int{...}`、`handlers[k](v)`。
 - `make`：`make(map[K]V)` 得到空 map；`make([]T, n)`、`make([]T, n, c)` 得到 n 个零值、容量为 c 的 slice，可以写在任意表达式位置。`cap`、超出长度的切片 `xs[:k]`（`k` 不超过 `c`）、`append` 复用剩余容量与共享底层数组都与 Go 相同；`n < 0` 或 `c < n` 与 Go 一样 panic。
+- `time.Duration` 可以作 slice 元素与 map 的键、值：`for _, d := range []time.Duration{time.Second, time.Minute} { workflow.Sleep(ctx, d) }`。
 - 类型转换：不改变数值表示的转换，`int` 与 `int64` 互转、`time.Duration(n)`（`n` 为整数）、具名基础类型与其底层类型互转（`string(status)`、`Status("paid")`、`float64(amount)`、`int(prio)`）。
 - 取址实参：`&x`、`&x.F` 直接作为调用实参，用于 `Get(ctx, &out)`，也可以传给被调用的函数与函数字面量的指针形参（`func fill(o *Order)`、`fill(&order)`）：形参指向调用方的变量，`o.Total = 3`、`o.Ship.Fee++` 写回 `order`，形参存进字段、map 或闭包之后仍指向它。`&x` 指向基础类型、slice、map 变量时形参可以读（`*p`），给 `*p` 赋值在生成期报错。
 - 返回地址：`&x`、`&x.F`（`x` 是局部变量或参数）与 `&T{...}` 可以直接写作 `return` 的结果，指向的类型是结构体，结果类型是 `*Output` 这类结构体指针：`return &out, nil`、`return &Output{...}, nil`、`return nil, err`。Workflow 函数、同包函数、共用函数与函数字面量都适用。
@@ -262,7 +263,16 @@ if review.Approved {
 - 带标签、带初始化语句、tag 是 `any` 的 `switch`（`L: switch v := f(); x { ... }`）：把初始化语句移到 `switch` 之前。
 - 条件表达式、闭包或带函数调用的操作数里的 `x.(T).Field`：先写 `v := x.(T)`，再用 `v.Field`。
 - 读写包级变量、点导入。
+- 名为 `Context` 的数据类型（任何包）：Workflow 程序把它当作 context，换一个类型名。
+- 具名的函数类型（`type Step func() error`）作变量、参数、返回值或容器元素：直接写 `func() error`。`uintptr`、`complex64`、`complex128` 类型的变量：换成整数或浮点类型。
+- 函数类型的位置上直接写 `nil`（实参、返回值、`append` 的元素、slice 元素赋值）：先声明 `var skip func() error`，再传 `skip`。
+- 运行时造不出的类型：值是 `time.Time`、Future 或 SDK 选项类型的 map（`map[string]time.Time`、`map[string]workflow.SignalFuture`），键是 `bool`、浮点或 `any` 的 map 字面量。值改用 `UnixMilli()` 的 `int64`、slice 或自己的结构体。
+- 指向 slice、map、`time.Time` 或 `any` 的指针变量（`var p *[]int`），`new(time.Time)`；v1 里指向基础类型的指针变量（`var p *int`，v2 可以用）：改用值，或指向自己结构体的指针。
+- `workflow.WaitGroup`、`workflow.Selector`、`workflow.SideEffectFuture` 作函数或闭包的参数、返回值，或放进 slice、map、指针：让闭包直接捕获外层的变量。`var wg workflow.WaitGroup` 之后再赋值也一样，写成 `wg := workflow.NewWaitGroup(ctx)`。
+- 闭包捕获三段式 `for` 里被原地修改的结构体循环变量（`for p := (Page{}); ...; p.N++ { fs = append(fs, func() int { return p.N }) }`）：在循环体开头复制一份 `current := p`，闭包里用 `current`。就地调用的闭包与 `SideEffect` 的闭包、整数等基础类型的循环变量、`range` 的变量可以直接捕获。
 - 不能跨 Workflow 边界的数据类型，见下一节。
+
+生成的最后一步核对程序里的变量、符号与类型，运行时解析不了的在生成期报 `file:line`。
 
 ## 数据类型
 

@@ -148,7 +148,7 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - 复合字面量：`[]T{...}`、`map[string]T{...}`、`pkg.Type{Field: v}`、`Type{Field: v}`、具名 slice/map 类型 `Tags{"a"}`。
 - 省略元素类型的复合字面量 `[]Point{ {X: 1} }`、`map[string]Amounts{"x": {1, 2}}`。
 - 内建函数：`len`、`cap`、`copy`（目标可为 `b[2:]`、`o.Data` 等 slice 表达式）、`delete`、`append`（语句 `xs = append(xs, v...)`，含 `ys...`；参数里的函数调用先于读取 `xs` 执行）。`byte`、`rune`、`type ID = int` 等同于所指类型。map 的值可以是 slice、map、函数、`error`；`[]error` 元素可以是 nil。
-- `make(map[K]V)`；`make([]T, n)`、`make([]T, n, c)` 可写在任意位置：`cap`、超出 `len` 不超过 `cap` 的切片、`append` 复用容量与共享底层数组都与 Go 相同，`c < n` panic。
+- `make(map[K]V)`；`make([]T, n)`、`make([]T, n, c)` 可写在任意位置：`cap`、超出 `len` 不超过 `cap` 的切片、`append` 复用容量与共享底层数组都与 Go 相同，`c < n` panic。`[]time.Duration`、`map[string]time.Duration` 可用。
 - 类型转换：`int` / `int64` 互转、`time.Duration(n)`、具名基础类型与底层类型互转。
 - 取址 `&x`、`&x.F` 直接作为调用实参：`Get(ctx, &out)`，或被调用函数的指针形参（`fill(&order)`，经形参的字段赋值写回调用方变量）。形参指向基础类型、slice、map 时只读，`*p = v` 生成期报错。
 - `&x`、`&x.F`（`x` 是局部变量或参数）与 `&T{...}` 可以直接写作 `return` 结果（指向结构体，结果类型是结构体指针）：`return &out, nil`、`return &Output{...}, nil`、`return nil, err`。适用于 Workflow 函数、同包函数、共用函数与函数字面量。`@Activity` 的输入输出是 struct 或 `map[string]any`，`*T` 被拒绝。
@@ -174,6 +174,13 @@ Workflow 函数可以调用同包普通函数和方法（值接收者与结构�
 - `recover`、`min`、`max`、`clear`、`print`。
 - 条件表达式、闭包或带函数调用的操作数里的 `x.(T).Field`：先 `v := x.(T)`，再用 `v.Field`。
 - 读写包级变量、点导入。
+- 名为 `Context` 的数据类型（任何包）：换一个类型名。
+- 具名函数类型作变量、参数、返回值、容器元素：直接写 `func() error`。`uintptr`、`complex64/128` 变量：换整数或浮点类型。
+- 函数类型位置直接写 `nil`（实参、返回值、`append` 元素、slice 元素赋值）：先 `var skip func() error`，再传 `skip`。
+- `map[string]time.Time`、`map[string]workflow.SignalFuture`、值为 SDK 选项类型的 map，键是 `bool`/浮点/`any` 的 map 字面量：值改用 `UnixMilli()` 的 `int64`、slice 或结构体。
+- `var p *[]int`、`var p *time.Time`、`var p *any`、`new(time.Time)`，v1 里的 `var p *int`（v2 可用）：改用值或结构体指针。
+- `workflow.WaitGroup`、`Selector`、`SideEffectFuture` 作函数/闭包的参数、返回值或放进容器、指针：让闭包直接捕获。不能 `var wg workflow.WaitGroup` 后赋值，写 `wg := workflow.NewWaitGroup(ctx)`。
+- 闭包捕获三段式 `for` 里被原地修改的结构体循环变量：循环体开头 `current := p`，闭包里用 `current`。就地调用与 `SideEffect` 的闭包、基础类型循环变量、`range` 变量可以直接捕获。
 
 ## 数据类型
 

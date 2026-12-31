@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -564,17 +565,18 @@ func (p *lowerPass) lowerMake(call *ast.CallExpr) {
 //   - 目标是 []any、map[string]any 的类型断言换成宿主函数调用（见 anyContainerAssertion；仅 v1，v2 的解释器
 //     按动态类型名判断）。
 //
-// timeAliases 是产物 import 表里指向 time 包的别名，duration 是类型名 time.Duration 换成的名字。
-func foldProgram(node any, timeAliases map[string]bool, duration string, level capability.Level) any {
+// timeAliases 是产物 import 表里指向 time 包的别名，typeAliases 另含源文件里 time 的导入名（只在类型里用到的导入
+// 不在产物的 import 表里），duration 是类型名 time.Duration 换成的名字。
+func foldProgram(node any, timeAliases, typeAliases map[string]bool, duration string, level capability.Level) any {
 	switch value := node.(type) {
 	case []any:
 		for index, item := range value {
-			value[index] = foldProgram(item, timeAliases, duration, level)
+			value[index] = foldProgram(item, timeAliases, typeAliases, duration, level)
 		}
 		return value
 	case map[string]any:
 		if call, ok := anyContainerAssertion(value); ok && level != capability.V2 {
-			return foldProgram(call, timeAliases, duration, level)
+			return foldProgram(call, timeAliases, typeAliases, duration, level)
 		}
 		if symbol, ok := value["symbol"].(string); ok && len(value) == 1 {
 			if alias, name, found := strings.Cut(symbol, "."); found && timeAliases[alias] {
@@ -597,23 +599,69 @@ func foldProgram(node any, timeAliases map[string]bool, duration string, level c
 				if !isPkg || len(pkg) != 1 || (conversion == "Duration" && !timeAliases[alias]) {
 					continue
 				}
-				return foldProgram(args[1], timeAliases, duration, level)
+				return foldProgram(args[1], timeAliases, typeAliases, duration, level)
 			}
 		}
 		if _, isLiteral := value["literal"]; isLiteral && len(value) == 1 {
 			return value
 		}
+		// make 与 new 的类型名写成字符串字面量。类型断言的目标保持原样：已经能运行的 Program 靠它决定分支。
+		for _, op := range []string{"arr.make", "ptr.new"} {
+			if args, ok := value[op].([]any); ok && len(value) == 1 && len(args) > 0 {
+				node, _ := args[0].(map[string]any)
+				if literal, ok := node["literal"].(map[string]any); ok {
+					if name, ok := literal["value"].(string); ok {
+						literal["value"] = foldTypeName(name, typeAliases, duration)
+					}
+				}
+			}
+		}
 		for key, item := range value {
-			value[key] = foldProgram(item, timeAliases, duration, level)
+			// 变量路径不是类型名：局部变量可以叫 time。
+			if _, isPath := item.(string); isPath && (key == "var" || key == "out") {
+				continue
+			}
+			value[key] = foldProgram(item, timeAliases, typeAliases, duration, level)
 		}
 		return value
 	case string:
-		if alias, name, found := strings.Cut(value, "."); found && name == "Duration" && timeAliases[alias] {
-			return duration
-		}
-		return value
+		return foldTypeName(value, typeAliases, duration)
 	}
 	return node
+}
+
+// foldTypeName 把类型名里的 time.Duration 换成 duration，包括 array<T>、map<K,V> 与函数类型里的：漏换一处，运行时
+// 找不到类型或认为元素类型不符，Run 停住。
+func foldTypeName(typeName string, typeAliases map[string]bool, duration string) string {
+	if !strings.Contains(typeName, ".Duration") {
+		return typeName
+	}
+	return typeNamePattern.ReplaceAllStringFunc(typeName, func(name string) string {
+		if alias, last, _ := strings.Cut(name, "."); last == "Duration" && typeAliases[alias] {
+			return duration
+		}
+		return name
+	})
+}
+
+// typeNamePattern 匹配类型名里的一个名字，含包名。
+var typeNamePattern = regexp.MustCompile(`[\pL\pN_.]+`)
+
+// timeImportNames 返回 files 里 time 包的导入名。
+func timeImportNames(files map[string][]byte) map[string]bool {
+	names := map[string]bool{"time": true}
+	for name, content := range files {
+		file, err := parser.ParseFile(token.NewFileSet(), name, content, parser.ImportsOnly)
+		if err != nil {
+			continue
+		}
+		for _, spec := range file.Imports {
+			if spec.Path.Value == `"time"` && spec.Name != nil {
+				names[spec.Name.Name] = true
+			}
+		}
+	}
+	return names
 }
 
 // anyContainerTargets 是 WLang 的类型断言不能按 Go 语义判断的目标：解释器里 []any、map[string]any 值的类型名与

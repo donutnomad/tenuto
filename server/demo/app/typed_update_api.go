@@ -84,6 +84,8 @@ func (uc *typedCreateUseCase) Create(ctx context.Context, input typedCreateInput
 func typedApprovalWorkflowConfig() (*program.WorkflowConfig, error) {
 	source := []byte(`package flows
 import (
+    "time"
+
     workflow "github.com/donutnomad/tenuto/sdk/workflow"
     "example.com/activities"
 )
