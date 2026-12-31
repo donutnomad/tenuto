@@ -250,7 +250,7 @@ func startReplayEnvWithClock(t *testing.T, serverClock clock.Clock) *replayEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	env.ctx, env.c, env.url, env.server = ctx, c, httpServer.URL, server
 	return env

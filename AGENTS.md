@@ -86,7 +86,7 @@ Before adding complexity for a speculative or vanishingly unlikely race or secur
 | 凭时间先后、终止原因或 current Run 猜测是不是同一次操作 | 447673dd、23b8ba83、4d6ac616 | 把操作的 ID 写进记录，按 ID 比对 | 外部 Update 的模型测试；人工 |
 | 判断 Workflow Task 成功只看 Worker 一侧：Server 拒收命令（Activity 没有超时、子 Workflow Type 没登记）时 Worker 不报错 | 2026-12-31 审查 `tenuto-replay` 与 `sdk/tenutotest`，三位审查者各自查出 | 看 Server 的应答与 History 里的 `WorkflowTaskFailed` | `TestServerRefusal`、`TestReplayCheckServerRefusal`、`sdk/tenutotest/failure_test.go`；新的工具人工核对 |
 | 远程调用没有期限，对端失联时占住资源 | 7961e443、3aa5789d、12b43b13 | 每次尝试单独设期限，期限短于整个窗口 | 人工 |
-| 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe | 等条件成立，等待上限 30 秒以上，不用固定的 `Sleep` 代替等待；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`、`testwait` |
+| 测试的结果取决于机器快慢 | 4b2a1a0d、89fae327、ce85428c、17992bbe、ad2b362d 的 CI | 等条件成立，等待上限 30 秒以上，整个用例共用的期限 1 分钟以上，不用固定的 `Sleep` 代替等待；断言耗时上限的测试串行运行，或用 `synctest` | `paralleltime`、`testwait` |
 | 测试用真实时间与 cron 比较，跨过零点或整点时多触发一次 | 2026-12-31 00:00 UTC 的 CI（31a9e004） | 用例用 `clocktest.NewFake` 固定时间，到期点按这个时间计算 | `Schedule 的测试用固定时钟`；其他包人工核对 |
 | 测试先取空闲端口、放开后再让被测程序监听，端口被并行的测试占用 | 2026-12-30 的 CI（096c3e83） | 把打开的监听器直接交给被测程序，或监听 `:0` 后读取实际地址 | `freeport` |
 | Go 的 nil slice 写成 JSON 的 `null`，Console 按数组读而整页崩溃 | 2026-12-30 的 Trace 页（重放一步未执行就失败） | 返回给 Console 的 slice 用 `[]T{}` 起步；失败的返回值也在页面上打开看一次 | `TestMissingDeclaredTypeNamesTheFix`；新的返回值人工核对 |

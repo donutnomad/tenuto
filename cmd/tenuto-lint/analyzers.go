@@ -392,6 +392,9 @@ func checkReleasedPorts(pass *analysis.Pass, body *ast.BlockStmt) {
 // waitLimit 是测试等待条件成立的最短上限：条件成立就继续，放宽上限不增加耗时。
 const waitLimit = 30 * time.Second
 
+// testLimit 是管整个用例的 context 的最短期限：编译 Workflow、启动 Server 与每一次等待都从里面扣。
+const testLimit = time.Minute
+
 var testWaitAnalyzer = &analysis.Analyzer{
 	Name: "testwait",
 	Doc:  "测试等待应当成立的条件，上限只有几秒时，机器忙就会失败",
@@ -405,11 +408,12 @@ var testWaitAnalyzer = &analysis.Analyzer{
 	},
 }
 
-// checkWaitLimits 报告四种写法里不足 waitLimit 的常量时长：
+// checkWaitLimits 报告五种写法里过短的常量时长，前四种不足 waitLimit，最后一种不足 testLimit：
 //   - deadline := time.Now().Add(d)，再与 time.Now() 比较；
 //   - select 的 <-time.After(d) 分支让测试失败；
 //   - waitForX(..., d)；
-//   - context.WithTimeout(ctx, d) 之后第一次使用它的调用出错时让测试失败。
+//   - context.WithTimeout(ctx, d) 之后第一次使用它的调用出错时让测试失败；
+//   - context.WithTimeout(ctx, d) 的 cancel 交给 t.Cleanup，期限管到用例结束。
 func checkWaitLimits(pass *analysis.Pass, file *ast.File) {
 	calls := func(expr ast.Expr, name string) *ast.CallExpr {
 		call, ok := expr.(*ast.CallExpr)
@@ -421,13 +425,21 @@ func checkWaitLimits(pass *analysis.Pass, file *ast.File) {
 		}
 		return call
 	}
+	shorter := func(limit ast.Expr, least time.Duration) (time.Duration, bool) {
+		value := pass.TypesInfo.Types[limit].Value
+		if value == nil {
+			return 0, false
+		}
+		d, ok := constant.Int64Val(constant.ToInt(value))
+		return time.Duration(d), ok && time.Duration(d) < least
+	}
 	check := func(limit ast.Expr) {
-		if value := pass.TypesInfo.Types[limit].Value; value != nil {
-			if d, ok := constant.Int64Val(constant.ToInt(value)); ok && time.Duration(d) < waitLimit {
-				report(pass, limit.Pos(), "等待应当成立的条件只给 %s，机器忙时会失败；上限写 %s 以上", time.Duration(d), waitLimit)
-			}
+		if d, short := shorter(limit, waitLimit); short {
+			report(pass, limit.Pos(), "等待应当成立的条件只给 %s，机器忙时会失败；上限写 %s 以上", d, waitLimit)
 		}
 	}
+	// timeouts 是 context.WithTimeout 返回的 cancel 与它的期限。
+	timeouts := map[types.Object]ast.Expr{}
 	// limits 是保存期限的变量：time.Now().Add(d) 与 time.After(d) 的 d。
 	limits := map[types.Object]ast.Expr{}
 	limitOf := func(expr ast.Expr) ast.Expr {
@@ -442,6 +454,13 @@ func checkWaitLimits(pass *analysis.Pass, file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.AssignStmt:
+			if len(x.Lhs) == 2 && len(x.Rhs) == 1 {
+				if cancel, ok := x.Lhs[1].(*ast.Ident); ok {
+					if call := calls(x.Rhs[0], "context.WithTimeout"); call != nil {
+						timeouts[pass.TypesInfo.ObjectOf(cancel)] = call.Args[1]
+					}
+				}
+			}
 			if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
 				return true
 			}
@@ -459,6 +478,15 @@ func checkWaitLimits(pass *analysis.Pass, file *ast.File) {
 				if call := calls(x, name); call != nil && calls(call.Fun.(*ast.SelectorExpr).X, "time.Now") != nil {
 					if limit := limitOf(call.Args[0]); limit != nil {
 						check(limit)
+					}
+				}
+			}
+			if calleeName(x) == "Cleanup" && len(x.Args) == 1 {
+				if cancel, ok := x.Args[0].(*ast.Ident); ok {
+					if limit := timeouts[pass.TypesInfo.Uses[cancel]]; limit != nil {
+						if d, short := shorter(limit, testLimit); short {
+							report(pass, limit.Pos(), "整个用例共用的期限只有 %s，机器忙时会用完；写 %s 以上", d, testLimit)
+						}
 					}
 				}
 			}

@@ -44,6 +44,20 @@ func TestShortWaits(t *testing.T) {
 	}
 }
 
+type env struct{ ctx context.Context }
+
+func startEnv(t *testing.T) env {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second) // want `整个用例共用的期限只有 45s`
+	t.Cleanup(cancel)
+	return env{ctx: ctx}
+}
+
+func startSlowEnv(t *testing.T) env {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	return env{ctx: ctx}
+}
+
 func TestAllowedWaits(t *testing.T) {
 	done := make(chan struct{})
 	deadline := time.Now().Add(30 * time.Second)
